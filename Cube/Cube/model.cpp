@@ -1,0 +1,192 @@
+// 외부 모델: tools/bake_model.py 가 GLB 에서 만든 <이름>.mesh 와 텍스처 3장(<이름>_color.jpg, _orm.jpg, _normal.png)을 읽는다
+// 방을 옮길 때마다 새 방이 쓰지 않는 모델은 내린다 (pinned 는 계속 둔다)
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include "cube.h"
+#undef APIENTRY     // GLEW 가 정의한 것과 겹친다
+#include <windows.h>
+#include <objbase.h>
+#include <wincodec.h>
+#include <map>
+#include <memory>
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "windowscodecs.lib")
+
+std::vector<ModelInst> localModels;
+static std::map<std::string, std::unique_ptr<Model>> cache;
+static int buildGen = 0;
+static const int MODEL_UNIT = 4;     // 텍스처 유닛 4, 5, 6 (scene_lib.glsl 의 modelColor, modelOrm, modelNormal)
+
+static std::string findFile(const std::string& path) {
+    for (const char* base : { "", "Cube/" }) {
+        std::string p = std::string(base) + path;
+        if (std::ifstream(p, std::ios::binary).is_open()) return p;
+    }
+    return "";
+}
+
+// JPEG/PNG → RGBA8 (Windows 내장 WIC. 첫 줄이 이미지의 맨 위 = glTF UV 기준 그대로)
+static bool loadImage(const std::string& path, std::vector<uint8_t>& px, UINT& w, UINT& h) {
+    HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);     // 이미 초기화돼 있어도 된다
+    IWICImagingFactory* fac = nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* conv = nullptr;
+    std::wstring wp(path.begin(), path.end());      // 에셋 경로는 ASCII 만 쓴다 (ROOMS.md)
+    bool ok = SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac))) &&
+              SUCCEEDED(fac->CreateDecoderFromFilename(wp.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
+              SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(fac->CreateFormatConverter(&conv)) &&
+              SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)) &&
+              SUCCEEDED(conv->GetSize(&w, &h));
+    if (ok) {
+        px.resize((size_t)w * h * 4);
+        ok = SUCCEEDED(conv->CopyPixels(nullptr, w * 4, (UINT)px.size(), px.data()));
+    }
+    if (conv) conv->Release();
+    if (frame) frame->Release();
+    if (dec) dec->Release();
+    if (fac) fac->Release();
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ok;
+}
+
+static bool loadTexture(const std::string& path, GLuint& tex) {
+    std::vector<uint8_t> px;
+    UINT w = 0, h = 0;
+    std::string p = findFile(path);
+    if (p.empty() || !loadImage(p, px, w, h)) return false;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (GLEW_EXT_texture_filter_anisotropic) {
+        float maxAniso = 1.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(8.0f, maxAniso));
+    }
+    return true;
+}
+
+// .mesh: 'CUBM', 정점 수, 인덱스 수, 정점(위치3 법선3 UV2), 인덱스(u32)
+static bool loadMesh(const std::string& path, Model& m) {
+    std::string p = findFile(path);
+    std::ifstream f(p, std::ios::binary);
+    char magic[4] = {};
+    uint32_t nv = 0, ni = 0;
+    if (p.empty() || !f.read(magic, 4) || std::string(magic, 4) != "CUBM") return false;
+    f.read((char*)&nv, 4);
+    f.read((char*)&ni, 4);
+    if (!f || nv == 0 || nv > 2000000 || ni == 0 || ni > 12000000) return false;
+    std::vector<float> v((size_t)nv * 8);
+    std::vector<uint32_t> idx(ni);
+    f.read((char*)v.data(), v.size() * sizeof(float));
+    f.read((char*)idx.data(), idx.size() * sizeof(uint32_t));
+    if (!f) return false;
+    // 다른 메쉬처럼 glDrawArrays 로 그리도록 인덱스를 풀어 담는다
+    std::vector<float> d;
+    d.reserve((size_t)ni * 8);
+    m.bmin = glm::vec3(1e9f);
+    m.bmax = glm::vec3(-1e9f);
+    for (uint32_t i : idx) {
+        if (i >= nv) return false;
+        const float* q = &v[(size_t)i * 8];
+        d.insert(d.end(), q, q + 8);
+        m.bmin = glm::min(m.bmin, glm::vec3(q[0], q[1], q[2]));
+        m.bmax = glm::max(m.bmax, glm::vec3(q[0], q[1], q[2]));
+    }
+    glGenVertexArrays(1, &m.mesh.vao);
+    glGenBuffers(1, &m.mesh.vbo);
+    glBindVertexArray(m.mesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, m.mesh.vbo);
+    glBufferData(GL_ARRAY_BUFFER, d.size() * sizeof(float), d.data(), GL_STATIC_DRAW);
+    const GLsizei stride = 8 * sizeof(float);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
+    glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
+    for (int a : { 0, 1, 10 }) glEnableVertexAttribArray(a);
+    glBindVertexArray(0);
+    m.mesh.count = (GLsizei)ni;
+    return true;
+}
+
+static void freeModel(Model& m) {
+    if (m.mesh.vbo) glDeleteBuffers(1, &m.mesh.vbo);
+    if (m.mesh.vao) glDeleteVertexArrays(1, &m.mesh.vao);
+    glDeleteTextures(3, m.tex);
+}
+
+Model* loadModel(const std::string& dir, const std::string& name, bool pinned) {
+    std::string key = dir + name;
+    auto it = cache.find(key);
+    if (it != cache.end()) {
+        it->second->gen = buildGen;
+        it->second->pinned |= pinned;
+        return it->second->ok ? it->second.get() : nullptr;
+    }
+    auto m = std::make_unique<Model>();
+    m->gen = buildGen;
+    m->pinned = pinned;
+    m->ok = loadMesh(key + ".mesh", *m) && loadTexture(key + "_color.jpg", m->tex[0]) &&
+            loadTexture(key + "_orm.jpg", m->tex[1]) && loadTexture(key + "_normal.png", m->tex[2]);
+    if (!m->ok) std::cerr << "[model] 읽지 못함: " << key << " (.mesh / _color.jpg / _orm.jpg / _normal.png)\n";
+    Model* out = m->ok ? m.get() : nullptr;
+    cache[key] = std::move(m);
+    return out;
+}
+
+void beginModelBuild() { ++buildGen; localModels.clear(); }
+
+void endModelBuild() {
+    for (auto it = cache.begin(); it != cache.end();) {
+        if (!it->second->pinned && it->second->gen != buildGen) {
+            freeModel(*it->second);
+            it = cache.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+Material modelMaterial(glm::vec3 tint) { return Material{ tint, 0.9f, 64.0f, 0.0f, PAT_MODEL }; }
+
+void drawModel(const Model* m, const glm::mat4& M, const Material& mat) {
+    if (!m) return;
+    if (!shadowPass) {
+        for (int i = 0; i < 3; ++i) {
+            glActiveTexture(GL_TEXTURE0 + MODEL_UNIT + i);
+            glBindTexture(GL_TEXTURE_2D, m->tex[i]);
+        }
+        glActiveTexture(GL_TEXTURE0);
+    }
+    drawMesh(m->mesh, M, mat);
+}
+
+// 방에 모델을 놓는다 (방 좌표계). collide 면 돌린 모델을 감싸는 축 정렬 상자를 보이지 않는 충돌 상자로 넣는다
+void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide) {
+    if (!m) return;
+    localModels.push_back({ m, local, mat });
+    if (!collide) return;
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (int c = 0; c < 8; ++c) {
+        glm::vec3 p((c & 1) ? m->bmax.x : m->bmin.x, (c & 2) ? m->bmax.y : m->bmin.y, (c & 4) ? m->bmax.z : m->bmin.z);
+        p = glm::vec3(local * glm::vec4(p, 1.0f));
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    Box b{ (lo + hi) * 0.5f, hi - lo, M_DARK, true };
+    b.hidden = true;
+    localBoxes.push_back(b);
+}
+
+void drawRoomModels() {
+    glm::mat4 W = roomToWorld();
+    for (const auto& mi : localModels) drawModel(mi.model, W * mi.local, mi.mat);
+}
+
+// 장면 셰이더의 모델 텍스처 샘플러를 유닛 4~6 에 묶는다 (프로그램마다 한 번)
+void setModelSamplers(GLuint prog) {
+    const char* names[3] = { "modelColor", "modelOrm", "modelNormal" };
+    for (int i = 0; i < 3; ++i) glUniform1i(glGetUniformLocation(prog, names[i]), MODEL_UNIT + i);
+}

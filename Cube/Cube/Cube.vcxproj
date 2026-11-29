@@ -159,6 +159,11 @@
     <ClCompile Include="render.cpp" />
     <ClCompile Include="shield.cpp" />
     <ClCompile Include="trainmodel.cpp" />
+    <ClCompile Include="model.cpp" />
+    <ClCompile Include="rooms.cpp" />
+    <ClCompile Include="enemymesh.cpp" />
+    <!-- 방 모듈: rooms 폴더에 파일을 넣기만 하면 빌드된다 (VS 의 "추가" 메뉴를 쓰지 말 것. ROOMS.md) -->
+    <ClCompile Include="rooms\*.cpp" />
     <ClCompile Include="hud.cpp" />
     <ClCompile Include="tests.cpp" />
   </ItemGroup>

@@ -128,45 +128,15 @@ int main(int argc, char** argv) {
         return -1;
     }
 
-    sl.model = U(sceneProg, "model");
-    sl.view = U(sceneProg, "view");
-    sl.proj = U(sceneProg, "proj");
-    sl.lightVP = U(sceneProg, "lightVP");
-    sl.normalMat = U(sceneProg, "normalMat");
-    sl.objColor = U(sceneProg, "objColor");
-    sl.Ks = U(sceneProg, "Ks");
-    sl.shininess = U(sceneProg, "shininess");
-    sl.emissive = U(sceneProg, "emissive");
-    sl.pattern = U(sceneProg, "pattern");
-    sl.sunDir = U(sceneProg, "sunDir");
-    sl.sunColor = U(sceneProg, "sunColor");
-    sl.skyAmb = U(sceneProg, "skyAmb");
-    sl.groundAmb = U(sceneProg, "groundAmb");
-    sl.viewPos = U(sceneProg, "viewPos");
-    sl.fogColor = U(sceneProg, "fogColor");
-    sl.fogDensity = U(sceneProg, "fogDensity");
-    sl.farPlane = U(sceneProg, "farPlane");
-    sl.shadowMap = U(sceneProg, "shadowMap");
-    sl.pointPos = U(sceneProg, "pointPos");
-    sl.pointColor = U(sceneProg, "pointColor");
-    sl.pointPower = U(sceneProg, "pointPower");
-    sl.alpha = U(sceneProg, "alpha");
-    sl.objScale = U(sceneProg, "objScale");
-    sl.texLayer = U(sceneProg, "texLayer");
-    sl.texScale = U(sceneProg, "texScale");
-    sl.albedoTex = U(sceneProg, "albedoTex");
-    sl.numLights = U(sceneProg, "numLights");
-    sl.lightPos = U(sceneProg, "lightPos");
-    sl.lightCol = U(sceneProg, "lightCol");
-    sl.lightRange = U(sceneProg, "lightRange");
-    sl.style = U(sceneProg, "style");
+    defaultSceneProg = sceneProg;
+    loadSceneLocs();
     shadowModelLoc = U(shadowProg, "model");
     shadowVPLoc = U(shadowProg, "lightVP");
-    sceneInstancedLoc = U(sceneProg, "instanced");
     shadowInstancedLoc = U(shadowProg, "instanced");
 
     cubeMesh = buildCube();
     tetraMesh = buildTetra();
+    buildEnemyMeshes();
     createInstancing();
     diskMesh = buildDisk(48);
     buildCapShield();

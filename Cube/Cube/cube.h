@@ -74,6 +74,9 @@ const int TEX_SIZE = 512;
 // ===================================================================
 // 월드 데이터
 // ===================================================================
+// 재질 무늬(pattern) 번호. scene_lib.glsl 의 surface()/sceneMain() 과 같은 번호
+enum Pattern { PAT_PLAIN = 0, PAT_TILE, PAT_NOISE, PAT_GLASSWALL, PAT_BRUSHED, PAT_MODEL, PAT_CABIN, PAT_CRYSTAL };
+
 struct Material {
     glm::vec3 color;
     float ks, shininess, emissive;
@@ -89,6 +92,7 @@ struct Box {
     bool solid;
     glm::vec3 shellDir = glm::vec3(0.0f);   // 방 외벽이면 바깥 방향, 아니면 0
     bool glassy = false;                    // 반투명 유리(난간 등): 불투명한 것을 다 그린 뒤 뒤에서부터 그린다
+    bool hidden = false;                    // 그리지 않는 충돌 상자 (모델의 충돌용)
     glm::vec3 bmin() const { return center - size * 0.5f; }
     glm::vec3 bmax() const { return center + size * 0.5f; }
 };
@@ -146,15 +150,15 @@ const Material M_CRATE{ glm::vec3(0.78f, 0.42f, 0.28f), 0.2f, 16.0f, 0.0f, 2, TE
 
 const Material M_NEON{ glm::vec3(0.25f, 0.9f, 1.0f), 0.0f, 1.0f, 3.5f, 0 };
 
-const Material M_ENEMY{ glm::vec3(0.06f, 0.5f, 0.55f), 1.1f, 90.0f, 0.0f, 0 };
+const Material M_ENEMY{ glm::vec3(0.85f, 0.07f, 0.05f), 1.2f, 110.0f, 0.0f, PAT_CRYSTAL };      // 원거리형: 빨간 유리
 
-const Material M_ENEMY_DARK{ glm::vec3(0.03f, 0.2f, 0.24f), 0.9f, 64.0f, 0.0f, 0 };
+const Material M_ENEMY_DARK{ glm::vec3(0.35f, 0.03f, 0.03f), 0.9f, 64.0f, 0.0f, 0 };
 
-const Material M_RUSHER{ glm::vec3(0.62f, 0.12f, 0.06f), 1.0f, 80.0f, 0.0f, 0 };
+const Material M_RUSHER{ glm::vec3(0.07f, 0.28f, 0.95f), 1.2f, 110.0f, 0.0f, PAT_CRYSTAL };    // 근접형: 파란 유리
 
-const Material M_RUSHER_VISOR{ glm::vec3(1.0f, 0.55f, 0.1f), 0.0f, 1.0f, 5.0f, 0 };
+const Material M_RUSHER_VISOR{ glm::vec3(0.55f, 0.8f, 1.0f), 0.0f, 1.0f, 5.0f, 0 };     // 근접형 파편의 빛나는 조각
 
-const Material M_VISOR{ glm::vec3(0.4f, 1.0f, 0.95f), 0.0f, 1.0f, 5.0f, 0 };
+const Material M_VISOR{ glm::vec3(1.0f, 0.45f, 0.35f), 0.0f, 1.0f, 5.0f, 0 };           // 원거리형 파편의 빛나는 조각
 
          // 현재 방향으로 회전된 실제 월드
 
@@ -429,7 +433,7 @@ extern GLint shadowModelLoc, shadowVPLoc;
 extern GLuint shadowFbo, shadowTex;
 extern Targets rt;
 extern bool shadowPass;
-extern Batch batches[2];
+extern std::vector<Batch> batches;
 extern GLuint instVbo;
 extern bool batching;
 extern GLint sceneInstancedLoc, shadowInstancedLoc;
@@ -573,7 +577,6 @@ float gridDist(float u, int cells);
 glm::vec4 texel(int layer, float u, float v);
 void createTextures();
 void addBox(glm::vec3 c, glm::vec3 s, const Material& m, bool solid = true);
-void buildArena();
 glm::mat3 quarterTurn(int axis, int turns);
 void initCube();
 int cubieAt(glm::ivec3 p);
@@ -650,8 +653,52 @@ void drawTrains();
 extern bool useTrainModel;
 void createTrainModel();
 bool trainModelOn();
-void bindTrainTextures();
 void drawTrainCar(const glm::mat4& C, bool first, bool last);
+
+// ===================================================================
+// 외부 모델 (model.cpp): tools/bake_model.py 가 만든 파일을 읽는다
+// ===================================================================
+struct Model {
+    Mesh mesh;
+    GLuint tex[3] = { 0, 0, 0 };    // 색, ORM(G 거칠기, B 금속), 노멀
+    glm::vec3 bmin{ 0.0f }, bmax{ 0.0f };
+    bool ok = false, pinned = false;
+    int gen = 0;
+};
+struct ModelInst { Model* model; glm::mat4 local; Material mat; };
+extern std::vector<ModelInst> localModels;
+Model* loadModel(const std::string& dir, const std::string& name, bool pinned = false);   // 실패하면 nullptr
+Material modelMaterial(glm::vec3 tint = glm::vec3(1.0f));
+void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide = true);
+void drawModel(const Model* m, const glm::mat4& M, const Material& mat);
+void drawRoomModels();
+void beginModelBuild();
+void endModelBuild();
+void setModelSamplers(GLuint prog);
+
+// ===================================================================
+// 방 모듈 (rooms.cpp, rooms/room_NN.cpp). 만드는 법은 ROOMS.md
+// ===================================================================
+struct RoomDef {
+    int cell = -1;
+    const char* name = "";
+    const char* frag = nullptr;         // 방 전용 장면 셰이더 ("rooms/room_NN.frag"). nullptr 이면 scene_fragment.glsl
+    void (*build)() = nullptr;          // localBoxes / localDecor / localLights / 모델을 채운다 (방 좌표계, 바닥 y = 0)
+    void (*update)(float dt) = nullptr; // 매 프레임 (선택)
+    void (*draw)() = nullptr;           // 장면을 그릴 때 추가로 (선택. shadowPass 면 그림자 패스)
+    int style = -1;                     // 후처리 스타일 (RenderStyle). -1 이면 칸 번호로 정해진 기본
+};
+bool registerRoom(const RoomDef& d);
+const RoomDef* findRoom(int cell);
+#define REGISTER_ROOM(...) static const bool roomRegistered_ = registerRoom(__VA_ARGS__)
+void addRoomShell(glm::vec3 wall, glm::vec3 floor);
+extern GLuint defaultSceneProg;
+void loadSceneLocs();
+void useRoomProgram(int cell);
+
+// 적 몸 메쉬 (enemymesh.cpp)
+extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh;
+void buildEnemyMeshes();
 void drawPortals(bool films);
 void drawWorld(bool withEffects);
 void uploadLights(glm::vec3 eye);

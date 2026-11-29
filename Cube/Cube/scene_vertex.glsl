@@ -37,6 +37,7 @@ out float viewDepth;
 out vec3 oPos;              // 물체 공간 좌표(크기 반영) → 텍스처 좌표. 물체와 함께 움직이고 회전한다
 out vec3 oNormal;
 out vec2 fUV;
+out vec3 smoothNView;
 out vec3 wRadial;           // 물체 Z 축에서 멀어지는 방향 (솔질한 금속의 결 방향 계산용)
 flat out vec3 fColor;
 flat out float fKs, fShin, fEmis, fTexScale;
@@ -74,6 +75,8 @@ void main()
     wPos = w.xyz;
     wNormal = normalize(NM * vNormal);
     vNormalView = mat3(view) * wNormal;
+    // 정점 색 자리에 부드러운 법선을 넣은 메쉬(적 몸)만 쓴다. 다른 메쉬는 (1,1,1) 이거나 비어 있다
+    smoothNView = dot(vColor, vColor) > 1e-6 ? mat3(view) * normalize(NM * vColor) : vNormalView;
     lsPos = lightVP * w;
     oPos = vPos * fObjScale;
     oNormal = vNormal;

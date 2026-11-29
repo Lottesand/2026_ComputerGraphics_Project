@@ -15,7 +15,7 @@
 - 허브 크기에 맞추느라 길이를 약 23% 줄였다.
 
 ## 적용
-- `python tools/train/bake_train.py` 가 GLB에서 `train_car.mesh`와 1024 텍스처 3장을 만든다. 게임은 이 파일들만 읽는다.
-- 그리기와 불빛(실내등, 전조등, 후미등, 행선판): `trainmodel.cpp`. 셰이더: `scene_fragment.glsl` 의 pattern 5, 6.
+- `python tools/bake_model.py Cube/Cube/assets/train/train_car.glb` 가 `train_car.mesh`와 1024 텍스처 3장(`train_car_color.jpg` 등)을 만든다. 게임은 이 파일들만 읽는다.
+- 그리기와 불빛(실내등, 전조등, 후미등, 행선판): `trainmodel.cpp`. 셰이더: `scene_lib.glsl` 의 pattern 5, 6.
 - 빨간 후미등이 +X 쪽에 있어 게임에서는 180도 돌려 그린다.
 - Shift + 3: 모델 ↔ 예전 상자 열차 전환. 파일이 없으면 상자 열차로 그린다.

@@ -81,15 +81,16 @@ void createTargets(int w, int h) {
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
-Batch batches[2];           // 0 = 상자, 1 = 사면체 파편
+std::vector<Batch> batches;     // 상자, 사면체 파편, 적 몸 부위
 GLuint instVbo = 0;
 bool batching = false;
 GLint sceneInstancedLoc = -1, shadowInstancedLoc = -1;
 
 void createInstancing() {
     glGenBuffers(1, &instVbo);
-    const Mesh* meshes[2] = { &cubeMesh, &tetraMesh };
-    for (int b = 0; b < 2; ++b) {
+    const Mesh* meshes[] = { &cubeMesh, &tetraMesh, &enemyHeadMesh, &enemyTorsoMesh, &enemyArmMesh, &enemyLegMesh };
+    batches.resize(std::size(meshes));
+    for (size_t b = 0; b < batches.size(); ++b) {
         batches[b].mesh = meshes[b];
         glGenVertexArrays(1, &batches[b].vao);
         glBindVertexArray(batches[b].vao);
@@ -137,7 +138,9 @@ void flushBatches() {
 
 void drawMesh(const Mesh& mesh, const glm::mat4& m, const Material& mat) {
     if (batching) {
-        int bi = &mesh == &cubeMesh ? 0 : (&mesh == &tetraMesh ? 1 : -1);
+        int bi = -1;
+        for (size_t k = 0; k < batches.size() && bi < 0; ++k)
+            if (batches[k].mesh == &mesh) bi = (int)k;
         if (bi >= 0) {
             batches[bi].items.push_back({ m, glm::vec4(mat.color, mat.emissive),
                                           glm::vec4(mat.ks, mat.shininess, (float)mat.tex, mat.texScale), (float)mat.pattern });
@@ -180,15 +183,15 @@ glm::mat4 orientTo(glm::vec3 dir) {
 
 void drawEnemy(const Enemy& e) {
     EnemyRig r = enemyRig(e);
+    // 유리 같은 로우폴리 사람형 (enemymesh.cpp). 근접형은 파랑, 원거리형은 빨강
     Material skin = e.rusher ? M_RUSHER : M_ENEMY;
     if (e.spawnT < 1.0f) skin.emissive = (1.0f - e.spawnT) * 2.0f;
-    for (int i = 0; i < 2; ++i)
-        drawMesh(cubeMesh, r.legs[i] * TRS({ 0, -0.45f, 0 }, { 0.2f, 0.9f, 0.22f }), M_ENEMY_DARK);
-    drawMesh(cubeMesh, r.torso * glm::scale(glm::mat4(1.0f), glm::vec3(0.55f, 0.75f, 0.3f)), skin);
-    drawMesh(cubeMesh, r.head * glm::scale(glm::mat4(1.0f), glm::vec3(0.3f, 0.34f, 0.3f)), skin);
-    drawMesh(cubeMesh, r.head * TRS({ 0, 0.02f, 0.155f }, { 0.24f, 0.06f, 0.02f }), e.rusher ? M_RUSHER_VISOR : M_VISOR);
-    for (int i = 0; i < 2; ++i)
-        drawMesh(cubeMesh, r.arms[i] * TRS({ 0, -0.35f, 0 }, { 0.14f, 0.7f, 0.14f }), skin);
+    for (int i = 0; i < 2; ++i) {
+        drawMesh(enemyLegMesh, r.legs[i], skin);
+        drawMesh(enemyArmMesh, r.arms[i] * (i == 0 ? glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : glm::mat4(1.0f)), skin);
+    }
+    drawMesh(enemyTorsoMesh, r.torso, skin);
+    drawMesh(enemyHeadMesh, r.head, skin);
     if (!e.rusher) drawMesh(cubeMesh, r.arms[1] * TRS({ 0, -0.75f, 0.04f }, { 0.08f, 0.34f, 0.12f }), M_DARK);   // 총 (근접형은 맨손)
 }
 
@@ -328,7 +331,7 @@ void drawAugmentPickup() {
 void drawWorld(bool withEffects) {
     for (const auto& b : boxes) {
         if (shadowPass && b.mat.emissive > 0.0f) continue;
-        if (b.glassy) continue;     // 반투명은 drawTransparent 에서
+        if (b.glassy || b.hidden) continue;     // 반투명은 drawTransparent 에서, 숨은 충돌 상자는 그리지 않음
         if (b.shellDir != glm::vec3(0.0f)) {
             // 외벽은 그림자를 드리우지 않고, 맨 위에 온 면은 열어서 하늘이 보이게 한다 (허브는 유리 지붕)
             if (shadowPass || (b.shellDir.y > 0.5f && currentCell != HUB_CELL)) continue;
@@ -338,6 +341,8 @@ void drawWorld(bool withEffects) {
     }
     glm::mat4 W = roomToWorld();
     for (const auto& d : localDecor) drawPart(W * d.model, d.mat);
+    drawRoomModels();
+    if (const RoomDef* rd = findRoom(currentCell)) if (rd->draw) rd->draw();
     drawTrains();
     drawHoles();
     drawAugmentPickup();
@@ -604,7 +609,6 @@ void renderFrame(int w, int h) {
     glBindTexture(GL_TEXTURE_2D_ARRAY, albedoArray);
     glUniform1i(sl.albedoTex, 1);
     glActiveTexture(GL_TEXTURE0);
-    bindTrainTextures();
     uploadLights(eye);
     glUniform1i(sl.style, styleForCell(currentCell));
     batching = true;
@@ -666,6 +670,7 @@ void renderFrame(int w, int h) {
 // 방마다 다른 렌더 스타일: 허브는 실사, 데모 경기장은 원래 화면, 나머지 방은 칸 번호로 돌아가며
 // ===================================================================
 int styleForCell(int cell) {
+    if (const RoomDef* d = findRoom(cell)) if (d->style >= 0) return d->style;
     if (cell == HUB_CELL) return STYLE_REAL;
     if (cell == ARENA_CELL) return STYLE_MINIMAL;
     static const int cycle[5] = { STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT };

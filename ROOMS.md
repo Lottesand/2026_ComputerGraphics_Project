@@ -1,0 +1,120 @@
+# 방 만들기 (방 모듈)
+
+27칸 중 허브(13번)를 뺀 26칸은 방마다 테마·셰이더·에셋이 다르다. 방 하나는 아래 세 곳에만 있고,
+**방을 만드는 작업은 이 세 곳만 건드린다.** 그래서 여러 방을 동시에(병렬 세션, 두 사람) 만들어도 머지 충돌이 없다.
+
+```
+Cube/Cube/rooms/room_NN.cpp      방 만들기 (구조물, 모델, 조명, 갱신, 추가 그리기)
+Cube/Cube/rooms/room_NN.frag     방 전용 장면 셰이더 (선택)
+Cube/Cube/assets/rooms/NN/       방 에셋 (변환된 파일만 저장소에. raw/ 원본은 .gitignore)
+```
+
+- 번호는 두 자리(`room_07.cpp`). 파일·폴더 이름은 영문/숫자만 (이미지 로더가 ASCII 경로만 받는다).
+- `rooms/*.cpp` 는 `Cube.vcxproj` 에 와일드카드로 들어 있다. **파일을 폴더에 넣기만 하면 빌드된다.**
+  Visual Studio 의 "추가 → 새 항목"을 쓰면 vcxproj 가 바뀌어 충돌이 나므로 쓰지 않는다.
+- 아직 파일이 없는 방은 예전처럼 테마 색 + 무작위 상자 구조물로 만들어진다.
+- 견본: `rooms/room_26.cpp`, `rooms/room_26.frag` (데모 경기장).
+
+## room_NN.cpp
+
+```cpp
+#include "../cube.h"
+
+static Model* pillar;
+
+static void build() {
+    addRoomShell(glm::vec3(0.8f, 0.75f, 0.7f), glm::vec3(0.5f));     // 외벽 색, 바닥 색 (반드시 먼저)
+    addBox({ 0, 1, 10 }, { 4, 2, 4 }, M_CONCRETE);                   // 충돌 있는 상자 (가운데, 크기, 재질)
+    localLights.push_back({ glm::vec3(0, 6, 0), glm::vec3(1.0f, 0.8f, 0.6f) * 2.0f, 15.0f });   // 점광원 (위치, 색, 범위)
+    pillar = loadModel("assets/rooms/07/", "pillar");                // 실패하면 nullptr (addModel 이 무시)
+    addModel(pillar, TRS({ 8, 0, -6 }, glm::vec3(1.0f)), modelMaterial(), true);   // 마지막 true = 충돌 상자 자동 추가
+}
+
+static void update(float dt) { /* 매 프레임 (움직이는 장치 등) */ }
+static void draw() { if (shadowPass) return; /* 방 전용 추가 그리기 (drawMesh, drawModel) */ }
+
+REGISTER_ROOM(RoomDef{ 7, "TEMPLE", "rooms/room_07.frag", build, update, draw });
+```
+
+`RoomDef{ 칸, 이름, 셰이더(nullptr 이면 기본), build, update(선택), draw(선택), 후처리 스타일(-1 = 기본) }`
+
+### 좌표와 크기
+- 방 좌표계: 바닥 y = 0, 한 변 `ROOM_HALF * 2` (약 180m), 중심 `ROOM_C = (0, ROOM_HALF, 0)`. 단위는 m (플레이어 키 1.8).
+- 방은 큐브와 함께 90도씩 돈다. 방 좌표로 만들면 회전은 엔진이 처리한다. 어느 면이든 바닥이 될 수 있다.
+- **면 가운데는 포털 자리**라 비워 둔다. 면 중심에서 13m 안쪽, 가로세로 7m 안의 상자는 `clearPortalZones()` 가 지운다.
+- 적과 전투는 바닥 가운데 `23 * ROOM_FILL`(약 30m) 반경에서 벌어진다. 그 밖은 풍경으로 쓴다.
+- 기존 도구: `addFaceProps(면, rng, THEMES[i])` 무작위 구조물, `M_CONCRETE`/`M_CRATE`/`M_NEON` 등 재질(`cube.h`), 코드 텍스처 `TEX_*`.
+
+## room_NN.frag
+
+```glsl
+#version 330 core
+#include "scene_lib.glsl"
+void main()
+{
+    sceneMain();                         // 기본 재질·조명·방 스타일 → outColor, outNormal
+    outColor.rgb *= vec3(1.0, 0.9, 0.8); // 그 위에 덧칠하거나, main 을 통째로 새로 써도 된다
+}
+```
+- 쓸 수 있는 입력·uniform·함수(`surface`, `shadowFactor`, 점광원 등)는 `scene_lib.glsl` 맨 위에 있다.
+- 재질 무늬 번호(`pattern`)로 물체별로 다르게 칠할 수 있다: `cube.h` 의 `Pattern` (8번부터 방에서 자유롭게).
+- 컴파일에 실패하면 게임은 기본 셰이더로 그리고 콘솔에 오류를 띄운다.
+
+## 에셋
+
+1. AI 등으로 만든 GLB 를 `assets/rooms/NN/raw/이름.glb` 에 둔다 (raw 는 저장소에 올리지 않는다).
+2. 변환: `python tools/bake_model.py Cube/Cube/assets/rooms/NN/raw/pillar.glb --out Cube/Cube/assets/rooms/NN --size 2 6 2 --ground`
+   → `pillar.mesh`, `pillar_color.jpg`, `pillar_orm.jpg`, `pillar_normal.png`
+3. 코드에서 `loadModel("assets/rooms/NN/", "pillar")`.
+
+예산 (방 하나): 모델 종류 20개 이하, 삼각형 합 30만 이하, 텍스처 1024 (작은 소품은 `--tex 512`), 변환 결과 합 15MB 이하.
+들어간 방의 모델만 메모리에 올리고, 방을 옮기면 내린다.
+
+## 확인
+
+```powershell
+python tools/check_shaders.py
+```
+- 빌드: Release x64 (`Cube/Cube.slnx`).
+- 게임: Tab 큐브 화면에서 그 칸을 더블클릭하면 바로 들어간다. 방은 사람이 직접 들어가 보고 확인한다.
+
+## 방 번호와 테마
+
+칸 번호 = `(x+1) + (y+1)*3 + (z+1)*9` (처음 배치 기준. y = -1 아래층, 0 가운데층, 1 위층). 13 = 허브.
+
+| 칸 | 위치 (x,y,z) | 테마 | 상태 | 담당 |
+|---|---|---|---|---|
+| 0 | -1,-1,-1 | | | |
+| 1 | 0,-1,-1 | | | |
+| 2 | 1,-1,-1 | | | |
+| 3 | -1,0,-1 | | | |
+| 4 | 0,0,-1 | | | |
+| 5 | 1,0,-1 | | | |
+| 6 | -1,1,-1 | | | |
+| 7 | 0,1,-1 | | | |
+| 8 | 1,1,-1 | | | |
+| 9 | -1,-1,0 | | | |
+| 10 | 0,-1,0 | | | |
+| 11 | 1,-1,0 | | | |
+| 12 | -1,0,0 | | | |
+| 14 | 1,0,0 | | | |
+| 15 | -1,1,0 | | | |
+| 16 | 0,1,0 | | | |
+| 17 | 1,1,0 | | | |
+| 18 | -1,-1,1 | | | |
+| 19 | 0,-1,1 | | | |
+| 20 | 1,-1,1 | | | |
+| 21 | -1,0,1 | | | |
+| 22 | 0,0,1 | | | |
+| 23 | 1,0,1 | | | |
+| 24 | -1,1,1 | | | |
+| 25 | 0,1,1 | | | |
+| 26 | 1,1,1 | 데모 경기장 (견본) | 견본 | |
+
+## 병렬 세션 브리프 양식
+
+```
+방 NN 만들기. 테마: <한 줄>. 분위기·색·빛: <두세 줄>. 에셋: assets/rooms/NN/raw/ 의 GLB (<목록>).
+ROOMS.md 를 따른다. rooms/room_NN.cpp, rooms/room_NN.frag, assets/rooms/NN/ 만 만들고 고친다. 다른 파일은 건드리지 않는다.
+끝나면: Release 빌드 + python tools/check_shaders.py 통과, ROOMS.md 표의 NN 줄 상태만 "완료"로, 커밋.
+```

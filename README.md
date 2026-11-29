@@ -44,6 +44,9 @@ GT_Demo 프로토타입에서 시작한 버전입니다. 방 한 변은 약 180m
 | `world.cpp` | 재질, 큐브 27칸 상태와 면 회전, 방 생성, 충돌 |
 | `hub.cpp` | 허브 기차역, 선로와 기차 위치, 벽 구멍 계산 |
 | `transform.cpp` | 변신 아이템: 랜덤 인카운터, 인벤토리 휠, 캡틴 아메리카(근접, 가드 반사, 던지기, 튕기기) |
+| `rooms.cpp`, `rooms/` | 방 모듈: 방마다 `room_NN.cpp`(+ 전용 셰이더 `.frag`, 에셋 폴더). 만드는 법은 [ROOMS.md](ROOMS.md) |
+| `model.cpp` | 외부 모델 읽기(`tools/bake_model.py` 결과), 방에 모델 놓기 |
+| `enemymesh.cpp` | 적 몸: 면이 깎인 유리 같은 로우폴리 사람형 (근접형 파랑, 원거리형 빨강) |
 | `trainmodel.cpp` | 허브 열차 모델: 메시·텍스처 읽기, 실내등·전조등·후미등·행선판 |
 | `shield.cpp` | 캡틴 방패 모델: 단면 곡선을 돌려 만든 회전체(볼록한 돔, 홈, 둥근 테두리) + 별 |
 | `items.cpp` | 소모품: 욘두 화살 (떨어뜨리기, 줍기, 원호 비행, 꼬리) |
@@ -62,6 +65,7 @@ GT_Demo 프로토타입에서 시작한 버전입니다. 방 한 변은 약 180m
 - GLEW, GLFW, GLM 헤더와 라이브러리는 Windows SDK 폴더에 넣어 둔 설정을 씁니다
   - include: `<GL/glew.h>`, `<GL/glfw3.h>`, `<gl/glm/glm.hpp>`
   - link: `opengl32.lib glew32.lib glfw3.lib`
+- 장면 셰이더는 공용 부분 `scene_lib.glsl` 을 `#include` 한다 (`scene_fragment.glsl`, `rooms/*.frag`). 검사: `python tools/check_shaders.py`
 - 셰이더(`*.glsl`)는 실행 위치 기준 상대 경로로 읽으므로 실행 파일과 같은 폴더나 프로젝트 폴더에서 실행해야 합니다
 - `Cube.exe --bench [가로 세로]`: 수직동기를 끄고 장면마다 카메라를 한 바퀴 돌리며 평균·1% 최저 프레임 시간, 드로우 콜, 삼각형 수를 재서 `bench_result.txt` 로 저장 (Release 로 실행)
 - `Cube.exe --shot`: 허브 → 기차 → 방 → 클리어 → 포털 → 큐브 회전 → 재시작을 스크립트로 실행하고 결과를 콘솔에 출력하는 확인용 모드

@@ -345,7 +345,7 @@ void killEnemy(Enemy& e, glm::vec3 hitDir) {
         s.life = frand(6, 9);
         s.glow = i < 5;
         s.color = s.glow ? (e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color)
-                         : (frand(0, 1) < 0.5f ? (e.rusher ? M_RUSHER.color : M_ENEMY.color) : M_ENEMY_DARK.color);
+                         : (e.rusher ? M_RUSHER.color : M_ENEMY.color) * (frand(0, 1) < 0.5f ? 1.0f : 0.45f);
         shards.push_back(s);
     }
     if (shards.size() > 700) shards.erase(shards.begin(), shards.begin() + (shards.size() - 700));
@@ -747,6 +747,7 @@ void update(float realDt) {
     updatePlayer(playerDt);
     updateShield(playerDt);
     updateArrow(worldDt);
+    if (const RoomDef* rd = findRoom(currentCell)) if (rd->update) rd->update(worldDt);
     updateWheel();
     encounterBannerT -= realDt;
     updatePortals();

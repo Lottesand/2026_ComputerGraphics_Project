@@ -431,3 +431,6 @@ FodyWeavers.xsd
 # 테스트/측정 출력
 shot_*.ppm
 bench_*.txt
+
+# 방 에셋 원본(GLB)은 올리지 않는다. 변환 결과만 (ROOMS.md)
+Cube/Cube/assets/rooms/*/raw/

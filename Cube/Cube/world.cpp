@@ -44,59 +44,6 @@ void addBox(glm::vec3 c, glm::vec3 s, const Material& m, bool solid) {
     localBoxes.push_back({ c, s, m, solid });
 }
 
-void buildArena() {
-    // 난간
-    addBox({ 0, 0.6f, -22.5f }, { 46, 1.2f, 1 }, M_CONCRETE);
-    addBox({ 0, 0.6f, 22.5f }, { 46, 1.2f, 1 }, M_CONCRETE);
-    addBox({ -22.5f, 0.6f, 0 }, { 1, 1.2f, 46 }, M_CONCRETE);
-    addBox({ 22.5f, 0.6f, 0 }, { 1, 1.2f, 46 }, M_CONCRETE);
-
-    // 높은 벽 + 네온 띠
-    addBox({ -12, 2.5f, -6 }, { 0.8f, 5, 10 }, M_CONCRETE);
-    addBox({ -11.58f, 4.3f, -6 }, { 0.04f, 0.1f, 9.6f }, M_NEON, false);
-    addBox({ 12, 2.5f, 8 }, { 0.8f, 5, 8 }, M_CONCRETE);
-    addBox({ 11.58f, 4.3f, 8 }, { 0.04f, 0.1f, 7.6f }, M_NEON, false);
-    addBox({ -4, 2.5f, -15 }, { 10, 5, 0.8f }, M_CONCRETE);
-    addBox({ -4, 4.3f, -14.58f }, { 9.6f, 0.1f, 0.04f }, M_NEON, false);
-
-    // 퍼걸러: 기둥 + 들보 + 살 → 줄무늬 그림자
-    for (int sx = -1; sx <= 1; sx += 2)
-        for (int sz = -1; sz <= 1; sz += 2)
-            addBox({ sx * 10.0f, 3.5f, sz * 10.0f }, { 1, 7, 1 }, M_CONCRETE);
-    addBox({ 0, 7.2f, -10 }, { 21, 0.4f, 0.6f }, M_DARK);
-    addBox({ 0, 7.2f, 10 }, { 21, 0.4f, 0.6f }, M_DARK);
-    for (float x = -9.6f; x <= 9.7f; x += 1.2f)
-        addBox({ x, 7.55f, 0 }, { 0.3f, 0.3f, 20.6f }, M_DARK);
-
-    // 상자
-    addBox({ -5, 0.6f, 3 }, glm::vec3(1.2f), M_CRATE);
-    addBox({ -3.75f, 0.6f, 3.2f }, glm::vec3(1.2f), M_CRATE);
-    addBox({ -4.4f, 1.8f, 3.1f }, glm::vec3(1.2f), M_CRATE);
-    addBox({ 6, 0.75f, -4 }, glm::vec3(1.5f), M_CRATE);
-    addBox({ 7.3f, 0.5f, -5 }, glm::vec3(1.0f), M_CRATE);
-    addBox({ 3, 0.6f, 10 }, glm::vec3(1.2f), M_CRATE);
-    addBox({ -8, 0.6f, 12 }, glm::vec3(1.2f), M_CRATE);
-    addBox({ 16, 0.75f, 14 }, glm::vec3(1.5f), M_CRATE);
-
-    // 엄폐 벽
-    addBox({ -6, 0.6f, 7 }, { 4, 1.2f, 0.4f }, M_CONCRETE);
-    addBox({ 5, 0.6f, 4 }, { 0.4f, 1.2f, 4 }, M_CONCRETE);
-    addBox({ 0, 0.6f, -6 }, { 5, 1.2f, 0.4f }, M_CONCRETE);
-    addBox({ -15, 0.6f, 6 }, { 0.4f, 1.2f, 5 }, M_CONCRETE);
-
-    // 계단 + 단상
-    addBox({ 15, 1.25f, -12 }, { 8, 2.5f, 8 }, M_CONCRETE);
-    for (int i = 0; i < 5; ++i) {
-        float h = (i + 1) * 0.5f;
-        addBox({ 7.4f + 0.8f * i, h * 0.5f, -12 }, { 0.8f, h, 3 }, M_CONCRETE);
-    }
-    addBox({ 15, 2.52f, -7.98f }, { 8, 0.06f, 0.06f }, M_NEON, false);
-    addBox({ 15, 3.1f, -15.5f }, { 6, 1.2f, 0.4f }, M_CONCRETE);
-
-    // 네온 띠마다 점광원
-    for (glm::vec3 p : { glm::vec3(-11.0f, 4.3f, -6), glm::vec3(11.0f, 4.3f, 8), glm::vec3(-4, 4.3f, -14.0f), glm::vec3(15, 2.6f, -7.4f) })
-        localLights.push_back({ p, M_NEON.color * 2.5f, 13.0f });
-}
        // 이 수만큼 웨이브를 막으면 방 클리어 → 포털이 열린다
 bool roomCleared[27];
 Cubie cubies[27];
@@ -262,28 +209,28 @@ void clearPortalZones() {
 }
 
 // 칸 번호로부터 방을 만든다 (같은 칸은 언제나 같은 모양)
+//   허브 → buildHub, rooms/ 에 등록된 방 → 그 방의 build, 아직 없는 방 → 테마 색 + 무작위 구조물
 void buildLocalWorld(int cell) {
     localBoxes.clear();
     localDecor.clear();
     localLights.clear();
     tracks.clear();
-    if (cell == HUB_CELL) { buildHub(); return; }
-    bool arena = cell == ARENA_CELL;
-    const Theme& t = THEMES[arena ? 0 : cell % 6];
-    std::mt19937 r(7919u * (unsigned)cell + 13u);
-    for (int f = 0; f < 6; ++f) {
-        glm::vec3 d = FACE_DIRS[f], ad = glm::abs(d);
-        glm::vec3 base = arena && f == 3 ? M_FLOOR.color : t.wall;
-        Material m{ glm::mix(base, FACE_COLORS[f], f == 3 ? 0.18f : 0.42f), 0.2f, 24.0f, 0.0f, 1,
-                    f == 3 ? TEX_TILE : TEX_PANEL, f == 3 ? 6.0f : 12.0f };
-        Box shell{ ROOM_C + d * (ROOM_HALF + 0.5f), ad + (glm::vec3(1.0f) - ad) * (ROOM_HALF * 2.0f + 2.0f), m, true };
-        shell.shellDir = d;
-        localBoxes.push_back(shell);
+    beginModelBuild();
+    const RoomDef* def = findRoom(cell);
+    if (cell == HUB_CELL) {
+        buildHub();
+    } else if (def && def->build) {
+        def->build();
+        clearPortalZones();
+    } else {
+        const Theme& t = THEMES[cell % 6];
+        std::mt19937 r(7919u * (unsigned)cell + 13u);
+        addRoomShell(t.wall, t.wall);
+        for (int f = 0; f < 6; ++f) addFaceProps(f, r, t);
+        clearPortalZones();
     }
-    for (int f = 0; f < 6; ++f)
-        if (!(arena && f == 3)) addFaceProps(f, r, t);
-    if (arena) buildArena();
-    clearPortalZones();
+    endModelBuild();
+    useRoomProgram(cell);
 }
 
 // 90도 회전이므로 축 정렬 상자는 회전해도 축 정렬 상자다. 충돌/중력 코드를 그대로 쓸 수 있는 이유

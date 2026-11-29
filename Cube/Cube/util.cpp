@@ -31,8 +31,30 @@ GLuint compileShader(GLenum type, const std::string& src, const char* name) {
     return sh;
 }
 
+// 셰이더의 #include "파일" 줄을 그 파일 내용으로 바꾼다 (방 셰이더가 scene_lib.glsl 을 가져다 쓰도록)
+static std::string expandIncludes(const std::string& src, int depth = 0) {
+    if (depth > 4) return src;
+    std::string out;
+    size_t pos = 0;
+    while (pos < src.size()) {
+        size_t end = src.find('\n', pos);
+        if (end == std::string::npos) end = src.size();
+        std::string line = src.substr(pos, end - pos);
+        size_t a = line.find("#include \""), b = a == std::string::npos ? a : line.find('"', a + 10);
+        if (a != std::string::npos && b != std::string::npos) {
+            std::string inc = filetobuf(line.substr(a + 10, b - a - 10).c_str());
+            if (inc.empty()) std::cerr << "[셰이더] include 파일 없음: " << line << "\n";
+            out += expandIncludes(inc, depth + 1) + "\n";
+        } else {
+            out += line + "\n";
+        }
+        pos = end + 1;
+    }
+    return out;
+}
+
 GLuint makeProgram(const char* vsFile, const char* fsFile) {
-    std::string vs = filetobuf(vsFile), fs = filetobuf(fsFile);
+    std::string vs = expandIncludes(filetobuf(vsFile)), fs = expandIncludes(filetobuf(fsFile));
     if (vs.empty() || fs.empty()) {
         std::cerr << "셰이더 파일을 찾을 수 없습니다: " << vsFile << ", " << fsFile << std::endl;
         return 0;
