@@ -9,11 +9,13 @@ std::vector<Decor> localDecor;
 std::vector<Track> tracks;
 float trainTime = 0.0f;
 
-// 선로 위 거리 s 지점의 좌표계: x = 진행 방향, y = 위, z = 옆 (방 좌표계)
+// 선로 위 거리 s 지점의 좌표계: x = 진행 방향, y = 객차 지붕 쪽, z = 옆 (방 좌표계)
+// 가로 선로는 y 가 위. 세로 선로는 y 가 +X 쪽(수평)이라 객차가 옆으로 누운 채 오르내린다
 glm::mat4 trackFrame(const Track& t, float s, float yOff) {
-    glm::vec3 p = t.c + t.dir * s + glm::vec3(0, yOff, 0);
-    glm::vec3 z = glm::normalize(glm::cross(t.dir, glm::vec3(0, 1, 0)));
-    return glm::mat4(glm::vec4(t.dir, 0), glm::vec4(0, 1, 0, 0), glm::vec4(z, 0), glm::vec4(p, 1));
+    glm::vec3 ref = fabsf(t.dir.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
+    glm::vec3 z = glm::normalize(glm::cross(t.dir, ref)), y = glm::cross(z, t.dir);
+    glm::vec3 p = t.c + t.dir * s + y * yOff;
+    return glm::mat4(glm::vec4(t.dir, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(p, 1));
 }
 
 // i번째 객차 중심의 선로 위 거리. 한 바퀴(벽→벽 + 열차 길이 + 쉬는 구간)마다 반복
@@ -152,8 +154,31 @@ void buildHub() {
         localLights.push_back({ glm::vec3(cosf(a) * 18.0f, H * 2.0f - 2.0f, sinf(a) * 18.0f), coolLight * 1.3f, 26.0f });
     }
 
-    // 8방향 선로. 높이를 모두 달리 해서 서로, 그리고 발코니와 부딪히지 않는다
+    // 8방향 가로 선로 + 위·아래 세로 선로 2개. 가로 선로는 높이를 모두 달리 해서 서로, 그리고 발코니와 부딪히지 않는다
     tracks.clear();
+    const float trainK = 0.6f * ROOM_SCALE / 1.3f;      // 방이 커진 만큼 빨리 달린다 (한 변을 약 7초에)
+    // 선로 양 끝: 방 벽(세로 선로는 바닥·천장) 속으로 0.3 들어간 곳
+    auto addTrack = [&](Track t) {
+        t.sMin = -1e9f;
+        t.sMax = 1e9f;
+        for (int i = 0; i < 3; ++i) {
+            if (fabsf(t.dir[i]) < 1e-3f) continue;
+            float lo = i == 1 ? 0.3f : -(H - 0.3f), hi = i == 1 ? H * 2.0f - 0.3f : H - 0.3f;
+            float a = (hi - t.c[i]) / t.dir[i], b = (lo - t.c[i]) / t.dir[i];
+            t.sMax = std::min(t.sMax, std::max(a, b));
+            t.sMin = std::max(t.sMin, std::min(a, b));
+        }
+        // 시작할 때 기차들이 이미 방 곳곳을 달리고 있도록 출발 위치를 흩어 둔다
+        float period = (t.sMax - t.sMin) + t.cars * (CAR_LEN + CAR_GAP) + 30.0f;
+        t.phase = fmodf(fmodf(tracks.size() * 0.618f, 1.0f) * (t.sMax - t.sMin) * 0.8f + t.cars * (CAR_LEN + CAR_GAP), period);
+        tracks.push_back(t);
+        // 고가 선로(콘크리트 들보) + 레일 두 줄 + 아래 조명
+        float mid = (t.sMin + t.sMax) * 0.5f, len = t.sMax - t.sMin + 1.0f;
+        localDecor.push_back({ trackFrame(t, mid, -0.45f) * glm::scale(glm::mat4(1.0f), glm::vec3(len, 0.8f, 3.4f)), conc });
+        for (int s = -1; s <= 1; s += 2)
+            localDecor.push_back({ trackFrame(t, mid, 0.02f) * TRS(glm::vec3(0, 0, s * 0.75f), glm::vec3(len, 0.14f, 0.14f)), railM });
+        localDecor.push_back({ trackFrame(t, mid, -0.9f) * glm::scale(glm::mat4(1.0f), glm::vec3(len, 0.06f, 0.3f)), lamp });
+    };
     const float hs[8] = { 4.0f, 9.0f, 16.0f, 21.0f, 28.5f, 33.5f, 41.0f, 46.0f };
     const int dirOrder[8] = { 0, 5, 2, 7, 4, 1, 6, 3 };
     for (int k = 0; k < 8; ++k) {
@@ -165,44 +190,37 @@ void buildHub() {
         Track t;
         t.dir = d;
         t.c = perp * (((k * 3) % 5 - 2) * 2.5f) + glm::vec3(0, hs[k], 0);
-        t.sMin = -1e9f;
-        t.sMax = 1e9f;
-        for (int i : { 0, 2 }) {
-            if (fabsf(d[i]) < 1e-3f) continue;
-            float a = ((H - 0.3f) - t.c[i]) / d[i], b = (-(H - 0.3f) - t.c[i]) / d[i];
-            t.sMax = std::min(t.sMax, std::max(a, b));
-            t.sMin = std::max(t.sMin, std::min(a, b));
-        }
-        t.speed = 11.0f + (k % 3) * 2.5f;
+        t.speed = (11.0f + (k % 3) * 2.5f) * trainK;
         t.cars = 4 + k % 2;
-        // 시작할 때 기차들이 이미 방 곳곳을 달리고 있도록 출발 위치를 흩어 둔다
-        float period = (t.sMax - t.sMin) + t.cars * (CAR_LEN + CAR_GAP) + 30.0f;
-        t.phase = fmodf(k * 0.618f, 1.0f) * (t.sMax - t.sMin) * 0.8f + t.cars * (CAR_LEN + CAR_GAP);
-        t.phase = fmodf(t.phase, period);
-        tracks.push_back(t);
-        // 고가 선로(콘크리트 들보) + 레일 두 줄 + 아래 조명
-        float mid = (t.sMin + t.sMax) * 0.5f, len = t.sMax - t.sMin + 1.0f;
-        localDecor.push_back({ trackFrame(t, mid, -0.45f) * glm::scale(glm::mat4(1.0f), glm::vec3(len, 0.8f, 3.4f)), conc });
-        for (int s = -1; s <= 1; s += 2)
-            localDecor.push_back({ trackFrame(t, mid, 0.02f) * TRS(glm::vec3(0, 0, s * 0.75f), glm::vec3(len, 0.14f, 0.14f)), railM });
-        localDecor.push_back({ trackFrame(t, mid, -0.9f) * glm::scale(glm::mat4(1.0f), glm::vec3(len, 0.06f, 0.3f)), lamp });
+        addTrack(t);
+    }
+    // 세로 선로: 바닥 구멍에서 나와 천장으로(위 칸), 천장에서 나와 바닥으로(아래 칸). 가로 선로와 겹치지 않는 자리
+    for (int s = -1; s <= 1; s += 2) {
+        Track t;
+        t.dir = glm::vec3(0, (float)s, 0);
+        t.c = glm::vec3(s * 40.0f, H, -s * 15.0f);
+        t.speed = 13.0f * trainK;
+        t.cars = 4;
+        addTrack(t);
     }
 }
 
-// 선로가 벽과 만나는 점 (방 좌표계). exitSide 면 기차가 들어가는 쪽(sMax), 아니면 나오는 쪽(sMin)
-glm::vec3 trackWallPoint(const Track& t, bool exitSide) {
-    glm::vec3 p = t.c + t.dir * (exitSide ? t.sMax : t.sMin);
-    int axis = fabsf(p.x) > fabsf(p.z) ? 0 : 2;
-    p[axis] = (p[axis] > 0.0f ? 1.0f : -1.0f) * ROOM_HALF;
-    return p;
+// 선로 끝이 닿는 면(벽·바닥·천장)의 바깥 방향 (방 좌표계). 대각선 선로는 먼저 닿는 벽
+glm::vec3 trackWallNormal(const Track& t, bool exitSide) {
+    glm::vec3 rel = t.c + t.dir * (exitSide ? t.sMax : t.sMin) - ROOM_C, n(0.0f);
+    int axis = 0;
+    for (int i = 1; i < 3; ++i)
+        if (fabsf(rel[i]) > fabsf(rel[axis])) axis = i;
+    n[axis] = rel[axis] > 0.0f ? 1.0f : -1.0f;
+    return n;
 }
 
-// 그 벽의 바깥 방향 (방 좌표계). 대각선 선로는 먼저 닿는 벽
-glm::vec3 trackWallNormal(const Track& t, bool exitSide) {
-    glm::vec3 p = t.c + t.dir * (exitSide ? t.sMax : t.sMin), n(0.0f);
-    int axis = fabsf(p.x) > fabsf(p.z) ? 0 : 2;
-    n[axis] = p[axis] > 0.0f ? 1.0f : -1.0f;
-    return n;
+// 선로가 그 면과 만나는 점 (방 좌표계). exitSide 면 기차가 들어가는 쪽(sMax), 아니면 나오는 쪽(sMin)
+glm::vec3 trackWallPoint(const Track& t, bool exitSide) {
+    glm::vec3 p = t.c + t.dir * (exitSide ? t.sMax : t.sMin), n = trackWallNormal(t, exitSide);
+    for (int i = 0; i < 3; ++i)
+        if (n[i] != 0.0f) p[i] = ROOM_C[i] + n[i] * ROOM_HALF;
+    return p;
 }
 
 // 선로가 향하는 칸: 방 회전을 적용한 진행 방향으로 이웃 칸을 찾는다 (대각선이면 (±1, 0, ±1))

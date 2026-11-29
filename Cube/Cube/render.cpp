@@ -589,7 +589,7 @@ void renderFrame(int w, int h) {
     else glUniform3f(sl.groundAmb, 0.32f, 0.24f, 0.2f);
     glUniform3fv(sl.viewPos, 1, glm::value_ptr(eye));
     glUniform3fv(sl.fogColor, 1, glm::value_ptr(fogC));
-    glUniform1f(sl.fogDensity, hub ? 0.009f : 0.012f);
+    glUniform1f(sl.fogDensity, (hub ? 0.009f : 0.012f) * (1.3f / ROOM_SCALE));   // 방이 커진 만큼 안개를 옅게
     glUniform1f(sl.farPlane, FAR_PLANE);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, shadowTex);
@@ -711,7 +711,8 @@ void drawHoles() {
             float o = holeOpen(t, exitSide);
             if (o <= 0.0f) continue;
             glm::vec3 n = trackWallNormal(t, exitSide);
-            glm::vec3 p = trackWallPoint(t, exitSide) + glm::vec3(0, CAR_H * 0.5f - 1.2f, 0);
+            glm::vec3 up = glm::vec3(trackFrame(t, 0.0f, 0.0f)[1]);      // 객차 지붕 쪽 (세로 선로는 수평)
+            glm::vec3 p = trackWallPoint(t, exitSide) + up * (CAR_H * 0.5f - 1.2f);
             glm::vec3 D = worldOrient * glm::round(t.dir) * (exitSide ? 1.0f : -1.0f);
             int other = cubieAt(cubies[currentCell].pos + glm::ivec3(glm::round(D)));
             glm::vec3 color = other >= 0 ? styleTint(styleForCell(other)) : glm::vec3(1.0f);

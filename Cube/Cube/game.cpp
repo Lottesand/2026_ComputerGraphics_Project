@@ -30,7 +30,8 @@ void spawnWave() {
         glm::vec3 spot(0.0f);
         bool found = false;
         for (int attempt = 0; attempt < 60 && !found; ++attempt) {
-            spot = glm::vec3(frand(-ROOM_HALF + 3.0f, ROOM_HALF - 3.0f), 0, frand(-ROOM_HALF + 3.0f, ROOM_HALF - 3.0f));
+            const float R = 23.0f * ROOM_FILL - 3.0f;     // 큰 방에서도 예전 전투 범위 안에 나온다
+            spot = glm::vec3(frand(-R, R), 0, frand(-R, R));
             found = glm::length(spot - player.pos) > 12.0f && spotIsFree(spot, 0.7f);
         }
         if (!found) continue;
@@ -99,6 +100,34 @@ bool castGrapple(glm::vec3 o, glm::vec3 d, Grapple& out) {
 
 void releaseGrapple() { grap = Grapple{}; }
 
+// 시선이 열린 포털(면 가운데)에 닿는지. 방이 커서 줄 사거리와 상관없이 방 끝까지 본다
+const float PORTAL_ZIP_SPEED = 75.0f;
+static bool castPortal(glm::vec3 o, glm::vec3 d, glm::vec3& hit, float& dist) {
+    if (!portalsOn() || !roomCleared[currentCell]) return false;
+    bool found = false;
+    dist = 1e9f;
+    for (const auto& D : FACE_DIRS) {
+        float den = glm::dot(d, D);
+        if (den < 1e-3f) continue;
+        float t = (ROOM_HALF - 0.05f - glm::dot(o - ROOM_C, D)) / den;
+        if (t < 0.0f || t >= dist) continue;
+        glm::vec3 p = o + d * t, rel = p - ROOM_C;
+        glm::vec3 lat = glm::abs(rel - D * glm::dot(rel, D));
+        if (std::max({ lat.x, lat.y, lat.z }) > 4.2f || portalTarget(D) < 0) continue;
+        if (segmentBlocked(o, p - d * 1.0f)) continue;
+        hit = p;
+        dist = t;
+        found = true;
+    }
+    return found;
+}
+
+bool portalAim() {
+    glm::vec3 h;
+    float t;
+    return castPortal(eyePosition(), forwardDir(), h, t);
+}
+
 // 줄을 끊고 바라보는 방향으로 대쉬 (지금 그 방향 속도가 더 빠르면 유지)
 void ropeDash() {
     glm::vec3 fwd = forwardDir();
@@ -109,7 +138,17 @@ void ropeDash() {
 
 void tryGrapple() {
     Grapple g;
-    if (!castGrapple(eyePosition(), forwardDir(), g)) return;
+    bool hit = castGrapple(eyePosition(), forwardDir(), g);
+    glm::vec3 ph;
+    float pd;
+    if (castPortal(eyePosition(), forwardDir(), ph, pd) && (!hit || pd <= glm::length(g.anchor - eyePosition()) + 1.0f)) {
+        grap = Grapple{};
+        grap.active = grap.portal = true;
+        grap.anchor = ph;
+        player.onGround = false;
+        return;
+    }
+    if (!hit) return;
     g.len = std::max(2.5f, glm::length(player.pos + glm::vec3(0, 1.5f, 0) - g.anchor));
     if (g.onTrain) {
         glm::mat4 C = carWorld(g.track, g.car);
@@ -394,7 +433,7 @@ void updatePlayer(float dt) {
     if (hold && !grappleWasDown) tryGrapple();
     if (!hold && grap.active) {
         // 스윙 중에 놓으면 진행 방향 + 위로 살짝 튕겨 나간다 (다음 줄을 걸 시간을 번다)
-        if (!grap.onTrain && glm::length(player.vel) > 8.0f)
+        if (!grap.onTrain && !grap.portal && glm::length(player.vel) > 8.0f)
             player.vel += (glm::normalize(player.vel) * 3.0f + glm::vec3(0, 5.0f, 0)) * stats.releasePop;
         releaseGrapple();
     }
@@ -406,6 +445,19 @@ void updatePlayer(float dt) {
     spaceWasDown = space;
     if (grap.active && grap.onTrain) {
         updateTrainRide(dt);
+        return;
+    }
+    if (grap.active && grap.portal) {
+        // 포털로 끌려간다: 중력 없이 곧게. 포털 안에 들어가면 updatePortals 가 다음 방으로 보낸다
+        glm::vec3 to = grap.anchor - (player.pos + glm::vec3(0, 0.9f, 0));
+        float L = glm::length(to);
+        if (L < 1.0f) { releaseGrapple(); return; }     // 바닥·천장 포털은 몸 중심이 이보다 가까이 못 간다
+        player.vel = to / L * PORTAL_ZIP_SPEED;
+        player.pos += to / L * std::min(L, PORTAL_ZIP_SPEED * dt);
+        player.pos.x = glm::clamp(player.pos.x, -ROOM_HALF + PLAYER_R, ROOM_HALF - PLAYER_R);
+        player.pos.z = glm::clamp(player.pos.z, -ROOM_HALF + PLAYER_R, ROOM_HALF - PLAYER_R);
+        player.pos.y = glm::clamp(player.pos.y, 0.0f, ROOM_HALF * 2.0f - PLAYER_H - 0.05f);
+        player.onGround = false;
         return;
     }
 
@@ -721,5 +773,5 @@ void update(float realDt) {
         }
     }
     Grapple probe;
-    grappleAimOK = !grap.active && !player.dead && !capActive() && castGrapple(eyePosition(), forwardDir(), probe);
+    grappleAimOK = !grap.active && !player.dead && !capActive() && (castGrapple(eyePosition(), forwardDir(), probe) || portalAim());
 }

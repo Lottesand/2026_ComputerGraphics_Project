@@ -44,7 +44,8 @@ void placeEncounter() {
     if (!encounterPlaced) return;
     encounterPos = glm::vec3(10.0f, 0.0f, 10.0f);
     for (int k = 0; k < 120; ++k) {
-        glm::vec3 p(frand(-ROOM_HALF + 4.0f, ROOM_HALF - 4.0f), 0.0f, frand(-ROOM_HALF + 4.0f, ROOM_HALF - 4.0f));
+        const float R = 23.0f * ROOM_FILL - 4.0f;     // 예전 전투 범위 안
+        glm::vec3 p(frand(-R, R), 0.0f, frand(-R, R));
         // 바닥 가운데(아래층 포털)와 증강 물체 자리는 피한다
         if (glm::length(glm::vec2(p.x, p.z)) > 8.0f && spotIsFree(p, 1.2f) && glm::length(p - augPickupPos) > 4.0f) { encounterPos = p; break; }
     }

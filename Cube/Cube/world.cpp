@@ -153,11 +153,11 @@ void addFaceProps(int face, std::mt19937& r, const Theme& t) {
     // 면마다 벽등 4개: 빛나는 판 + 점광원
     for (int sa = -1; sa <= 1; sa += 2)
         for (int sb = -1; sb <= 1; sb += 2) {
-            glm::vec3 c = place(sa * 13.0f * ROOM_SCALE, sb * 13.0f * ROOM_SCALE, 1.6f, 0.5f, 0.0f, 0.12f, fixture, false);
+            glm::vec3 c = place(sa * 13.0f * ROOM_FILL, sb * 13.0f * ROOM_FILL, 1.6f, 0.5f, 0.0f, 0.12f, fixture, false);
             localLights.push_back({ c + in * 1.2f, glm::vec3(1.0f, 0.88f, 0.7f) * 2.2f, 15.0f });
         }
-    // 방이 커진 만큼 배치 범위는 배율, 개수는 면적(배율의 제곱)에 맞춘다
-    const float k = ROOM_SCALE, k2 = ROOM_SCALE * ROOM_SCALE;
+    // 배치 범위는 ROOM_FILL 배율, 개수는 그 면적(배율의 제곱)에 맞춘다. 방이 더 커도 면 가운데에만 모인다
+    const float k = ROOM_FILL, k2 = ROOM_FILL * ROOM_FILL;
     for (int i = 0; i < (int)(9 * k2); ++i) {
         float s = rnd(1.0f, 2.0f), a = rnd(-19 * k, 19 * k), b = rnd(-19 * k, 19 * k);
         place(a, b, s, s, 0.0f, s, crate);

@@ -25,9 +25,9 @@
 
 const float PI = 3.1415926535f;
 
-const float FAR_PLANE = 200.0f;
+const float FAR_PLANE = 360.0f;    // 방 대각선(약 311)보다 길게
 
-const int SHADOW_SIZE = 2048;
+const int SHADOW_SIZE = 4096;     // 방이 커져 그림자 한 텍셀이 덮는 넓이가 커진 만큼 해상도를 올린다
 
 const float PLAYER_R = 0.35f;
 
@@ -165,12 +165,13 @@ struct LightSrc { glm::vec3 pos, col; float range; };
 // ===================================================================
 // 큐브 월드: 27칸이 각각 정육면체 방 하나
 // ===================================================================
-const float ROOM_SCALE = 1.3f;
+const float ROOM_SCALE = 3.9f;     // 한 변 약 180m (오버워치 전투 맵 정도)
 
                       // 데모(한 변 46) 대비 방 크기 배율
 const float ROOM_HALF = 23.0f * ROOM_SCALE;
 
 const glm::vec3 ROOM_C(0.0f, ROOM_HALF, 0.0f);
+const float ROOM_FILL = 1.3f;      // 방 안 구조물·적이 퍼지는 범위 배율. 방만 키우고 내용물은 예전(한 변 60m) 그대로 가운데에 둔다
 
       // 방은 이 점을 중심으로 회전 (바닥은 항상 y = 0)
 const glm::vec3 FACE_DIRS[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
@@ -217,7 +218,7 @@ struct Decor { glm::mat4 model; Material mat; };
 
 // 선로: 방 좌표계의 직선. 기차 머리는 sMin(벽 속)에서 나와 sMax(반대쪽 벽 속)로 들어간다
 struct Track {
-    glm::vec3 c, dir;       // 선로 위의 한 점(높이 포함), 진행 방향(수평 단위 벡터)
+    glm::vec3 c, dir;       // 선로 위의 한 점(높이 포함), 진행 방향(단위 벡터. 세로 선로는 위나 아래)
     float sMin, sMax, speed, phase;
     int cars;
 };
@@ -236,6 +237,7 @@ struct Grapple {
     float side = 1.0f;          // 객차의 어느 옆면에 매달렸는지
     glm::vec3 carLocal{ 0.0f }; // 기차에 건 점 (객차 좌표계). 객차와 함께 움직인다
     float lastS = 0.0f;         // 지난 프레임 객차 위치. 한 바퀴 돌아 처음으로 가면 놓친다
+    bool portal = false;        // 열린 포털에 건 줄: 그 포털로 끌려간다
 };
 
 
@@ -552,6 +554,7 @@ int trackDestination(const Track& t);
 float holeOpen(const Track& t, bool exitSide);
 void drawHoles();
 void travelTo(int id, glm::vec3 D, bool viaTrain = false);
+bool portalAim();
 float frand(float a, float b);
 std::string filetobuf(const char* file);
 GLuint compileShader(GLenum type, const std::string& src, const char* name);
