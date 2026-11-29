@@ -738,5 +738,6 @@ void aimAt(glm::vec3 p);
 void shotScript(int frame, int w, int h);
 void benchSetup(const BenchScene& s);
 bool benchStep(float frameMs);
+bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
 int main(int argc, char** argv);
