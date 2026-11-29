@@ -444,35 +444,58 @@ extern double lastMouseX, lastMouseY;
 extern bool firstMouse;
 
 // ===================================================================
-// 변신 아이템 (랜덤 인카운터로 얻고 C 휠로 장착, Z 로 해제)
+// 능력(변신) 8칸: abilities/ability_N.cpp 파일 하나 = 능력 하나 (ABILITIES.md)
+// 랜덤 인카운터로 얻고 C 휠로 장착, Z 로 해제. 능력 번호 N(1~8) = 아이템 번호 N-1 = 휠 칸
 // ===================================================================
-const int ITEM_COUNT = 1;
-enum ItemId { ITEM_CAPTAIN = 0 };
-enum ShieldMode { SH_HELD = 0, SH_OUT, SH_WAIT, SH_BACK, SH_RICO, SH_HOME };
+const int ITEM_COUNT = 8;               // = 능력 수
+enum ItemId { ITEM_CAPTAIN = 0 };       // 능력 1
+enum AbilityKey { AK_LMB = 0, AK_RMB, AK_Q, AK_E, AK_SHIFT, AK_COUNT };
 
-struct CapState {
-    float meleeT = 0.0f, meleeCd = 0.0f;    // 근접 동작 남은 시간, 다음 공격까지
-    int meleeSide = 0;                      // 0 오른손 방패, 1 왼손 주먹
-    bool guarding = false;
-    float guardT = 0.0f, guardLock = 0.0f, guardRegen = 0.0f;
-    int guardHits = 0;
-    int shield = SH_HELD;
-    glm::vec3 sPos{ 0.0f }, sDir{ 0, 0, -1 }, sStart{ 0.0f };
-    float sTravel = 0.0f, sTime = 0.0f, spin = 0.0f;
-    int bounces = 0;
-    bool retToStart = true;
-    float eCd = 0.0f, qCd = 0.0f;
+struct AbilityDef {
+    int id = 0;                         // 1~8 (파일 이름 ability_N 과 같게)
+    const char* name = "";              // 대문자 영문 (HUD 글꼴은 대문자만)
+    const char* help = "";              // 장착 직후 뜨는 조작 설명. '\n' 으로 두 줄까지
+    bool ready = false;                 // true 여야 랜덤 인카운터에 나온다 (F1~F8 디버그 지급은 늘 됨)
+
+    // 키를 누른 순간. nullptr 인 키는 기본 플레이어 동작 그대로 (좌클 사격, 우클 웹스윙, Shift 불릿타임, Q·E 없음)
+    void (*lmb)() = nullptr;
+    void (*rmb)() = nullptr;
+    void (*q)() = nullptr;
+    void (*e)() = nullptr;
+    void (*shift)() = nullptr;
+    void (*release)(AbilityKey k) = nullptr;     // 키를 뗀 순간 (위에서 가져간 키만 온다)
+    bool sprintSlide = false;           // true: Shift 누르는 동안 달리기 + 착지 슬라이드 (Shift 를 가져간다)
+
+    void (*update)(float dt) = nullptr; // 장착 중 매 프레임 (플레이어 시간). 누르고 있는지는 abilityHeld(키)
+    void (*equip)() = nullptr;          // 장착할 때
+    void (*unequip)() = nullptr;        // 해제(Z)하거나 다른 능력으로 바꿀 때
+    void (*enterRoom)() = nullptr;      // 장착 중 방을 옮길 때
+    void (*reset)() = nullptr;          // 새 판 시작 (장착 여부와 상관없이)
+    // 플레이어가 맞기 직전. true 를 돌려주면 피해 없음. b = 날아온 총알(되쏘려면 b->fromPlayer 등을 바꾼다), 근접이면 nullptr
+    bool (*onHit)(glm::vec3 incoming, Bullet* b) = nullptr;
+    float (*moveMul)() = nullptr;       // 이동 속도 배율
+
+    void (*drawWorld)() = nullptr;      // 월드에 그리기 (그림자 패스에서도 불린다: shadowPass)
+    void (*drawHand)(const glm::mat4& invView, float bobX, float bobY) = nullptr;   // 1인칭 손 (기본 총 대신)
+    void (*drawHud)(Batch2D& b, int w, int h) = nullptr;   // HUD (Shift 를 가져가면 불릿타임 게이지 자리를 써도 된다)
 };
+bool registerAbility(const AbilityDef& d);
+#define REGISTER_ABILITY(...) static const bool abilityRegistered_ = registerAbility(__VA_ARGS__)
+const AbilityDef* findAbility(int item);    // item = 0~7
+const AbilityDef* curAbility();             // 지금 장착한 능력 (없거나 죽었으면 nullptr)
+const char* abilityName(int item);
+bool abilityOwns(AbilityKey k);             // 지금 능력이 이 키를 가져갔는지 (기본 동작을 막을지)
+bool abilityHeld(AbilityKey k);             // 이 키를 누르고 있는지 (테스트는 abilityTestHold 로 흉내)
+void abilityKey(AbilityKey k, bool down);   // 입력 → 능력 (main.cpp)
+void abilityUpdate(float dt);
+bool abilityBlocksHit(glm::vec3 incoming, Bullet* b);
+extern bool abilityTestHold[AK_COUNT];
 
-extern const char* ITEM_NAMES[ITEM_COUNT];
 extern int invSlots[8], transformItem, encounterCell, encounterItem, wheelSel;
-extern bool encounterPlaced, wheelOpen, testGuard;
+extern bool encounterPlaced, wheelOpen;
 extern glm::vec3 encounterPos, slideVel;
 extern float encounterBannerT, slideT;
 extern glm::vec2 wheelVec;
-extern CapState cap;
-extern const int GUARD_MAX;
-extern const float E_COOLDOWN, Q_COOLDOWN;
 
 // 욘두 화살 (R 칸 소모품)
 struct Arrow {
@@ -503,7 +526,6 @@ extern int augOffer[3], augOfferCount;
 extern const int AUG_LINE_COUNT;
 
 // ---------------- 함수 ----------------
-bool capActive();
 void resetTransform();
 void placeEncounter();
 void startEncounter(int cell, int item);
@@ -518,13 +540,6 @@ void cKeyDown();
 void cKeyUp();
 void updateWheel();
 void wheelMouse(double dx, double dy);
-bool capGuardBlocks(glm::vec3 incoming);
-void guardHit();
-void capMelee();
-void capKeyE();
-void capKeyQ();
-void updateShield(float dt);
-void updateCaptain(float dt);
 void onEnterRoomTransform();
 void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir);
 void buildCapShield();

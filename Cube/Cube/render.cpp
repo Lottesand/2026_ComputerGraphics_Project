@@ -348,10 +348,7 @@ void drawWorld(bool withEffects) {
     drawAugmentPickup();
     drawEncounterItem();
     drawYonduArrow();
-    // 던진 방패: 원반처럼 눕혀서 돈다
-    if (transformItem == ITEM_CAPTAIN && cap.shield != SH_HELD)
-        drawCapShield(glm::translate(glm::mat4(1.0f), cap.sPos) * orientTo(glm::vec3(0, 1, 0)) *
-                      glm::rotate(glm::mat4(1.0f), cap.spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.75f)));
+    if (const AbilityDef* ab = curAbility()) if (ab->drawWorld) ab->drawWorld();
     if (!shadowPass) drawPortals(false);
     if (withEffects && grap.active) {
         glm::vec3 eye = eyePosition(), fwd = forwardDir();
@@ -449,36 +446,11 @@ void drawTransparent(glm::vec3 eye) {
     glDisable(GL_BLEND);
 }
 
-// 캡틴 1인칭: 오른손 방패 + 왼손 주먹. 근접은 번갈아 앞으로 내지르고, 가드는 방패를 화면 가운데로 세운다
-static void drawCapViewModel(const glm::mat4& invView, float bx, float by) {
-    Material glove{ glm::vec3(0.42f, 0.16f, 0.1f), 0.2f, 16.0f, 0.0f, 0 };
-    Material sleeve{ glm::vec3(0.08f, 0.14f, 0.42f), 0.3f, 24.0f, 0.0f, 0 };
-    float p = cap.meleeT > 0.0f ? 1.0f - cap.meleeT / 0.22f : 0.0f, punch = sinf(p * PI);
-    bool held = cap.shield == SH_HELD;
-    auto fist = [&](float side, float lp) {
-        glm::mat4 F = invView * glm::translate(glm::mat4(1.0f), glm::vec3(side * (0.27f - 0.12f * lp) + bx, -0.3f - by + 0.05f * lp, -0.55f - 0.4f * lp));
-        drawMesh(cubeMesh, F * glm::scale(glm::mat4(1.0f), glm::vec3(0.1f, 0.1f, 0.13f)), glove);
-        drawMesh(cubeMesh, F * TRS({ 0, 0, 0.17f }, { 0.11f, 0.11f, 0.22f }), sleeve);
-    };
-    fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f);
-    if (!held) { fist(1.0f, 0.0f); return; }
-    float sp = cap.meleeSide == 0 ? punch : 0.0f;
-    glm::mat4 S;
-    if (cap.guarding)
-        S = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.02f, -0.12f, -0.5f)) * glm::rotate(glm::mat4(1.0f), PI, glm::vec3(0, 1, 0)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.26f));
-    else
-        S = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.34f - 0.14f * sp + bx, -0.3f - by + 0.06f * sp, -0.66f - 0.35f * sp)) *
-            glm::rotate(glm::mat4(1.0f), -0.6f + 0.5f * sp, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), 0.15f, glm::vec3(1, 0, 0)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.2f));
-    drawCapShield(S);
-}
-
 void drawViewModel(const glm::mat4& view) {
     glm::mat4 invView = glm::inverse(view);
     float bx = player.onGround ? cosf(player.bobPhase) * 0.012f : 0.0f;
     float by = player.onGround ? fabsf(sinf(player.bobPhase)) * 0.012f : 0.0f;
-    if (transformItem == ITEM_CAPTAIN && !player.dead) { drawCapViewModel(invView, bx, by); return; }
+    if (const AbilityDef* ab = curAbility()) if (ab->drawHand) { ab->drawHand(invView, bx, by); return; }
     float lower = player.dead ? std::min(1.0f, player.deadT) * 0.5f : 0.0f;
     glm::mat4 gun = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.21f + bx, -0.19f - by - lower, -0.5f + player.recoil * 0.05f));
     gun = glm::rotate(gun, player.recoil * 0.3f, glm::vec3(1, 0, 0));

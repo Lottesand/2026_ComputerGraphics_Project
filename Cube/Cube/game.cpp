@@ -423,13 +423,15 @@ void updatePlayer(float dt) {
     if (glfwGetKey(gWindow, GLFW_KEY_A) == GLFW_PRESS) wish -= r;
     // 변신 중엔 Shift 도 달리기 (기본 상태의 Shift 는 불릿타임)
     bool shiftKey = glfwGetKey(gWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
-    bool sprint = glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || (capActive() && shiftKey);
+    const AbilityDef* ab = curAbility();
+    bool sprintSlide = ab && ab->sprintSlide;
+    bool sprint = glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || (sprintSlide && shiftKey);
     float speed = (sprint ? 8.5f * stats.sprintMul : 5.5f) * stats.moveMul;
-    if (capActive() && cap.guarding) speed *= 0.5f;
+    if (ab && ab->moveMul) speed *= ab->moveMul();
     if (glm::length(wish) > 0.01f) wish = glm::normalize(wish) * speed;
 
     // 우클릭을 누르는 순간 줄을 쏘고, 떼면 놓는다
-    bool hold = (glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || testGrapple) && !capActive();   // 변신 중 우클릭은 가드
+    bool hold = (glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || testGrapple) && !abilityOwns(AK_RMB);   // 능력이 우클릭을 가져가면 웹스윙 없음
     if (hold && !grappleWasDown) tryGrapple();
     if (!hold && grap.active) {
         // 스윙 중에 놓으면 진행 방향 + 위로 살짝 튕겨 나간다 (다음 줄을 걸 시간을 번다)
@@ -539,7 +541,7 @@ void updatePlayer(float dt) {
         player.onGround = true;
         // 변신 중 Shift 를 누른 채 착지하면 그 기세로 슬라이드
         float hs = glm::length(glm::vec2(player.vel.x, player.vel.z));
-        if (!wasGround && capActive() && shiftKey && hs > 3.0f) {
+        if (!wasGround && sprintSlide && shiftKey && hs > 3.0f) {
             slideT = 0.6f;
             slideVel = glm::vec3(player.vel.x, 0, player.vel.z) / hs * std::max(hs * 1.15f, 11.0f);
         }
@@ -547,7 +549,7 @@ void updatePlayer(float dt) {
         player.onGround = false;
     }
 
-    if (capActive()) { updateCaptain(dt); return; }
+    if (abilityOwns(AK_LMB)) return;    // 능력이 좌클릭을 가져가면 사격 없음
     bool fire = glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     if (fire && player.fireCd <= 0.0f) firePlayer();
 }
@@ -595,8 +597,7 @@ void updateEnemies(float dt) {
                     e.atkT = 0.0f;
                     e.atkCd = 1.0f;
                     if (!player.dead && dist < 2.0f && vdist < 1.6f) {
-                        if (capGuardBlocks(dir)) guardHit();    // 방패 가드로 막음
-                        else hurtPlayer();
+                        if (!abilityBlocksHit(dir, nullptr)) hurtPlayer();    // 능력(캡틴 가드 등)이 막으면 피해 없음
                     }
                     spawnSparks(e.pos + dir * 0.8f + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.5f, 0.1f), 8, 3.0f);
                 }
@@ -669,14 +670,9 @@ void updateBullets(float dt) {
         } else if (!player.dead) {
             glm::vec3 end = p0 + (p1 - p0) * tHitT;
             if (segHitsCylinder(p0, end, player.pos, PLAYER_R, PLAYER_H)) {
-                if (capGuardBlocks(dir)) {
-                    // 방패 가드: 바라보는 방향으로 되쏘아 보낸다 (적도 맞힌다)
-                    guardHit();
-                    b.fromPlayer = true;
-                    b.vel = forwardDir() * 45.0f;
-                    b.pos = eyePosition() + forwardDir() * 0.8f;
-                    b.life = 3.0f;
-                    spawnSparks(b.pos, glm::vec3(0.8f, 0.9f, 1.0f), 8, 3.0f);
+                if (abilityBlocksHit(dir, &b)) {
+                    // 능력이 막았다. 되쏘지 않았으면(아직 적 총알이면) 사라진다
+                    if (!b.fromPlayer) b.alive = false;
                     continue;
                 }
                 hurtPlayer();
@@ -733,7 +729,7 @@ void update(float realDt) {
     bannerT -= realDt;
 
     // 집중 모드: 세계 시간은 크게 느려지고, 플레이어는 덜 느려짐
-    focusActive = !player.dead && !capActive() && focusEnergy > 0.02f &&
+    focusActive = !player.dead && !abilityOwns(AK_SHIFT) && focusEnergy > 0.02f &&
                   glfwGetKey(gWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
     if (focusActive) focusEnergy = std::max(0.0f, focusEnergy - realDt * stats.focusDrain);
     else focusEnergy = std::min(1.0f, focusEnergy + realDt * stats.focusRegen);
@@ -745,7 +741,7 @@ void update(float realDt) {
 
     trainTime += worldDt;
     updatePlayer(playerDt);
-    updateShield(playerDt);
+    abilityUpdate(playerDt);
     updateArrow(worldDt);
     if (const RoomDef* rd = findRoom(currentCell)) if (rd->update) rd->update(worldDt);
     updateWheel();
@@ -774,5 +770,5 @@ void update(float realDt) {
         }
     }
     Grapple probe;
-    grappleAimOK = !grap.active && !player.dead && !capActive() && (castGrapple(eyePosition(), forwardDir(), probe) || portalAim());
+    grappleAimOK = !grap.active && !player.dead && !abilityOwns(AK_RMB) && (castGrapple(eyePosition(), forwardDir(), probe) || portalAim());
 }

@@ -164,6 +164,8 @@
     <ClCompile Include="enemymesh.cpp" />
     <!-- 방 모듈: rooms 폴더에 파일을 넣기만 하면 빌드된다 (VS 의 "추가" 메뉴를 쓰지 말 것. ROOMS.md) -->
     <ClCompile Include="rooms\*.cpp" />
+    <!-- 능력 모듈: abilities 폴더의 ability_N.cpp 하나 = 능력 하나 (ABILITIES.md) -->
+    <ClCompile Include="abilities\*.cpp" />
     <ClCompile Include="hud.cpp" />
     <ClCompile Include="tests.cpp" />
   </ItemGroup>

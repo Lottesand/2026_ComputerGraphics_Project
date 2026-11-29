@@ -1,0 +1,323 @@
+// 능력 1: 캡틴 아메리카
+// 좌클 방패/주먹 번갈아 근접, 우클 가드(정면 반사, 6번 막으면 깨짐), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드
+#include "ability_1.h"
+
+CapState cap;
+const int GUARD_MAX = 6;            // 이만큼 막으면 가드가 깨진다
+const float GUARD_TIME = 3.0f, E_COOLDOWN = 1.0f, Q_COOLDOWN = 8.0f;
+const float SHIELD_SPEED = 42.0f, THROW_RANGE = 48.0f;
+const int RICO_BOUNCES = 12;
+
+static glm::vec3 flatForward() { return glm::vec3(sinf(player.yaw), 0.0f, -cosf(player.yaw)); }
+
+static void guardHit() {
+    cap.guardHits++;
+    cap.guardRegen = 0.0f;
+    if (cap.guardHits >= GUARD_MAX) {
+        cap.guarding = false;
+        cap.guardLock = 3.0f;
+        cap.guardHits = 0;
+        bannerText = "GUARD BROKEN";
+        bannerT = 1.5f;
+    }
+}
+
+// 가드 중이고 정면 쪽에서 오면 막는다. 총알이면 바라보는 방향으로 되쏘아 보낸다 (적도 맞힌다)
+static bool capOnHit(glm::vec3 incoming, Bullet* b) {
+    if (!cap.guarding || glm::dot(-glm::normalize(incoming), forwardDir()) <= 0.3f) return false;
+    guardHit();
+    if (b) {
+        b->fromPlayer = true;
+        b->vel = forwardDir() * 45.0f;
+        b->pos = eyePosition() + forwardDir() * 0.8f;
+        b->life = 3.0f;
+        spawnSparks(b->pos, glm::vec3(0.8f, 0.9f, 1.0f), 8, 3.0f);
+    }
+    return true;
+}
+
+// 좌클릭: 방패를 들고 있으면 오른손 방패 ↔ 왼손 주먹 번갈아, 방패가 없으면 약한 맨손만
+void capMelee() {
+    if (!curAbility() || cap.meleeCd > 0.0f || cap.guarding) return;
+    bool held = cap.shield == SH_HELD;
+    cap.meleeSide = held ? 1 - cap.meleeSide : 1;
+    cap.meleeT = 0.22f;
+    cap.meleeCd = held ? 0.3f : 0.38f;
+    float range = held ? 2.9f : 2.2f, dmg = held ? 1.0f : 0.5f;
+    glm::vec3 fH = flatForward();
+    for (auto& e : enemies) {
+        if (!e.alive || e.spawnT < 0.5f) continue;
+        glm::vec3 to = e.pos - player.pos;
+        float dy = to.y;
+        to.y = 0.0f;
+        float d = glm::length(to);
+        if (d > range + ENEMY_R || fabsf(dy) > 2.0f) continue;
+        if (d > 0.3f && glm::dot(to / d, fH) < 0.35f) continue;
+        spawnSparks(e.pos + glm::vec3(0, 1.2f, 0), held ? glm::vec3(0.9f, 0.9f, 1.0f) : glm::vec3(1.0f, 0.7f, 0.4f), 6, 3.0f);
+        damageEnemy(e, dmg, fH);
+        if (e.alive) e.pos += fH * 0.8f;    // 살아남으면 밀려난다
+    }
+}
+
+// 선분이 처음 닿는 벽/구조물과 그 면의 법선 (바닥 평면 포함)
+static bool castWall(glm::vec3 p0, glm::vec3 p1, float& tHit, glm::vec3& nHit) {
+    float best = 2.0f;
+    for (const auto& b : boxes) {
+        if (!b.solid) continue;
+        float t;
+        if (!segAABB(p0, p1, b.bmin(), b.bmax(), t) || t >= best) continue;
+        best = t;
+        glm::vec3 hp = p0 + (p1 - p0) * t, mn = b.bmin(), mx = b.bmax();
+        float dmin = 1e9f;
+        for (int a = 0; a < 3; ++a) {
+            if (hp[a] - mn[a] < dmin) { dmin = hp[a] - mn[a]; nHit = glm::vec3(0.0f); nHit[a] = -1.0f; }
+            if (mx[a] - hp[a] < dmin) { dmin = mx[a] - hp[a]; nHit = glm::vec3(0.0f); nHit[a] = 1.0f; }
+        }
+    }
+    if (p1.y < 0.0f && p0.y >= 0.0f) {
+        float t = p0.y / (p0.y - p1.y);
+        if (t < best) { best = t; nHit = glm::vec3(0, 1, 0); }
+    }
+    tHit = best;
+    return best <= 1.0f;
+}
+
+// 방패가 지나가는 선분에 걸린 적은 모두 피해 (관통)
+static int shieldSweep(glm::vec3 p0, glm::vec3 p1) {
+    int n = 0;
+    glm::vec3 d = p1 - p0;
+    if (glm::length(d) < 1e-5f) return 0;
+    for (auto& e : enemies)
+        if (e.alive && e.spawnT >= 0.5f && segHitsCylinder(p0, p1, e.pos, ENEMY_R + 0.4f, ENEMY_H)) {
+            damageEnemy(e, 1.0f, glm::normalize(d));
+            ++n;
+        }
+    return n;
+}
+
+// 방패가 다음에 쫓을 적: 지금 자리에서 보이는 가장 가까운 적
+static bool shieldTarget(glm::vec3 p, glm::vec3& dir) {
+    float best = 45.0f;
+    bool found = false;
+    for (const auto& e : enemies) {
+        if (!e.alive || e.spawnT < 0.5f) continue;
+        glm::vec3 c = e.pos + glm::vec3(0, 1.0f, 0);
+        float L = glm::length(c - p);
+        if (L < 0.5f || L >= best || segmentBlocked(p, c)) continue;
+        best = L;
+        dir = (c - p) / L;
+        found = true;
+    }
+    return found;
+}
+
+// E: 방패를 던진다 / 이미 나가 있으면 날아온 길을 거슬러 돌아오게
+static void capKeyE() {
+    if (cap.shield == SH_HELD) {
+        if (cap.eCd > 0.0f) return;
+        glm::vec3 fwd = forwardDir();
+        cap.shield = SH_OUT;
+        cap.sPos = cap.sStart = eyePosition() + fwd * 0.9f;
+        cap.sDir = fwd;
+        cap.sTravel = 0.0f;
+        cap.guarding = false;
+    } else if (cap.shield == SH_OUT || cap.shield == SH_WAIT) {
+        cap.shield = SH_BACK;
+        cap.retToStart = true;
+    }
+}
+
+// Q: 지형과 적 사이를 직선으로 튕겨 다닌다. 방향은 부딪힐 때만 바뀌고, 그때 보이는 적을 향한다
+static void capKeyQ() {
+    if (cap.shield != SH_HELD || cap.qCd > 0.0f) return;
+    glm::vec3 fwd = forwardDir();
+    cap.shield = SH_RICO;
+    cap.sPos = eyePosition() + fwd * 0.9f;
+    cap.sDir = fwd;
+    glm::vec3 d;
+    if (shieldTarget(cap.sPos, d)) cap.sDir = d;
+    cap.bounces = 0;
+    cap.sTime = 0.0f;
+    cap.guarding = false;
+}
+
+static void updateShield(float dt) {
+    if (cap.shield == SH_HELD) return;
+    cap.spin += dt * 20.0f;
+    cap.sTime += dt;
+    float step = SHIELD_SPEED * dt;
+    glm::vec3 eye = eyePosition();
+    switch (cap.shield) {
+    case SH_OUT: {
+        glm::vec3 p1 = cap.sPos + cap.sDir * step;
+        float t;
+        glm::vec3 n;
+        if (castWall(cap.sPos, p1, t, n)) {
+            p1 = cap.sPos + (p1 - cap.sPos) * t - cap.sDir * 0.3f;   // 벽에 꽂혀 기다린다
+            cap.shield = SH_WAIT;
+        }
+        shieldSweep(cap.sPos, p1);
+        cap.sTravel += glm::length(p1 - cap.sPos);
+        cap.sPos = p1;
+        if (cap.sTravel >= THROW_RANGE) cap.shield = SH_WAIT;
+        break;
+    }
+    case SH_BACK: {
+        // 던진 자리까지 같은 직선을 거슬러 온 뒤 플레이어 손으로
+        glm::vec3 target = cap.retToStart ? cap.sStart : eye;
+        glm::vec3 d = target - cap.sPos;
+        float L = glm::length(d);
+        glm::vec3 p1 = L <= step ? target : cap.sPos + d / L * step;
+        shieldSweep(cap.sPos, p1);
+        cap.sPos = p1;
+        if (cap.retToStart && L <= step) cap.retToStart = false;
+        if (!cap.retToStart && glm::length(eye - cap.sPos) < 1.2f) { cap.shield = SH_HELD; cap.eCd = E_COOLDOWN; }
+        break;
+    }
+    case SH_RICO: {
+        glm::vec3 p1 = cap.sPos + cap.sDir * step;
+        // 이번 걸음에 걸린 가장 가까운 적 → 맞히고 그 자리에서 다음 적으로 방향을 튼다
+        Enemy* hitE = nullptr;
+        float hitAlong = 1e9f;
+        for (auto& e : enemies)
+            if (e.alive && e.spawnT >= 0.5f && segHitsCylinder(cap.sPos, p1, e.pos, ENEMY_R + 0.4f, ENEMY_H)) {
+                float along = glm::dot(e.pos + glm::vec3(0, 1.0f, 0) - cap.sPos, cap.sDir);
+                if (along < hitAlong) { hitAlong = along; hitE = &e; }
+            }
+        float t;
+        glm::vec3 n;
+        bool wall = castWall(cap.sPos, p1, t, n);
+        if (hitE && (!wall || hitAlong <= t * step)) {
+            cap.sPos += cap.sDir * glm::clamp(hitAlong, 0.0f, step);
+            damageEnemy(*hitE, 1.0f, cap.sDir);
+            ++cap.bounces;
+            glm::vec3 d;
+            if (shieldTarget(cap.sPos, d)) cap.sDir = d;
+            else cap.shield = SH_HOME;
+        } else if (wall) {
+            cap.sPos = cap.sPos + (p1 - cap.sPos) * t + n * 0.15f;
+            cap.sDir = glm::reflect(cap.sDir, n);
+            ++cap.bounces;
+            glm::vec3 d;
+            if (shieldTarget(cap.sPos, d)) cap.sDir = d;
+        } else {
+            cap.sPos = p1;
+        }
+        if (cap.bounces >= RICO_BOUNCES || cap.sTime > 7.0f) cap.shield = SH_HOME;
+        break;
+    }
+    case SH_HOME: {
+        glm::vec3 d = eye - cap.sPos;
+        float L = glm::length(d);
+        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = Q_COOLDOWN; break; }
+        glm::vec3 p1 = cap.sPos + d / L * std::min(step, L);
+        shieldSweep(cap.sPos, p1);
+        cap.sPos = p1;
+        break;
+    }
+    default: break;
+    }
+}
+
+// 매 프레임: 타이머, 가드(우클 누르는 동안), 좌클 누르고 있으면 연속 근접, 날아간 방패
+static void capUpdate(float dt) {
+    cap.meleeT = std::max(0.0f, cap.meleeT - dt);
+    cap.meleeCd -= dt;
+    cap.eCd = std::max(0.0f, cap.eCd - dt);
+    cap.qCd = std::max(0.0f, cap.qCd - dt);
+    cap.guardLock -= dt;
+    bool canGuard = cap.shield == SH_HELD && cap.guardLock <= 0.0f && cap.meleeT <= 0.0f;
+    if (abilityHeld(AK_RMB) && canGuard) {
+        cap.guarding = true;
+        cap.guardT += dt;
+        if (cap.guardT > GUARD_TIME) { cap.guarding = false; cap.guardLock = 1.0f; cap.guardT = 0.0f; }   // 계속 들고 있을 수는 없다
+    } else {
+        cap.guarding = false;
+        cap.guardT = 0.0f;
+        cap.guardRegen += dt;
+        if (cap.guardRegen > 1.5f && cap.guardHits > 0) { cap.guardHits--; cap.guardRegen = 0.0f; }
+    }
+    if (abilityHeld(AK_LMB)) capMelee();
+    updateShield(dt);
+}
+
+static void capReset() { cap = CapState{}; }
+static void capEnterRoom() { cap.shield = SH_HELD; cap.guarding = false; }   // 나가 있던 방패는 손으로
+static float capMoveMul() { return cap.guarding ? 0.5f : 1.0f; }
+static void capRmb() {}                 // 가드는 capUpdate 에서 누르고 있는 동안. 여기선 우클릭(웹스윙)만 가져간다
+
+// 던진 방패: 원반처럼 눕혀서 돈다
+static void capDrawWorld() {
+    if (cap.shield == SH_HELD) return;
+    drawCapShield(glm::translate(glm::mat4(1.0f), cap.sPos) * orientTo(glm::vec3(0, 1, 0)) *
+                  glm::rotate(glm::mat4(1.0f), cap.spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.75f)));
+}
+
+// 1인칭: 오른손 방패 + 왼손 주먹. 근접은 번갈아 앞으로 내지르고, 가드는 방패를 화면 가운데로 세운다
+static void capDrawHand(const glm::mat4& invView, float bx, float by) {
+    Material glove{ glm::vec3(0.42f, 0.16f, 0.1f), 0.2f, 16.0f, 0.0f, 0 };
+    Material sleeve{ glm::vec3(0.08f, 0.14f, 0.42f), 0.3f, 24.0f, 0.0f, 0 };
+    float p = cap.meleeT > 0.0f ? 1.0f - cap.meleeT / 0.22f : 0.0f, punch = sinf(p * PI);
+    bool held = cap.shield == SH_HELD;
+    auto fist = [&](float side, float lp) {
+        glm::mat4 F = invView * glm::translate(glm::mat4(1.0f), glm::vec3(side * (0.27f - 0.12f * lp) + bx, -0.3f - by + 0.05f * lp, -0.55f - 0.4f * lp));
+        drawMesh(cubeMesh, F * glm::scale(glm::mat4(1.0f), glm::vec3(0.1f, 0.1f, 0.13f)), glove);
+        drawMesh(cubeMesh, F * TRS({ 0, 0, 0.17f }, { 0.11f, 0.11f, 0.22f }), sleeve);
+    };
+    fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f);
+    if (!held) { fist(1.0f, 0.0f); return; }
+    float sp = cap.meleeSide == 0 ? punch : 0.0f;
+    glm::mat4 S;
+    if (cap.guarding)
+        S = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.02f, -0.12f, -0.5f)) * glm::rotate(glm::mat4(1.0f), PI, glm::vec3(0, 1, 0)) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(0.26f));
+    else
+        S = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.34f - 0.14f * sp + bx, -0.3f - by + 0.06f * sp, -0.66f - 0.35f * sp)) *
+            glm::rotate(glm::mat4(1.0f), -0.6f + 0.5f * sp, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), 0.15f, glm::vec3(1, 0, 0)) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(0.2f));
+    drawCapShield(S);
+}
+
+// HUD: 가드 내구도 칸, E/Q 쿨타임, 방패 상태
+static void capDrawHud(Batch2D& b, int w, int h) {
+    float ui = h / 720.0f, cx = w * 0.5f;
+    glm::vec4 blue(0.35f, 0.6f, 1.0f, 1.0f), red(1.0f, 0.3f, 0.25f, 1.0f), white(1, 1, 1, 0.9f);
+    float sw = 34.0f * ui, sh = 8.0f * ui, gap = 5.0f * ui, total = GUARD_MAX * sw + (GUARD_MAX - 1) * gap, by = 34.0f * ui;
+    bool broken = cap.guardLock > 1.0f;
+    for (int i = 0; i < GUARD_MAX; ++i)
+        b.rect(cx - total * 0.5f + i * (sw + gap), by, sw, sh, broken ? glm::vec4(0.3f, 0.1f, 0.1f, 0.7f)
+                                                               : (i < GUARD_MAX - cap.guardHits ? (cap.guarding ? white : blue) : glm::vec4(0, 0, 0, 0.45f)));
+    std::string gl = broken ? "GUARD BROKEN" : (cap.shield != SH_HELD ? "NO SHIELD - BARE FISTS" : (cap.guarding ? "GUARDING - REFLECT" : "GUARD [RMB]"));
+    drawTextCentered(b, cx, by + sh + 6 * ui, 1.6f * ui, gl, broken ? red : blue);
+    std::string es = cap.shield == SH_OUT || cap.shield == SH_WAIT ? "[E] RECALL" : (cap.shield == SH_BACK ? "[E] RETURNING" :
+                     (cap.eCd > 0.0f ? "[E] " + std::to_string((int)ceilf(cap.eCd)) : "[E] THROW"));
+    std::string qs = cap.shield == SH_RICO || cap.shield == SH_HOME ? "[Q] BOUNCING" : (cap.qCd > 0.0f ? "[Q] " + std::to_string((int)ceilf(cap.qCd)) : "[Q] RICOCHET");
+    bool eReady = cap.shield == SH_HELD && cap.eCd <= 0.0f, qReady = cap.shield == SH_HELD && cap.qCd <= 0.0f;
+    drawText(b, w - textWidth(es, 2.0f * ui) - 24 * ui, 60 * ui, 2.0f * ui, es, eReady ? blue : white);
+    drawText(b, w - textWidth(qs, 2.0f * ui) - 24 * ui, 32 * ui, 2.0f * ui, qs, qReady ? blue : white);
+}
+
+static AbilityDef def() {
+    AbilityDef d;
+    d.id = 1;
+    d.name = "CAPTAIN AMERICA";
+    d.help = "LMB SHIELD / FIST   HOLD RMB GUARD + REFLECT   E THROW / RECALL\nQ RICOCHET   SHIFT SPRINT + LANDING SLIDE   Z REVERT";
+    d.ready = true;
+    d.lmb = capMelee;
+    d.rmb = capRmb;
+    d.q = capKeyQ;
+    d.e = capKeyE;
+    d.sprintSlide = true;
+    d.update = capUpdate;
+    d.equip = capReset;
+    d.unequip = capReset;
+    d.enterRoom = capEnterRoom;
+    d.reset = capReset;
+    d.onHit = capOnHit;
+    d.moveMul = capMoveMul;
+    d.drawWorld = capDrawWorld;
+    d.drawHand = capDrawHand;
+    d.drawHud = capDrawHud;
+    return d;
+}
+REGISTER_ABILITY(def());

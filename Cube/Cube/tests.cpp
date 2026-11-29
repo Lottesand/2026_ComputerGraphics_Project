@@ -1,5 +1,6 @@
 // 확인용 모드: --shot 스크립트 테스트, --bench 성능 측정
 #include "cube.h"
+#include "abilities/ability_1.h"
 
    // 시작 직후 드라이버 준비(셰이더·텍스처 업로드) 시간이 섞이지 않도록 예열을 넉넉히
 
@@ -340,7 +341,7 @@ void shotScript(int frame, int w, int h) {
         tryInteract();
         ck(invSlots[0] == ITEM_CAPTAIN && encounterCell < 0, "item collected into slot 0");
         cKeyDown(); cKeyUp();       // C 짧게 = 첫 아이템
-        ck(capActive(), "short C equips");
+        ck(curAbility() && transformItem == ITEM_CAPTAIN && abilityOwns(AK_LMB) && abilityOwns(AK_SHIFT), "short C equips");
         // 빈 방(외벽만)에서 전투 확인
         boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.shellDir == glm::vec3(0.0f); }), boxes.end());
         enemies.clear(); bullets.clear();
@@ -359,7 +360,7 @@ void shotScript(int frame, int w, int h) {
         enemies.clear();
         for (float x : { -9.0f, -5.0f, -1.0f }) addEnemy(glm::vec3(x, 0, 0));
         killsAt = kills;
-        capKeyE();
+        abilityKey(AK_E, true);
         ck(cap.shield == SH_OUT, "E throws");
         step = 3; sf = frame;
     }
@@ -375,7 +376,7 @@ void shotScript(int frame, int w, int h) {
         aimAt(cap.sPos);
         shot(43);
         player.yaw = PI * 0.5f; player.pitch = 0.0f;
-        capKeyE();
+        abilityKey(AK_E, true);
         ck(cap.shield == SH_BACK, "E recalls");
         step = 4; sf = frame;
     }
@@ -383,7 +384,7 @@ void shotScript(int frame, int w, int h) {
         std::cout << "[test] shield caught, E cooldown " << cap.eCd << "\n";
         ck(cap.eCd > 0.0f, "E cooldown after catch");
         enemies.clear(); bullets.clear();
-        testGuard = true;
+        abilityTestHold[AK_RMB] = true;
         step = 5; sf = frame;
     }
     if (phase == 3 && step == 5 && frame == sf + 3) {
@@ -399,12 +400,12 @@ void shotScript(int frame, int w, int h) {
         if (reflected || timedOut(200, "bullet reflected")) {
             std::cout << "[test] guard reflected " << reflected << " guard hits " << cap.guardHits << " hp " << player.hp << "\n";
             ck(reflected && cap.guardHits == 1 && player.hp == 1000, "reflect without damage");
-            testGuard = false;
+            abilityTestHold[AK_RMB] = false;
             bullets.clear(); enemies.clear();
             for (glm::vec3 p : { glm::vec3(0, 0, 12), glm::vec3(10, 0, -10), glm::vec3(-4, 0, -16), glm::vec3(14, 0, 10), glm::vec3(6, 0, 16) }) addEnemy(p);
             killsAt = kills;
             cap.qCd = 0.0f;
-            capKeyQ();
+            abilityKey(AK_Q, true);
             ck(cap.shield == SH_RICO, "Q ricochet");
             step = 7; sf = frame;
         }
@@ -414,6 +415,11 @@ void shotScript(int frame, int w, int h) {
         ck(kills - killsAt >= 3 && cap.qCd > 0.0f, "ricochet kills and cooldown");
         revertTransform();
         ck(transformItem == -1, "Z reverts");
+        // 빈 능력(2번): Q·E 만 가져가고 좌클·우클·Shift 는 기본 동작 그대로
+        debugGiveItem(1);
+        equipItem(1);
+        ck(curAbility() && curAbility()->id == 2 && abilityOwns(AK_Q) && abilityOwns(AK_E) && !abilityOwns(AK_LMB) && !abilityOwns(AK_RMB) && !abilityOwns(AK_SHIFT), "empty ability keeps base keys");
+        revertTransform();
         cKeyDown();     // 꾹 → 휠
         step = 8; sf = frame;
     }

@@ -10,6 +10,11 @@ bool firstMouse = true;
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods) {
     if (key == GLFW_KEY_C && action == GLFW_RELEASE) { cKeyUp(); return; }   // C 를 뗄 때 장착 (짧게 / 휠)
+    if (!cubeView && !augPicking && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
+        // 능력 키 (Q, E, 왼쪽 Shift) → 지금 능력에 전달
+        AbilityKey ak = key == GLFW_KEY_Q ? AK_Q : key == GLFW_KEY_E ? AK_E : key == GLFW_KEY_LEFT_SHIFT ? AK_SHIFT : AK_COUNT;
+        if (ak != AK_COUNT) { abilityKey(ak, action == GLFW_PRESS); return; }
+    }
     if (action != GLFW_PRESS) return;
     if (augPicking) {
         // 증강 고르는 중: 1/2/3 으로 고르기 (마우스 클릭도 됨). 다른 키는 막는다
@@ -34,10 +39,9 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_3 && (mods & GLFW_MOD_SHIFT)) useTrainModel = !useTrainModel;     // 디버그: 열차 모델 ↔ 상자 열차
     else if (key == GLFW_KEY_F) tryInteract();
     else if (key == GLFW_KEY_1 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(ITEM_CAPTAIN);   // 디버그: 캡틴 방패 지급
+    else if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) debugGiveItem(key - GLFW_KEY_F1);  // 디버그: 능력 1~8 지급
     else if (key == GLFW_KEY_C) cKeyDown();
     else if (key == GLFW_KEY_Z) revertTransform();
-    else if (key == GLFW_KEY_E) capKeyE();
-    else if (key == GLFW_KEY_Q) capKeyQ();
     else if (key == GLFW_KEY_TAB && !rotAnimActive) openCubeView();
 }
 
@@ -54,7 +58,13 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
         chooseAugment(augmentCardAt(mx * fw / ww, fh - my * fh / wh, fw, fh));
         return;
     }
-    if (!cubeView || button != GLFW_MOUSE_BUTTON_LEFT) return;
+    if (!cubeView) {
+        // 좌클·우클 → 지금 능력 (가져가지 않은 버튼은 game.cpp 가 기본 동작으로 처리)
+        if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)
+            abilityKey(button == GLFW_MOUSE_BUTTON_LEFT ? AK_LMB : AK_RMB, action == GLFW_PRESS);
+        return;
+    }
+    if (button != GLFW_MOUSE_BUTTON_LEFT) return;
     double mx, my;
     glfwGetCursorPos(window, &mx, &my);
     if (action == GLFW_PRESS) {

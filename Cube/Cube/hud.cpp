@@ -104,7 +104,7 @@ static void drawWheel(Batch2D& b, int w, int h) {
         b.tri(e0 - n, e1 + n, e0 + n, glm::vec4(1, 1, 1, 0.6f));
         glm::vec2 lp = P(i * PI / 4.0f, (R0 + R1) * 0.5f);
         bool has = invSlots[i] >= 0;
-        std::string label = has ? ITEM_NAMES[invSlots[i]] : "EMPTY";
+        std::string label = has ? abilityName(invSlots[i]) : "EMPTY";
         glm::vec4 col = has ? (i == wheelSel ? glm::vec4(1.0f, 0.85f, 0.3f, 1.0f) : glm::vec4(1, 1, 1, 0.95f)) : glm::vec4(1, 1, 1, 0.3f);
         float s = 1.3f * ui;
         if (label.size() > 10) {
@@ -124,25 +124,6 @@ static void drawWheel(Batch2D& b, int w, int h) {
         b.tri(P(u0, R0 - 6 * ui), P(u1, R0), P(u1, R0 - 6 * ui), glm::vec4(1, 1, 1, 0.85f));
     }
     drawTextCentered(b, cx, cy - 5 * ui, 1.4f * ui, "ITEMS", glm::vec4(1, 1, 1, 0.8f));
-}
-
-// 캡틴 HUD: 가드 내구도 칸, E/Q 쿨타임, 방패 상태
-static void drawCapHUD(Batch2D& b, int w, int h) {
-    float ui = h / 720.0f, cx = w * 0.5f;
-    glm::vec4 blue(0.35f, 0.6f, 1.0f, 1.0f), red(1.0f, 0.3f, 0.25f, 1.0f), white(1, 1, 1, 0.9f);
-    float sw = 34.0f * ui, sh = 8.0f * ui, gap = 5.0f * ui, total = GUARD_MAX * sw + (GUARD_MAX - 1) * gap, by = 34.0f * ui;
-    bool broken = cap.guardLock > 1.0f;
-    for (int i = 0; i < GUARD_MAX; ++i)
-        b.rect(cx - total * 0.5f + i * (sw + gap), by, sw, sh, broken ? glm::vec4(0.3f, 0.1f, 0.1f, 0.7f)
-                                                               : (i < GUARD_MAX - cap.guardHits ? (cap.guarding ? white : blue) : glm::vec4(0, 0, 0, 0.45f)));
-    std::string gl = broken ? "GUARD BROKEN" : (cap.shield != SH_HELD ? "NO SHIELD - BARE FISTS" : (cap.guarding ? "GUARDING - REFLECT" : "GUARD [RMB]"));
-    drawTextCentered(b, cx, by + sh + 6 * ui, 1.6f * ui, gl, broken ? red : blue);
-    std::string es = cap.shield == SH_OUT || cap.shield == SH_WAIT ? "[E] RECALL" : (cap.shield == SH_BACK ? "[E] RETURNING" :
-                     (cap.eCd > 0.0f ? "[E] " + std::to_string((int)ceilf(cap.eCd)) : "[E] THROW"));
-    std::string qs = cap.shield == SH_RICO || cap.shield == SH_HOME ? "[Q] BOUNCING" : (cap.qCd > 0.0f ? "[Q] " + std::to_string((int)ceilf(cap.qCd)) : "[Q] RICOCHET");
-    bool eReady = cap.shield == SH_HELD && cap.eCd <= 0.0f, qReady = cap.shield == SH_HELD && cap.qCd <= 0.0f;
-    drawText(b, w - textWidth(es, 2.0f * ui) - 24 * ui, 60 * ui, 2.0f * ui, es, eReady ? blue : white);
-    drawText(b, w - textWidth(qs, 2.0f * ui) - 24 * ui, 32 * ui, 2.0f * ui, qs, qReady ? blue : white);
 }
 
 void renderHUD(int w, int h) {
@@ -167,10 +148,12 @@ void renderHUD(int w, int h) {
         b.rect(cx - t * 0.5f, cy - t * 0.5f, t, t, cc);
     }
 
-    if (transformItem == ITEM_CAPTAIN) {
-        drawCapHUD(b, w, h);
-        drawText(b, 16 * ui, h - 70 * ui, 1.6f * ui, "CAPTAIN AMERICA   [Z] REVERT", glm::vec4(0.45f, 0.65f, 1.0f, 0.95f));
-    } else {
+    const AbilityDef* ab = curAbility();
+    if (ab) {
+        if (ab->drawHud) ab->drawHud(b, w, h);
+        drawText(b, 16 * ui, h - 70 * ui, 1.6f * ui, std::string(ab->name) + "   [Z] REVERT", glm::vec4(0.45f, 0.65f, 1.0f, 0.95f));
+    }
+    if (!abilityOwns(AK_SHIFT)) {
         // 집중 게이지
         float bw = 240.0f * ui, bh = 7.0f * ui, bx = cx - bw * 0.5f, by = 34.0f * ui;
         b.rect(bx - 2 * ui, by - 2 * ui, bw + 4 * ui, bh + 4 * ui, glm::vec4(0, 0, 0, 0.45f));
@@ -207,10 +190,15 @@ void renderHUD(int w, int h) {
         drawTextCentered(b, cx, h * 0.68f, 6.0f * ui, "WAVE " + std::to_string(wave), glm::vec4(1, 1, 1, std::min(1.0f, waveBannerT)));
     if (grap.onTrain)
         drawTextCentered(b, cx, h * 0.36f, 1.8f * ui, "HOLD RMB - RIDING TO THE NEXT ROOM", glm::vec4(1.0f, 0.85f, 0.2f, 1.0f));
-    if (helpT > 0.0f && transformItem == ITEM_CAPTAIN) {
+    if (helpT > 0.0f && ab) {
+        // 능력 도움말: '\n' 으로 나뉜 줄마다
         glm::vec4 hc(1, 1, 1, std::min(1.0f, helpT) * 0.85f);
-        drawTextCentered(b, cx, h * 0.26f, 1.7f * ui, "LMB SHIELD / FIST   HOLD RMB GUARD + REFLECT   E THROW / RECALL", hc);
-        drawTextCentered(b, cx, h * 0.26f - 20 * ui, 1.7f * ui, "Q RICOCHET   SHIFT SPRINT + LANDING SLIDE   Z REVERT", hc);
+        std::string help = ab->help;
+        for (int ln = 0; !help.empty(); ++ln) {
+            size_t nl = help.find('\n');
+            drawTextCentered(b, cx, h * 0.26f - 20 * ui * ln, 1.7f * ui, help.substr(0, nl), hc);
+            help = nl == std::string::npos ? "" : help.substr(nl + 1);
+        }
     } else if (helpT > 0.0f) {
         glm::vec4 hc(1, 1, 1, std::min(1.0f, helpT) * 0.85f);
         drawTextCentered(b, cx, h * 0.26f, 1.7f * ui, "WASD MOVE   SPACE JUMP   CTRL SPRINT   HOLD RMB WEB SWING", hc);
