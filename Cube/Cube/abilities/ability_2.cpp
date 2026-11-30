@@ -1,53 +1,542 @@
-// 능력 2: (아직 비어 있음. 이름과 키별 기능을 정하면 이 파일만 채운다 — ABILITIES.md)
-// 좌클 :
-// 우클 :
-// Q    :
-// E    :
-// Shift:
+// 능력 2: 쌍권총, 수평 점멸, 부착형 펄스폭탄, 시간 역행
 #include "../cube.h"
 
-// 이 능력의 상태는 전부 이 파일 안 static 으로 둔다 (다른 파일과 안 겹치게)
-static float qCd = 0.0f, eCd = 0.0f;
+#include <deque>
 
-// 키를 누른 순간. 안 쓰는 키는 def() 에서 nullptr 로 두면 기본 동작(사격, 웹스윙, 불릿타임)이 그대로 남는다
-static void keyLmb() {}
-static void keyRmb() {}
-static void keyQ() { if (qCd > 0.0f) return; qCd = 5.0f; /* Q 기능 */ }
-static void keyE() { if (eCd > 0.0f) return; eCd = 5.0f; /* E 기능 */ }
-static void keyShift() {}
+namespace {
 
-// 매 프레임. 누르고 있는 동안 계속하는 기능은 abilityHeld(AK_RMB) 처럼 여기서 본다
-static void tick(float dt) {
-    qCd = std::max(0.0f, qCd - dt);
-    eCd = std::max(0.0f, eCd - dt);
+constexpr int MAGAZINE = 40;
+constexpr float VOLLEY_INTERVAL = 0.065f;
+constexpr float RELOAD_TIME = 1.0f;
+constexpr float BLINK_COOLDOWN = 1.0f;
+constexpr float BLINK_DISTANCE = 8.0f;
+constexpr float RECALL_AGE = 3.0f;
+constexpr float RECALL_COOLDOWN = 12.0f;
+constexpr float THROW_MOTION = 0.34f;
+constexpr float BOMB_FUSE = 1.0f;
+constexpr float BLAST_RADIUS = 9.0f;
+constexpr float BLAST_ANIMATION = 0.42f;
+constexpr float BOMB_MODEL_SCALE = 2.5f;
+
+const Material shell{ glm::vec3(0.72f, 0.71f, 0.64f), 0.5f, 45.0f, 0.0f, PAT_BRUSHED };
+const Material pulse{ glm::vec3(0.19f, 0.83f, 1.0f), 0.25f, 35.0f, 1.2f, PAT_PLAIN };
+const Material amber{ glm::vec3(1.0f, 0.5f, 0.10f), 0.4f, 28.0f, 0.75f, PAT_PLAIN };
+
+struct Snapshot {
+    float time;
+    glm::vec3 pos, vel;
+    float yaw, pitch;
+    int hp, ammo;
+    bool onGround;
+    float shotWait, reloadWait;
+};
+
+enum class BombState { Flying, Surface, Enemy };
+struct Bomb {
+    glm::vec3 pos, vel;
+    glm::vec3 normal{0.0f, 1.0f, 0.0f}, enemyOffset{};
+    float fuse = BOMB_FUSE;
+    BombState state = BombState::Flying;
+    float enemySpawnT = 0.0f;
+    bool enemyRusher = false;
+};
+
+struct Blast {
+    glm::vec3 pos;
+    float age = 0.0f;
+};
+
+std::deque<Snapshot> history;
+std::vector<Bomb> bombs;
+std::vector<Blast> blasts;
+glm::mat3 historyOrientation{1.0f};
+int ammo = MAGAZINE;
+float shotWait = 0.0f, reloadWait = 0.0f;
+float blinkReadyAt = 0.0f, recallReadyAt = 0.0f;
+float kick[2]{}, throwMotion = 0.0f, recallMotion = 0.0f;
+
+glm::vec3 flatForward() {
+    return {sinf(player.yaw), 0.0f, -cosf(player.yaw)};
 }
 
-static void reset() { qCd = eCd = 0.0f; }
-
-static void drawHud(Batch2D& b, int w, int h) {
-    float ui = h / 720.0f;
-    glm::vec4 c(1, 1, 1, 0.9f);
-    std::string es = eCd > 0.0f ? "[E] " + std::to_string((int)ceilf(eCd)) : "[E] READY";
-    std::string qs = qCd > 0.0f ? "[Q] " + std::to_string((int)ceilf(qCd)) : "[Q] READY";
-    drawText(b, w - textWidth(es, 2.0f * ui) - 24 * ui, 60 * ui, 2.0f * ui, es, c);
-    drawText(b, w - textWidth(qs, 2.0f * ui) - 24 * ui, 32 * ui, 2.0f * ui, qs, c);
+glm::vec3 fromView(glm::vec3 point) {
+    const glm::vec3 forward = forwardDir();
+    const glm::vec3 right = glm::cross(flatForward(), glm::vec3(0.0f, 1.0f, 0.0f));
+    return eyePosition() + right * point.x + glm::cross(right, forward) * point.y - forward * point.z;
 }
 
-static AbilityDef def() {
-    AbilityDef d;
-    d.id = 2;
-    d.name = "ABILITY 2";
-    d.help = "Q ...   E ...\nZ REVERT";
-    d.ready = false;            // 다 만들면 true → 랜덤 인카운터에 나온다
-    d.lmb = nullptr;            // keyLmb 로 바꾸면 좌클 사격 대신 이 기능
-    d.rmb = nullptr;            // keyRmb 로 바꾸면 웹스윙 대신
-    d.q = keyQ;
-    d.e = keyE;
-    d.shift = nullptr;          // keyShift 로 바꾸면 불릿타임 대신 (또는 d.sprintSlide = true)
-    d.update = tick;
-    d.equip = reset;
-    d.reset = reset;
-    d.drawHud = drawHud;
-    return d;
+glm::vec3 safeRelease(glm::vec3 point) {
+    const glm::vec3 eye = eyePosition();
+    float wallTime;
+    if (segmentBlocked(eye, point, &wallTime))
+        return glm::mix(eye, point, std::max(0.0f, wallTime - 0.01f));
+    return point;
 }
-REGISTER_ABILITY(def());
+
+Enemy* firstEnemy(glm::vec3 start, glm::vec3 end, float& hit, float minSpawn = 0.5f) {
+    Enemy* target = nullptr;
+    const glm::vec3 travel = end - start;
+    const float lengthSquared = glm::dot(travel, travel);
+    hit = 1.0f;
+    if (lengthSquared <= 1e-8f) return nullptr;
+    for (auto& enemy : enemies) {
+        if (!enemy.alive || enemy.spawnT < minSpawn ||
+            !segHitsCylinder(start, end, enemy.pos, ENEMY_R, ENEMY_H)) continue;
+        float near = 0.0f, far = 1.0f;
+        for (int step = 0; step < 10; ++step) {
+            const float middle = (near + far) * 0.5f;
+            if (segHitsCylinder(start, start + travel * middle, enemy.pos, ENEMY_R, ENEMY_H))
+                far = middle;
+            else
+                near = middle;
+        }
+        if (!target || far < hit) {
+            hit = far;
+            target = &enemy;
+        }
+    }
+    return target;
+}
+
+void firePistol(float side, glm::vec3 eye, glm::vec3 forward, glm::vec3 end) {
+    const glm::vec3 muzzle = safeRelease(fromView({side * 0.21f, -0.247f, -0.98f}));
+    float wallTime;
+    const glm::vec3 aimOffset = end - muzzle;
+    if (glm::dot(aimOffset, forward) <= 0.0f) return;
+
+    const glm::vec3 shotDir = glm::normalize(aimOffset);
+    if (segmentBlocked(muzzle, end, &wallTime)) end = glm::mix(muzzle, end, wallTime);
+    float hit;
+    if (Enemy* enemy = firstEnemy(muzzle, end, hit)) {
+        const glm::vec3 impact = glm::mix(muzzle, end, hit);
+        const float damage = glm::mix(0.25f, 0.10f, glm::smoothstep(8.0f, 30.0f, glm::distance(eye, impact)));
+        spawnSparks(impact, pulse.color, 3, 2.5f);
+        damageEnemy(*enemy, damage, shotDir);
+    } else if (wallTime <= 1.0f) {
+        spawnSparks(end - shotDir * 0.03f, pulse.color, 2, 1.2f);
+    }
+}
+
+void fire() {
+    if (shotWait > 0.0f || reloadWait > 0.0f || ammo < 2) return;
+    ammo -= 2;
+    shotWait = VOLLEY_INTERVAL;
+    if (ammo == 0) reloadWait = RELOAD_TIME;
+    kick[0] = kick[1] = 0.095f;
+
+    const glm::vec3 eye = eyePosition(), forward = forwardDir();
+    const glm::vec3 far = eye + forward * 40.0f;
+    float wallTime;
+    segmentBlocked(eye, far, &wallTime);
+    const glm::vec3 aim = glm::mix(eye, far, std::min(wallTime, 1.0f));
+    firePistol(-1.0f, eye, forward, aim);
+    firePistol(1.0f, eye, forward, aim);
+}
+
+void blink() {
+    if (globalTime < blinkReadyAt) return;
+    const auto down = [](int movementKey, int arrowKey) {
+        return glfwGetKey(gWindow, movementKey) == GLFW_PRESS || glfwGetKey(gWindow, arrowKey) == GLFW_PRESS;
+    };
+    const int ahead = int(down(GLFW_KEY_W, GLFW_KEY_UP)) - int(down(GLFW_KEY_S, GLFW_KEY_DOWN));
+    const int across = int(down(GLFW_KEY_D, GLFW_KEY_RIGHT)) - int(down(GLFW_KEY_A, GLFW_KEY_LEFT));
+    const glm::vec3 forward = flatForward();
+    const glm::vec3 right = glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 direction = ahead || across
+        ? glm::normalize(forward * (float)ahead + right * (float)across) : forward;
+    const glm::vec3 start = player.pos, travel = direction * BLINK_DISTANCE;
+    const glm::vec3 end = start + travel;
+    const float limit = ROOM_HALF - PLAYER_R;
+    float stop = 1.0f;
+    for (const int axis : {0, 2}) {
+        if (travel[axis] > 0.0f) stop = std::min(stop, (limit - start[axis]) / travel[axis]);
+        if (travel[axis] < 0.0f) stop = std::min(stop, (-limit - start[axis]) / travel[axis]);
+    }
+    for (const auto& box : boxes) {
+        if (!box.solid || box.bmax().y <= start.y + 0.001f || box.bmin().y >= start.y + PLAYER_H) continue;
+        const glm::vec3 margin(PLAYER_R - 0.001f, 0.0f, PLAYER_R - 0.001f);
+        glm::vec3 mn = box.bmin() - margin, mx = box.bmax() + margin;
+        mn.y = start.y - 1.0f;
+        mx.y = start.y + 1.0f;
+        float hit;
+        if (segAABB(start, end, mn, mx, hit)) stop = std::min(stop, std::max(0.0f, hit - 0.002f));
+    }
+    if (stop <= 0.001f) return;
+    blinkReadyAt = globalTime + BLINK_COOLDOWN;
+    releaseGrapple();
+    slideT = 0.0f;
+    player.pos = start + travel * stop;
+    const glm::vec3 height(0.0f, 1.0f, 0.0f);
+    for (int i = 0; i < 5; ++i)
+        spawnSparks(glm::mix(start, player.pos, i / 4.0f) + height, pulse.color, 4, 2.0f);
+}
+
+void throwBomb() {
+    throwMotion = THROW_MOTION;
+    const glm::vec3 forward = forwardDir();
+    const glm::vec3 toss = forward * 10.0f + glm::vec3(0.0f, 0.85f, 0.0f);
+    bombs.push_back({safeRelease(fromView({0.18f, -0.19f, -0.65f})), toss});
+}
+
+glm::vec3 surfaceNormal(glm::vec3 contact, glm::vec3 travel) {
+    if (contact.y <= 0.001f && travel.y < 0.0f) return {0.0f, 1.0f, 0.0f};
+    glm::vec3 normal = -glm::normalize(travel);
+    float closest = 0.01f;
+    for (const auto& box : boxes) {
+        if (!box.solid) continue;
+        const auto mn = box.bmin(), mx = box.bmax();
+        if (glm::any(glm::lessThan(contact, mn - glm::vec3(0.01f))) ||
+            glm::any(glm::greaterThan(contact, mx + glm::vec3(0.01f)))) continue;
+        for (int axis = 0; axis < 3; ++axis) {
+            const float face = travel[axis] > 0.0f ? mn[axis] : mx[axis];
+            const float delta = fabsf(contact[axis] - face);
+            if (fabsf(travel[axis]) > 1e-5f && delta <= closest) {
+                closest = delta;
+                normal = glm::vec3(0.0f);
+                normal[axis] = travel[axis] > 0.0f ? -1.0f : 1.0f;
+            }
+        }
+    }
+    return normal;
+}
+
+void blowUp(const Bomb& bomb) {
+    blasts.push_back({bomb.pos});
+    spawnSparks(bomb.pos, pulse.color, 42, 10.0f);
+    spawnSparks(bomb.pos, amber.color, 22, 7.0f);
+    for (auto& enemy : enemies) {
+        if (!enemy.alive || enemy.spawnT < 0.5f) continue;
+        const glm::vec3 target = enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f);
+        const glm::vec3 delta = target - bomb.pos;
+        const float distance = glm::length(delta);
+        if (distance > BLAST_RADIUS || segmentBlocked(bomb.pos, target)) continue;
+        damageEnemy(enemy, 2.0f, distance > 1e-4f ? delta / distance : bomb.normal);
+    }
+}
+
+void updateBombs(float dt) {
+    for (auto& bomb : bombs) {
+        if (bomb.state == BombState::Flying) {
+            const glm::vec3 travel = bomb.vel * dt;
+            if (glm::dot(travel, travel) < 1e-8f) {
+                bomb.vel.y -= 18.0f * dt;
+                continue;
+            }
+            const glm::vec3 target = bomb.pos + travel;
+            float wallTime;
+            const bool wall = segmentBlocked(bomb.pos, target, &wallTime);
+            const glm::vec3 end = glm::mix(bomb.pos, target, std::min(wallTime, 1.0f));
+            float hit;
+            if (Enemy* enemy = firstEnemy(bomb.pos, end, hit, 1.0f)) {
+                bomb.normal = -glm::normalize(travel);
+                bomb.pos = glm::mix(bomb.pos, end, hit);
+                bomb.enemyOffset = bomb.pos - enemy->pos;
+                // 완전히 등장한 적은 spawnT가 고정된다. 벡터 주소나 인덱스는 삭제 후 유지되지 않는다.
+                bomb.enemySpawnT = enemy->spawnT;
+                bomb.enemyRusher = enemy->rusher;
+                bomb.state = BombState::Enemy;
+            } else if (wall) {
+                bomb.normal = surfaceNormal(end, travel);
+                bomb.pos = end + bomb.normal * 0.025f;
+                bomb.state = BombState::Surface;
+            } else {
+                bomb.pos = end;
+                bomb.vel.y -= 18.0f * dt;
+            }
+            continue;
+        }
+        if (bomb.state == BombState::Enemy) {
+            const Enemy* attached = nullptr;
+            float closest = 4.0f;
+            for (const auto& enemy : enemies) {
+                if (!enemy.alive || enemy.rusher != bomb.enemyRusher || enemy.spawnT != bomb.enemySpawnT) continue;
+                const float distance = glm::distance(enemy.pos + bomb.enemyOffset, bomb.pos);
+                if (distance >= closest) continue;
+                closest = distance;
+                attached = &enemy;
+            }
+            if (attached) bomb.pos = attached->pos + bomb.enemyOffset;
+            else bomb.state = BombState::Surface;
+        }
+        bomb.fuse -= dt;
+        if (bomb.fuse <= 0.0f) blowUp(bomb);
+    }
+    bombs.erase(std::remove_if(bombs.begin(), bombs.end(),
+        [](const Bomb& bomb) { return bomb.fuse <= 0.0f; }), bombs.end());
+}
+
+void clearHistory() {
+    history.clear();
+    historyOrientation = worldOrient;
+}
+
+void remember() {
+    if (historyOrientation != worldOrient) {
+        clearHistory();
+        bombs.clear();
+        blasts.clear();
+    }
+    history.push_back({globalTime, player.pos, player.vel, player.yaw, player.pitch, player.hp, ammo,
+        player.onGround, shotWait, reloadWait});
+    const float target = globalTime - RECALL_AGE;
+    while (history.size() >= 2 && history[1].time <= target) history.pop_front();
+}
+
+void recall() {
+    if (globalTime < recallReadyAt || history.empty() || historyOrientation != worldOrient ||
+        history.front().time > globalTime - RECALL_AGE) return;
+    const Snapshot past = history.front();
+    spawnSparks(player.pos + glm::vec3(0, 1, 0), pulse.color, 15, 4.0f);
+    releaseGrapple();
+    slideT = 0.0f;
+    player.pos = past.pos;
+    player.vel = past.vel;
+    player.yaw = past.yaw;
+    player.pitch = past.pitch;
+    player.hp = std::min(stats.maxHp, past.hp);
+    player.onGround = past.onGround;
+    player.landDip = 0.0f;
+    player.hurtT = 0.0f;
+    ammo = past.ammo;
+    reloadWait = past.reloadWait;
+    shotWait = past.shotWait;
+    recallReadyAt = globalTime + RECALL_COOLDOWN;
+    recallMotion = 0.30f;
+    spawnSparks(player.pos + glm::vec3(0, 1, 0), pulse.color, 20, 4.0f);
+    clearHistory();
+}
+
+void clearRoom() {
+    clearHistory();
+    bombs.clear();
+    blasts.clear();
+    kick[0] = kick[1] = throwMotion = recallMotion = 0.0f;
+}
+
+void reset() {
+    clearRoom();
+    ammo = MAGAZINE;
+    shotWait = reloadWait = blinkReadyAt = recallReadyAt = 0.0f;
+}
+
+void tick(float dt) {
+    shotWait = std::max(0.0f, shotWait - dt);
+    if (reloadWait > 0.0f) {
+        reloadWait = std::max(0.0f, reloadWait - dt);
+        if (reloadWait <= 0.0f) ammo = MAGAZINE;
+    }
+    for (float& timer : kick) timer = std::max(0.0f, timer - dt);
+    throwMotion = std::max(0.0f, throwMotion - dt);
+    recallMotion = std::max(0.0f, recallMotion - dt);
+    if (abilityHeld(AK_LMB)) fire();
+    remember();
+    for (auto& blast : blasts) blast.age += dt;
+    blasts.erase(std::remove_if(blasts.begin(), blasts.end(),
+        [](const Blast& blast) { return blast.age >= BLAST_ANIMATION; }), blasts.end());
+    updateBombs(dt);
+}
+
+void drawBomb(const glm::mat4& model, float charge) {
+    static const Mesh housing = [] {
+        std::vector<float> vertices;
+        constexpr int sides = 6;
+        const auto point = [](int side, float z) {
+            const float angle = PI / 6.0f + side * 2.0f * PI / sides;
+            return glm::vec3(0.145f * cosf(angle), 0.122f * sinf(angle), z);
+        };
+        for (int i = 0; i < sides; ++i) {
+            const int j = i + 1;
+            pushTri(vertices, {0, 0, 0.040f}, point(i, 0.040f), point(j, 0.040f));
+            pushTri(vertices, {0, 0, -0.040f}, point(j, -0.040f), point(i, -0.040f));
+            pushQuad(vertices, point(i, -0.040f), point(j, -0.040f), point(j, 0.040f), point(i, 0.040f));
+        }
+        return uploadMesh(vertices);
+    }();
+    const float phase = charge * (1.0f + 4.0f * charge);
+    const float flicker = 0.5f + 0.5f * cosf(2.0f * PI * phase);
+    const float buildup = charge * charge;
+    Material core = pulse;
+    core.color = glm::mix(pulse.color, glm::vec3(0.85f, 0.97f, 1.0f), buildup * flicker);
+    core.emissive += buildup * (0.7f + 5.0f * flicker);
+    Material locks = amber;
+    locks.emissive += buildup * (0.4f + 2.0f * flicker);
+    drawMesh(housing, model, M_DARK);
+    drawMesh(cubeMesh, model * TRS({0, 0, 0.047f}, {0.14f, 0.14f, 0.025f}), shell);
+    drawMesh(cubeMesh, model * TRS({0, 0, 0.063f}, {0.089f, 0.088f, 0.014f}), core);
+    for (int i = 0; i < 3; ++i) {
+        const glm::mat4 arm = glm::rotate(model, i * 2.0f * PI / 3.0f, glm::vec3(0, 0, 1));
+        drawMesh(cubeMesh, arm * TRS({0.0f, 0.084f, 0.057f}, {0.035f, 0.051f, 0.027f}), locks);
+    }
+}
+
+void drawWorld() {
+    for (const auto& bomb : bombs) {
+        const glm::vec3 axis = bomb.state == BombState::Flying ? -glm::normalize(bomb.vel) : bomb.normal;
+        const float charge = bomb.state == BombState::Flying ? 0.0f :
+            glm::clamp(1.0f - bomb.fuse / BOMB_FUSE, 0.0f, 1.0f);
+        const float modelScale = BOMB_MODEL_SCALE * (1.0f + 0.13f * glm::smoothstep(0.72f, 1.0f, charge));
+        const glm::vec3 modelOffset = bomb.state == BombState::Flying ? glm::vec3(0.0f) :
+            bomb.normal * (0.04f * (modelScale - 1.0f));
+        const glm::mat4 model = glm::translate(glm::mat4(1.0f), bomb.pos + modelOffset) * orientTo(axis);
+        drawBomb(glm::scale(model, glm::vec3(modelScale)), charge);
+    }
+    if (shadowPass || blasts.empty()) return;
+
+    static const Mesh shockwave = [] {
+        std::vector<float> vertices;
+        constexpr int segments = 48;
+        const auto point = [](int i, float radius) {
+            const float angle = 2.0f * PI * i / segments;
+            return glm::vec3(cosf(angle) * radius, 0.0f, sinf(angle) * radius);
+        };
+        for (int i = 0; i < segments; ++i) {
+            const auto a = point(i, 1.0f), b = point(i + 1, 1.0f);
+            const auto c = point(i + 1, 0.935f), d = point(i, 0.935f);
+            pushQuad(vertices, d, c, b, a);
+            pushQuad(vertices, a, b, c, d);
+        }
+        return uploadMesh(vertices);
+    }();
+    for (const auto& blast : blasts) {
+        const float progress = blast.age / BLAST_ANIMATION;
+        const float radius = BLAST_RADIUS * (1.0f - (1.0f - progress) * (1.0f - progress));
+        Material ring = pulse;
+        ring.color *= 1.0f - 0.75f * progress;
+        ring.emissive = 2.8f * (1.0f - progress);
+        drawMesh(shockwave, TRS(blast.pos + glm::vec3(0, 0.04f, 0),
+            {std::max(0.05f, radius), 1.0f, std::max(0.05f, radius)}), ring);
+        if (progress < 0.35f) {
+            const float size = 0.24f + progress * 2.0f;
+            drawMesh(cubeMesh, TRS(blast.pos, glm::vec3(size)), ring);
+        }
+    }
+}
+
+void drawPistol(const glm::mat4& model, float flash) {
+    struct PistolMeshes { Mesh housing, socket, ring; };
+    static const PistolMeshes meshes = [] {
+        std::vector<float> housing, socket, ring;
+        const glm::vec2 outline[] = { // 옆면의 높이와 앞뒤 위치
+            {-0.025f, -0.28f}, {0.050f, -0.28f}, {0.084f, -0.218f},
+            {0.075f, 0.117f}, {0.039f, 0.164f}, {-0.030f, 0.139f},
+        };
+        constexpr int corners = sizeof(outline) / sizeof(outline[0]);
+        const auto point = [](float x, glm::vec2 yz) { return glm::vec3(x, yz.x, yz.y); };
+        for (int i = 0; i < corners; ++i) {
+            const auto a = outline[i], b = outline[(i + 1) % corners];
+            if (i > 0 && i < corners - 1) {
+                pushTri(housing, point(0.061f, outline[0]), point(0.061f, a), point(0.061f, b));
+                pushTri(housing, point(-0.061f, outline[0]), point(-0.061f, b), point(-0.061f, a));
+            }
+            pushQuad(housing, point(-0.061f, a), point(-0.061f, b), point(0.061f, b), point(0.061f, a));
+        }
+        constexpr int sides = 24;
+        const auto disc = [](float r, int i) {
+            const float angle = 2.0f * PI * i / sides;
+            return glm::vec3(0.0f, r * cosf(angle), r * sinf(angle));
+        };
+        for (int i = 0; i < sides; ++i) {
+            pushTri(socket, glm::vec3(0.0f), disc(0.057f, i), disc(0.057f, i + 1));
+            pushQuad(ring, disc(0.047f, i), disc(0.047f, i + 1),
+                     disc(0.035f, i + 1), disc(0.035f, i));
+        }
+        return PistolMeshes{uploadMesh(housing), uploadMesh(socket), uploadMesh(ring)};
+    }();
+    drawMesh(meshes.housing, model, shell);
+    drawMesh(cubeMesh, model * TRS({0, -0.045f, -0.097f}, {0.112f, 0.060f, 0.26f}), M_DARK);
+    drawMesh(cubeMesh, model * TRS({0, 0.013f, -0.300f}, {0.080f, 0.072f, 0.061f}), M_DARK);
+    drawMesh(cubeMesh, model * TRS({0, 0.013f, -0.331f}, {0.056f, 0.049f, 0.021f}), shell);
+    drawMesh(cubeMesh, model * TRS({0, 0.013f, -0.343f}, {0.032f, 0.028f, 0.008f}), M_DARK);
+
+    const auto rail = [&](glm::vec3 a, glm::vec3 b, float thickness) {
+        const glm::vec3 direction = b - a;
+        const glm::mat4 part = glm::translate(model, (a + b) * 0.5f) * orientTo(glm::normalize(direction));
+        drawMesh(cubeMesh, glm::scale(part, {0.090f, thickness, glm::length(direction) + 0.014f}), M_DARK);
+    };
+    const glm::vec3 front(0, -0.046f, -0.020f), heel(0, -0.178f, 0.067f),
+        tail(0, -0.168f, 0.178f), rear(0, -0.026f, 0.130f);
+    rail(front, heel, 0.033f);
+    rail(heel, tail, 0.037f);
+    rail(tail, rear, 0.045f);
+    drawMesh(cubeMesh, model * TRS({0, -0.105f, 0.166f}, {0.104f, 0.084f, 0.060f}), M_DARK);
+
+    for (const float side : {-1.0f, 1.0f}) {
+        glm::mat4 core = glm::translate(model, glm::vec3(side * 0.065f, -0.007f, -0.091f));
+        if (side < 0.0f) core = glm::rotate(core, PI, glm::vec3(0, 1, 0));
+        drawMesh(meshes.socket, core, M_DARK);
+        drawMesh(meshes.ring, glm::translate(core, glm::vec3(0.003f, 0, 0)), pulse);
+        drawMesh(cubeMesh, model * TRS({side * 0.062f, 0.054f, -0.193f}, {0.007f, 0.009f, 0.091f}), pulse);
+        for (int vent = 0; vent < 3; ++vent) {
+            glm::mat4 slot = glm::translate(model, glm::vec3(side * 0.062f, 0.044f, -0.008f + 0.022f * vent));
+            slot = glm::rotate(slot, 0.39f, glm::vec3(1, 0, 0));
+            drawMesh(cubeMesh, slot * TRS({}, {0.007f, 0.031f, 0.006f}), M_DARK);
+        }
+        drawMesh(cubeMesh, model * TRS({side * 0.063f, 0.014f, 0.114f}, {0.008f, 0.025f, 0.035f}), amber);
+    }
+    if (flash > 0.055f)
+        drawMesh(cubeMesh, model * TRS({0, 0.013f, -0.409f}, {0.052f, 0.052f, 0.12f}), pulse);
+}
+
+void drawHand(const glm::mat4& invView, float bx, float by) {
+    const float reloadDip = reloadWait > 0.0f ? 0.25f * sinf(PI * reloadWait / RELOAD_TIME) : 0.0f;
+    const float rewindDip = recallMotion > 0.0f ? 0.10f * sinf(PI * recallMotion / 0.30f) : 0.0f;
+    for (int gun = 0; gun < 2; ++gun) {
+        const float side = gun == 0 ? -1.0f : 1.0f;
+        if (gun == 1 && throwMotion > 0.0f) {
+            const float phase = 1.0f - throwMotion / THROW_MOTION;
+            const float reach = sinf(phase * PI);
+            glm::mat4 hand = glm::translate(invView, glm::vec3(0.27f - 0.09f * reach + bx,
+                -0.34f + 0.23f * reach - by, -0.46f - 0.28f * reach));
+            hand = glm::rotate(hand, -0.52f + 0.77f * reach, glm::vec3(0, 0, 1));
+            drawMesh(cubeMesh, hand * TRS({0, -0.075f, 0.10f}, {0.095f, 0.17f, 0.155f}), M_DARK);
+            for (int finger = 0; finger < 4; ++finger)
+                drawMesh(cubeMesh, hand * TRS({(finger - 1.5f) * 0.024f, 0.040f, -0.018f},
+                    {0.019f, 0.079f, 0.029f}), shell);
+            continue;
+        }
+        glm::mat4 model = glm::translate(invView, glm::vec3(side * 0.25f + bx, -0.26f - by - reloadDip - rewindDip,
+            -0.64f + kick[gun] * 0.58f));
+        model = glm::rotate(model, side * 0.14f, glm::vec3(0, 1, 0));
+        model = glm::rotate(model, kick[gun] * 1.5f - reloadDip, glm::vec3(1, 0, 0));
+        drawPistol(model, kick[gun]);
+    }
+}
+
+void drawHud(Batch2D& batch, int width, int height) {
+    const float scale = height / 360.0f;
+    const auto print = [&](const std::string& text, int y, const glm::vec4& color) {
+        drawText(batch, width - textWidth(text, scale) - 12.0f * scale, y * scale, scale, text, color);
+    };
+    const float blinkWait = std::max(0.0f, blinkReadyAt - globalTime);
+    const float recallWait = std::max(0.0f, recallReadyAt - globalTime);
+    print(reloadWait > 0.0f ? "RELOADING" : "AMMO " + std::to_string(ammo) + "/40", 16, glm::vec4(pulse.color, 1));
+    print(blinkWait > 0.0f ? "BLINK WAIT" : "BLINK READY", 30, glm::vec4(0.9f));
+    const bool historyReady = !history.empty() && history.front().time <= globalTime - RECALL_AGE;
+    print(recallWait > 0.0f ? "[E] " + std::to_string((int)ceilf(recallWait)) :
+        (historyReady ? "[E] RECALL" : "[E] RECORDING"), 44, glm::vec4(0.9f));
+}
+
+AbilityDef definition() {
+    AbilityDef ability;
+    ability.id = 2;
+    ability.name = "TRACER";
+    ability.help = "HOLD LMB PISTOLS   RMB / SHIFT BLINK\nQ PULSE BOMB   E RECALL   Z REVERT";
+    ability.lmb = fire;
+    ability.rmb = blink;
+    ability.shift = blink;
+    ability.q = throwBomb;
+    ability.e = recall;
+    ability.update = tick;
+    ability.equip = clearRoom;
+    ability.unequip = clearRoom;
+    ability.enterRoom = clearRoom;
+    ability.reset = reset;
+    ability.drawWorld = drawWorld;
+    ability.drawHand = drawHand;
+    ability.drawHud = drawHud;
+    return ability;
+}
+
+REGISTER_ABILITY(definition());
+
+} // namespace

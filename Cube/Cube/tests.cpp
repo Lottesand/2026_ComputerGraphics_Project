@@ -415,11 +415,8 @@ void shotScript(int frame, int w, int h) {
         ck(kills - killsAt >= 3 && cap.qCd > 0.0f, "ricochet kills and cooldown");
         revertTransform();
         ck(transformItem == -1, "Z reverts");
-        // 빈 능력(2번): Q·E 만 가져가고 좌클·우클·Shift 는 기본 동작 그대로
-        debugGiveItem(1);
-        equipItem(1);
-        ck(curAbility() && curAbility()->id == 2 && abilityOwns(AK_Q) && abilityOwns(AK_E) && !abilityOwns(AK_LMB) && !abilityOwns(AK_RMB) && !abilityOwns(AK_SHIFT), "empty ability keeps base keys");
-        revertTransform();
+        ck(!curAbility() && !abilityOwns(AK_LMB) && !abilityOwns(AK_RMB) && !abilityOwns(AK_SHIFT),
+            "reverting restores base keys");
         cKeyDown();     // 꾹 → 휠
         step = 8; sf = frame;
     }
@@ -493,6 +490,68 @@ void shotScript(int frame, int w, int h) {
         }
     }
     if (phase == 3 && step == 22) {
+        // 다음 판을 시작하기 전에 장애물 없는 장면에서 트레이서 능력을 확인한다.
+        enemies.clear();
+        boxes.clear();
+        debugGiveItem(1);
+        equipItem(1);
+        const auto tracerCheck = [](bool ok, const char* label) {
+            std::cout << "[test] tracer " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        tracerCheck(curAbility() && curAbility()->id == 2 && abilityOwns(AK_LMB) &&
+            abilityOwns(AK_RMB) && abilityOwns(AK_Q) && abilityOwns(AK_E) && abilityOwns(AK_SHIFT), "controls");
+        const float testTime = globalTime;
+        player.pos = glm::vec3(-20, 0, 0);
+        player.vel = glm::vec3(0);
+        player.onGround = true;
+        player.yaw = PI * 0.5f;
+        player.pitch = 0.85f;
+        player.hp = stats.maxHp;
+        const glm::vec3 oldPos = player.pos;
+        const int oldHp = player.hp;
+        abilityUpdate(0.0f);
+        abilityKey(AK_RMB, true);
+        const glm::vec3 afterRightClick = player.pos;
+        abilityKey(AK_SHIFT, true);
+        tracerCheck(afterRightClick.x > oldPos.x + 1.0f && afterRightClick.y == oldPos.y &&
+            glm::distance(player.pos, afterRightClick) < 0.001f, "horizontal shared blink");
+        globalTime += 1.1f;
+        abilityKey(AK_SHIFT, true);
+        tracerCheck(player.pos.x > afterRightClick.x + 1.0f && player.pos.y == oldPos.y, "shift blink");
+        player.hp = 1;
+        globalTime += 2.0f;
+        abilityKey(AK_E, true);
+        tracerCheck(glm::distance(player.pos, oldPos) < 0.001f && player.hp == oldHp, "recall position and hp");
+
+        player.pitch = 0.0f;
+        addEnemy(player.pos + glm::vec3(4, 0, 0));
+        const float beforeShot = enemies.front().hp;
+        abilityKey(AK_LMB, true);
+        tracerCheck(fabsf(enemies.front().hp - (beforeShot - 0.5f)) < 0.001f && enemies.front().alive,
+            "both pistols hit in one volley");
+        abilityKey(AK_Q, true);
+        for (int i = 0; i < 6; ++i) abilityUpdate(0.06f);
+        enemies.front().pos.z += 2.5f;
+        addEnemy(enemies.front().pos + glm::vec3(0, 0, 7.25f));
+        enemies.back().spawnT = 1.01f;
+        addEnemy(enemies.front().pos + glm::vec3(0, 0, 10.0f));
+        enemies.back().spawnT = 1.02f;
+        for (int i = 0; i < 18; ++i) abilityUpdate(0.06f);
+        tracerCheck(!enemies[0].alive && !enemies[1].alive && enemies[2].alive,
+            "sticky bomb follows enemy and blasts within nine meters");
+        enemies.clear();
+        addEnemy(player.pos + glm::vec3(4, 0, 0));
+        enemies.front().hp = 20.0f;
+        for (int i = 0; i < 19; ++i) {
+            abilityKey(AK_LMB, true);
+            abilityUpdate(0.14f);
+        }
+        abilityKey(AK_LMB, true);
+        tracerCheck(fabsf(enemies.front().hp - 10.5f) < 0.001f, "forty rounds in twenty volleys");
+        abilityUpdate(0.90f);
+        abilityKey(AK_LMB, true);
+        tracerCheck(fabsf(enemies.front().hp - 10.0f) < 0.001f, "automatic reload");
+        globalTime = testTime;
         restartRun();
         std::cout << "[test] restart -> cell " << currentCell << " cleared rooms " << std::count(std::begin(roomCleared), std::end(roomCleared), true)
                   << " transform " << transformItem << " items " << (invSlots[0] >= 0) << "\n";
