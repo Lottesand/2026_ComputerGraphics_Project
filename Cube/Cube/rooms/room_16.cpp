@@ -1,49 +1,31 @@
-// 16번 칸: 마리오 64 성 마당. 원작 레벨(성 마당)을 실제 크기(1 = 1m, 164 x 162m) 그대로 하늘에 뜬 섬으로 옮겼다.
-//   그림: tools/bake_sm64_room.py 가 OBJ 를 재질별 부분 메쉬(castle.cmesh) + N64 텍스처(castle_tNN.png)로 굽는다.
-//         색 = 텍스처 x 원작 정점 음영 그대로, 해·그림자는 살짝 (rooms/room_16.frag, 무늬 8 불투명 / 9 잎·깃발 알파 / 10 반투명 물)
+// 16번 칸: 마리오 64 성. 원작 레벨 두 개를 실제 크기(1 = 1m)로 옮기고, 원작처럼 성 정문에서 구역이 바뀐다.
+//   구역 0 성 마당 (164 x 162m, 하늘에 뜬 섬, 아래는 깎인 바위)   구역 1 성 안 (1층·위층·지하, 155 x 136m)
+//   성 안은 원작에서도 바깥 성보다 훨씬 커서 같은 자리에 둘 수 없다 → 정문에 다가가면 화면이 잠깐 어두워지며 성 안 입구로,
+//   성 안 입구 문으로 나가면 다시 마당 정문 앞으로. 문은 모두 열려 있다 (변환기가 경첩 축으로 90도 돌려 둠).
+//   그림: tools/bake_level_room.py --room 16 이 OBJ 를 굽고, levelmesh.cpp 가 읽고 그린다 (rooms/level_mesh.frag).
+//         색 = 텍스처 x 원작 정점 음영 그대로, 해·그림자는 살짝 (무늬 8 불투명 / 9 잎·깃발 알파 / 10 물 / 11 빛줄기 등 반투명 / 12 그림자 판)
+//         원작 데칼(같은 면 위에 겹친 무늬)은 깊이를 살짝 당겨 그려 깜빡이지 않게
 //         후처리는 STYLE_FLAT: 외곽선·블룸·톤 보정·비네트 없음
-//   충돌: 위에서 내려다본 높이맵을 같은 높이끼리 합친 보이지 않는 상자(castle_col.bin, 약 6500개) + 나무 줄기 기둥
-//   바닥 없음(열린 방): 섬 밖으로 떨어지면 하늘 반대쪽에서 다시 떨어진다. 섬 아래는 깎인 바위가 받친다.
-//   방 가운데(전투) = 성 앞 길과 해자·잔디밭. 성 본체는 -z 쪽, 원작 배치 그대로.
+//   충돌: 바닥 판(위를 향한 면) + 벽 칸(가파른 면)으로 구운 보이지 않는 상자(<구역>_col.bin). 여러 층이 겹쳐도 된다
+//   바닥 없음(열린 방): 밖으로 떨어지면 하늘 반대쪽에서 다시 떨어진다.
 #include "../cube.h"
 
 namespace r16 {
 
-struct Part { Mesh mesh; int tex; unsigned flags; };
-const unsigned F_CLAMP = 1, F_ALPHA = 2, F_WATER = 4;
 const char* DIR = "assets/rooms/16/";
 
-std::vector<Part> parts;
-std::vector<GLuint> texs;
-std::vector<Box> colBoxes;
-GLuint whiteTex = 0;
+// 정문 (방 좌표. 변환기 PRESETS[16] 의 off 를 더한 값): 문턱 가운데 발 높이, 바깥쪽 방향(z)
+//   마당 정문: 원작 (0, 8.03, -31.55) + (0, 40, -6), 바깥 = +z       성 안 입구: 원작 (-10.23, 0, 22.02) + (-3, 45, -6), 바깥 = +z
+const glm::vec3 GROUNDS_DOOR(0.0f, 48.03f, -37.55f);
+const glm::vec3 INSIDE_DOOR(-13.23f, 45.0f, 16.02f);
+const float DOOR_HALF_W = 1.6f;         // 문 폭 절반 (쌍문)
+const float ARRIVE_GAP = 2.8f;          // 도착하면 문에서 이만큼 떨어져 선다 (바로 되돌아가지 않게)
+
+LevelMesh* areas[2] = { nullptr, nullptr };     // 0 마당 castle, 1 성 안 inside
+int area = 0;                           // 지금 구역
+bool swapping = false;                  // 구역을 바꾸느라 build 를 다시 부르는 중 (아니면 방에 새로 들어온 것 → 마당부터)
 Mesh rockMesh;
-bool loaded = false, failed = false;
-
-std::string findAsset(const std::string& p) {
-    for (const char* base : { "", "Cube/" })
-        if (std::ifstream(std::string(base) + p, std::ios::binary).is_open()) return std::string(base) + p;
-    return "";
-}
-
-// 정점 11개 float (위치3 법선3 정점색3 UV2) → VAO (속성 0, 1, 2, 10)
-Mesh uploadPart(const std::vector<float>& d) {
-    Mesh m{};
-    glGenVertexArrays(1, &m.vao);
-    glGenBuffers(1, &m.vbo);
-    glBindVertexArray(m.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
-    glBufferData(GL_ARRAY_BUFFER, d.size() * sizeof(float), d.data(), GL_STATIC_DRAW);
-    const GLsizei st = 11 * sizeof(float);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, (void*)0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, (void*)(3 * sizeof(float)));
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, st, (void*)(6 * sizeof(float)));
-    glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, st, (void*)(9 * sizeof(float)));
-    for (int a : { 0, 1, 2, 10 }) glEnableVertexAttribArray(a);
-    glBindVertexArray(0);
-    m.count = (GLsizei)(d.size() / 11);
-    return m;
-}
+bool loaded = false;
 
 // 섬 밑 바위: 위가 열린 깎인 깔때기 (고리를 쌓고 꼭짓점을 흔든다). 정점: 위치, 면 법선, 부드러운 법선
 Mesh buildRock() {
@@ -80,94 +62,71 @@ Mesh buildRock() {
     return uploadMesh(d);
 }
 
-// 처음 들어올 때 한 번 읽어 두고 계속 쓴다 (작다: 정점 3400, 텍스처 28장)
 void load() {
     loaded = true;
-    std::ifstream f(findAsset(std::string(DIR) + "castle.cmesh"), std::ios::binary);
-    char magic[4] = {};
-    uint32_t n = 0;
-    if (!f.read(magic, 4) || std::string(magic, 4) != "CSM1" || !f.read((char*)&n, 4) || n > 256) { failed = true; }
-    int maxTex = -1;
-    for (uint32_t i = 0; i < n && !failed; ++i) {
-        int32_t tex = 0;
-        uint32_t flags = 0, nv = 0;
-        f.read((char*)&tex, 4);
-        f.read((char*)&flags, 4);
-        f.read((char*)&nv, 4);
-        if (!f || nv > 500000) { failed = true; break; }
-        std::vector<float> d((size_t)nv * 11);
-        f.read((char*)d.data(), d.size() * sizeof(float));
-        if (!f) { failed = true; break; }
-        parts.push_back({ uploadPart(d), tex, flags });
-        maxTex = std::max(maxTex, (int)tex);
-    }
-    texs.assign(maxTex + 1, 0);
-    for (const auto& p : parts) {
-        if (p.tex < 0 || texs[p.tex]) continue;
-        char name[64];
-        snprintf(name, sizeof(name), "%scastle_t%02d.png", DIR, p.tex);
-        texs[p.tex] = loadTexture2D(name, (p.flags & F_CLAMP) != 0);
-    }
-    std::vector<uint8_t> white(4, 255);
-    glGenTextures(1, &whiteTex);
-    glBindTexture(GL_TEXTURE_2D, whiteTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-    std::ifstream c(findAsset(std::string(DIR) + "castle_col.bin"), std::ios::binary);
-    uint32_t nb = 0;
-    if (c.read(magic, 4) && std::string(magic, 4) == "CCOL" && c.read((char*)&nb, 4) && nb < 100000) {
-        std::vector<float> b((size_t)nb * 6);
-        if (c.read((char*)b.data(), b.size() * sizeof(float)))
-            for (uint32_t i = 0; i < nb; ++i) {
-                Box bx{ glm::vec3(b[i * 6], b[i * 6 + 1], b[i * 6 + 2]), glm::vec3(b[i * 6 + 3], b[i * 6 + 4], b[i * 6 + 5]), M_DARK, true };
-                bx.hidden = true;
-                colBoxes.push_back(bx);
-            }
-    }
+    areas[0] = loadLevelMesh(DIR, "castle");
+    areas[1] = loadLevelMesh(DIR, "inside");
     rockMesh = buildRock();
-    if (failed || colBoxes.empty()) std::cerr << "[room16] 성 마당 파일을 읽지 못함 (python tools/bake_sm64_room.py)\n";
 }
 
 void build() {
     if (!loaded) load();
-    roomOpen = true;        // 바닥도 없는 열린 방: 사방이 하늘
-    localBoxes.insert(localBoxes.end(), colBoxes.begin(), colBoxes.end());
-    // 해가 쨍한 바깥이라 조명은 성 문 앞 횃불 느낌 둘만
-    localLights.push_back({ glm::vec3(-6.0f, 47.0f, -14.0f), glm::vec3(1.0f, 0.75f, 0.45f) * 1.6f, 14.0f });
-    localLights.push_back({ glm::vec3(6.0f, 47.0f, -14.0f), glm::vec3(1.0f, 0.75f, 0.45f) * 1.6f, 14.0f });
+    if (!swapping) area = 0;    // 방에 새로 들어오면 마당부터
+    roomOpen = true;            // 바닥도 없는 열린 방: 사방이 하늘
+    addLevelCollision(areas[area]);
+    glm::vec3 door = area == 0 ? GROUNDS_DOOR : INSIDE_DOOR;
+    for (float s : { -1.0f, 1.0f })     // 정문 양옆 따뜻한 불빛
+        localLights.push_back({ door + glm::vec3(s * 3.0f, 3.0f, 1.5f), glm::vec3(1.0f, 0.75f, 0.45f) * 1.6f, 12.0f });
+}
+
+// 구역 바꾸기: 방을 다시 짓고(충돌·조명), 플레이어를 반대 구역 정문 안쪽/바깥쪽에 세운다. 적과 총알은 지운다 (웨이브는 이어진다)
+void swapArea() {
+    int to = 1 - area;
+    if (!areas[to]) return;
+    swapping = true;
+    area = to;
+    buildLocalWorld(16);
+    rebuildWorld();
+    swapping = false;
+    releaseGrapple();
+    enemies.clear();
+    bullets.clear();
+    // 마당 정문은 바깥이 +z → 성에서 나오면 문 바깥(+z)에. 성 안 입구도 바깥이 +z → 들어오면 문 안쪽(-z)에
+    glm::vec3 local = to == 0 ? GROUNDS_DOOR + glm::vec3(0, 0.05f, ARRIVE_GAP) : INSIDE_DOOR + glm::vec3(0, 0.05f, -ARRIVE_GAP);
+    glm::vec3 faceDir = to == 0 ? glm::vec3(0, 0, 1) : glm::vec3(0, 0, -1);
+    glm::mat4 W = roomToWorld();
+    player.pos = glm::vec3(W * glm::vec4(local, 1.0f));
+    glm::vec3 f = glm::vec3(W * glm::vec4(faceDir, 0.0f));
+    player.yaw = atan2f(f.x, -f.z);
+    player.vel = glm::vec3(0.0f);
+    fadeT = 0.8f;
+    fadeColor = glm::vec3(0.0f);
+    bannerText = to == 1 ? "PEACH'S CASTLE" : "CASTLE GROUNDS";
+    bannerT = 1.8f;
+}
+
+void update(float) {
+    if (!loaded || player.dead) return;
+    // 플레이어 발 위치를 방 좌표로
+    glm::vec3 p = glm::vec3(glm::inverse(roomToWorld()) * glm::vec4(player.pos, 1.0f));
+    if (area == 0) {
+        // 마당: 정문 문턱을 지나 성 안쪽(-z)으로 들어서면
+        glm::vec3 d = p - GROUNDS_DOOR;
+        if (fabsf(d.x) < DOOR_HALF_W && d.y > -1.0f && d.y < 2.5f && d.z < 0.2f && d.z > -2.5f) swapArea();
+    } else {
+        // 성 안: 입구 문턱을 지나 바깥(+z)으로 나가면
+        glm::vec3 d = p - INSIDE_DOOR;
+        if (fabsf(d.x) < DOOR_HALF_W && d.y > -1.0f && d.y < 2.5f && d.z > -0.2f && d.z < 2.5f) swapArea();
+    }
 }
 
 void draw() {
-    if (failed) return;
+    if (!areas[area]) return;
     glm::mat4 W = roomToWorld();
-    Material rock{ glm::vec3(0.50f, 0.36f, 0.24f), 0.05f, 8.0f, 0.0f, PAT_PLAIN };
-    drawMesh(rockMesh, W, rock);
-    auto drawPart = [&](const Part& p) {
-        if (!shadowPass) {
-            glActiveTexture(GL_TEXTURE4);       // scene_lib.glsl 의 modelColor
-            glBindTexture(GL_TEXTURE_2D, p.tex >= 0 && texs[p.tex] ? texs[p.tex] : whiteTex);
-            glActiveTexture(GL_TEXTURE0);
-        }
-        int pat = (p.flags & F_WATER) ? 10 : ((p.flags & F_ALPHA) ? 9 : 8);
-        drawMesh(p.mesh, W, Material{ glm::vec3(1.0f), 0.08f, 12.0f, 0.0f, pat });
-    };
-    for (const auto& p : parts)
-        if (!(p.flags & F_WATER) && !(shadowPass && (p.flags & F_ALPHA))) drawPart(p);     // 잎·깃발은 그림자 없음
-    if (shadowPass) return;
-    // 해자 물: 원작처럼 반투명 (바닥이 비친다). 깊이는 안 쓰고, 외곽선용 법선 버퍼도 건드리지 않는다
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
-    glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    for (const auto& p : parts)
-        if (p.flags & F_WATER) drawPart(p);
-    glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    if (area == 0) drawMesh(rockMesh, W, Material{ glm::vec3(0.50f, 0.36f, 0.24f), 0.05f, 8.0f, 0.0f, PAT_PLAIN });
+    drawLevelMesh(areas[area], W, area == 0 ? 1.0f : 0.0f);    // 성 안은 지붕 그림자에 묻히지 않게 원작 음영만
 }
 
 }  // namespace r16
 
-REGISTER_ROOM(RoomDef{ 16, "PEACH CASTLE", "rooms/room_16.frag", r16::build, nullptr, r16::draw, STYLE_FLAT });   // 후처리 없이 원작 화면 그대로
+REGISTER_ROOM(RoomDef{ 16, "PEACH CASTLE", "rooms/level_mesh.frag", r16::build, r16::update, r16::draw, STYLE_FLAT });   // 후처리 없이 원작 화면 그대로

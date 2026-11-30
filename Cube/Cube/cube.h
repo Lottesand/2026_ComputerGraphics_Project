@@ -59,6 +59,7 @@ struct Mesh {
     GLuint vao = 0;
     GLuint vbo = 0;
     GLsizei count = 0;
+    GLuint ebo = 0;     // 있으면 인덱스(u32)로 그린다 (count = 인덱스 수). 레벨 메쉬
 };
 
 
@@ -623,7 +624,7 @@ bool spotIsFree(glm::vec3 p, float r);
 extern bool roomOpen;
 extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
 // 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true
-bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h);
+bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h, int* face = nullptr);   // face: 나간 면 (FACE_DIRS 번호)
 // 상자 격자 (world.cpp): lo~hi 상자(월드)와 겹칠 수 있는 boxes 번호. 충돌 상자가 수천 개인 방(16번)에서도 가까운 것만 본다.
 // 돌려받은 목록은 다음 호출 몇 번 뒤에 덮어써지므로 바로 돈다: for (int i : nearBoxes(lo, hi)) { const Box& b = boxes[i]; ... }
 const std::vector<int>& nearBoxes(glm::vec3 lo, glm::vec3 hi);
@@ -699,6 +700,11 @@ struct ModelInst { Model* model; glm::mat4 local; Material mat; };
 extern std::vector<ModelInst> localModels;
 Model* loadModel(const std::string& dir, const std::string& name, bool pinned = false);   // 실패하면 nullptr
 GLuint loadTexture2D(const std::string& path, bool clamp);   // PNG/JPEG 한 장 → GL 텍스처 (실패하면 0)
+// 통째로 가져온 레벨 메쉬 (levelmesh.cpp, tools/bake_level_room.py 결과). 방 셰이더는 "rooms/level_mesh.frag"
+struct LevelMesh;
+LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name);   // 처음 한 번 읽고 계속 둔다. 실패하면 nullptr
+void addLevelCollision(const LevelMesh* m);                                    // localBoxes 에 보이지 않는 충돌 상자 (build 에서)
+void drawLevelMesh(const LevelMesh* m, const glm::mat4& W, float sunWeight);  // sunWeight: 우리 해·그림자 비중 (실내 0, 바깥 1)
 Material modelMaterial(glm::vec3 tint = glm::vec3(1.0f));
 void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide = true);
 void drawModel(const Model* m, const glm::mat4& M, const Material& mat);

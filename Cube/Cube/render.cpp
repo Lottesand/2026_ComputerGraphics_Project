@@ -163,7 +163,8 @@ void drawMesh(const Mesh& mesh, const glm::mat4& m, const Material& mat) {
         glUniform3f(sl.objScale, glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
     }
     glBindVertexArray(mesh.vao);
-    glDrawArrays(GL_TRIANGLES, 0, mesh.count);
+    if (mesh.ebo) glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+    else glDrawArrays(GL_TRIANGLES, 0, mesh.count);
     ++statDrawCalls;
     statTriangles += mesh.count / 3;
 }

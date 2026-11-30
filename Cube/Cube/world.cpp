@@ -259,7 +259,7 @@ float standHeightAt(glm::vec3 p, float r) {
 // 방 경계 (월드 좌표: x·z 는 ±ROOM_HALF, y 는 0 ~ 2*ROOM_HALF. 발 기준 p, 반지름 r, 키 h)
 //   막힌 면: 예전처럼 막는다. 열린 면: 넘어가면 반대쪽 면 바로 안쪽에서 같은 속도로 다시 나온다.
 //   위로 나갔는데 아래가 땅이면(평소 자세) 그냥 막는다 (땅 속에서 솟아오르지 않게). 옆도 반대쪽이 땅이면 막는다
-bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h) {
+bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h, int* face) {
     const float H = ROOM_HALF, M = 1.0f;     // M: 이만큼 넘어가야 넘어간 것으로 친다
     bool wrapped = false;
     for (int k = 0; k < 3; ++k) {
@@ -268,10 +268,10 @@ bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h) {
         bool openPos = !faceSolid[fPos] && !faceSolid[fNeg];
         bool openNeg = !faceSolid[fNeg] && (k == 1 || !faceSolid[fPos]);   // 아래로 떨어지면 위가 땅이어도 이어진다
         if (p[k] > hi) {
-            if (openPos && p[k] > hi + M) { p[k] = lo + (p[k] - hi - M); wrapped = true; }
+            if (openPos && p[k] > hi + M) { p[k] = lo + (p[k] - hi - M); wrapped = true; if (face) *face = fPos; }
             else if (!openPos) { p[k] = hi; if (k == 1) v.y = std::min(v.y, 0.0f); }
         } else if (p[k] < lo) {
-            if (openNeg && p[k] < lo - M) { p[k] = hi - (lo - M - p[k]); wrapped = true; }
+            if (openNeg && p[k] < lo - M) { p[k] = hi - (lo - M - p[k]); wrapped = true; if (face) *face = fNeg; }
             else if (!openNeg) { p[k] = lo; }
         }
     }

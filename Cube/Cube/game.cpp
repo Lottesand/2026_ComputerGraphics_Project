@@ -593,7 +593,13 @@ void updatePlayer(float dt) {
             pushOutCircle(player.pos, PLAYER_R, b);
     }
     // 방 경계: 막힌 면은 막고, 열린 방의 하늘 쪽은 반대편에서 다시 떨어진다
-    if (wrapInRoom(player.pos, player.vel, PLAYER_R, PLAYER_H)) {
+    int outFace = -1;
+    if (wrapInRoom(player.pos, player.vel, PLAYER_R, PLAYER_H, &outFace)) {
+        // 방을 깬 뒤라면, 하늘로 나간 그 면 너머 방으로 간다 (열린 방은 면 전체가 포털. 바닥으로 떨어지면 아래 방)
+        if (outFace >= 0 && portalsOn() && roomCleared[currentCell]) {
+            int target = portalTarget(FACE_DIRS[outFace]);
+            if (target >= 0) { travelTo(target, FACE_DIRS[outFace]); return; }
+        }
         releaseGrapple();       // 줄 고정점이 방 반대편이 되므로 놓는다
         float sp = glm::length(player.vel);
         if (sp > VOID_WRAP_MAX_SPEED) player.vel *= VOID_WRAP_MAX_SPEED / sp;
