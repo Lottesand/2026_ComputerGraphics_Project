@@ -592,6 +592,11 @@ static void build() {
             bo::light({ x, 150.0f, z }, glm::vec3(1.0f, 0.98f, 0.93f) * 1.8f, 95.0f);
     bo::light(SUN_C - glm::vec3(0, 10, 0), glm::vec3(1.0f, 0.92f, 0.7f) * 2.5f, 90.0f);
     bo::light(GLOBE_C, glm::vec3(0.5f, 1.0f, 0.6f) * 2.0f, 40.0f);
+
+    // 같은 메쉬·모델을 여러 번 그리는 것은 한 번의 인스턴싱 호출로 (구슬·구름·고리·기둥·층 바닥·연못, 나무·화분·벤치 등)
+    for (const Mesh* m : { &sphereMesh, &torusMesh, &cylMesh, &annulusMesh, &diskMesh }) registerInstanced(m);
+    for (Model* m : { sofa, table, monstera, kelp, tree, desk, egg, tall, spire, pavilion, greenhouse, arch, island, bench, lamp, mBalloon, mDolphin })
+        if (m) registerInstanced(&m->mesh, m->tex);
 }
 
 static glm::vec3 orbPos(const Orb& o) { return o.base + o.amp * glm::sin(o.freq * t9 + o.phase); }

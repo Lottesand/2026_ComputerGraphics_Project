@@ -114,7 +114,7 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
         char name[64];
         snprintf(name, sizeof(name), "tour_%02d_%d.ppm", c, k);
         saveScreenshot(w, h, name);
-        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << "\n";
+        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << " draws " << statDrawCalls << " tris " << statTriangles << "\n";
     }
     if (++f >= 100) { ++idx; f = 0; }
     return true;

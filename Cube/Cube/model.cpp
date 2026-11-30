@@ -195,7 +195,7 @@ void preloadModels(const std::string& dir, const std::vector<std::string>& names
     }
 }
 
-void beginModelBuild() { ++buildGen; localModels.clear(); }
+void beginModelBuild() { ++buildGen; localModels.clear(); clearRoomBatches(); }
 
 void endModelBuild() {
     for (auto it = cache.begin(); it != cache.end();) {

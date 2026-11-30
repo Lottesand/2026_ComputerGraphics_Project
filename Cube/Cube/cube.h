@@ -285,7 +285,14 @@ struct Inst {
     float pattern;
 };
 
-struct Batch { const Mesh* mesh; GLuint vao = 0; std::vector<Inst> items; };
+struct Batch {
+    const Mesh* mesh; GLuint vao = 0; std::vector<Inst> items;
+    const GLuint* tex = nullptr;     // 모델 텍스처 3장 (모델 배치만)
+    glm::vec3 bc{ 0.0f }; float br = -1.0f;      // 메쉬를 감싸는 구 (방 배치만, 화면 밖이면 건너뛴다)
+};
+// 방이 build 에서 등록하는 인스턴싱 메쉬 (같은 메쉬를 여러 번 그리면 한 번에). 모델이면 tex 에 모델 텍스처. 방을 옮기면 비워진다
+void registerInstanced(const Mesh* mesh, const GLuint* tex = nullptr);
+void clearRoomBatches();
 
 
 // 조명 후보(방 조명 + 달리는 객차의 창 불빛)를 월드로 옮기고, 화면에 영향이 큰 가까운 것부터 MAX 개를 보낸다

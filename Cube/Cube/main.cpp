@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
     }
     gWindow = window;
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(benchMode ? 0 : 1);
+    glfwSwapInterval(benchMode || tourMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
