@@ -181,27 +181,36 @@ static const std::vector<glm::vec3>& surfacePoints(const std::string& name) {
     }
     return pts;
 }
-static void solidModel(const std::string& name, const glm::mat4& M, float vox = 2.0f) {
-    std::set<std::tuple<int, int, int>> cells;     // (y, z, x) 순서로 정렬 → x 로 이어진 칸이 붙어 나온다
-    for (const glm::vec3& p : surfacePoints(name)) {
+// fill: 줄(y, z)마다 처음 칸부터 끝 칸까지 꽉 채운다 → 속이 빈 곳에 갇히지 않는다 (아치처럼 밑으로 지나가야 하는 것은 false)
+static void solidModel(const std::string& name, const glm::mat4& M, bool fill, float vox = 2.0f) {
+    std::vector<std::tuple<int, int, int>> cells;     // (y, z, x) 로 정렬하면 x 로 이어진 칸이 붙어 나온다
+    const std::vector<glm::vec3>& pts = surfacePoints(name);
+    cells.reserve(pts.size());
+    for (const glm::vec3& p : pts) {
         glm::vec3 q = glm::vec3(M * glm::vec4(p, 1.0f));
-        cells.insert({ (int)floorf(q.y / vox), (int)floorf(q.z / vox), (int)floorf(q.x / vox) });
+        cells.push_back({ (int)floorf(q.y / vox), (int)floorf(q.z / vox), (int)floorf(q.x / vox) });
     }
-    auto it = cells.begin();
-    while (it != cells.end()) {
-        auto [y, z, x0] = *it;
+    std::sort(cells.begin(), cells.end());
+    cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+    size_t i = 0;
+    while (i < cells.size()) {
+        auto [y, z, x0] = cells[i];
         int x1 = x0;
-        auto nx = std::next(it);
-        while (nx != cells.end() && std::get<0>(*nx) == y && std::get<1>(*nx) == z && std::get<2>(*nx) == x1 + 1) { ++x1; ++nx; }
+        size_t j = i + 1;
+        if (fill) {
+            while (j < cells.size() && std::get<0>(cells[j]) == y && std::get<1>(cells[j]) == z) x1 = std::get<2>(cells[j++]);
+        } else {
+            while (j < cells.size() && std::get<0>(cells[j]) == y && std::get<1>(cells[j]) == z && std::get<2>(cells[j]) == x1 + 1) { ++x1; ++j; }
+        }
         hiddenBox({ (x0 + x1 + 1) * 0.5f * vox, (y + 0.5f) * vox, (z + 0.5f) * vox }, { (x1 - x0 + 1) * vox, vox, vox });
-        it = nx;
+        i = j;
     }
 }
-static void building(Model* m, const char* name, glm::vec3 p, float yaw, glm::vec3 s) {
+static void building(Model* m, const char* name, glm::vec3 p, float yaw, glm::vec3 s, bool fill = true) {
     if (!m) return;
     glm::mat4 M = place(p, yaw, s);
     addModel(m, M, modelMaterial(), false);
-    solidModel(name, M);
+    solidModel(name, M, fill);
 }
 
 // 움직이는 것(구슬·열기구·돌고래)에 줄을 걸 수 있게: 보이지 않는 상자에 번호표(재질 texScale)를 달고, 매 프레임 그 자리로 옮긴다
@@ -209,6 +218,7 @@ static const float TAG = 1000.0f;
 static void movingBox(int id, glm::vec3 c, glm::vec3 s) {
     Box b{ c, s, HIDDEN, true };
     b.hidden = true;
+    b.moving = true;
     b.mat.texScale = TAG + (float)id;
     localBoxes.push_back(b);
 }
@@ -463,6 +473,8 @@ static void drawTower(const glm::mat4& W) {
 
 static void build() {
     buildMeshes();
+    preloadModels(DIR, { "dolphin", "sofa", "table", "monstera", "kelp", "tree", "desk", "eggchair", "tower", "spire", "pavilion",
+                         "greenhouse", "arch", "island", "bench", "lamp", "balloon" });
     mDolphin = loadModel(DIR, "dolphin");
     bo::shell({ 0.55f, 0.80f, 0.98f }, { 0.35f, 0.75f, 0.30f });
     std::mt19937 r(9u * 7919u + 3u);
@@ -486,19 +498,18 @@ static void build() {
     Model* bench = loadModel(DIR, "bench");
     Model* lamp = loadModel(DIR, "lamp");
     mBalloon = loadModel(DIR, "balloon");
-
     terrainCollision();
 
     // ===== 생성 모델 건물: 모양대로 충돌 (줄을 걸 수 있고, 뚫고 지나가지 않는다) =====
     building(tall, "tower", onGround(-64, -64), 45.0f, glm::vec3(1.0f));
     building(tall, "tower", onGround(66, 66), 225.0f, glm::vec3(0.85f));
     building(tall, "tower", onGround(-84, -20), 100.0f, glm::vec3(0.6f));
-    building(spire, "spire", onGround(64, -64), 200.0f, glm::vec3(1.0f));
-    building(spire, "spire", onGround(-20, 84), 30.0f, glm::vec3(0.7f));
+    building(spire, "spire", onGround(64, -64), 200.0f, glm::vec3(1.0f), false);   // 후광 고리 안을 꽉 채우지 않게
+    building(spire, "spire", onGround(-20, 84), 30.0f, glm::vec3(0.7f), false);
     building(pavilion, "pavilion", onGround(-64, 64), 0.0f, glm::vec3(1.0f));
     building(greenhouse, "greenhouse", onGround(-72, 6), 60.0f, glm::vec3(1.0f));
     building(greenhouse, "greenhouse", onGround(28, -72), 200.0f, glm::vec3(0.8f));
-    building(arch, "arch", onGround(0, 56), 0.0f, glm::vec3(1.0f));         // 연못 위를 건너는 아치 다리
+    building(arch, "arch", onGround(0, 56), 0.0f, glm::vec3(1.0f), false);  // 연못 위를 건너는 아치 다리 (밑으로 지나갈 수 있게 채우지 않음)
     // 떠 있는 섬: 중간 높이
     for (glm::vec4 p : { glm::vec4(-36, 46, -26, 1.0f), glm::vec4(36, 58, 34, 0.8f), glm::vec4(-14, 74, -48, 1.2f), glm::vec4(48, 82, -20, 0.9f),
                          glm::vec4(-54, 66, 26, 0.9f), glm::vec4(10, 92, 46, 1.1f), glm::vec4(-50, 98, -52, 0.8f) })
@@ -602,7 +613,7 @@ static void update(float dt) {
     t9 += dt;
     // 움직이는 것의 충돌 상자를 따라 옮긴다 (월드 좌표: 방 회전 적용)
     for (Box& b : boxes) {
-        if (!b.hidden || b.mat.texScale < TAG - 0.5f) continue;
+        if (!b.moving) continue;
         glm::vec3 p;
         if (anchorPos((int)(b.mat.texScale - TAG + 0.5f), p)) b.center = ROOM_C + worldOrient * (p - ROOM_C);
     }
