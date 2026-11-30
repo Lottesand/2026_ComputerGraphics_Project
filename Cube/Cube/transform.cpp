@@ -110,7 +110,7 @@ void placeEncounter() {
         // 바닥 가운데(아래층 포털)와 증강 물체 자리는 피한다
         if (glm::length(glm::vec2(p.x, p.z)) > 8.0f && spotIsFree(p, 1.2f) && glm::length(p - augPickupPos) > 4.0f) { encounterPos = p; break; }
     }
-    encounterPos.y = groundHeightAt(encounterPos, 0.6f);
+    encounterPos.y = standHeightAt(encounterPos, 0.6f);
 }
 
 void startEncounter(int cell, int item) {

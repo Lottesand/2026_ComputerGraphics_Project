@@ -74,7 +74,7 @@ void placeAugmentPickup() {
         }
         if (found) break;
     }
-    augPickupPos.y = groundHeightAt(augPickupPos, 0.6f);
+    augPickupPos.y = standHeightAt(augPickupPos, 0.6f);
 }
 
 bool nearAugmentPickup() {

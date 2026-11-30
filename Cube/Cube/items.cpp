@@ -43,7 +43,7 @@ void onEnemyKilledItems(glm::vec3 pos) {
     if (++roomKills != dropAtKill || arrowPickupActive) return;
     dropAtKill = -1;
     arrowPickupActive = true;
-    arrowPickupPos = glm::vec3(pos.x, groundHeightAt(pos, 0.3f), pos.z);
+    arrowPickupPos = glm::vec3(pos.x, standHeightAt(pos, 0.3f), pos.z);
 }
 
 void debugGiveArrow() {

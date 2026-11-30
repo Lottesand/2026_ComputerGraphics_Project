@@ -2,7 +2,7 @@
 //   정점: 위치, 면 법선(각진 음영), 부드러운 법선(정점 색 자리. 외곽선은 실루엣에만 생기도록)
 #include "cube.h"
 
-Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh;
+Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
 
 namespace {
 struct Ring { float y, rx, rz, cz; };   // 높이, 가로·앞뒤 반지름, 앞쪽(+Z)으로 치우침
@@ -68,6 +68,11 @@ void buildEnemyMeshes() {
     loft(leg, { { 0.02f, 0.115f, 0.12f, 0.0f }, { -0.38f, 0.085f, 0.095f, 0.01f }, { -0.46f, 0.08f, 0.09f, 0.0f },
                 { -0.8f, 0.055f, 0.06f, -0.01f }, { -0.84f, 0.06f, 0.065f, 0.0f } }, 6, 0.1f, 1.0f);
     loft(leg, { { -0.9f, 0.065f, 0.12f, 0.06f }, { -0.84f, 0.06f, 0.1f, 0.04f } }, 5, 0.06f);
+    // 드론 몸 (원점 = 몸 가운데, 지름 약 0.85): 아래 뾰족 → 넓은 허리 → 위 뾰족, 깎인 보석 모양
+    std::vector<float> drone;
+    loft(drone, { { -0.38f, 0.04f, 0.04f, 0.0f }, { -0.2f, 0.3f, 0.3f, 0.0f }, { -0.02f, 0.42f, 0.42f, 0.0f },
+                  { 0.12f, 0.36f, 0.36f, 0.0f }, { 0.3f, 0.06f, 0.06f, 0.0f } }, 6, 0.1f, 1.0f);
+    droneBodyMesh = uploadMesh(drone);
     enemyHeadMesh = uploadMesh(head);
     enemyTorsoMesh = uploadMesh(torso);
     enemyArmMesh = uploadMesh(arm);
