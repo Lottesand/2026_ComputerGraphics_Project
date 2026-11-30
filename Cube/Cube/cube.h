@@ -59,6 +59,7 @@ struct Mesh {
     GLuint vao = 0;
     GLuint vbo = 0;
     GLsizei count = 0;
+    GLuint ebo = 0;     // 있으면 인덱스(u32)로 그린다 (count = 인덱스 수). 레벨 메쉬
 };
 
 
@@ -106,7 +107,13 @@ struct Enemy {
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
+    bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
 };
+const float DRONE_Y = 1.0f;             // 드론 몸 가운데 높이 (pos 기준. 맞는 원기둥은 사람형과 같다)
+const float DRONE_SPEED = 10.5f;        // 자폭형이 날아드는 속도
+const float DRONE_BLAST_R = 3.6f;       // 자폭 피해 반경
+const float DRONE_FUSE = 0.45f;         // 가까이 붙은 뒤 터지기까지 (그 사이 피하거나 쏘면 산다)
+const float VOID_Y = -1.0e6f;           // 아래에 디딜 곳이 없을 때 groundHeightAt 이 돌려주는 값
 
 
 struct Bullet {
@@ -354,7 +361,7 @@ const int BENCH_WARM = 120, BENCH_MEAS = 240;
 
 
 // 방마다 다른 렌더 스타일. 허브는 실사, 다른 방은 각자 다른 그래픽
-enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_COUNT };
+enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_FLAT, STYLE_COUNT };   // FLAT: 후처리 없음 (원작 화면 그대로)
 
 const float RIDE_ROPE = 5.5f;
 
@@ -610,8 +617,17 @@ bool segHitsCylinder(glm::vec3 p0, glm::vec3 p1, glm::vec3 base, float r, float 
 bool segmentBlocked(glm::vec3 p0, glm::vec3 p1, float* tOut = nullptr);
 void pushOutCircle(glm::vec3& p, float r, const Box& b);
 bool circleOverlapsBoxXZ(glm::vec3 p, float r, const Box& b);
-float groundHeightAt(glm::vec3 p, float r);
+float groundHeightAt(glm::vec3 p, float r);    // 발밑 가장 높은 윗면. 없으면 0 (바닥이 열린 면이면 VOID_Y)
+float standHeightAt(glm::vec3 p, float r);     // 물건 놓을 높이: 발밑 → 없으면 플레이어 높이에서 아래로 → 그래도 없으면 p.y
 bool spotIsFree(glm::vec3 p, float r);
+// 열린 방(가벽 없음, 바닥 한 면만): rooms/blockout.h 의 bo::shell 이 켠다. 2·8번처럼 addRoomShell 을 직접 부르는 방은 닫힌 방
+extern bool roomOpen;
+extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
+// 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true
+bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h, int* face = nullptr);   // face: 나간 면 (FACE_DIRS 번호)
+// 상자 격자 (world.cpp): lo~hi 상자(월드)와 겹칠 수 있는 boxes 번호. 충돌 상자가 수천 개인 방(16번)에서도 가까운 것만 본다.
+// 돌려받은 목록은 다음 호출 몇 번 뒤에 덮어써지므로 바로 돈다: for (int i : nearBoxes(lo, hi)) { const Box& b = boxes[i]; ... }
+const std::vector<int>& nearBoxes(glm::vec3 lo, glm::vec3 hi);
 glm::vec3 forwardDir();
 glm::vec3 eyePosition();
 void spawnSparks(glm::vec3 p, glm::vec3 color, int n, float speed);
@@ -623,6 +639,8 @@ void releaseGrapple();
 void ropeDash();
 void tryGrapple();
 bool portalsOn();
+glm::vec3 portalWorldPos(glm::vec3 D);  // 지금 방에서 월드 방향 D 쪽 포털 가운데 (월드 좌표)
+bool portalCustom();                    // 지금 방이 포털 자리를 따로 정했는지
 int portalTarget(glm::vec3 D);
 void restartRun();
 void updatePortals();
@@ -683,6 +701,13 @@ struct Model {
 struct ModelInst { Model* model; glm::mat4 local; Material mat; };
 extern std::vector<ModelInst> localModels;
 Model* loadModel(const std::string& dir, const std::string& name, bool pinned = false);   // 실패하면 nullptr
+GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest = false);   // PNG/JPEG 한 장 → GL 텍스처 (실패하면 0)
+// 통째로 가져온 레벨 메쉬 (levelmesh.cpp, tools/bake_level_room.py 결과). 방 셰이더는 "rooms/level_mesh.frag"
+struct LevelMesh;
+LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name);   // 처음 한 번 읽고 계속 둔다. 실패하면 nullptr
+void addLevelCollision(const LevelMesh* m);                                    // localBoxes 에 보이지 않는 충돌 상자 (build 에서)
+void drawLevelMesh(const LevelMesh* m, const glm::mat4& W, float sunWeight);  // sunWeight: 우리 해·그림자 비중 (실내 0, 바깥 1)
+void drawSkyDome(int pattern);   // 방 draw 맨 처음에: 카메라를 감싸는 하늘 (level_mesh.frag 무늬 13 칼바람, 14 지옥)
 Material modelMaterial(glm::vec3 tint = glm::vec3(1.0f));
 void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide = true);
 void drawModel(const Model* m, const glm::mat4& M, const Material& mat);
@@ -702,17 +727,19 @@ struct RoomDef {
     void (*update)(float dt) = nullptr; // 매 프레임 (선택)
     void (*draw)() = nullptr;           // 장면을 그릴 때 추가로 (선택. shadowPass 면 그림자 패스)
     int style = -1;                     // 후처리 스타일 (RenderStyle). -1 이면 칸 번호로 정해진 기본
+    const glm::vec3* portals = nullptr; // 포털 6개 자리 (방 좌표, FACE_DIRS 순서 +x -x +y -y +z -z). nullptr 이면 벽 가운데.
+                                        // 방 안쪽 빈 공중에 두면 떠 있는 고리로 그려지고, 다른 방에서 넘어오면 그 고리 앞에 선다
 };
 bool registerRoom(const RoomDef& d);
 const RoomDef* findRoom(int cell);
 #define REGISTER_ROOM(...) static const bool roomRegistered_ = registerRoom(__VA_ARGS__)
-void addRoomShell(glm::vec3 wall, glm::vec3 floor);
+void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open = false);   // open: 바닥 한 면만 만들고 roomOpen 을 켠다
 extern GLuint defaultSceneProg;
 void loadSceneLocs();
 void useRoomProgram(int cell);
 
 // 적 몸 메쉬 (enemymesh.cpp)
-extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh;
+extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
 void buildEnemyMeshes();
 void drawPortals(bool films);
 void drawWorld(bool withEffects);
@@ -738,5 +765,6 @@ void aimAt(glm::vec3 p);
 void shotScript(int frame, int w, int h);
 void benchSetup(const BenchScene& s);
 bool benchStep(float frameMs);
+bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
 int main(int argc, char** argv);

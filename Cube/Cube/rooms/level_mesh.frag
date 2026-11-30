@@ -1,0 +1,62 @@
+#version 330 core
+#include "scene_lib.glsl"
+// 통째로 가져온 레벨 메쉬(levelmesh.cpp, 방 15 칼바람·16 마리오 64 성)의 장면 셰이더: 무늬 8~12. 원작 화면 그대로 보이게:
+//   색 = N64 텍스처(modelColor, fUV) x 원작 정점 음영(fVColor). 텍스처는 sRGB 값 그대로라 선형으로 바꿔 두면
+//   마지막 감마(1/2.2)를 거쳐 원래 색이 된다. 우리 해는 그림자와 면 방향 음영만 살짝 (안개·툰·외곽선 없음, 방 스타일 FLAT)
+// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판, 13 칼바람 하늘 돔, 14 지옥 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
+in vec3 fVColor;
+
+void main()
+{
+    if (pattern == 13) {
+        // 칼바람 하늘 돔 (room_15.cpp): 보는 방향으로 색을 정한다. 차가운 남색 하늘, 눈구름, 옅은 오로라, 지평선 아래는 어두운 나락
+        vec3 d = normalize(wPos - viewPos);
+        float h = d.y;
+        vec3 zen = vec3(0.05, 0.09, 0.20), hor = vec3(0.42, 0.58, 0.70), abyssC = vec3(0.03, 0.05, 0.09);
+        vec3 c = h > 0.0 ? mix(hor, zen, pow(h, 0.55)) : mix(hor * 0.55, abyssC, pow(-h, 0.5));
+        vec2 q = d.xz / max(h + 0.25, 0.08) * 1.6;      // 하늘을 평면에 펼쳐 구름 무늬 (지평선 쪽은 길게 늘어남)
+        float n = 0.0, amp = 0.5;
+        for (int i = 0; i < 5; ++i) { n += noise(q) * amp; q = q * 2.03 + vec2(1.7, 9.2); amp *= 0.5; }
+        float cloud = smoothstep(0.45, 0.85, n) * smoothstep(-0.1, 0.25, h);
+        c = mix(c, vec3(0.78, 0.86, 0.94), cloud * 0.75);
+        float band = sin(atan(d.z, d.x) * 3.0 + n * 4.0) * 0.5 + 0.5;
+        float aur = smoothstep(0.25, 0.45, h) * smoothstep(0.75, 0.5, h) * pow(band, 6.0) * (1.0 - cloud);
+        c += vec3(0.15, 0.75, 0.6) * aur * 0.35;
+        outColor = vec4(pow(c, vec3(2.2)), 1.0);
+        outNormal = vec4(0.5, 0.5, 1.0, 0.998);
+        return;
+    }
+    if (pattern == 14) {
+        // 지옥 하늘 돔 (room_00.cpp): 검붉은 하늘에 붉은 연기가 소용돌이치고, 작은 불티가 점점이 빛난다
+        vec3 d = normalize(wPos - viewPos);
+        float h = d.y;
+        vec3 c = mix(vec3(0.55, 0.12, 0.04), vec3(0.16, 0.02, 0.02), smoothstep(-0.2, 0.8, h));
+        c = mix(c, vec3(0.08, 0.01, 0.01), smoothstep(-0.1, -0.7, h));
+        vec2 q = vec2(atan(d.z, d.x) * 2.0, h * 4.0);
+        float n = 0.0, amp = 0.5;
+        for (int i = 0; i < 5; ++i) { n += noise(q * 1.7) * amp; q = q * 2.1 + vec2(3.1, 1.3); amp *= 0.5; }
+        c = mix(c, vec3(0.75, 0.22, 0.06), smoothstep(0.5, 0.9, n) * 0.6);
+        vec2 g = vec2(atan(d.z, d.x), asin(clamp(h, -1.0, 1.0))) * 60.0;
+        float ember = step(0.985, hash(floor(g))) * smoothstep(0.35, 0.0, length(fract(g) - 0.5));
+        c += vec3(1.0, 0.55, 0.15) * ember * 1.5;
+        outColor = vec4(pow(c, vec3(2.2)), 1.0);
+        outNormal = vec4(0.5, 0.5, 1.0, 0.998);
+        return;
+    }
+    if (pattern < 8 || pattern > 12) { sceneMain(); return; }
+    vec4 t = texture(modelColor, fUV);
+    if (pattern == 9 && t.a < 0.5) discard;
+    vec3 N = normalize(wNormal);
+    if (!gl_FrontFacing) N = -N;            // 나무 판처럼 양면으로 보이는 면
+    vec3 L = normalize(sunDir);
+    vec3 base = pow(t.rgb * fVColor, vec3(2.2));
+    float lit = max(dot(N, L), 0.0) * shadowFactor(N, L);
+    // objColor.r = 해를 얼마나 쓸지 (마당 1, 성 안 0: 지붕 그림자에 묻히지 않게 원작 음영만)
+    vec3 col = base * mix(1.0, 0.66 + 0.46 * lit, objColor.r);   // 해를 받는 평평한 땅 ≈ 1 (원래 밝기), 그림자 속 0.66
+    float a = alpha;
+    if (pattern == 10) a = 0.6;                     // 물
+    if (pattern == 11) a = t.a;                     // 창 빛줄기 등: 텍스처 알파 그대로
+    if (pattern == 12) { col *= 0.2; a = 0.45; }    // 물체 밑 그림자 판 (원작은 정점 알파)
+    outColor = vec4(col, a);
+    outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+}

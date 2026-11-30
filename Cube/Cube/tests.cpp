@@ -71,6 +71,55 @@ bool benchStep(float frameMs) {
     return true;
 }
 
+// --tour [칸...]: 방을 차례로 들어가 네 장면씩 찍는다 (tour_NN_k.ppm). 칸을 안 주면 허브 빼고 26칸 전부. 끝나면 false
+bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
+    static std::vector<int> cells;
+    static int idx = -1, f = 0;
+    if (idx < 0) {
+        for (int c = 0; c < 27; ++c)
+            if (c != HUB_CELL && (only.empty() || std::find(only.begin(), only.end(), c) != only.end())) cells.push_back(c);
+        idx = 0;
+        f = 0;
+    }
+    if (idx >= (int)cells.size()) return false;
+    const int c = cells[idx];
+    const float H = ROOM_HALF;
+    struct View { glm::vec3 pos; float pitch; };
+    // 바닥 전투 구역, 바닥 구석에서 가운데, 중간 높이 구석, 천장 가까이서 내려다보기. 모두 방 가운데를 바라본다
+    const View views[4] = { { { 0, 0, 30 }, 0.12f }, { { -0.7f * H, 0, -0.7f * H }, 0.3f },
+                            { { 0.7f * H, 0.6f * H, 0.7f * H }, -0.35f }, { { 0.05f, 1.8f * H, 0.6f * H }, -1.05f } };
+    if (f == 0) {
+        travelTo(c, glm::vec3(0.0f));
+        roomCleared[c] = true;      // 웨이브 없이 방만
+    }
+    int k = std::min(3, f / 25);
+    glm::vec3 p = views[k].pos;
+    // 카메라가 구조물 안에 묻히면 빈 곳이 나올 때까지 방 가운데 쪽으로 당긴다
+    auto buried = [](glm::vec3 q) {
+        glm::vec3 e = q + glm::vec3(0, EYE_H, 0);
+        for (const auto& b : boxes)
+            if (b.solid && glm::all(glm::greaterThan(e, b.bmin() - 0.4f)) && glm::all(glm::lessThan(e, b.bmax() + 0.4f))) return true;
+        return false;
+    };
+    for (int i = 0; i < 40 && buried(p); ++i) p += (glm::vec3(0, p.y, 0) - p) * 0.08f + glm::vec3(0, 0.0f, 0);
+    player.pos = p;
+    player.vel = glm::vec3(0.0f);
+    player.onGround = p.y < 0.1f;
+    player.hp = 1000000;
+    player.yaw = atan2f(-p.x, p.z);         // forward = (sin yaw, 0, -cos yaw) 가 가운데를 향하게
+    if (glm::length(glm::vec2(p.x, p.z)) < 1.0f) player.yaw = 0.0f;
+    player.pitch = views[k].pitch;
+    helpT = bannerT = waveBannerT = 0.0f;
+    if (f % 25 == 24) {
+        char name[64];
+        snprintf(name, sizeof(name), "tour_%02d_%d.ppm", c, k);
+        saveScreenshot(w, h, name);
+        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << "\n";
+    }
+    if (++f >= 100) { ++idx; f = 0; }
+    return true;
+}
+
 void saveScreenshot(int w, int h, const std::string& path) {
     std::vector<unsigned char> px((size_t)w * h * 3);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);

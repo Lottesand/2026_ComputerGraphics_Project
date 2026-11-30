@@ -13,7 +13,7 @@ uniform int style;       // 방마다 다른 렌더 스타일 (render.cpp 의 Re
 uniform vec3 fadeColor;  // 방을 넘어갈 때 화면을 덮는 색 (구멍 속 빛)
 uniform float fade;
 
-const int ST_REAL = 0, ST_MINIMAL = 1, ST_TOON = 2, ST_PIXEL = 3, ST_NOIR = 4, ST_NEON = 5, ST_BLUEPRINT = 6;
+const int ST_REAL = 0, ST_MINIMAL = 1, ST_TOON = 2, ST_PIXEL = 3, ST_NOIR = 4, ST_NEON = 5, ST_BLUEPRINT = 6, ST_FLAT = 7;
 
 vec2 suv;           // 샘플 위치 (픽셀 스타일이면 큰 픽셀 격자에 맞춘다)
 float edgeW = 1.0;  // 외곽선 굵기
@@ -39,6 +39,15 @@ float bayer4(vec2 p)
 void main()
 {
     suv = uv;
+    if (style == ST_FLAT) {
+        // 원작 화면 그대로: 외곽선·블룸·톤 보정·비네트·입자 없이 장면 색 그대로 (맞을 때 붉은 기, 화면 전환 색만)
+        vec3 c0 = clamp(texture(sceneTex, uv).rgb, 0.0, 1.0);
+        float vf = smoothstep(0.85, 0.25, length(uv - 0.5));
+        c0 = mix(c0, vec3(0.65, 0.02, 0.02), hurt * (1.0 - vf) * 0.9);
+        c0 = mix(c0, fadeColor, clamp(fade, 0.0, 1.0));
+        FragColor = vec4(pow(c0, vec3(1.0 / 2.2)), 1.0);
+        return;
+    }
     float pixel = 4.0;
     if (style == ST_PIXEL) suv = (floor(uv / (texel * pixel)) + 0.5) * texel * pixel;
     if (style == ST_TOON) edgeW = 1.8;

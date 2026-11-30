@@ -94,6 +94,9 @@ void cursor_callback(GLFWwindow* window, double x, double y) {
 int main(int argc, char** argv) {
     bool shotMode = argc > 1 && std::string(argv[1]) == "--shot";
     bool benchMode = argc > 1 && std::string(argv[1]) == "--bench";
+    bool tourMode = argc > 1 && std::string(argv[1]) == "--tour";     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
+    std::vector<int> tourCells;
+    for (int i = 2; tourMode && i < argc; ++i) tourCells.push_back(atoi(argv[i]));
     int benchW = argc > 3 ? atoi(argv[2]) : 1280, benchH = argc > 3 ? atoi(argv[3]) : 720;
     int frameCount = 0;
     if (!glfwInit()) return -1;
@@ -209,6 +212,7 @@ int main(int argc, char** argv) {
                 renderHUD(w, h);
             }
             if (shotMode) shotScript(++frameCount, w, h);
+            if (tourMode && !tourStep(++frameCount, w, h, tourCells)) break;
             if (benchMode) glFinish();     // GPU 가 끝날 때까지 기다려 실제 프레임 시간을 잰다
         }
 

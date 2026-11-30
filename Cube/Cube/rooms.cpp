@@ -20,8 +20,11 @@ const RoomDef* findRoom(int cell) {
 }
 
 // 방의 외벽 6면. 면마다 고유색을 섞어 어느 면이 어디인지 보이게 한다 (큐브 화면의 색과 같다)
-void addRoomShell(glm::vec3 wall, glm::vec3 floor) {
+//   open: 바닥(방 좌표 -y) 한 면만 만든다. 나머지 다섯 면은 하늘 (roomOpen → 경계에서 반대쪽으로 이어진다)
+void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open) {
+    if (open) roomOpen = true;
     for (int f = 0; f < 6; ++f) {
+        if (open && f != 3) continue;
         glm::vec3 d = FACE_DIRS[f], ad = glm::abs(d);
         Material m{ glm::mix(f == 3 ? floor : wall, FACE_COLORS[f], f == 3 ? 0.18f : 0.42f), 0.2f, 24.0f, 0.0f, PAT_TILE,
                     f == 3 ? TEX_TILE : TEX_PANEL, f == 3 ? 6.0f : 12.0f };
