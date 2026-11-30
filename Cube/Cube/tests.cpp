@@ -389,6 +389,63 @@ void shotScript(int frame, int w, int h) {
             }
         if (best < 1e9f) aimAt(look);
     }
+    if (frame == 7) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(7);
+        const float time = globalTime;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] frozone " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        const auto spawn = [](glm::vec3 pos) {
+            Enemy target{};
+            target.pos = pos;
+            target.alive = true;
+            target.spawnT = target.hp = 1.0f;
+            enemies.push_back(target);
+        };
+        player.pos = player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        spawn({0, 0, -4});
+        for (int i = 0; i < 4; ++i) {
+            abilityKey(AK_LMB, true);
+            globalTime += 0.17f;
+        }
+        const auto frozenAt = enemies.front().pos;
+        updateEnemies(0.1f);
+        check(enemies.front().frozenUntil > globalTime && enemies.front().pos == frozenAt, "spray freezes enemy movement");
+        abilityKey(AK_RMB, true);
+        abilityUpdate(0.12f);
+        check(!enemies.front().alive, "shard shatters frozen enemy");
+
+        enemies.clear();
+        spawn({0, 0, -9});
+        spawn({0, 0, 5});
+        bullets.push_back({{0, 1.3f, -5}, {0, 0, 12}, false, true, 2.0f});
+        bullets.push_back({{0, 1.3f, -5}, {0, 0, 12}, true, true, 2.0f});
+        abilityKey(AK_Q, true);
+        check(enemies[0].frozenUntil > globalTime && enemies[1].frozenUntil == 0.0f &&
+            !bullets[0].alive && bullets[1].alive, "cone freezes enemies and hostile shots");
+
+        abilityKey(AK_E, true);
+        check(boxes.size() == 11 && boxes.back().bmax().y > 2.7f, "ice ramp has walkable steps");
+        const AbilityDef* frozone = curAbility();
+        player.onGround = false;
+        abilityKey(AK_SHIFT, true);
+        check(glm::length(frozone->groundVelocity(0.3f, {}, {})) < 0.01f, "airborne glide cannot start");
+        player.onGround = true;
+        abilityKey(AK_SHIFT, true);
+        const glm::vec2 speed = frozone->groundVelocity(0.3f, {0, -5}, {});
+        abilityKey(AK_SHIFT, false);
+        const glm::vec2 remaining = frozone->groundVelocity(0.06f, {}, {});
+        check(speed.y < -15.0f && remaining.y < -10.0f, "ground glide accelerates and coasts");
+        abilityUpdate(7.1f);
+        check(boxes.empty(), "temporary ramp expires");
+        globalTime = time;
+        restartRun();
+    }
     if (frame == 60) {
         shot(0);
         std::cout << "[test] start cell " << currentCell << " hub " << (currentCell == HUB_CELL) << " tracks " << tracks.size()

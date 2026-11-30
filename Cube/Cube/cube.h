@@ -100,6 +100,7 @@ struct Box {
 
 
 struct Enemy {
+    float frost = 0.0f, frostTouchedAt = 0.0f, frozenUntil = 0.0f;
     glm::vec3 pos;
     float yaw, shootCd, walkT, strafe, spawnT, aimT, vy;
     float windLiftUntil = 0.0f, windDashUntil = 0.0f;
@@ -474,6 +475,7 @@ struct AbilityDef {
     void (*lmb)() = nullptr;
     void (*rmb)() = nullptr;
     void (*q)() = nullptr;
+    glm::vec2 (*groundVelocity)(float dt, glm::vec2 wish, glm::vec2 adjusted) = nullptr;
     void (*e)() = nullptr;
     void (*shift)() = nullptr;
     void (*release)(AbilityKey k) = nullptr;     // 키를 뗀 순간 (위에서 가져간 키만 온다)
