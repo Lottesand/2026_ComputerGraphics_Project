@@ -93,6 +93,7 @@ struct Box {
     glm::vec3 shellDir = glm::vec3(0.0f);   // 방 외벽이면 바깥 방향, 아니면 0
     bool glassy = false;                    // 반투명 유리(난간 등): 불투명한 것을 다 그린 뒤 뒤에서부터 그린다
     bool hidden = false;                    // 그리지 않는 충돌 상자 (모델의 충돌용)
+    const void* owner = nullptr;             // 임시 구조물을 설치한 모듈
     glm::vec3 bmin() const { return center - size * 0.5f; }
     glm::vec3 bmax() const { return center + size * 0.5f; }
 };
@@ -137,6 +138,7 @@ struct Player {
     int hp;
     float fireCd, recoil, bobPhase, hurtT, landDip, deadT, muzzleT;
     float camRoll, camFov;      // 웹스윙 1인칭 연출: 화면 기울기(라디안), 추가 시야각(도)
+    int bonusHp = 0;            // 기본 체력보다 먼저 소모되는 임시 체력
 };
 
 
@@ -451,6 +453,12 @@ const int ITEM_COUNT = 8;               // = 능력 수
 enum ItemId { ITEM_CAPTAIN = 0 };       // 능력 1
 enum AbilityKey { AK_LMB = 0, AK_RMB, AK_Q, AK_E, AK_SHIFT, AK_COUNT };
 
+struct AbilityDecoy {
+    glm::vec3 pos;
+    float radius, height;
+    void (*hit)();
+};
+
 struct AbilityDef {
     int id = 0;                         // 1~8 (파일 이름 ability_N 과 같게)
     const char* name = "";              // 대문자 영문 (HUD 글꼴은 대문자만)
@@ -478,6 +486,7 @@ struct AbilityDef {
     void (*drawWorld)() = nullptr;      // 월드에 그리기 (그림자 패스에서도 불린다: shadowPass)
     void (*drawHand)(const glm::mat4& invView, float bobX, float bobY) = nullptr;   // 1인칭 손 (기본 총 대신)
     void (*drawHud)(Batch2D& b, int w, int h) = nullptr;   // HUD (Shift 를 가져가면 불릿타임 게이지 자리를 써도 된다)
+    const AbilityDecoy* (*enemyDecoy)() = nullptr; // 적이 플레이어보다 우선 공격하는 대상
 };
 bool registerAbility(const AbilityDef& d);
 #define REGISTER_ABILITY(...) static const bool abilityRegistered_ = registerAbility(__VA_ARGS__)

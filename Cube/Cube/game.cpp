@@ -359,7 +359,8 @@ void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
 
 void hurtPlayer() {
     if (player.dead || player.hurtT > 0.5f) return;    // 맞은 직후 약 0.3초 무적 (여럿에게 한꺼번에 맞아 즉사하지 않게)
-    --player.hp;
+    if (player.bonusHp > 0) --player.bonusHp;
+    else --player.hp;
     player.hurtT = 1.0f;
     if (player.hp <= 0) {
         player.hp = 0;
@@ -554,10 +555,14 @@ void updatePlayer(float dt) {
     if (fire && player.fireCd <= 0.0f) firePlayer();
 }
 
+static const AbilityDecoy* currentDecoy() {
+    const AbilityDef* ability = curAbility();
+    return ability && ability->enemyDecoy ? ability->enemyDecoy() : nullptr;
+}
+
 void updateEnemies(float dt) {
     int enemyBullets = 0;
     for (const auto& b : bullets) enemyBullets += b.alive && !b.fromPlayer;
-    glm::vec3 head = player.pos + glm::vec3(0, 1.45f, 0);
     std::vector<glm::vec3> before(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i) before[i] = enemies[i].pos;
     for (auto& e : enemies) {
@@ -570,7 +575,10 @@ void updateEnemies(float dt) {
         float eg = groundHeightAt(e.pos, ENEMY_R * 0.7f);
         if (e.pos.y <= eg) { e.pos.y = eg; e.vy = 0.0f; }
 
-        glm::vec3 toP = player.pos - e.pos;
+        const AbilityDecoy* decoy = currentDecoy();
+        const glm::vec3 target = decoy ? decoy->pos : player.pos;
+        const float targetHeight = decoy ? decoy->height : PLAYER_H;
+        glm::vec3 toP = target - e.pos;
         toP.y = 0;
         float dist = glm::length(toP);
         glm::vec3 dir = dist > 0.01f ? toP / dist : glm::vec3(0, 0, 1);
@@ -590,14 +598,19 @@ void updateEnemies(float dt) {
 
         if (e.rusher) {
             // 근접형: 곧장 달려와서, 가까우면 팔을 들고(0.4초 준비) 내려친다. 그 사이 피하면 빗나간다
-            float vdist = fabsf(player.pos.y - e.pos.y);
+            float vdist = fabsf(target.y - e.pos.y);
             if (e.atkT > 0.0f) {
                 e.atkT -= dt;
                 if (e.atkT <= 0.0f) {
                     e.atkT = 0.0f;
                     e.atkCd = 1.0f;
                     if (!player.dead && dist < 2.0f && vdist < 1.6f) {
-                        if (!abilityBlocksHit(dir, nullptr)) hurtPlayer();    // 능력(캡틴 가드 등)이 막으면 피해 없음
+                        if (decoy) {
+                            const glm::vec3 height(0, 1.0f, 0);
+                            if (!segmentBlocked(e.pos + height, target + height)) decoy->hit();
+                        } else if (!abilityBlocksHit(dir, nullptr)) {
+                            hurtPlayer();
+                        }
                     }
                     spawnSparks(e.pos + dir * 0.8f + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.5f, 0.1f), 8, 3.0f);
                 }
@@ -615,12 +628,13 @@ void updateEnemies(float dt) {
         }
 
         glm::vec3 muzzle = enemyMuzzle(e);
-        bool see = !segmentBlocked(muzzle, head);
+        bool see = !segmentBlocked(muzzle, target + glm::vec3(0, decoy ? targetHeight * 0.70f : 1.45f, 0));
         e.aimT = glm::clamp(e.aimT + (see ? dt * 2.0f : -dt), 0.0f, 1.0f);
         e.shootCd -= dt;
         if (e.shootCd <= 0.0f && see && !player.dead && e.aimT > 0.8f && enemyBullets < ENEMY_BULLET_CAP) {
             ++enemyBullets;
-            glm::vec3 aim = player.pos + glm::vec3(0, 1.25f, 0) + glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
+            glm::vec3 aim = target + glm::vec3(0, decoy ? targetHeight * 0.65f : 1.25f, 0) +
+                glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
             bullets.push_back({ muzzle, glm::normalize(aim - muzzle) * 15.0f, false, true, 6.0f });
             e.shootCd = frand(2.5f, 5.0f);
             spawnSparks(muzzle, glm::vec3(1.0f, 0.55f, 0.15f), 4, 1.5f);
@@ -669,7 +683,18 @@ void updateBullets(float dt) {
             }
         } else if (!player.dead) {
             glm::vec3 end = p0 + (p1 - p0) * tHitT;
-            if (segHitsCylinder(p0, end, player.pos, PLAYER_R, PLAYER_H)) {
+            const bool hitsPlayer = segHitsCylinder(p0, end, player.pos, PLAYER_R, PLAYER_H);
+            if (const AbilityDecoy* decoy = currentDecoy(); decoy &&
+                segHitsCylinder(p0, end, decoy->pos, decoy->radius, decoy->height)) {
+                const glm::vec3 decoyCenter = decoy->pos + glm::vec3(0, decoy->height * 0.5f, 0);
+                const glm::vec3 playerCenter = player.pos + glm::vec3(0, PLAYER_H * 0.5f, 0);
+                if (!hitsPlayer || glm::dot(decoyCenter - playerCenter, dir) <= 0.0f) {
+                    decoy->hit();
+                    b.alive = false;
+                    continue;
+                }
+            }
+            if (hitsPlayer) {
                 if (abilityBlocksHit(dir, &b)) {
                     // 능력이 막았다. 되쏘지 않았으면(아직 적 총알이면) 사라진다
                     if (!b.fromPlayer) b.alive = false;
