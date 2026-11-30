@@ -704,7 +704,7 @@ int styleForCell(int cell) {
 }
 
 const char* styleName(int style) {
-    static const char* names[STYLE_COUNT] = { "REAL", "MINIMAL", "TOON", "PIXEL", "NOIR", "NEON", "BLUEPRINT" };
+    static const char* names[STYLE_COUNT] = { "REAL", "MINIMAL", "TOON", "PIXEL", "NOIR", "NEON", "BLUEPRINT", "ORIGINAL" };
     return style >= 0 && style < STYLE_COUNT ? names[style] : "?";
 }
 
@@ -712,7 +712,7 @@ const char* styleName(int style) {
 glm::vec3 styleTint(int style) {
     static const glm::vec3 tints[STYLE_COUNT] = {
         { 0.75f, 0.86f, 1.0f }, { 1.0f, 0.8f, 0.55f }, { 1.0f, 0.55f, 0.2f }, { 0.45f, 1.0f, 0.4f },
-        { 0.92f, 0.92f, 0.92f }, { 1.0f, 0.2f, 0.9f }, { 0.3f, 0.6f, 1.0f },
+        { 0.92f, 0.92f, 0.92f }, { 1.0f, 0.2f, 0.9f }, { 0.3f, 0.6f, 1.0f }, { 1.0f, 1.0f, 1.0f },
     };
     return tints[glm::clamp(style, 0, STYLE_COUNT - 1)];
 }

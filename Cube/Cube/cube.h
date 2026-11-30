@@ -360,7 +360,7 @@ const int BENCH_WARM = 120, BENCH_MEAS = 240;
 
 
 // 방마다 다른 렌더 스타일. 허브는 실사, 다른 방은 각자 다른 그래픽
-enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_COUNT };
+enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_FLAT, STYLE_COUNT };   // FLAT: 후처리 없음 (원작 화면 그대로)
 
 const float RIDE_ROPE = 5.5f;
 
@@ -624,6 +624,9 @@ extern bool roomOpen;
 extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
 // 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true
 bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h);
+// 상자 격자 (world.cpp): lo~hi 상자(월드)와 겹칠 수 있는 boxes 번호. 충돌 상자가 수천 개인 방(16번)에서도 가까운 것만 본다.
+// 돌려받은 목록은 다음 호출 몇 번 뒤에 덮어써지므로 바로 돈다: for (int i : nearBoxes(lo, hi)) { const Box& b = boxes[i]; ... }
+const std::vector<int>& nearBoxes(glm::vec3 lo, glm::vec3 hi);
 glm::vec3 forwardDir();
 glm::vec3 eyePosition();
 void spawnSparks(glm::vec3 p, glm::vec3 color, int n, float speed);
@@ -695,6 +698,7 @@ struct Model {
 struct ModelInst { Model* model; glm::mat4 local; Material mat; };
 extern std::vector<ModelInst> localModels;
 Model* loadModel(const std::string& dir, const std::string& name, bool pinned = false);   // 실패하면 nullptr
+GLuint loadTexture2D(const std::string& path, bool clamp);   // PNG/JPEG 한 장 → GL 텍스처 (실패하면 0)
 Material modelMaterial(glm::vec3 tint = glm::vec3(1.0f));
 void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide = true);
 void drawModel(const Model* m, const glm::mat4& M, const Material& mat);

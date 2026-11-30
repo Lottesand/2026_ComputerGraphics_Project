@@ -27,13 +27,17 @@ void spawnWave() {
     int count = (int)std::lround((6 + 6 * wave) * (1.0f + 0.06f * (float)ownedAugments.size()));
     // 발 딛고 설 자리 위로 키만큼 비어 있는지
     auto clearAbove = [](glm::vec3 p, float r, float h) {
-        for (const auto& b : boxes)
+        for (int i : nearBoxes(p - glm::vec3(r, 0, r), p + glm::vec3(r, h, r))) {
+            const Box& b = boxes[i];
             if (b.solid && b.bmax().y > p.y + 0.1f && b.bmin().y < p.y + h && circleOverlapsBoxXZ(p, r, b)) return false;
+        }
         return true;
     };
     auto insideSolid = [](glm::vec3 p, float r) {
-        for (const auto& b : boxes)
+        for (int i : nearBoxes(p - r, p + r)) {
+            const Box& b = boxes[i];
             if (b.solid && glm::all(glm::greaterThan(p + r, b.bmin())) && glm::all(glm::lessThan(p - r, b.bmax()))) return true;
+        }
         return false;
     };
     const float R = 23.0f * ROOM_FILL - 3.0f;     // 큰 방에서도 예전 전투 범위 안에 나온다
@@ -582,7 +586,8 @@ void updatePlayer(float dt) {
         bool nearBottom = da.y < -0.7f * glm::length(da) && player.pos.y - ground < 2.0f;
         if (nearBottom && maxLen > 2.5f && grap.len > maxLen) grap.len = std::max(maxLen, grap.len - 12.0f * dt);
     }
-    for (const auto& b : boxes) {
+    for (int i : nearBoxes(player.pos - glm::vec3(PLAYER_R + 0.5f, 0, PLAYER_R + 0.5f), player.pos + glm::vec3(PLAYER_R + 0.5f, PLAYER_H, PLAYER_R + 0.5f))) {
+        const Box& b = boxes[i];
         if (!b.solid) continue;
         if (b.bmax().y > player.pos.y + STEP_H && b.bmin().y < player.pos.y + PLAYER_H)
             pushOutCircle(player.pos, PLAYER_R, b);
@@ -695,8 +700,8 @@ static void updateDrone(Enemy& e, float dt, glm::vec3 head, int& enemyBullets) {
             spawnSparks(muzzle, glm::vec3(1.0f, 0.55f, 0.15f), 4, 1.5f);
         }
     }
-    for (const auto& b : boxes)
-        if (b.solid) pushOutSphere(c, 0.55f, b);
+    for (int i : nearBoxes(c - 0.6f, c + 0.6f))
+        if (boxes[i].solid) pushOutSphere(c, 0.55f, boxes[i]);
     c = glm::clamp(c, glm::vec3(-ROOM_HALF + 1.0f, 1.0f, -ROOM_HALF + 1.0f), glm::vec3(ROOM_HALF - 1.0f, ROOM_HALF * 2.0f - 1.0f, ROOM_HALF - 1.0f));
     e.pos = c - glm::vec3(0, DRONE_Y, 0);
 }
@@ -738,8 +743,10 @@ void updateEnemies(float dt) {
             e.pos += glm::normalize(move) * 2.3f * dt;
             e.walkT += dt;
         }
-        for (const auto& b : boxes)
+        for (int i : nearBoxes(e.pos - glm::vec3(1, 0, 1), e.pos + glm::vec3(1, ENEMY_H, 1))) {
+            const Box& b = boxes[i];
             if (b.solid && b.bmax().y > e.pos.y + STEP_H && b.bmin().y < e.pos.y + ENEMY_H) pushOutCircle(e.pos, ENEMY_R, b);
+        }
 
         if (e.rusher) {
             // 근접형: 곧장 달려와서, 가까우면 팔을 들고(0.4초 준비) 내려친다. 그 사이 피하면 빗나간다
@@ -762,8 +769,10 @@ void updateEnemies(float dt) {
                     e.walkT += dt * 1.6f;
                 }
             }
-            for (const auto& b : boxes)
+            for (int i : nearBoxes(e.pos - glm::vec3(1, 0, 1), e.pos + glm::vec3(1, ENEMY_H, 1))) {
+                const Box& b = boxes[i];
                 if (b.solid && b.bmax().y > e.pos.y + STEP_H && b.bmin().y < e.pos.y + ENEMY_H) pushOutCircle(e.pos, ENEMY_R, b);
+            }
             continue;
         }
 

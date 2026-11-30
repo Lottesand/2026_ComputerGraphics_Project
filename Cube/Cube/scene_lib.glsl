@@ -154,7 +154,7 @@ float shadowFactor(vec3 N, vec3 L)
 
 // 방마다 다른 렌더 스타일 (render.cpp 의 RenderStyle 과 같은 번호)
 uniform int style;
-const int ST_REAL = 0, ST_MINIMAL = 1, ST_TOON = 2, ST_PIXEL = 3, ST_NOIR = 4, ST_NEON = 5, ST_BLUEPRINT = 6;
+const int ST_REAL = 0, ST_MINIMAL = 1, ST_TOON = 2, ST_PIXEL = 3, ST_NOIR = 4, ST_NEON = 5, ST_BLUEPRINT = 6, ST_FLAT = 7;
 
 // 툰: 빛을 3단계로 끊는다
 float band(float x) { return x > 0.55 ? 1.0 : (x > 0.18 ? 0.55 : 0.18); }

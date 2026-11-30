@@ -69,6 +69,16 @@ static bool loadTexture(const std::string& path, GLuint& tex) {
     return true;
 }
 
+// 방에서 쓰는 낱장 텍스처 (방 16 의 N64 텍스처 등). clamp 면 가장자리 고정, 아니면 반복. 실패하면 0
+GLuint loadTexture2D(const std::string& path, bool clamp) {
+    GLuint t = 0;
+    if (!loadTexture(path, t)) { std::cerr << "[model] 텍스처를 읽지 못함: " << path << "\n"; return 0; }
+    GLint wrap = clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+    return t;
+}
+
 // .mesh: 'CUBM', 정점 수, 인덱스 수, 정점(위치3 법선3 UV2), 인덱스(u32)
 static bool loadMesh(const std::string& path, Model& m) {
     std::string p = findFile(path);

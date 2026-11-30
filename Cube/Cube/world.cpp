@@ -141,12 +141,13 @@ bool segHitsCylinder(glm::vec3 p0, glm::vec3 p1, glm::vec3 base, float r, float 
 
 bool segmentBlocked(glm::vec3 p0, glm::vec3 p1, float* tOut) {
     float best = 2.0f;
-    for (const auto& b : boxes) {
+    for (int i : nearBoxes(glm::min(p0, p1), glm::max(p0, p1))) {
+        const Box& b = boxes[i];
         if (!b.solid) continue;
         float t;
         if (segAABB(p0, p1, b.bmin(), b.bmax(), t) && t < best) best = t;
     }
-    if (p1.y < 0.0f && p0.y >= 0.0f) best = std::min(best, p0.y / (p0.y - p1.y));
+    if (faceSolid[3] && p1.y < 0.0f && p0.y >= 0.0f) best = std::min(best, p0.y / (p0.y - p1.y));
     if (tOut) *tOut = best;
     return best <= 1.0f;
 }
@@ -177,12 +178,70 @@ bool circleOverlapsBoxXZ(glm::vec3 p, float r, const Box& b) {
     return (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz) < r * r;
 }
 
+// ---------------- 상자 격자 ----------------
+// x·z 를 GRID_CELL 칸으로 나눠 칸마다 걸치는 상자 번호를 둔다. 칸을 64개 넘게 덮는 큰 상자(외벽 등)는 따로 늘 본다.
+// rebuildWorld 뒤 처음 물을 때(또는 boxes 개수가 바뀌었을 때) 다시 만든다
+static const float GRID_CELL = 8.0f;
+static int gridN = 0;
+static float gridMin = 0.0f;
+static size_t gridCount = (size_t)-1;
+static bool gridDirty = true;
+static std::vector<std::vector<int>> gridCells;
+static std::vector<int> gridBig;
+static std::vector<unsigned> gridStamp;
+static unsigned gridTick = 0;
+
+static void buildBoxGrid() {
+    gridMin = -ROOM_HALF - 8.0f;
+    gridN = (int)ceilf((ROOM_HALF * 2.0f + 16.0f) / GRID_CELL);
+    gridCells.assign((size_t)gridN * gridN, {});
+    gridBig.clear();
+    gridStamp.assign(boxes.size(), 0u);
+    auto cellOf = [](float v) { return glm::clamp((int)floorf((v - gridMin) / GRID_CELL), 0, gridN - 1); };
+    for (int i = 0; i < (int)boxes.size(); ++i) {
+        glm::vec3 lo = boxes[i].bmin(), hi = boxes[i].bmax();
+        int x0 = cellOf(lo.x), x1 = cellOf(hi.x), z0 = cellOf(lo.z), z1 = cellOf(hi.z);
+        if ((x1 - x0 + 1) * (z1 - z0 + 1) > 64) { gridBig.push_back(i); continue; }
+        for (int x = x0; x <= x1; ++x)
+            for (int z = z0; z <= z1; ++z) gridCells[(size_t)x * gridN + z].push_back(i);
+    }
+    gridCount = boxes.size();
+    gridDirty = false;
+}
+
+const std::vector<int>& nearBoxes(glm::vec3 lo, glm::vec3 hi) {
+    static std::vector<int> pool[8];
+    static int next = 0;
+    std::vector<int>& out = pool[next];
+    next = (next + 1) % 8;
+    out.clear();
+    if (gridDirty || gridCount != boxes.size()) buildBoxGrid();
+    ++gridTick;
+    auto overlaps = [&](const Box& b) {
+        glm::vec3 a = b.bmin(), c = b.bmax();
+        return a.x <= hi.x && c.x >= lo.x && a.y <= hi.y && c.y >= lo.y && a.z <= hi.z && c.z >= lo.z;
+    };
+    for (int i : gridBig)
+        if (overlaps(boxes[i])) out.push_back(i);
+    auto cellOf = [](float v) { return glm::clamp((int)floorf((v - gridMin) / GRID_CELL), 0, gridN - 1); };
+    int x0 = cellOf(lo.x), x1 = cellOf(hi.x), z0 = cellOf(lo.z), z1 = cellOf(hi.z);
+    for (int x = x0; x <= x1; ++x)
+        for (int z = z0; z <= z1; ++z)
+            for (int i : gridCells[(size_t)x * gridN + z]) {
+                if (gridStamp[i] == gridTick) continue;
+                gridStamp[i] = gridTick;
+                if (overlaps(boxes[i])) out.push_back(i);
+            }
+    return out;
+}
+
 bool roomOpen = false;
 bool faceSolid[6] = { true, true, true, true, true, true };
 
 float groundHeightAt(glm::vec3 p, float r) {
     float ground = faceSolid[3] ? 0.0f : VOID_Y;     // 열린 방에서 아래가 하늘이면 바닥이 없다
-    for (const auto& b : boxes) {
+    for (int i : nearBoxes(glm::vec3(p.x - r, -1e9f, p.z - r), glm::vec3(p.x + r, p.y + STEP_H, p.z + r))) {
+        const Box& b = boxes[i];
         if (!b.solid) continue;
         float top = b.bmax().y;
         if (top <= p.y + STEP_H && circleOverlapsBoxXZ(p, r, b)) ground = std::max(ground, top);
@@ -221,8 +280,10 @@ bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h) {
 
 // 바닥 위에서 구조물과 겹치지 않는 지점
 bool spotIsFree(glm::vec3 p, float r) {
-    for (const auto& b : boxes)
+    for (int i : nearBoxes(glm::vec3(p.x - r, 0.1f, p.z - r), glm::vec3(p.x + r, 2.2f, p.z + r))) {
+        const Box& b = boxes[i];
         if (b.solid && b.bmax().y > 0.1f && b.bmin().y < 2.2f && circleOverlapsBoxXZ(p, r, b)) return false;
+    }
     return true;
 }
 
@@ -268,6 +329,7 @@ void buildLocalWorld(int cell) {
 
 // 90도 회전이므로 축 정렬 상자는 회전해도 축 정렬 상자다. 충돌/중력 코드를 그대로 쓸 수 있는 이유
 void rebuildWorld() {
+    gridDirty = true;
     boxes.clear();
     for (Box b : localBoxes) {
         b.center = ROOM_C + worldOrient * (b.center - ROOM_C);
