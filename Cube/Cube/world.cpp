@@ -315,12 +315,12 @@ void buildLocalWorld(int cell) {
         buildHub();
     } else if (def && def->build) {
         def->build();
-        clearPortalZones();
-        if (def->portals)   // 따로 정한 포털 자리 둘레 5m 의 충돌 상자도 치운다 (고리를 지나가다 걸리지 않게)
+        if (!def->portals) clearPortalZones();      // 포털 자리를 따로 정한 방은 벽 가운데를 비우지 않는다 (바깥 벽 충돌이 지워져 뚫린다)
+        if (def->portals)   // 따로 정한 포털 자리 둘레 3m 안의 충돌 상자만 치운다 (고리를 지나가다 걸리지 않게. 큰 바위 덩어리는 남긴다)
             localBoxes.erase(std::remove_if(localBoxes.begin(), localBoxes.end(), [def](const Box& b) {
                 if (b.shellDir != glm::vec3(0.0f)) return false;
                 for (int f = 0; f < 6; ++f)
-                    if (glm::length(glm::max(glm::abs(def->portals[f] - b.center) - b.size * 0.5f, glm::vec3(0.0f))) < 5.0f) return true;
+                    if (glm::length(glm::max(glm::abs(def->portals[f] - b.center) - b.size * 0.5f, glm::vec3(0.0f))) < 3.0f) return true;
                 return false;
             }), localBoxes.end());
     } else {

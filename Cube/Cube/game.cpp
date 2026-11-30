@@ -256,9 +256,12 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     wave = 0;
     waveTimer = 1.5f;
     const float H = ROOM_HALF;
-    if (portalCustom() && glm::length(D) > 0.5f && !viaTrain) {
-        // 포털 자리를 따로 정한 방: 들어온 쪽(-D) 고리 바로 앞(방 안쪽 = +D 쪽)에 선다
-        glm::vec3 P = portalWorldPos(-D);
+    if (portalCustom()) {
+        // 포털 자리를 따로 정한 방 (닫힌 동굴 등): 어떻게 들어오든(포털·열차·큐브 화면) 고리 앞에 선다.
+        // 벽 가운데나 방 바닥은 그 방의 바깥 벽 너머일 수 있다. 방향이 없으면 -x 쪽 고리 앞
+        glm::vec3 from = glm::length(D) > 0.5f ? D : glm::vec3(1, 0, 0);
+        glm::vec3 P = portalWorldPos(-from);
+        D = from;
         if (fabsf(D.y) > 0.5f) {
             player.pos = P + glm::vec3(0, D.y > 0.0f ? 1.5f : -4.0f, 0);
             player.vel = glm::vec3(0, D.y > 0.0f ? 9.0f : 0.0f, 0);

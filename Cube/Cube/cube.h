@@ -707,6 +707,7 @@ struct LevelMesh;
 LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name);   // 처음 한 번 읽고 계속 둔다. 실패하면 nullptr
 void addLevelCollision(const LevelMesh* m);                                    // localBoxes 에 보이지 않는 충돌 상자 (build 에서)
 void drawLevelMesh(const LevelMesh* m, const glm::mat4& W, float sunWeight);  // sunWeight: 우리 해·그림자 비중 (실내 0, 바깥 1)
+void drawSkyDome(int pattern);   // 방 draw 맨 처음에: 카메라를 감싸는 하늘 (level_mesh.frag 무늬 13 칼바람, 14 지옥)
 Material modelMaterial(glm::vec3 tint = glm::vec3(1.0f));
 void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide = true);
 void drawModel(const Model* m, const glm::mat4& M, const Material& mat);

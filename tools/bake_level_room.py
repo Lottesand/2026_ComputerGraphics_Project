@@ -13,7 +13,8 @@
 
 충돌 (여러 층이 겹쳐도 되게):
   바닥 = 위를 향한 면(법선 y > 0.5)을 칸에 찍어, 칸마다 그 높이를 윗면으로 하는 두께 FLOOR_T 판. 같은 높이끼리 합친다
-  벽   = 가파른 면을 정육면체 칸으로 찍고 세로 → 가로로 합친다. 천장(아래를 향한 면)은 넣지 않는다 (머리 충돌이 없는 엔진)
+  벽   = 가파른 면을 정육면체 칸으로 찍고 세로 → 가로로 합친다
+  천장 = 아래를 향한 면 위로 두께 CEIL_T 판 (머리가 닿으면 아래로 밀린다. game.cpp collidePlayer)
 블록 맵(voxel, 마크): 같은 블록·같은 밝기로 맞닿은 1m 면을 큰 사각형 하나로 합치고(텍스처 반복), 충돌도 그 사각형에서
   바로 만든다 (윗면 = 두께 1m 바닥, 옆면 = 속으로 0.5m 벽). 법선은 면 그대로, 텍스처는 픽셀 그대로
 배경(invert_crop): crop 밖으로 잘라낸 것만 모은다. skip: 이름(무리)에 이 글자가 들어간 면은 버린다
@@ -53,6 +54,7 @@ PRESETS = {
     ],
 }
 FLOOR_T = 1.5       # 바닥 판 두께 (빨리 떨어져도 뚫지 않게)
+CEIL_T = 0.6        # 천장 판 두께
 WALKABLE = 0.5      # 이보다 법선 y 가 크면 바닥
 CREASE = math.cos(math.radians(45))
 CELL, HQ = 0.5, 0.1     # 구역마다 바꾼다
@@ -328,6 +330,7 @@ def merge2d(cells):
 
 def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
     floors = defaultdict(set)      # 높이 칸 → {(ix, iz)}
+    ceils = defaultdict(set)       # 천장(아래를 향한 면) 높이 칸 → {(ix, iz)}
     walls = set()                  # (ix, iy, iz)
     tree_pts = []
     for g, m, cs in faces:
@@ -344,7 +347,10 @@ def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
         if ny > WALKABLE:
             for ix, iz, h in tri_cells_xz(a, b, c):
                 floors[int(round(h / HQ))].add((ix, iz))
-        elif ny > -WALKABLE:
+        elif ny < -WALKABLE:
+            for ix, iz, h in tri_cells_xz(a, b, c):
+                ceils[int(round(h / HQ))].add((ix, iz))
+        else:
             # 가파른 면: 칸 크기의 절반 간격으로 점을 찍어 정육면체 칸 표시
             la, lb = np.linalg.norm(b - a), np.linalg.norm(c - a)
             na, nb = max(1, int(la / (CELL * 0.5)) + 1), max(1, int(lb / (CELL * 0.5)) + 1)
@@ -360,6 +366,17 @@ def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
         top = hq * HQ
         for ix, iz, w, d in merge2d(cells):
             boxes.append([(ix + w / 2) * CELL, top - FLOOR_T / 2, (iz + d / 2) * CELL, w * CELL, FLOOR_T, d * CELL])
+    # 천장 판: 면 위로 CEIL_T 두께 (스윙으로 치고 올라가면 머리가 닿아 아래로 밀린다).
+    # 얇은 판(다리·발판)처럼 바로 위가 바닥인 칸은 뺀다 (천장 판 윗면이 바닥보다 솟아 발이 뜨지 않게)
+    floor_at = defaultdict(list)
+    for hq, cells in floors.items():
+        for cell in cells:
+            floor_at[cell].append(hq * HQ)
+    for hq, cells in ceils.items():
+        bot = hq * HQ
+        cells = {cl for cl in cells if not any(bot - 0.05 <= h <= bot + CEIL_T + 0.6 for h in floor_at.get(cl, ()))}
+        for ix, iz, w, d in merge2d(cells):
+            boxes.append([(ix + w / 2) * CELL, bot + CEIL_T / 2, (iz + d / 2) * CELL, w * CELL, CEIL_T, d * CELL])
     cols = defaultdict(list)
     for ix, iy, iz in walls:
         cols[(ix, iz)].append(iy)
@@ -476,6 +493,30 @@ def voxel_faces(V, C, T, groups, raw):
     return np.array(Vn), np.array(Cn), np.array(Tn), faces, boxes
 
 
+def voxel_solid_boxes(occ, shell=3.0):
+    """블록 점유([y, z, x], 1 = 바위·용암)를 꽉 찬 충돌 상자로: 세로로 이은 기둥을 같은 (아래, 위) 끼리 가로로 합친다.
+    겉면만 막으면 천장·돌출부 아래로 치고 올라가 바위 속으로 들어가므로, 속까지 채운다. 바깥은 두께 shell 의 벽으로 두른다"""
+    H, D, W = occ.shape
+    spans = defaultdict(set)
+    for z in range(D):
+        for x in range(W):
+            col = occ[:, z, x]
+            if not col.any():
+                continue
+            ys = np.flatnonzero(np.diff(np.concatenate(([0], col.astype(np.int8), [0]))))
+            for y0, y1 in zip(ys[0::2], ys[1::2]):
+                spans[(int(y0), int(y1))].add((x, z))
+    boxes = []
+    for (y0, y1), cells in spans.items():
+        for ix, iz, w, d in merge2d(cells):
+            boxes.append([ix + w / 2, (y0 + y1) / 2, iz + d / 2, w, y1 - y0, d])
+    t = shell     # 영역 바깥 여섯 면
+    boxes += [[-t / 2, H / 2, D / 2, t, H + 2 * t, D + 2 * t], [W + t / 2, H / 2, D / 2, t, H + 2 * t, D + 2 * t],
+              [W / 2, H / 2, -t / 2, W, H + 2 * t, t], [W / 2, H / 2, D + t / 2, W, H + 2 * t, t],
+              [W / 2, -t / 2, D / 2, W, t, D], [W / 2, H + t / 2, D / 2, W, t, D]]
+    return boxes
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--room", type=int, required=True, choices=sorted(PRESETS))
 a = ap.parse_args()
@@ -494,6 +535,9 @@ for A in PRESETS[a.room]:
         N = None
         mtl = load_obj_mtl(path)
         col_faces = [f for f in faces if f[0] == "raw"]     # 합친 면은 이미 상자로, 나머지(울타리·계단 등)만 칸으로
+        occ_path = os.path.join(os.path.dirname(path), "occupancy.npy")
+        if os.path.exists(occ_path):     # 블록 점유가 있으면 겉면 상자 대신 꽉 찬 상자 (mc_nether_export.py 가 만든다)
+            extra = voxel_solid_boxes(np.load(occ_path).astype(bool))
     else:
         V, C, T, N, faces, mtl = load_obj(path)
         if "crop" in A:

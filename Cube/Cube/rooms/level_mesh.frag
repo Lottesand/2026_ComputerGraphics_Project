@@ -3,7 +3,7 @@
 // 통째로 가져온 레벨 메쉬(levelmesh.cpp, 방 15 칼바람·16 마리오 64 성)의 장면 셰이더: 무늬 8~12. 원작 화면 그대로 보이게:
 //   색 = N64 텍스처(modelColor, fUV) x 원작 정점 음영(fVColor). 텍스처는 sRGB 값 그대로라 선형으로 바꿔 두면
 //   마지막 감마(1/2.2)를 거쳐 원래 색이 된다. 우리 해는 그림자와 면 방향 음영만 살짝 (안개·툰·외곽선 없음, 방 스타일 FLAT)
-// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판, 13 칼바람 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
+// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판, 13 칼바람 하늘 돔, 14 지옥 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
 in vec3 fVColor;
 
 void main()
@@ -22,6 +22,23 @@ void main()
         float band = sin(atan(d.z, d.x) * 3.0 + n * 4.0) * 0.5 + 0.5;
         float aur = smoothstep(0.25, 0.45, h) * smoothstep(0.75, 0.5, h) * pow(band, 6.0) * (1.0 - cloud);
         c += vec3(0.15, 0.75, 0.6) * aur * 0.35;
+        outColor = vec4(pow(c, vec3(2.2)), 1.0);
+        outNormal = vec4(0.5, 0.5, 1.0, 0.998);
+        return;
+    }
+    if (pattern == 14) {
+        // 지옥 하늘 돔 (room_00.cpp): 검붉은 하늘에 붉은 연기가 소용돌이치고, 작은 불티가 점점이 빛난다
+        vec3 d = normalize(wPos - viewPos);
+        float h = d.y;
+        vec3 c = mix(vec3(0.55, 0.12, 0.04), vec3(0.16, 0.02, 0.02), smoothstep(-0.2, 0.8, h));
+        c = mix(c, vec3(0.08, 0.01, 0.01), smoothstep(-0.1, -0.7, h));
+        vec2 q = vec2(atan(d.z, d.x) * 2.0, h * 4.0);
+        float n = 0.0, amp = 0.5;
+        for (int i = 0; i < 5; ++i) { n += noise(q * 1.7) * amp; q = q * 2.1 + vec2(3.1, 1.3); amp *= 0.5; }
+        c = mix(c, vec3(0.75, 0.22, 0.06), smoothstep(0.5, 0.9, n) * 0.6);
+        vec2 g = vec2(atan(d.z, d.x), asin(clamp(h, -1.0, 1.0))) * 60.0;
+        float ember = step(0.985, hash(floor(g))) * smoothstep(0.35, 0.0, length(fract(g) - 0.5));
+        c += vec3(1.0, 0.55, 0.15) * ember * 1.5;
         outColor = vec4(pow(c, vec3(2.2)), 1.0);
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;

@@ -14,32 +14,13 @@ namespace r15 {
 
 LevelMesh* abyss = nullptr;
 LevelMesh* structures = nullptr;   // 포탑 8, 억제기 2, 넥서스 2, 우물 포탑 2 (원작 자리 그대로)
-Mesh sphereMesh;                   // 하늘 돔 (반지름 1 구)
 bool loaded = false;
-
-const float SKY_R = 300.0f;         // 하늘 돔 반지름 (보이는 거리 360m 안)
-
-// 위도·경도로 나눈 구. 정점: 위치, 법선, 부드러운 법선 (uploadMesh 형식)
-Mesh buildSphere(int rings, int segs) {
-    std::vector<float> d;
-    auto P = [&](int i, int j) {
-        float th = PI * i / rings, ph = 2.0f * PI * j / segs;
-        return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
-    };
-    for (int i = 0; i < rings; ++i)
-        for (int j = 0; j < segs; ++j) {
-            glm::vec3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), e = P(i, j + 1);
-            for (glm::vec3 p : { a, b, c, a, c, e }) d.insert(d.end(), { p.x, p.y, p.z, p.x, p.y, p.z, p.x, p.y, p.z });
-        }
-    return uploadMesh(d);
-}
 
 void build() {
     if (!loaded) {
         loaded = true;
         abyss = loadLevelMesh("assets/rooms/15/", "abyss");
         structures = loadLevelMesh("assets/rooms/15/", "structures");
-        sphereMesh = buildSphere(16, 24);
     }
     roomOpen = true;
     addLevelCollision(abyss);
@@ -51,15 +32,7 @@ void build() {
 
 void draw() {
     glm::mat4 W = roomToWorld();
-    if (!shadowPass) {
-        // 하늘 돔: 카메라를 감싸는 구. 깊이를 쓰지도 보지도 않고 맨 먼저 그려 늘 맨 뒤 (이 방은 보이는 상자가 없다)
-        glDisable(GL_DEPTH_TEST);
-        glDepthMask(GL_FALSE);
-        drawMesh(sphereMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(SKY_R)),
-                 Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 13 });
-        glDepthMask(GL_TRUE);
-        glEnable(GL_DEPTH_TEST);
-    }
+    drawSkyDome(13);       // 칼바람 하늘 (level_mesh.frag 무늬 13)
     drawLevelMesh(abyss, W, 1.0f);
     drawLevelMesh(structures, W, 1.0f);
 }

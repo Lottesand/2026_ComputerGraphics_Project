@@ -111,6 +111,34 @@ LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name) {
     return out;
 }
 
+// 하늘 돔: 카메라를 감싸는 반지름 SKY_R 구. 깊이를 쓰지도 보지도 않고 방 draw 맨 처음에 그려 늘 맨 뒤
+// (그 방에 보이는 상자가 없어야 한다. 상자·적은 모아 두었다가 나중에 그린다). 색은 level_mesh.frag 의 무늬
+void drawSkyDome(int pattern) {
+    if (shadowPass) return;
+    static Mesh sphere;
+    if (!sphere.vao) {
+        std::vector<float> d;
+        const int RINGS = 16, SEGS = 24;
+        auto P = [&](int i, int j) {
+            float th = PI * i / RINGS, ph = 2.0f * PI * j / SEGS;
+            return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
+        };
+        for (int i = 0; i < RINGS; ++i)
+            for (int j = 0; j < SEGS; ++j) {
+                glm::vec3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), e = P(i, j + 1);
+                for (glm::vec3 p : { a, b, c, a, c, e }) d.insert(d.end(), { p.x, p.y, p.z, p.x, p.y, p.z, p.x, p.y, p.z });
+            }
+        sphere = uploadMesh(d);
+    }
+    const float SKY_R = 300.0f;     // 보이는 거리 360m 안
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(SKY_R)),
+             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, pattern });
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
 void addLevelCollision(const LevelMesh* m) {
     if (m) localBoxes.insert(localBoxes.end(), m->col.begin(), m->col.end());
 }
