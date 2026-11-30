@@ -88,6 +88,97 @@ void aimAt(glm::vec3 p) {
 }
 
 void shotScript(int frame, int w, int h) {
+    if (frame == 1) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(4);
+        player.pos = glm::vec3(0);
+        player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] doraemon " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        Enemy target{}; target.pos = {0, 0, -4}; target.alive = true;
+        target.hp = target.spawnT = 1.0f;
+        enemies.push_back(target);
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.10f);
+        const bool selectsFirst = enemies.front().hp == 1.0f;
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.10f);
+        check(selectsFirst && enemies.front().hp == 0.5f && enemies.front().pos.z < -5.5f,
+            "air cannon equips then hits and pushes");
+
+        abilityKey(AK_RMB, true);
+        const bool lightSelected = enemyScale(enemies.front()) == 1.0f;
+        abilityTestHold[AK_LMB] = true;
+        abilityKey(AK_RMB, true);
+        abilityTestHold[AK_LMB] = false;
+        const bool conflictingClickIgnored = enemyScale(enemies.front()) == 1.0f;
+        abilityKey(AK_RMB, true);
+        check(lightSelected && conflictingClickIgnored && enemyScale(enemies.front()) == 1.5f &&
+            enemies.front().hp == 0.5f, "big light expands hit size and mouse lock");
+
+        player.pitch = -PI * 0.40f;
+        abilityKey(AK_E, true);
+        abilityKey(AK_E, true);
+        bullets.push_back({{0, 1, -2}, {4, 0, 0}, false, true, 4.0f});
+        updateBullets(0.5f);
+        check(bullets.size() == 1 && fabsf(bullets.front().pos.x - 0.8f) < 0.01f, "time cloth slows enemy shots");
+        bullets.clear();
+        enemies.clear();
+
+        const auto tapQ = [] {
+            abilityKey(AK_Q, true);
+            abilityKey(AK_Q, false);
+        };
+        player.pitch = -PI * 0.49f;
+        tapQ(); // 도구 꺼내기
+        tapQ(); // 바닥
+        boxes.push_back({{10, 4, 0}, {1, 8, 8}, M_DARK, true});
+        player.pos = {4, 0, 0};
+        player.yaw = PI * 0.5f;
+        player.pitch = 0.0f;
+        tapQ(); // 벽
+        player.pos = {0, 0, 0};
+        abilityUpdate(0.05f);
+        const bool floorToWall = player.pos.x > 8.0f;
+        abilityUpdate(0.50f);
+        player.pos = {9.06f, 0.35f, 0};
+        abilityUpdate(0.05f);
+        check(floorToWall && fabsf(player.pos.x) < 0.2f && player.pos.z > 0.4f &&
+            player.pos.z < 0.8f && fabsf(player.vel.y) < 0.01f, "standing floor door and wall round trip");
+
+        player.pos = {4, 0, 0};
+        player.yaw = PI * 0.5f;
+        abilityKey(AK_Q, true);
+        abilityTestHold[AK_Q] = true;
+        abilityUpdate(0.61f);
+        abilityTestHold[AK_Q] = false;
+        abilityKey(AK_Q, false);
+        boxes.push_back({{7, 6, 0}, {4, 1, 4}, M_DARK, true});
+        player.pos = {7, 0, 0};
+        player.pitch = PI * 0.49f;
+        tapQ(); // 지운 벽 문 대신 천장에 설치
+        player.pos = {0, 0, 0};
+        abilityUpdate(0.05f);
+        check(player.pos.x > 6.5f && player.pos.x < 8.0f && player.pos.y > 2.5f,
+            "selective door deletion and ceiling exit");
+
+        player.pos = {-8, 0, 4}; // 문 진입 판정과 비행을 분리한다.
+        player.vel = glm::vec3(0);
+        player.onGround = true;
+        abilityKey(AK_SHIFT, true);
+        const bool rotorSelected = player.vel.y == 0.0f;
+        abilityKey(AK_SHIFT, true);
+        abilityKey(AK_SHIFT, false);
+        abilityUpdate(0.50f);
+        const bool fliesAfterRelease = player.vel.y > 0.0f;
+        abilityUpdate(3.51f);
+        check(rotorSelected && fliesAfterRelease && player.vel.y <= 0.0f, "rotor flies without holding for four seconds");
+        restartRun();
+    }
     auto shot = [&](int n) { saveScreenshot(w, h, "shot_" + std::to_string(n) + ".ppm"); };
     auto pv = [](glm::vec3 p) { return std::to_string((int)p.x) + "," + std::to_string((int)p.y) + "," + std::to_string((int)p.z); };
     static int phase = 0, t0 = 0, rideCell = -1, pickupShotFrame = -1;

@@ -301,11 +301,21 @@ void updateTrainRide(float dt) {
     player.pos.z = glm::clamp(player.pos.z, -ROOM_HALF + PLAYER_R, ROOM_HALF - PLAYER_R);
 }
 
+float enemyScale(const Enemy& e) {
+    return e.enlargedUntil > globalTime ? 1.5f : 1.0f;
+}
+
+static float enemyTimeAt(glm::vec3 pos) {
+    const AbilityDef* ability = curAbility();
+    return ability && ability->enemyTimeAt ? ability->enemyTimeAt(pos) : 1.0f;
+}
+
 EnemyRig enemyRig(const Enemy& e) {
     EnemyRig r;
     float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
     r.root = glm::translate(glm::mat4(1.0f), e.pos + glm::vec3(0, (rise - 1.0f) * 2.0f, 0));
     r.root = glm::rotate(r.root, e.yaw, glm::vec3(0, 1, 0));
+    r.root = glm::scale(r.root, glm::vec3(enemyScale(e)));
     float swing = sinf(e.walkT * 7.0f) * 0.55f;
     for (int i = 0; i < 2; ++i) {
         float s = i == 0 ? -1.0f : 1.0f;
@@ -562,6 +572,8 @@ void updateEnemies(float dt) {
     for (size_t i = 0; i < enemies.size(); ++i) before[i] = enemies[i].pos;
     for (auto& e : enemies) {
         if (!e.alive) continue;
+        const float worldDt = dt;
+        const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
         if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
 
         // 방이 회전하면 적도 새 바닥으로 떨어진다
@@ -648,8 +660,9 @@ void updateEnemies(float dt) {
 void updateBullets(float dt) {
     for (auto& b : bullets) {
         if (!b.alive) continue;
-        b.life -= dt;
-        glm::vec3 p0 = b.pos, p1 = b.pos + b.vel * dt;
+        const float bulletDt = b.fromPlayer ? dt : dt * enemyTimeAt(b.pos);
+        b.life -= bulletDt;
+        glm::vec3 p0 = b.pos, p1 = b.pos + b.vel * bulletDt;
 
         float tWall;
         bool wall = segmentBlocked(p0, p1, &tWall);
@@ -660,7 +673,8 @@ void updateBullets(float dt) {
             for (auto& e : enemies) {
                 if (!e.alive || e.spawnT < 0.5f) continue;
                 glm::vec3 end = p0 + (p1 - p0) * tHitT;
-                if (segHitsCylinder(p0, end, e.pos, ENEMY_R, ENEMY_H)) {
+                const float scale = enemyScale(e);
+                if (segHitsCylinder(p0, end, e.pos, ENEMY_R * scale, ENEMY_H * scale)) {
                     killEnemy(e, dir);
                     if (b.pierce > 0) --b.pierce;   // 관통: 이 적을 지나 계속 날아간다
                     else b.alive = false;
