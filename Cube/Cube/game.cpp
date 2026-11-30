@@ -8,9 +8,15 @@ glm::vec3 forwardDir() {
     return glm::vec3(sinf(player.yaw) * cosf(player.pitch), sinf(player.pitch), -cosf(player.yaw) * cosf(player.pitch));
 }
 
+static float currentBodyScale() {
+    const AbilityDef* ability = curAbility();
+    return ability && ability->bodyScale ? ability->bodyScale() : 1.0f;
+}
+
 glm::vec3 eyePosition() {
     float bob = player.onGround ? sinf(player.bobPhase * 2.0f) * 0.035f : 0.0f;
     glm::vec3 e = player.pos + glm::vec3(0, EYE_H - player.landDip + bob - (slideT > 0.0f ? 0.55f : 0.0f), 0);   // 슬라이드 중엔 눈이 낮다
+    e.y += EYE_H * (currentBodyScale() - 1.0f);
     if (player.dead) e.y = player.pos.y + std::max(0.4f, EYE_H - player.deadT * 1.2f);
     return e;
 }
@@ -435,6 +441,8 @@ void updatePlayer(float dt) {
     // 변신 중엔 Shift 도 달리기 (기본 상태의 Shift 는 불릿타임)
     bool shiftKey = glfwGetKey(gWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
     const AbilityDef* ab = curAbility();
+    const float bodyScale = currentBodyScale();
+    const float bodyRadius = PLAYER_R * bodyScale, bodyHeight = PLAYER_H * bodyScale;
     bool sprintSlide = ab && ab->sprintSlide;
     bool sprint = glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || (sprintSlide && shiftKey);
     float speed = (sprint ? 8.5f * stats.sprintMul : 5.5f) * stats.moveMul;
@@ -493,7 +501,7 @@ void updatePlayer(float dt) {
     if (player.onGround && glm::length(hv) > 0.5f) player.bobPhase += dt * glm::length(hv) * 1.5f;
 
     if (player.onGround && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS) {
-        player.vel.y = stats.jump;
+        player.vel.y = stats.jump * (ab && ab->jumpMul ? ab->jumpMul() : 1.0f);
         player.onGround = false;
         slideT = 0.0f;      // 슬라이드 중 점프 = 캔슬 (미끄러지던 속도는 그대로 갖고 뜬다)
     }
@@ -525,7 +533,7 @@ void updatePlayer(float dt) {
         }
         // 호 아래쪽에서 바닥에 닿기 직전일 때만 줄을 조금씩 짧게 해 발이 바닥 위로 지나가게 한다.
         // 한 번에 줄이면 먼 타점에 걸었을 때 앞으로 순간이동하므로 초당 12 까지만
-        float ground = groundHeightAt(player.pos, PLAYER_R * 0.7f);
+        float ground = groundHeightAt(player.pos, bodyRadius * 0.7f);
         float maxLen = grap.anchor.y - 1.5f - ground - 0.8f;
         glm::vec3 da = player.pos + glm::vec3(0, 1.5f, 0) - grap.anchor;
         bool nearBottom = da.y < -0.7f * glm::length(da) && player.pos.y - ground < 2.0f;
@@ -533,17 +541,17 @@ void updatePlayer(float dt) {
     }
     for (const auto& b : boxes) {
         if (!b.solid) continue;
-        if (b.bmax().y > player.pos.y + STEP_H && b.bmin().y < player.pos.y + PLAYER_H)
-            pushOutCircle(player.pos, PLAYER_R, b);
+        if (b.bmax().y > player.pos.y + STEP_H && b.bmin().y < player.pos.y + bodyHeight)
+            pushOutCircle(player.pos, bodyRadius, b);
     }
-    player.pos.x = glm::clamp(player.pos.x, -ROOM_HALF + PLAYER_R, ROOM_HALF - PLAYER_R);
-    player.pos.z = glm::clamp(player.pos.z, -ROOM_HALF + PLAYER_R, ROOM_HALF - PLAYER_R);
-    if (player.pos.y > ROOM_HALF * 2.0f - PLAYER_H - 0.05f) {
-        player.pos.y = ROOM_HALF * 2.0f - PLAYER_H - 0.05f;
+    player.pos.x = glm::clamp(player.pos.x, -ROOM_HALF + bodyRadius, ROOM_HALF - bodyRadius);
+    player.pos.z = glm::clamp(player.pos.z, -ROOM_HALF + bodyRadius, ROOM_HALF - bodyRadius);
+    if (player.pos.y > ROOM_HALF * 2.0f - bodyHeight - 0.05f) {
+        player.pos.y = ROOM_HALF * 2.0f - bodyHeight - 0.05f;
         player.vel.y = std::min(player.vel.y, 0.0f);
     }
 
-    float ground = groundHeightAt(player.pos, PLAYER_R * 0.7f);
+    float ground = groundHeightAt(player.pos, bodyRadius * 0.7f);
     bool wasGround = player.onGround;
     if (player.pos.y <= ground + 0.001f || (!grap.active && wasGround && player.vel.y <= 0.0f && player.pos.y - ground < 0.25f)) {
         if (!wasGround && player.vel.y < -6.0f) player.landDip = 0.18f;

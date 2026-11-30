@@ -202,6 +202,95 @@ void shotScript(int frame, int w, int h) {
         pickupShotFrame = frame + 2;
     }
     if (frame == pickupShotFrame) { shot(32); tryInteract(); }
+    if (frame == 5) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(6);
+        const float time = globalTime;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] mario " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        const auto spawn = [](glm::vec3 pos) {
+            Enemy target{};
+            target.pos = pos;
+            target.alive = true;
+            target.spawnT = target.hp = 1.0f;
+            enemies.push_back(target);
+        };
+        const AbilityDef* mario = curAbility();
+        player.pos = player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        check(mario && mario->id == 7 && mario->jumpMul() > 1.35f, "higher jump");
+        spawn({0, 0, -4});
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.23f);
+        check(fabsf(enemies.front().hp - 0.4f) < 0.001f, "fireball hits");
+
+        enemies.clear();
+        spawn({0, 0, 0});
+        player.pos.y = 2.2f;
+        player.onGround = false;
+        abilityUpdate(0.01f);
+        player.pos.y = 1.85f;
+        abilityUpdate(0.02f);
+        check(!enemies.front().alive && player.vel.y > 8.0f, "head stomp rebounds");
+
+        enemies.clear();
+        spawn({5.8f, 0, 0});
+        spawn({11.8f, 0, 0});
+        player.pos = {0, 2.2f, 0};
+        abilityKey(AK_RMB, true);
+        abilityUpdate(0.15f);
+        const bool gentleTilt = fabsf(mario->cameraPitchOffset() + 0.20f) < 0.02f;
+        abilityUpdate(0.16f);
+        const bool dives = player.vel.y < -20.0f && mario->cameraPitchOffset() == 0.0f;
+        player.pos.y = 0.0f;
+        player.onGround = true;
+        abilityUpdate(0.01f);
+        check(gentleTilt && dives && enemies[0].hp == 0.5f && enemies[1].hp == 1.0f,
+            "gentle tilt and six meter ground pound");
+
+        boxes.push_back({{0, 2.2f, 0}, {2, 0.25f, 2}, M_DARK, true});
+        abilityKey(AK_Q, true);
+        const bool rejected = mario->bodyScale() == 1.0f;
+        boxes.clear();
+        abilityKey(AK_Q, true);
+        const float beforeGrowth = eyePosition().y;
+        abilityUpdate(0.50f);
+        const float midGrowth = eyePosition().y;
+        abilityUpdate(0.37f);
+        check(midGrowth > beforeGrowth + 0.25f && eyePosition().y > midGrowth + 0.25f,
+            "mushroom raises camera gradually");
+        const bool enlarged = mario->bodyScale() > 2.2f && eyePosition().y > 3.5f;
+        check(!abilityBlocksHit({0, 0, 1}, nullptr), "mega is vulnerable");
+        spawn({12.1f, 0, 0});
+        player.pos.y = 2.2f;
+        player.onGround = false;
+        abilityKey(AK_RMB, true);
+        abilityUpdate(0.31f);
+        player.pos.y = 0.0f;
+        player.onGround = true;
+        abilityUpdate(0.01f);
+        check(rejected && enlarged && !enemies[1].alive && enemies[2].alive, "mega clearance and twelve meter pound");
+
+        abilityKey(AK_E, true);
+        const bool invulnerable = abilityBlocksHit({0, 0, 1}, nullptr);
+        abilityUpdate(4.01f);
+        check(invulnerable && !abilityBlocksHit({0, 0, 1}, nullptr), "star expires after four seconds");
+        player.onGround = true;
+        abilityKey(AK_SHIFT, true);
+        check(!player.onGround && player.vel.z < -12.0f && player.vel.y > 0.0f, "long jump");
+        const float fullSize = mario->bodyScale();
+        abilityUpdate(2.5f);
+        const float shrinking = mario->bodyScale();
+        abilityUpdate(0.4f);
+        check(shrinking > 1.0f && shrinking < fullSize && mario->bodyScale() == 1.0f,
+            "mega shrinks gradually before expiration");
+        globalTime = time;
+        restartRun();
+    }
     if (frame == tabShotFrame) openCubeView();
     if (frame == tabShotFrame + 1) { shot(31); closeCubeView(); }
     if (augPicking) {
