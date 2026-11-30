@@ -241,7 +241,10 @@ void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collid
 
 void drawRoomModels() {
     glm::mat4 W = roomToWorld();
-    for (const auto& mi : localModels) drawModel(mi.model, W * mi.local, mi.mat);
+    for (const auto& mi : localModels) {
+        if (shadowPass && mi.mat.emissive > 0.0f) continue;     // 발광 재질은 그림자를 만들지 않는다 (상자·부품과 같은 규칙)
+        drawModel(mi.model, W * mi.local, mi.mat);
+    }
 }
 
 // 장면 셰이더의 모델 텍스처 샘플러를 유닛 4~6 에 묶는다 (프로그램마다 한 번)
