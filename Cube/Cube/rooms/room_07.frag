@@ -17,21 +17,23 @@ const vec3 HAZE = vec3(0.32, 0.08, 0.04);       // 깊은 곳 안개
 // 목조 외벽 한 칸: u 가로(m), v 세로(m). 6m 칸마다 기둥, 4m 층마다 들보와 난간, 칸 안은 장지 (몇 칸은 등불이 켜짐)
 vec3 facade(vec2 q, float seed)
 {
+    // 대부분은 어두운 목조, 불 켜진 창은 드물고 작게 (멀리서 보면 불빛 점이 흩어진 거대한 건물 덩어리)
     vec2 cell = floor(q / vec2(6.0, 4.0));
     vec2 f = fract(q / vec2(6.0, 4.0));
     float h = hash(cell + seed);
-    vec3 wood = vec3(0.16, 0.07, 0.035) * (0.8 + 0.4 * noise(q * 1.7));
+    vec3 wood = vec3(0.085, 0.055, 0.045) * (0.8 + 0.4 * noise(q * 0.9));
     float post = step(f.x, 0.06) + step(0.94, f.x);
-    float beam = step(f.y, 0.08) + step(0.9, f.y) * step(f.y, 0.95);
-    // 장지: 가는 격자, 켜진 칸은 따뜻하게 빛나고 깜빡인다
-    vec2 lat = abs(fract(q * vec2(1.6, 1.4)) - 0.5);
-    float grid = step(0.44, max(lat.x, lat.y));
-    float lit = step(0.72, h) * (0.75 + 0.25 * sin(roomTime * (1.5 + 3.0 * h) + h * 40.0));
-    vec3 paper = mix(vec3(0.07, 0.04, 0.025), vec3(1.0, 0.62, 0.3) * 1.5, lit);
-    vec3 col = mix(paper, wood, grid * 0.85);
-    if (h < 0.12) col = vec3(0.02, 0.01, 0.008);          // 어두운 구멍 (안쪽으로 더 이어지는 방)
-    col = mix(col, wood, clamp(post + beam, 0.0, 1.0));
-    if (f.y > 0.12 && f.y < 0.2) col = mix(col, wood * 1.4, step(0.5, fract(q.x * 2.0)));   // 난간 살
+    float beam = step(f.y, 0.1) + step(0.88, f.y);
+    vec3 col = mix(vec3(0.03, 0.022, 0.022), wood, clamp(post + beam, 0.0, 1.0));     // 칸 안은 그늘진 장지
+    // 창: 칸의 13% 만 켜짐, 창 크기도 칸 가운데 일부
+    vec2 w = abs(f - vec2(0.5, 0.5)) / vec2(0.32, 0.22);
+    float win = step(max(w.x, w.y), 1.0);
+    float lit = step(0.87, h) * (0.85 + 0.15 * sin(roomTime * (1.0 + 2.0 * h) + h * 40.0));
+    col = mix(col, vec3(1.0, 0.58, 0.26) * (1.2 + 1.4 * fract(h * 7.3)), win * lit);
+    // 아주 작은 불빛 점 (먼 처마 초롱)
+    vec2 g = q / 1.5;
+    float dotOn = step(0.992, hash(floor(g) + seed * 3.0)) * step(length(fract(g) - 0.5), 0.12);
+    col += vec3(1.0, 0.55, 0.22) * dotOn * 2.0;
     return col;
 }
 
@@ -70,7 +72,7 @@ void main()
     float dist = length(viewPos - wPos);
     float f = 1.0 - exp(-fogDensity * dist);
     vec3 col = (outColor.rgb - fogColor * f) / max(1.0 - f, 0.1);     // sceneMain 의 안개를 걷어낸 색
-    col *= 0.35;                                                       // 바깥 햇빛은 약하게 (등불이 주인공)
+    col *= 0.4;                                                    // 바깥 햇빛은 약하게 (등불이 주인공)
 
     if (pattern == 8) {
         // 벽·천장 면 위 좌표 (방 좌표 oPos 가 아니라 월드 좌표의 면 방향 두 축)
@@ -87,15 +89,23 @@ void main()
             + EMBER * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.04;
     } else if (pattern == 5) {
         // 모델의 밝은 종이 면: 안에서 등불이 비친다
+        // 밝은 종이 면은 방마다 일부만 등불이 켜져 있고(따뜻하게), 나머지는 어둡게 가라앉힌다
         vec3 alb = texture(modelColor, fUV).rgb;
-        float paper = smoothstep(0.62, 0.8, dot(alb, vec3(0.333)));
-        col += alb * vec3(1.0, 0.62, 0.32) * paper * 0.9;
-        col *= vec3(1.08, 0.92, 0.8);
+        float paper = smoothstep(0.45, 0.65, dot(alb, vec3(0.333)));
+        float on = step(0.8, hash(floor(wPos.xz / 9.0) + floor(wPos.y / 8.0) * 7.0));
+        col *= mix(1.0, mix(0.22, 0.0, on), paper);
+        col += alb * vec3(1.0, 0.55, 0.25) * paper * on * 1.2;
+        col *= vec3(0.85, 0.8, 0.85);
     }
     col += objColor * emissive * 0.5;      // 초롱(발광) 을 sceneMain 보다 조금 더
 
-    // 깊은 곳은 붉은 안개 (멀리 갈수록 짙게, 가까운 등불·나무의 명암은 살린다)
-    float haze = 1.0 - exp(-0.0035 * dist);
-    col = mix(col, HAZE * 0.6 + EMBER * 0.05, haze * haze);
+    // 안개: 멀수록 어둠으로 가라앉고, 방 가운데 높이(빛띠)에 걸친 먼 곳은 불타는 주황빛으로 번진다
+    col += vec3(0.022, 0.016, 0.016);                                  // 그늘에서도 건물 윤곽은 보이게
+    float haze = 1.0 - exp(-0.005 * dist);
+    float yMid = mix(viewPos.y, wPos.y, 0.6);
+    float band = max(exp(-pow((wPos.y - 90.0) / 14.0, 2.0)), exp(-pow((yMid - 90.0) / 20.0, 2.0)));
+    float glow = band * band * smoothstep(50.0, 170.0, dist);           // 빛띠는 먼 곳에서만 번진다
+    vec3 hazeCol = mix(vec3(0.05, 0.035, 0.04), EMBER * 1.3, glow);
+    col = mix(col, hazeCol, haze * (0.75 + 0.25 * glow));
     outColor.rgb = col;
 }

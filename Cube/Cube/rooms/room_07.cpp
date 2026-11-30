@@ -84,7 +84,7 @@ static void build() {
     Model* roof = loadModel(DIR, "roof");
     Model* pillar = loadModel(DIR, "pillar");
     Model* fusuma = loadModel(DIR, "fusuma");
-    LANTERN_MAT = modelMaterial(glm::vec3(1.0f, 0.85f, 0.7f));
+    LANTERN_MAT = modelMaterial(glm::vec3(1.0f, 0.55f, 0.25f));
     LANTERN_MAT.emissive = 1.4f;
     lanternSpots.clear();
     WOOD = modelMaterial();
@@ -244,23 +244,56 @@ static void build() {
             bool nearTower = false;
             for (glm::vec2 t : towerBases) nearTower |= glm::length(t - c) < 12.0f;
             if (nearTower || u(r) < 0.05f) continue;                   // 군데군데 빈 골목
-            float top = std::round(U(-3.0f, 10.0f) / 1.5f) * 1.5f;    // 지붕 높이 (계단처럼 1.5m 단위)
-            if (fabsf(c.x) < 30.0f && fabsf(c.y) < 30.0f) top = std::min(top, 3.0f);   // 통로 둘레는 낮게 (떨어져 내려와 오르기 쉽게)
+            // 1~3층 건물, 밑동을 바닥 아래로 0~4.5m 묻어 지붕 높이가 1.5m 단위로 제각각 (통로 둘레는 1층: 떨어져 내려와 오르기 쉽게)
+            int levels = (fabsf(c.x) < 30.0f && fabsf(c.y) < 30.0f) ? 1 : 1 + (int)(r() % 3);
+            float base = -1.5f * (float)(r() % 4);
             float yaw = yaw90();
-            glm::vec3 p(c.x, top - MH, c.y);
-            put(room, p, yaw, glm::vec3(2.0f));
-            if (top - MH > 0.5f) put(room, p - glm::vec3(0, MH, 0), yaw, glm::vec3(2.0f));   // 받침 한 층
-            for (int k = 0; k < 2; ++k) {                              // 맞배 지붕 (앞뒤 두 장)
-                float a = yaw + k * 180.0f;
-                glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f - 1.0f), MH + 0.3f, cosf(glm::radians(a)) * (MW * 0.5f - 1.0f));
-                put(roof, p + off, a, glm::vec3(2.4f, 1.4f, 1.8f), 0, false);
+            for (int l = 0; l < levels; ++l) put(room, glm::vec3(c.x, base + l * MH, c.y), yaw, glm::vec3(2.0f));
+            glm::vec3 p(c.x, base + (levels - 1) * MH, c.y);           // 맨 위층
+            for (int k = 0; k < 4; ++k) {                              // 탑과 같은 네 면 처마
+                float a = yaw + k * 90.0f;
+                glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f + 1.0f), MH + 0.3f, cosf(glm::radians(a)) * (MW * 0.5f + 1.0f));
+                put(roof, p + off, a, glm::vec3(2.2f, 1.6f, 1.6f), 0, false);
             }
             if (u(r) < 0.15f) lantern(lan, p + glm::vec3(MW * 0.5f + 0.8f, MH - 1.8f, 0));
         }
 
+    // ===== 수평으로 뻗어 나온 날개: 벽에서 방 안쪽으로 방을 옆으로 이어 붙인 줄 (가운데 통로·포털 길 앞에서 멈춘다) =====
+    for (const glm::vec3& d : FACE_DIRS) {
+        if (d.y != 0.0f) continue;
+        glm::vec3 side(d.z, 0.0f, -d.x);
+        float yaw = glm::degrees(atan2f(d.x, d.z)) + 90.0f;          // 방의 긴 쪽이 뻗는 방향을 따라
+        for (int n = 0; n < 9; ++n) {
+            float y = MH * (float)(2 + r() % 18), s = U(-70.0f, 70.0f);
+            int len = 2 + (int)(r() % 4), thick = r() % 3 == 0 ? 2 : 1;
+            for (int i = 0; i < len; ++i) {
+                glm::vec3 p = d * (74.0f - i * MW) + side * s + glm::vec3(0, y, 0);
+                if (keepClear(p + glm::vec3(0, MH * 0.5f, 0), MW * 0.5f + 2.0f)) break;
+                for (int t = 0; t < thick; ++t) put(room, p - glm::vec3(0, t * MH, 0), yaw, glm::vec3(2.0f));
+                put(balcony, p + glm::vec3(0, MH, 0) + side * (MW * 0.5f + 1.0f), yaw, glm::vec3(2.2f, 1.0f, 1.2f), 0, true);   // 위는 회랑
+                if (i == len - 1 || u(r) < 0.3f) lantern(lan, p - d * (MW * 0.5f) + glm::vec3(0, -thick * MH + MH - 1.5f, 0), 1.2f);
+            }
+        }
+    }
+
+    // ===== 허공을 가로지르는 들보: 기둥을 눕혀 벽과 벽 사이에 건다 (가운데 통로·포털 길을 피하는 줄만) =====
+    for (int n = 0, placed = 0; n < 200 && placed < 16; ++n) {
+        float yaw = r() % 2 ? 0.0f : 90.0f, L = U(50.0f, 150.0f);
+        glm::vec3 p(U(-80, 80), U(20, TOP - 20), U(-80, 80));
+        glm::vec3 dir = glm::vec3(orientM(glm::vec3(0.0f), yaw, 2, glm::vec3(1.0f)) * glm::vec4(0, 1, 0, 0));
+        bool ok = true;
+        for (float t = 0.0f; t <= L && ok; t += 4.0f) {
+            glm::vec3 q = p + dir * t;
+            ok = std::max(fabsf(q.x), fabsf(q.z)) < 86.0f && !keepClear(q, 3.0f);
+        }
+        if (!ok) continue;
+        ++placed;
+        if (!keepClear(p, 3.0f * 1.6f)) addModel(pillar, orientM(p, yaw, 2, glm::vec3(1.6f, L / 1.54f, 1.6f)), WOOD, true);
+    }
+
     // ===== 빛: 초롱 자리 몇 군데 + 가운데 통로를 따라 =====
-    for (size_t i = 0; i < lanternSpots.size(); i += 4) bo::light(lanternSpots[i], glm::vec3(1.0f, 0.55f, 0.25f) * 2.2f, 22.0f);
-    for (float y = 15.0f; y < TOP; y += 30.0f) bo::light({ 0.0f, y, 0.0f }, glm::vec3(1.0f, 0.45f, 0.2f) * 1.5f, 40.0f);
+    for (size_t i = 0; i < lanternSpots.size(); i += 4) bo::light(lanternSpots[i], glm::vec3(1.0f, 0.5f, 0.2f) * 1.6f, 18.0f);
+    bo::light({ 0.0f, H, 0.0f }, glm::vec3(1.0f, 0.42f, 0.15f) * 3.0f, 60.0f);   // 가운데 높이 빛띠
 
     // ===== 멀리 있는 모델은 같은 크기의 상자로 (LOD). 수천 개 모델의 작은 삼각형이 GPU 병목이었다 =====
     // 엔진 목록(localModels)에서 꺼내 이 방이 직접 그린다. 충돌 상자는 addModel 이 이미 넣었다
