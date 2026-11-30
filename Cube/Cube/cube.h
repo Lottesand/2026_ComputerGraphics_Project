@@ -639,6 +639,8 @@ void releaseGrapple();
 void ropeDash();
 void tryGrapple();
 bool portalsOn();
+glm::vec3 portalWorldPos(glm::vec3 D);  // 지금 방에서 월드 방향 D 쪽 포털 가운데 (월드 좌표)
+bool portalCustom();                    // 지금 방이 포털 자리를 따로 정했는지
 int portalTarget(glm::vec3 D);
 void restartRun();
 void updatePortals();
@@ -699,7 +701,7 @@ struct Model {
 struct ModelInst { Model* model; glm::mat4 local; Material mat; };
 extern std::vector<ModelInst> localModels;
 Model* loadModel(const std::string& dir, const std::string& name, bool pinned = false);   // 실패하면 nullptr
-GLuint loadTexture2D(const std::string& path, bool clamp);   // PNG/JPEG 한 장 → GL 텍스처 (실패하면 0)
+GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest = false);   // PNG/JPEG 한 장 → GL 텍스처 (실패하면 0)
 // 통째로 가져온 레벨 메쉬 (levelmesh.cpp, tools/bake_level_room.py 결과). 방 셰이더는 "rooms/level_mesh.frag"
 struct LevelMesh;
 LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name);   // 처음 한 번 읽고 계속 둔다. 실패하면 nullptr
@@ -724,6 +726,8 @@ struct RoomDef {
     void (*update)(float dt) = nullptr; // 매 프레임 (선택)
     void (*draw)() = nullptr;           // 장면을 그릴 때 추가로 (선택. shadowPass 면 그림자 패스)
     int style = -1;                     // 후처리 스타일 (RenderStyle). -1 이면 칸 번호로 정해진 기본
+    const glm::vec3* portals = nullptr; // 포털 6개 자리 (방 좌표, FACE_DIRS 순서 +x -x +y -y +z -z). nullptr 이면 벽 가운데.
+                                        // 방 안쪽 빈 공중에 두면 떠 있는 고리로 그려지고, 다른 방에서 넘어오면 그 고리 앞에 선다
 };
 bool registerRoom(const RoomDef& d);
 const RoomDef* findRoom(int cell);

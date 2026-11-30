@@ -316,6 +316,13 @@ void buildLocalWorld(int cell) {
     } else if (def && def->build) {
         def->build();
         clearPortalZones();
+        if (def->portals)   // 따로 정한 포털 자리 둘레 5m 의 충돌 상자도 치운다 (고리를 지나가다 걸리지 않게)
+            localBoxes.erase(std::remove_if(localBoxes.begin(), localBoxes.end(), [def](const Box& b) {
+                if (b.shellDir != glm::vec3(0.0f)) return false;
+                for (int f = 0; f < 6; ++f)
+                    if (glm::length(glm::max(glm::abs(def->portals[f] - b.center) - b.size * 0.5f, glm::vec3(0.0f))) < 5.0f) return true;
+                return false;
+            }), localBoxes.end());
     } else {
         const Theme& t = THEMES[cell % 6];
         std::mt19937 r(7919u * (unsigned)cell + 13u);

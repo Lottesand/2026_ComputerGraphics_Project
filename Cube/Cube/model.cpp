@@ -69,13 +69,17 @@ static bool loadTexture(const std::string& path, GLuint& tex) {
     return true;
 }
 
-// 방에서 쓰는 낱장 텍스처 (방 16 의 N64 텍스처 등). clamp 면 가장자리 고정, 아니면 반복. 실패하면 0
-GLuint loadTexture2D(const std::string& path, bool clamp) {
+// 방에서 쓰는 낱장 텍스처 (레벨 메쉬 등). clamp 면 가장자리 고정, 아니면 반복. nearest 면 픽셀 그대로(마크 16px). 실패하면 0
+GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest) {
     GLuint t = 0;
     if (!loadTexture(path, t)) { std::cerr << "[model] 텍스처를 읽지 못함: " << path << "\n"; return 0; }
     GLint wrap = clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+    if (nearest) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
+    }
     return t;
 }
 

@@ -60,7 +60,7 @@ static bool readLevel(const std::string& base, LevelMesh& L) {
         if (!f.read((char*)&clamp, 4) || !f.read((char*)&len, 4) || len > 200) return false;
         std::string name(len, '\0');
         if (!f.read(name.data(), len)) return false;
-        L.texs.push_back(loadTexture2D(dir + name, clamp != 0));
+        L.texs.push_back(loadTexture2D(dir + name, (clamp & 1) != 0, (clamp & 2) != 0));   // 1 가장자리 고정, 2 픽셀 그대로
     }
     if (!f.read((char*)&n, 4) || n > 1024) return false;
     for (uint32_t i = 0; i < n; ++i) {

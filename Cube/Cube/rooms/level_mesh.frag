@@ -3,11 +3,29 @@
 // 통째로 가져온 레벨 메쉬(levelmesh.cpp, 방 15 칼바람·16 마리오 64 성)의 장면 셰이더: 무늬 8~12. 원작 화면 그대로 보이게:
 //   색 = N64 텍스처(modelColor, fUV) x 원작 정점 음영(fVColor). 텍스처는 sRGB 값 그대로라 선형으로 바꿔 두면
 //   마지막 감마(1/2.2)를 거쳐 원래 색이 된다. 우리 해는 그림자와 면 방향 음영만 살짝 (안개·툰·외곽선 없음, 방 스타일 FLAT)
-// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
+// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판, 13 칼바람 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
 in vec3 fVColor;
 
 void main()
 {
+    if (pattern == 13) {
+        // 칼바람 하늘 돔 (room_15.cpp): 보는 방향으로 색을 정한다. 차가운 남색 하늘, 눈구름, 옅은 오로라, 지평선 아래는 어두운 나락
+        vec3 d = normalize(wPos - viewPos);
+        float h = d.y;
+        vec3 zen = vec3(0.05, 0.09, 0.20), hor = vec3(0.42, 0.58, 0.70), abyssC = vec3(0.03, 0.05, 0.09);
+        vec3 c = h > 0.0 ? mix(hor, zen, pow(h, 0.55)) : mix(hor * 0.55, abyssC, pow(-h, 0.5));
+        vec2 q = d.xz / max(h + 0.25, 0.08) * 1.6;      // 하늘을 평면에 펼쳐 구름 무늬 (지평선 쪽은 길게 늘어남)
+        float n = 0.0, amp = 0.5;
+        for (int i = 0; i < 5; ++i) { n += noise(q) * amp; q = q * 2.03 + vec2(1.7, 9.2); amp *= 0.5; }
+        float cloud = smoothstep(0.45, 0.85, n) * smoothstep(-0.1, 0.25, h);
+        c = mix(c, vec3(0.78, 0.86, 0.94), cloud * 0.75);
+        float band = sin(atan(d.z, d.x) * 3.0 + n * 4.0) * 0.5 + 0.5;
+        float aur = smoothstep(0.25, 0.45, h) * smoothstep(0.75, 0.5, h) * pow(band, 6.0) * (1.0 - cloud);
+        c += vec3(0.15, 0.75, 0.6) * aur * 0.35;
+        outColor = vec4(pow(c, vec3(2.2)), 1.0);
+        outNormal = vec4(0.5, 0.5, 1.0, 0.998);
+        return;
+    }
     if (pattern < 8 || pattern > 12) { sceneMain(); return; }
     vec4 t = texture(modelColor, fUV);
     if (pattern == 9 && t.a < 0.5) discard;

@@ -3,7 +3,7 @@
 실행: python tools/bake_level_room.py --room 16        (방 번호. PRESETS 에 있는 방)
 읽음: Cube/Cube/assets/rooms/NN/raw/.../<레벨>.obj (+ .mtl, textures/). 정점 색(v x y z r g b)은 원작 음영으로 곱한다
 씀:   Cube/Cube/assets/rooms/NN/ 에 구역마다
-  <구역>.cmesh     'CSM3', 텍스처 수(u32), 텍스처마다: 가장자리 고정(u32), 파일 이름 길이(u32) + 이름,
+  <구역>.cmesh     'CSM3', 텍스처 수(u32), 텍스처마다: 방식(u32: 1 가장자리 고정, 2 픽셀 그대로(nearest)), 파일 이름 길이(u32) + 이름,
                    부분 수(u32), 부분마다: 텍스처 번호(i32, -1 = 없음),
                    플래그(u32: 2 알파 잘라냄, 4 물, 8 반투명 섞기, 16 데칼(같은 면 위에 겹친 무늬), 32 그림자 판),
                    정점 수(u32), 인덱스 수(u32), 정점 28바이트(위치 f32x3, 법선 i8x4, 정점색 u8x4, UV f32x2), 인덱스(u32)
@@ -14,6 +14,9 @@
 충돌 (여러 층이 겹쳐도 되게):
   바닥 = 위를 향한 면(법선 y > 0.5)을 칸에 찍어, 칸마다 그 높이를 윗면으로 하는 두께 FLOOR_T 판. 같은 높이끼리 합친다
   벽   = 가파른 면을 정육면체 칸으로 찍고 세로 → 가로로 합친다. 천장(아래를 향한 면)은 넣지 않는다 (머리 충돌이 없는 엔진)
+블록 맵(voxel, 마크): 같은 블록·같은 밝기로 맞닿은 1m 면을 큰 사각형 하나로 합치고(텍스처 반복), 충돌도 그 사각형에서
+  바로 만든다 (윗면 = 두께 1m 바닥, 옆면 = 속으로 0.5m 벽). 법선은 면 그대로, 텍스처는 픽셀 그대로
+배경(invert_crop): crop 밖으로 잘라낸 것만 모은다. skip: 이름(무리)에 이 글자가 들어간 면은 버린다
 문 열기(SM64): 문짝마다 경첩(폭 방향 한쪽 끝)을 축으로 90도 돌리고, 충돌에서 뺀다. 쌍문은 양쪽으로 연다
 """
 import argparse, math, os, struct
@@ -37,15 +40,38 @@ PRESETS = {
         dict(name="abyss", obj="howling_abyss/howling_abyss.obj", off=(-66.5, 60.0, 63.0), cell=1.0, hq=0.25,
              crop=((-24.0, -44.0, -152.0), (156.0, 40.0, 26.0)), doors=False,
              no_collide=("_a", "ICICLE", "periph", "Skybox", "cliffer", "healthpack"), trees=None, tex_max=512),
-        # 포탑 8·억제기 2·넥서스 2·우물 포탑 2·체력 구슬 4 (lol_structures_export.py 결과, 맵과 같은 좌표). 구슬은 충돌 없음
+        # 포탑 8·억제기 2·넥서스 2·우물 포탑 2 (lol_structures_export.py 결과, 맵과 같은 좌표).
+        # 체력 구슬은 원작에서 파티클이라 메쉬가 접힌 막대뿐 → 빼고 방 코드가 구슬을 만든다
         dict(name="structures", obj="howling_abyss/howling_abyss_structures.obj", off=(-66.5, 60.0, 63.0), cell=0.5, hq=0.1,
-             crop=((-24.0, -44.0, -152.0), (156.0, 40.0, 26.0)), doors=False, no_collide=("HealthRelic",), trees=None, tex_max=512),
+             crop=((-24.0, -44.0, -152.0), (156.0, 40.0, 26.0)), skip=("HealthRelic",), doors=False, no_collide=(), trees=None, tex_max=512),
+    ],
+    0: [  # 마크 지옥: python tools/mc_nether_export.py --crop 128 128 88 --cap --out Cube/Cube/assets/rooms/00/raw/mc_nether
+          #   (1 블록 = 1m, 요새 가운데 176 x 128 x 176 블록, 단면·천장·바닥까지 블록으로 막힌 상자) → 방 가운데, 바닥 y 25
+        dict(name="nether", obj="mc_nether/mc_nether.obj", off=(-88.0, 25.0, -88.0), cell=1.0, hq=0.25,
+             crop=((-1.0, -1.0, -1.0), (177.0, 129.0, 177.0)), voxel=True, nearest=True, decals=False,
+             doors=False, no_collide=("_a",), trees=None, tex_max=64),
     ],
 }
 FLOOR_T = 1.5       # 바닥 판 두께 (빨리 떨어져도 뚫지 않게)
 WALKABLE = 0.5      # 이보다 법선 y 가 크면 바닥
 CREASE = math.cos(math.radians(45))
 CELL, HQ = 0.5, 0.1     # 구역마다 바꾼다
+
+
+def load_obj_mtl(path):
+    mtl, cur = {}, None
+    for line in open(path[:-4] + ".mtl"):
+        q = line.split()
+        if not q:
+            continue
+        if q[0] == "newmtl":
+            cur = q[1]
+            mtl[cur] = {"tex": None, "alpha": False}
+        elif q[0] == "map_Kd":
+            mtl[cur]["tex"] = q[-1]
+        elif q[0] == "map_d":
+            mtl[cur]["alpha"] = True
+    return mtl
 
 
 def load_obj(path):
@@ -182,14 +208,14 @@ def find_decals(V, faces, fnu, area):
     return decal
 
 
-def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max):
+def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max, flat=False, decal=True, nearest=False):
     P0 = np.array([V[cs[0][0]] for g, m, cs in faces])
     fn = np.cross(np.array([V[cs[1][0]] for g, m, cs in faces]) - P0, np.array([V[cs[2][0]] for g, m, cs in faces]) - P0)
     area = np.linalg.norm(fn, axis=1)
     fnu = fn / np.maximum(area, 1e-12)[:, None]
-    decals = find_decals(V, faces, fnu, area)
+    decals = find_decals(V, faces, fnu, area) if decal else set()
     corners = None
-    if N is None:       # 법선이 없으면 같은 위치끼리 꺾임 45도 안쪽만 평균
+    if N is None and not flat:       # 법선이 없으면 같은 위치끼리 꺾임 45도 안쪽만 평균
         corners = defaultdict(list)
         for fi, (g, m, cs) in enumerate(faces):
             for c in cs:
@@ -245,7 +271,7 @@ def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max):
         f.write(b"CSM3" + struct.pack("<I", len(names)))
         for fname, clamp in names:
             b = fname.encode("ascii")
-            f.write(struct.pack("<II", int(clamp), len(b)) + b)
+            f.write(struct.pack("<II", int(clamp) | (2 if nearest else 0), len(b)) + b)
         f.write(struct.pack("<I", len(subs)))
         vt = np.dtype([("p", "<f4", 3), ("n", "i1", 4), ("c", "u1", 4), ("uv", "<f4", 2)])
         nv_total = 0
@@ -300,7 +326,7 @@ def merge2d(cells):
     return out
 
 
-def bake_collision(out, name, V, faces, no_collide, trees):
+def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
     floors = defaultdict(set)      # 높이 칸 → {(ix, iz)}
     walls = set()                  # (ix, iy, iz)
     tree_pts = []
@@ -329,7 +355,7 @@ def bake_collision(out, name, V, faces, no_collide, trees):
                         break
                     p = a + (b - a) * u + (c - a) * v
                     walls.add((int(math.floor(p[0] / CELL)), int(math.floor(p[1] / CELL)), int(math.floor(p[2] / CELL))))
-    boxes = []
+    boxes = list(extra)
     for hq, cells in floors.items():
         top = hq * HQ
         for ix, iz, w, d in merge2d(cells):
@@ -362,6 +388,94 @@ def bake_collision(out, name, V, faces, no_collide, trees):
     return len(boxes)
 
 
+def load_voxel(path, crop):
+    """블록 맵 OBJ (면마다 4각형) → 합친 사각형 면 + 그대로 둘 면. 같은 블록·같은 밝기·같은 방향으로 맞닿은 1m 면을 합친다"""
+    V, C, T, quads = [], [], [], []
+    mat = None
+    for line in open(path):
+        c0 = line[0]
+        if c0 == "v":
+            if line[1] == " ":
+                q = line.split()
+                V.append((float(q[1]), float(q[2]), float(q[3])))
+                C.append((float(q[4]), float(q[5]), float(q[6])) if len(q) >= 7 else (1.0, 1.0, 1.0))
+            elif line[1] == "t":
+                q = line.split()
+                T.append((float(q[1]), float(q[2])))
+        elif c0 == "u" and line.startswith("usemtl"):
+            mat = line.split()[1]
+        elif c0 == "f":
+            toks = line.split()[1:]
+            quads.append((mat, [int(t.split("/")[0]) - 1 for t in toks], [int(t.split("/")[1]) - 1 if "/" in t else -1 for t in toks]))
+    V, C, T = np.array(V), np.array(C), np.array(T)
+    lo, hi = np.array(crop[0]), np.array(crop[1])
+    groups = defaultdict(set)       # (축, 방향, 평면, 재질, 밝기) → {(u, v)}
+    raw = []
+    for m, vi, ti in quads:
+        P = V[vi]
+        cen = P.mean(0)
+        if not (np.all(cen >= lo) and np.all(cen <= hi)):
+            continue
+        ext = P.max(0) - P.min(0)
+        a = int(np.argmin(ext))
+        col = C[vi]
+        unit = (len(vi) == 4 and ext[a] < 1e-6 and abs(ext[(a + 1) % 3] - 1) < 1e-6 and abs(ext[(a + 2) % 3] - 1) < 1e-6
+                and np.all(np.abs(P[:, [(a + 1) % 3, (a + 2) % 3]] - np.round(P[:, [(a + 1) % 3, (a + 2) % 3]])) < 1e-6)
+                and np.all(col == col[0]) and not m.endswith("_a"))     # 평면 높이는 소수여도 된다 (용암 면 14/16 등)
+        if unit:
+            n = np.cross(P[1] - P[0], P[2] - P[0])
+            b, c = (a + 1) % 3, (a + 2) % 3
+            groups[(a, 1 if n[a] > 0 else -1, round(float(P[0][a]) * 16) / 16, m, tuple(np.round(col[0], 3)))].add((int(round(P[:, b].min())), int(round(P[:, c].min()))))
+        else:
+            raw.append((m, vi, ti))
+    return V, C, T, groups, raw
+
+
+def voxel_faces(V, C, T, groups, raw):
+    """합친 사각형과 그대로 둘 면을 bake_mesh 가 받는 삼각형 목록으로 (정점·UV 를 덧붙인다). 충돌 상자도 같이"""
+    Vn, Cn, Tn = list(map(tuple, V)), list(map(tuple, C)), list(map(tuple, T))
+    faces, boxes = [], []
+    for (a, sg, plane, m, col), cells in groups.items():
+        b, c = (a + 1) % 3, (a + 2) % 3
+        for u0, v0, w, h in merge2d(cells):
+            corners = []
+            for du, dv in ((0, 0), (w, 0), (w, h), (0, h)):
+                p = [0.0, 0.0, 0.0]
+                p[a], p[b], p[c] = plane, u0 + du, v0 + dv
+                corners.append(p)
+            base, tbase = len(Vn), len(Tn)
+            for p in corners:
+                Vn.append(tuple(p))
+                Cn.append(col)
+                # 텍스처 좌표 = 월드 좌표 (1m 마다 한 장, 반복). 옆면은 위쪽이 그림 위쪽 (bake_mesh 가 v 를 1 - v 로 뒤집는다)
+                if a == 1:
+                    Tn.append((p[0], p[2]))
+                elif a == 0:
+                    Tn.append((p[2], p[1]))
+                else:
+                    Tn.append((p[0], p[1]))
+            # 감기 방향: (b, c) 순서로 돈 사각형의 법선은 +a. 반대 방향 면이면 뒤집는다
+            order = [0, 1, 2, 3] if sg > 0 else [0, 3, 2, 1]
+            q = [(base + k, tbase + k, -1) for k in order]
+            faces.append(("voxel", m, [q[0], q[1], q[2]]))
+            faces.append(("voxel", m, [q[0], q[2], q[3]]))
+            # 충돌: 윗면 = 두께 1m 바닥, 옆면 = 속(법선 반대쪽)으로 0.5m 벽. 아랫면(천장)은 없음
+            lo = [0.0, 0.0, 0.0]
+            hi = [0.0, 0.0, 0.0]
+            lo[b], hi[b], lo[c], hi[c] = u0, u0 + w, v0, v0 + h
+            if a == 1 and sg > 0:
+                lo[a], hi[a] = plane - 1.0, plane
+            elif a != 1:
+                lo[a], hi[a] = (plane - 0.5, plane) if sg > 0 else (plane, plane + 0.5)
+            else:
+                continue
+            boxes.append([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]])
+    for m, vi, ti in raw:
+        for k in range(1, len(vi) - 1):
+            faces.append(("raw", m, [(vi[0], ti[0], -1), (vi[k], ti[k], -1), (vi[k + 1], ti[k + 1], -1)]))
+    return np.array(Vn), np.array(Cn), np.array(Tn), faces, boxes
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--room", type=int, required=True, choices=sorted(PRESETS))
 a = ap.parse_args()
@@ -373,16 +487,35 @@ for old in os.listdir(out):     # 예전 결과 (텍스처 수가 바뀌었을 �
 for A in PRESETS[a.room]:
     CELL, HQ = A["cell"], A["hq"]
     path = os.path.join(out, "raw", A["obj"])
-    V, C, T, N, faces, mtl = load_obj(path)
-    if "crop" in A:
-        lo, hi = np.array(A["crop"][0]), np.array(A["crop"][1])
-        cen = np.array([V[[c[0] for c in cs]].mean(0) for g, m, cs in faces])
-        keep = np.all((cen >= lo) & (cen <= hi), axis=1)
-        faces = [f for f, k in zip(faces, keep) if k]
+    extra = []
+    if A.get("voxel"):
+        V, C, T, groups, raw = load_voxel(path, A["crop"])
+        V, C, T, faces, extra = voxel_faces(V, C, T, groups, raw)
+        N = None
+        mtl = load_obj_mtl(path)
+        col_faces = [f for f in faces if f[0] == "raw"]     # 합친 면은 이미 상자로, 나머지(울타리·계단 등)만 칸으로
+    else:
+        V, C, T, N, faces, mtl = load_obj(path)
+        if "crop" in A:
+            lo, hi = np.array(A["crop"][0]), np.array(A["crop"][1])
+            cen = np.array([V[[c[0] for c in cs]].mean(0) for g, m, cs in faces])
+            keep = np.all((cen >= lo) & (cen <= hi), axis=1)
+            if A.get("invert_crop"):
+                keep = ~keep
+            faces = [f for f, k in zip(faces, keep) if k]
+        if A.get("skip"):
+            faces = [f for f in faces if not any(t in (f[0] or "") for t in A["skip"])]
+        col_faces = faces
     doors = open_doors(V, faces) if A["doors"] else 0
-    V = V + np.array(A["off"])
-    parts, nv, nt, nd = bake_mesh(out, A["name"], os.path.dirname(path), V, C, T, N, faces, mtl, A["tex_max"])
-    nb = bake_collision(out, A["name"], V, faces, A["no_collide"], A["trees"])
+    off = np.array(A["off"])
+    V = V + off
+    extra = [[b[0] + off[0], b[1] + off[1], b[2] + off[2], b[3], b[4], b[5]] for b in extra]
+    parts, nv, nt, nd = bake_mesh(out, A["name"], os.path.dirname(path), V, C, T, N, faces, mtl, A["tex_max"],
+                                  flat=A.get("voxel", False), decal=A.get("decals", True), nearest=A.get("nearest", False))
+    if A.get("collide", True):
+        nb = bake_collision(out, A["name"], V, col_faces, A["no_collide"], A["trees"], extra)
+    else:
+        nb = bake_collision(out, A["name"], V, [], (), None)
     used = np.array(sorted({c[0] for g, m, cs in faces for c in cs}))
     print("bake_level room %d %s: tris %d parts %d verts %d tex %d decals %d doors %d boxes %d bounds %s ~ %s" %
           (a.room, A["name"], len(faces), parts, nv, nt, nd, doors, nb, np.round(V[used].min(0), 1), np.round(V[used].max(0), 1)))

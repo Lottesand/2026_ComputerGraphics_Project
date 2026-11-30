@@ -259,8 +259,8 @@ void drawPortals(bool films) {
         if (portalTarget(D) < 0) continue;
         int n = fabsf(D.x) > 0.5f ? 0 : (fabsf(D.y) > 0.5f ? 1 : 2);
         int a = (n + 1) % 3, b = (n + 2) % 3;
-        glm::vec3 ad = glm::abs(D), c = ROOM_C + D * ROOM_HALF;
-        if (roomOpen) {
+        glm::vec3 ad = glm::abs(D), c = portalWorldPos(D);
+        if (roomOpen || portalCustom()) {
             // 열린 방: 벽이 없어 하늘에 뜬 고리 (불꽃이 도는 원 + 원형 막)
             glm::vec3 ea(0.0f), eb(0.0f);
             ea[a] = 1.0f;

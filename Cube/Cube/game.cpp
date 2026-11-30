@@ -139,10 +139,11 @@ static bool castPortal(glm::vec3 o, glm::vec3 d, glm::vec3& hit, float& dist) {
     dist = 1e9f;
     for (const auto& D : FACE_DIRS) {
         float den = glm::dot(d, D);
-        if (den < 1e-3f) continue;
-        float t = (ROOM_HALF - 0.05f - glm::dot(o - ROOM_C, D)) / den;
+        if (fabsf(den) < 1e-3f || (den < 0.0f && !portalCustom())) continue;     // 떠 있는 고리는 양쪽에서 걸 수 있다
+        glm::vec3 P = portalWorldPos(D) - D * (portalCustom() ? 0.0f : 0.05f);
+        float t = glm::dot(P - o, D) / den;
         if (t < 0.0f || t >= dist) continue;
-        glm::vec3 p = o + d * t, rel = p - ROOM_C;
+        glm::vec3 p = o + d * t, rel = p - P;
         glm::vec3 lat = glm::abs(rel - D * glm::dot(rel, D));
         if (std::max({ lat.x, lat.y, lat.z }) > 4.2f || portalTarget(D) < 0) continue;
         if (segmentBlocked(o, p - d * 1.0f)) continue;
@@ -199,24 +200,43 @@ const int VOID_WRAP_LIMIT = 3;              // 땅을 안 밟고 이만큼 넘�
 int voidWraps = 0;
 glm::vec3 lastSafePos(0, 0, 4);
 
-// 디딜 수 있는 자리: p 근처부터 고리 모양으로 넓혀 가며 위에서 아래로 광선을 쏴 맞는 윗면
+// 디딜 수 있는 자리: p 근처부터 고리 모양으로 넓혀 가며 아래로 광선을 쏴 맞는 윗면.
+// 먼저 p 높이(+20m)에서, 없으면 방 꼭대기에서 쏜다 (지붕보다 그 높이 근처 땅을 먼저 고르게)
 static glm::vec3 findSafeSpot(glm::vec3 near) {
-    for (int ring = 0; ring < 12; ++ring)
-        for (int k = 0; k < 8; ++k) {
-            float a = k * PI * 0.25f + ring * 0.37f, rad = ring * 6.0f;
-            glm::vec3 p(glm::clamp(near.x + cosf(a) * rad, -ROOM_HALF + 2.0f, ROOM_HALF - 2.0f), ROOM_HALF * 2.0f - 3.0f,
-                        glm::clamp(near.z + sinf(a) * rad, -ROOM_HALF + 2.0f, ROOM_HALF - 2.0f));
-            float g = groundHeightAt(p, 0.6f);
-            if (g > VOID_Y * 0.5f) return glm::vec3(p.x, g, p.z);
-        }
+    for (float top : { std::min(near.y + 20.0f, ROOM_HALF * 2.0f - 3.0f), ROOM_HALF * 2.0f - 3.0f })
+        for (int ring = 0; ring < 14; ++ring)
+            for (int k = 0; k < 8; ++k) {
+                float a = k * PI * 0.25f + ring * 0.37f, rad = ring * 6.0f;
+                glm::vec3 p(glm::clamp(near.x + cosf(a) * rad, -ROOM_HALF + 2.0f, ROOM_HALF - 2.0f), top,
+                            glm::clamp(near.z + sinf(a) * rad, -ROOM_HALF + 2.0f, ROOM_HALF - 2.0f));
+                float g = groundHeightAt(p, 0.6f);
+                if (g > VOID_Y * 0.5f) return glm::vec3(p.x, g, p.z);
+            }
     return glm::vec3(0, 0, 4);
 }
+bool landedHere = false;        // 이 방에 온 뒤 땅을 밟았는지 (열린 방에서 하늘로 나가 다른 방으로 넘어가는 건 그 뒤에만)
 
 bool portalArmed = true;        // 도착 직후 같은 포털로 되돌아가지 않도록, 포털 밖으로 한 번 나가야 다시 켜진다
 float bannerT = 0.0f;
 std::string bannerText;
 
 bool portalsOn() { return currentCell != HUB_CELL; }
+
+bool portalCustom() {
+    const RoomDef* d = findRoom(currentCell);
+    return d && d->portals;
+}
+
+// 월드 방향 D 의 포털 가운데. 방이 돌아가 있으면 그 방향에 온 방 면(방 좌표)의 자리를 돌려 쓴다
+glm::vec3 portalWorldPos(glm::vec3 D) {
+    const RoomDef* d = findRoom(currentCell);
+    if (!d || !d->portals) return ROOM_C + D * ROOM_HALF;
+    glm::vec3 L = glm::transpose(worldOrient) * D;     // 방 좌표의 면 방향
+    int f = 0;
+    for (int k = 0; k < 6; ++k)
+        if (glm::dot(L, FACE_DIRS[k]) > 0.5f) f = k;
+    return ROOM_C + worldOrient * (d->portals[f] - ROOM_C);
+}
 
 // 지금 방에서 월드 방향 D(축 방향)의 벽 너머에 붙어 있는 칸. 큐브를 돌리면 결과가 바뀐다
 int portalTarget(glm::vec3 D) {
@@ -236,7 +256,19 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     wave = 0;
     waveTimer = 1.5f;
     const float H = ROOM_HALF;
-    if (glm::length(D) < 0.5f) {
+    if (portalCustom() && glm::length(D) > 0.5f && !viaTrain) {
+        // 포털 자리를 따로 정한 방: 들어온 쪽(-D) 고리 바로 앞(방 안쪽 = +D 쪽)에 선다
+        glm::vec3 P = portalWorldPos(-D);
+        if (fabsf(D.y) > 0.5f) {
+            player.pos = P + glm::vec3(0, D.y > 0.0f ? 1.5f : -4.0f, 0);
+            player.vel = glm::vec3(0, D.y > 0.0f ? 9.0f : 0.0f, 0);
+        } else {
+            glm::vec3 h = glm::normalize(glm::vec3(D.x, 0, D.z));
+            player.pos = P + h * 3.0f - glm::vec3(0, 0.9f, 0);
+            player.vel = h * 7.0f + glm::vec3(0, 3.0f, 0);
+            player.yaw = atan2f(h.x, -h.z);
+        }
+    } else if (glm::length(D) < 0.5f) {
         player.pos = glm::vec3(0, 0, 4);
         player.vel = glm::vec3(0.0f);
     } else if (fabsf(D.y) > 0.5f) {
@@ -265,6 +297,12 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     player.onGround = false;
     portalArmed = false;
     voidWraps = 0;
+    landedHere = false;
+    // 열린 방에 왔는데 발밑이 허공이면 (바닥 없는 섬·다리 방의 벽 가운데로 들어온 경우) 가까운 땅 위에 세운다
+    if (roomOpen && groundHeightAt(player.pos + glm::vec3(0, 0.5f, 0), PLAYER_R) < VOID_Y * 0.5f) {   // 허브 열차로 와도
+        player.pos = findSafeSpot(player.pos) + glm::vec3(0, 0.05f, 0);
+        player.vel = glm::vec3(0.0f);
+    }
     lastSafePos = findSafeSpot(player.pos);
     placeAugmentPickup();
     onEnterRoomTransform();
@@ -294,7 +332,7 @@ void restartRun() {
 void updatePortals() {
     if (!portalsOn() || player.dead) return;
     // 열린 방의 하늘 포털: 고리 둘레에서 불꽃이 접선 방향으로 튀어 떨어진다
-    if (roomOpen && roomCleared[currentCell])
+    if ((roomOpen || portalCustom()) && roomCleared[currentCell])
         for (const auto& D : FACE_DIRS) {
             if (portalTarget(D) < 0 || frand(0, 1) > 0.6f) continue;
             int n = fabsf(D.x) > 0.5f ? 0 : (fabsf(D.y) > 0.5f ? 1 : 2);
@@ -303,15 +341,17 @@ void updatePortals() {
             eb[(n + 2) % 3] = 1.0f;
             float th = frand(0.0f, 6.2832f);
             glm::vec3 radial = ea * cosf(th) + eb * sinf(th), tangent = -ea * sinf(th) + eb * cosf(th);
-            sparks.push_back({ ROOM_C + D * ROOM_HALF + radial * 4.2f, tangent * frand(4.0f, 8.0f) + radial * frand(0.0f, 1.5f),
+            sparks.push_back({ portalWorldPos(D) + radial * 4.2f, tangent * frand(4.0f, 8.0f) + radial * frand(0.0f, 1.5f),
                                glm::vec3(1.0f, frand(0.45f, 0.7f), 0.15f), frand(0.3f, 0.7f) });
         }
-    glm::vec3 p = player.pos + glm::vec3(0, 0.9f, 0) - ROOM_C;
+    bool custom = portalCustom();
     bool inside = false;
     for (const auto& D : FACE_DIRS) {
+        // 벽 포털: 면 1.6m 안쪽부터. 떠 있는 고리: 고리 면을 앞뒤 1.2m 안에서 지나갈 때
+        glm::vec3 p = player.pos + glm::vec3(0, 0.9f, 0) - portalWorldPos(D);
         float along = glm::dot(p, D);
         glm::vec3 lat = glm::abs(p - D * along);
-        if (along < ROOM_HALF - 1.6f || std::max({ lat.x, lat.y, lat.z }) > 4.2f) continue;
+        if ((custom ? fabsf(along) > 1.2f : along < -1.6f) || std::max({ lat.x, lat.y, lat.z }) > 4.2f) continue;
         inside = true;
         int target = portalTarget(D);
         if (portalArmed && roomCleared[currentCell] && target >= 0) { travelTo(target, D); return; }
@@ -457,6 +497,27 @@ void firePlayer() {
     player.muzzleT = 0.05f;
 }
 
+// 플레이어와 상자: 발밑(계단 높이 안)은 바닥이 받고, 몸에 걸치면 옆으로 민다.
+// 머리 위 판에 아래에서 박혔으면(박힌 깊이가 옆으로 빠질 거리보다 얕으면) 아래로 민다 → 큰 판 끝으로 순간이동하지 않는다
+const float MOVE_STEP = 0.3f;   // 한 번에 움직이는 최대 거리 (가장 얇은 벽 0.5m 보다 작게)
+static void collidePlayer() {
+    const float R = PLAYER_R;
+    for (int i : nearBoxes(player.pos - glm::vec3(R + 0.5f, 0, R + 0.5f), player.pos + glm::vec3(R + 0.5f, PLAYER_H, R + 0.5f))) {
+        const Box& b = boxes[i];
+        if (!b.solid) continue;
+        glm::vec3 mn = b.bmin(), mx = b.bmax();
+        if (!(mx.y > player.pos.y + STEP_H && mn.y < player.pos.y + PLAYER_H) || !circleOverlapsBoxXZ(player.pos, R, b)) continue;
+        float down = player.pos.y + PLAYER_H - mn.y;
+        float side = std::min(std::min(player.pos.x + R - mn.x, mx.x - (player.pos.x - R)), std::min(player.pos.z + R - mn.z, mx.z - (player.pos.z - R)));
+        if (mn.y > player.pos.y + PLAYER_H * 0.5f && down < side) {
+            player.pos.y -= down;
+            player.vel.y = std::min(player.vel.y, 0.0f);
+        } else {
+            pushOutCircle(player.pos, R, b);
+        }
+    }
+}
+
 void updatePlayer(float dt) {
     player.hurtT = std::max(0.0f, player.hurtT - dt * 1.5f);
     player.landDip = std::max(0.0f, player.landDip - dt * 1.2f);
@@ -554,7 +615,19 @@ void updatePlayer(float dt) {
     }
     player.vel.y = std::max(player.vel.y - 18.0f * dt, -30.0f);
 
-    player.pos += player.vel * dt;
+    // 잘게 나눠 움직인다 (빠른 스윙에도 얇은 벽·바닥을 건너뛰지 않게): 조각마다 벽 밀어내기, 내려가는 중이면 바닥 착지
+    {
+        glm::vec3 move = player.vel * dt;
+        int steps = std::max(1, (int)ceilf(glm::length(move) / MOVE_STEP));
+        for (int k = 0; k < steps; ++k) {
+            player.pos += move / (float)steps;
+            collidePlayer();
+            if (move.y < 0.0f) {
+                float g = groundHeightAt(player.pos, PLAYER_R * 0.7f);
+                if (player.pos.y < g) { player.pos.y = g; move.y = 0.0f; player.vel.y = std::max(player.vel.y, 0.0f); }
+            }
+        }
+    }
     if (grap.active) {
         // 줄 제약: 손과 고정점 거리가 줄 길이를 넘지 못한다. 줄 길이는 건 순간 그대로, 진자처럼 흔들린다
         glm::vec3 d = player.pos + glm::vec3(0, 1.5f, 0) - grap.anchor;
@@ -586,17 +659,12 @@ void updatePlayer(float dt) {
         bool nearBottom = da.y < -0.7f * glm::length(da) && player.pos.y - ground < 2.0f;
         if (nearBottom && maxLen > 2.5f && grap.len > maxLen) grap.len = std::max(maxLen, grap.len - 12.0f * dt);
     }
-    for (int i : nearBoxes(player.pos - glm::vec3(PLAYER_R + 0.5f, 0, PLAYER_R + 0.5f), player.pos + glm::vec3(PLAYER_R + 0.5f, PLAYER_H, PLAYER_R + 0.5f))) {
-        const Box& b = boxes[i];
-        if (!b.solid) continue;
-        if (b.bmax().y > player.pos.y + STEP_H && b.bmin().y < player.pos.y + PLAYER_H)
-            pushOutCircle(player.pos, PLAYER_R, b);
-    }
+    collidePlayer();       // 줄에 당겨진 뒤 한 번 더
     // 방 경계: 막힌 면은 막고, 열린 방의 하늘 쪽은 반대편에서 다시 떨어진다
     int outFace = -1;
     if (wrapInRoom(player.pos, player.vel, PLAYER_R, PLAYER_H, &outFace)) {
         // 방을 깬 뒤라면, 하늘로 나간 그 면 너머 방으로 간다 (열린 방은 면 전체가 포털. 바닥으로 떨어지면 아래 방)
-        if (outFace >= 0 && portalsOn() && roomCleared[currentCell]) {
+        if (outFace >= 0 && portalsOn() && roomCleared[currentCell] && landedHere) {
             int target = portalTarget(FACE_DIRS[outFace]);
             if (target >= 0) { travelTo(target, FACE_DIRS[outFace]); return; }
         }
@@ -626,6 +694,7 @@ void updatePlayer(float dt) {
         player.pos.y = ground;
         player.vel.y = 0.0f;
         player.onGround = true;
+        landedHere = true;
         voidWraps = 0;
         lastSafePos = player.pos;
         // 변신 중 Shift 를 누른 채 착지하면 그 기세로 슬라이드
