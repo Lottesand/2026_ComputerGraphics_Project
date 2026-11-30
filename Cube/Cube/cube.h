@@ -458,6 +458,9 @@ struct AbilityDef {
     bool ready = false;                 // true 여야 랜덤 인카운터에 나온다 (F1~F8 디버그 지급은 늘 됨)
 
     // 키를 누른 순간. nullptr 인 키는 기본 플레이어 동작 그대로 (좌클 사격, 우클 웹스윙, Shift 불릿타임, Q·E 없음)
+    float (*bodyScale)() = nullptr;
+    float (*jumpMul)() = nullptr;
+    float (*cameraPitchOffset)() = nullptr;
     void (*lmb)() = nullptr;
     void (*rmb)() = nullptr;
     void (*q)() = nullptr;

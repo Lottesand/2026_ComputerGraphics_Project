@@ -500,6 +500,9 @@ void renderFrame(int w, int h) {
     }
     glm::vec3 skyEye = glm::vec3(rollA * glm::vec4(eye, 1.0f));
     glm::mat4 skyView = glm::lookAt(skyEye, skyEye + fwd, up);
+    if (const AbilityDef* ability = curAbility(); ability && ability->cameraPitchOffset) {
+        skyView = glm::rotate(glm::mat4(1.0f), -ability->cameraPitchOffset(), glm::vec3(1, 0, 0)) * skyView;
+    }
     glm::mat4 view = skyView * rollA;
     float fov = 75.0f - (1.0f - timeScale) * 6.0f + player.camFov;
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
