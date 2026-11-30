@@ -88,7 +88,7 @@ GLint sceneInstancedLoc = -1, shadowInstancedLoc = -1;
 
 void createInstancing() {
     glGenBuffers(1, &instVbo);
-    const Mesh* meshes[] = { &cubeMesh, &tetraMesh, &enemyHeadMesh, &enemyTorsoMesh, &enemyArmMesh, &enemyLegMesh };
+    const Mesh* meshes[] = { &cubeMesh, &tetraMesh, &enemyHeadMesh, &enemyTorsoMesh, &enemyArmMesh, &enemyLegMesh, &droneBodyMesh };
     batches.resize(std::size(meshes));
     for (size_t b = 0; b < batches.size(); ++b) {
         batches[b].mesh = meshes[b];
@@ -181,7 +181,29 @@ glm::mat4 orientTo(glm::vec3 dir) {
     return glm::mat4(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(0, 0, 0, 1));
 }
 
+// 드론: 깎인 유리 몸이 천천히 돌고, 날개 조각 셋이 둘레를 돈다. 앞에 빛나는 눈. 빨강은 아래에 총, 파랑은 자폭 직전 깜박인다
+static void drawDrone(const Enemy& e) {
+    float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
+    glm::vec3 c = e.pos + glm::vec3(0, DRONE_Y + sinf(e.walkT * 2.2f + e.strafe) * 0.12f, 0);
+    glm::mat4 R = glm::rotate(glm::translate(glm::mat4(1.0f), c), e.yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.25f + 0.75f * rise));
+    Material skin = e.rusher ? M_RUSHER : M_ENEMY;
+    if (e.spawnT < 1.0f) skin.emissive = (1.0f - e.spawnT) * 2.0f;
+    bool armed = e.rusher && e.atkT > 0.0f;
+    if (armed) skin.emissive = 1.5f + 1.5f * sinf(globalTime * 45.0f);
+    drawMesh(droneBodyMesh, R * glm::rotate(glm::mat4(1.0f), e.walkT * 1.5f, glm::vec3(0, 1, 0)), skin);
+    Material eye = e.rusher ? M_RUSHER_VISOR : M_VISOR;
+    if (armed) eye.emissive = 9.0f;
+    drawMesh(cubeMesh, R * TRS({ 0, 0.03f, 0.4f }, { 0.24f, 0.08f, 0.06f }), eye);
+    for (int k = 0; k < 3; ++k) {
+        float a = e.walkT * (e.rusher ? 6.0f : 3.0f) + k * 2.0944f;
+        glm::mat4 fin = glm::translate(glm::mat4(1.0f), glm::vec3(cosf(a) * 0.62f, 0.04f, sinf(a) * 0.62f)) * glm::rotate(glm::mat4(1.0f), -a, glm::vec3(0, 1, 0));
+        drawMesh(tetraMesh, R * fin * glm::scale(glm::mat4(1.0f), glm::vec3(0.34f, 0.07f, 0.18f)), skin);
+    }
+    if (!e.rusher) drawMesh(cubeMesh, R * TRS({ 0, -0.24f, 0.3f }, { 0.07f, 0.07f, 0.34f }), M_DARK);
+}
+
 void drawEnemy(const Enemy& e) {
+    if (e.drone) { drawDrone(e); return; }
     EnemyRig r = enemyRig(e);
     // 유리 같은 로우폴리 사람형 (enemymesh.cpp). 근접형은 파랑, 원거리형은 빨강
     Material skin = e.rusher ? M_RUSHER : M_ENEMY;
@@ -237,6 +259,38 @@ void drawPortals(bool films) {
         int n = fabsf(D.x) > 0.5f ? 0 : (fabsf(D.y) > 0.5f ? 1 : 2);
         int a = (n + 1) % 3, b = (n + 2) % 3;
         glm::vec3 ad = glm::abs(D), c = ROOM_C + D * ROOM_HALF;
+        if (roomOpen) {
+            // 열린 방: 벽이 없어 하늘에 뜬 고리 (불꽃이 도는 원 + 원형 막)
+            glm::vec3 ea(0.0f), eb(0.0f);
+            ea[a] = 1.0f;
+            eb[b] = 1.0f;
+            if (!films) {
+                glm::vec3 col = open ? glm::vec3(1.0f, 0.55f, 0.12f) : glm::vec3(0.7f, 0.14f, 0.08f);
+                for (int ring = 0; ring < 2; ++ring) {
+                    float rad = ring == 0 ? 4.2f : 3.85f, spin = (open ? 2.4f : 0.6f) * (ring == 0 ? 1.0f : -1.4f);
+                    const int N = 44;
+                    for (int i = 0; i < N; ++i) {
+                        float th = i * 6.2832f / N + globalTime * spin;
+                        float flick = 0.5f + 0.5f * sinf(globalTime * 17.0f + i * 2.3f + ring * 5.0f);
+                        float rr = rad + 0.12f * sinf(i * 3.7f + globalTime * 9.0f);
+                        Material sm{ col, 0.0f, 1.0f, (open ? 2.5f : 0.8f) + (open ? 3.0f : 0.6f) * flick, 0 };
+                        drawPart(TRS(c + (ea * cosf(th) + eb * sinf(th)) * rr, glm::vec3(0.16f + 0.1f * flick)), sm);
+                    }
+                }
+            } else if (open) {
+                Material film{ glm::vec3(1.0f, 0.62f, 0.25f), 0.0f, 1.0f, 1.0f + 0.4f * sinf(globalTime * 3.0f), 0 };
+                const int S = 12;
+                const float RF = 3.9f;
+                for (int i = 0; i < S; ++i) {
+                    float t = ((i + 0.5f) / S) * 2.0f - 1.0f, w = 2.0f * RF * sqrtf(std::max(0.0f, 1.0f - t * t));
+                    glm::vec3 size = ad * 0.05f;
+                    size[a] = w;
+                    size[b] = 2.0f * RF / S;
+                    drawMesh(cubeMesh, TRS(c + eb * (t * RF), size), film);
+                }
+            }
+            continue;
+        }
         if (!films) {
             Material fm{ open ? glm::vec3(0.3f, 0.95f, 1.0f) : glm::vec3(0.9f, 0.2f, 0.15f), 0.0f, 1.0f, open ? 3.0f : 1.2f, 0 };
             for (int pass = 0; pass < 2; ++pass) {
@@ -334,8 +388,8 @@ void drawWorld(bool withEffects) {
         if (b.glassy || b.hidden) continue;     // 반투명은 drawTransparent 에서, 숨은 충돌 상자는 그리지 않음
         if (b.shellDir != glm::vec3(0.0f)) {
             // 외벽은 그림자를 드리우지 않고, 맨 위에 온 면은 열어서 하늘이 보이게 한다 (허브는 유리 지붕)
-            if (shadowPass || (b.shellDir.y > 0.5f && currentCell != HUB_CELL)) continue;
-            if (rotAnimActive && glm::dot(b.shellDir, preTopDir) > 0.5f && currentCell != HUB_CELL) continue;
+            if (shadowPass || (b.shellDir.y > 0.5f && currentCell != HUB_CELL && !roomOpen)) continue;   // 열린 방의 땅은 머리 위로 와도 그린다
+            if (rotAnimActive && glm::dot(b.shellDir, preTopDir) > 0.5f && currentCell != HUB_CELL && !roomOpen) continue;
         }
         drawMesh(cubeMesh, TRS(b.center, b.size), b.mat);
     }

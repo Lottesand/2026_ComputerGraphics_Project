@@ -94,7 +94,7 @@ inline void bridge(glm::vec3 a, glm::vec3 b, float w, const Material& m, float r
 // 점광원 (방 좌표). 방 하나에 많아야 40개 정도 (가까운 24개만 쓰인다)
 inline void light(glm::vec3 p, glm::vec3 col, float range) { localLights.push_back({ p, col, range }); }
 
-// 외벽: 벽 색과 바닥 색 (면마다 포털 색이 조금 섞인다)
-inline void shell(glm::vec3 wall, glm::vec3 floor) { addRoomShell(wall, floor); }
+// 바닥 한 면만 (가벽 없음, 열린 방). 벽 색은 지금 안 쓴다. 닫힌 방이 필요하면 addRoomShell(wall, floor) 를 직접 부른다
+inline void shell(glm::vec3 wall, glm::vec3 floor) { addRoomShell(wall, floor, true); }
 
 }  // namespace bo

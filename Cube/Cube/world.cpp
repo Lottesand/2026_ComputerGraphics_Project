@@ -177,14 +177,46 @@ bool circleOverlapsBoxXZ(glm::vec3 p, float r, const Box& b) {
     return (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz) < r * r;
 }
 
+bool roomOpen = false;
+bool faceSolid[6] = { true, true, true, true, true, true };
+
 float groundHeightAt(glm::vec3 p, float r) {
-    float ground = 0.0f;
+    float ground = faceSolid[3] ? 0.0f : VOID_Y;     // 열린 방에서 아래가 하늘이면 바닥이 없다
     for (const auto& b : boxes) {
         if (!b.solid) continue;
         float top = b.bmax().y;
         if (top <= p.y + STEP_H && circleOverlapsBoxXZ(p, r, b)) ground = std::max(ground, top);
     }
     return ground;
+}
+
+float standHeightAt(glm::vec3 p, float r) {
+    float g = groundHeightAt(p, r);
+    if (g > VOID_Y * 0.5f) return g;
+    g = groundHeightAt(glm::vec3(p.x, player.pos.y + 6.0f, p.z), r);
+    return g > VOID_Y * 0.5f ? g : p.y;
+}
+
+// 방 경계 (월드 좌표: x·z 는 ±ROOM_HALF, y 는 0 ~ 2*ROOM_HALF. 발 기준 p, 반지름 r, 키 h)
+//   막힌 면: 예전처럼 막는다. 열린 면: 넘어가면 반대쪽 면 바로 안쪽에서 같은 속도로 다시 나온다.
+//   위로 나갔는데 아래가 땅이면(평소 자세) 그냥 막는다 (땅 속에서 솟아오르지 않게). 옆도 반대쪽이 땅이면 막는다
+bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h) {
+    const float H = ROOM_HALF, M = 1.0f;     // M: 이만큼 넘어가야 넘어간 것으로 친다
+    bool wrapped = false;
+    for (int k = 0; k < 3; ++k) {
+        float lo = k == 1 ? 0.0f : -H + r, hi = k == 1 ? H * 2.0f - h - 0.05f : H - r;
+        int fPos = k * 2, fNeg = k * 2 + 1;                          // FACE_DIRS: +x -x +y -y +z -z
+        bool openPos = !faceSolid[fPos] && !faceSolid[fNeg];
+        bool openNeg = !faceSolid[fNeg] && (k == 1 || !faceSolid[fPos]);   // 아래로 떨어지면 위가 땅이어도 이어진다
+        if (p[k] > hi) {
+            if (openPos && p[k] > hi + M) { p[k] = lo + (p[k] - hi - M); wrapped = true; }
+            else if (!openPos) { p[k] = hi; if (k == 1) v.y = std::min(v.y, 0.0f); }
+        } else if (p[k] < lo) {
+            if (openNeg && p[k] < lo - M) { p[k] = hi - (lo - M - p[k]); wrapped = true; }
+            else if (!openNeg) { p[k] = lo; }
+        }
+    }
+    return wrapped;
 }
 
 // 바닥 위에서 구조물과 겹치지 않는 지점
@@ -211,6 +243,7 @@ void clearPortalZones() {
 // 칸 번호로부터 방을 만든다 (같은 칸은 언제나 같은 모양)
 //   허브 → buildHub, rooms/ 에 등록된 방 → 그 방의 build, 아직 없는 방 → 테마 색 + 무작위 구조물
 void buildLocalWorld(int cell) {
+    roomOpen = false;
     localBoxes.clear();
     localDecor.clear();
     localLights.clear();
@@ -241,5 +274,11 @@ void rebuildWorld() {
         b.size = glm::abs(worldOrient * b.size);
         b.shellDir = worldOrient * b.shellDir;
         boxes.push_back(b);
+    }
+    // 열린 방: 바닥 상자가 돌아간 쪽 면만 막혀 있다
+    for (int f = 0; f < 6; ++f) {
+        faceSolid[f] = !roomOpen;
+        for (const auto& b : boxes)
+            if (b.shellDir != glm::vec3(0.0f) && glm::dot(b.shellDir, FACE_DIRS[f]) > 0.5f) faceSolid[f] = true;
     }
 }

@@ -106,7 +106,13 @@ struct Enemy {
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
+    bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
 };
+const float DRONE_Y = 1.0f;             // 드론 몸 가운데 높이 (pos 기준. 맞는 원기둥은 사람형과 같다)
+const float DRONE_SPEED = 10.5f;        // 자폭형이 날아드는 속도
+const float DRONE_BLAST_R = 3.6f;       // 자폭 피해 반경
+const float DRONE_FUSE = 0.45f;         // 가까이 붙은 뒤 터지기까지 (그 사이 피하거나 쏘면 산다)
+const float VOID_Y = -1.0e6f;           // 아래에 디딜 곳이 없을 때 groundHeightAt 이 돌려주는 값
 
 
 struct Bullet {
@@ -610,8 +616,14 @@ bool segHitsCylinder(glm::vec3 p0, glm::vec3 p1, glm::vec3 base, float r, float 
 bool segmentBlocked(glm::vec3 p0, glm::vec3 p1, float* tOut = nullptr);
 void pushOutCircle(glm::vec3& p, float r, const Box& b);
 bool circleOverlapsBoxXZ(glm::vec3 p, float r, const Box& b);
-float groundHeightAt(glm::vec3 p, float r);
+float groundHeightAt(glm::vec3 p, float r);    // 발밑 가장 높은 윗면. 없으면 0 (바닥이 열린 면이면 VOID_Y)
+float standHeightAt(glm::vec3 p, float r);     // 물건 놓을 높이: 발밑 → 없으면 플레이어 높이에서 아래로 → 그래도 없으면 p.y
 bool spotIsFree(glm::vec3 p, float r);
+// 열린 방(가벽 없음, 바닥 한 면만): rooms/blockout.h 의 bo::shell 이 켠다. 2·8번처럼 addRoomShell 을 직접 부르는 방은 닫힌 방
+extern bool roomOpen;
+extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
+// 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true
+bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h);
 glm::vec3 forwardDir();
 glm::vec3 eyePosition();
 void spawnSparks(glm::vec3 p, glm::vec3 color, int n, float speed);
@@ -706,13 +718,13 @@ struct RoomDef {
 bool registerRoom(const RoomDef& d);
 const RoomDef* findRoom(int cell);
 #define REGISTER_ROOM(...) static const bool roomRegistered_ = registerRoom(__VA_ARGS__)
-void addRoomShell(glm::vec3 wall, glm::vec3 floor);
+void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open = false);   // open: 바닥 한 면만 만들고 roomOpen 을 켠다
 extern GLuint defaultSceneProg;
 void loadSceneLocs();
 void useRoomProgram(int cell);
 
 // 적 몸 메쉬 (enemymesh.cpp)
-extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh;
+extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
 void buildEnemyMeshes();
 void drawPortals(bool films);
 void drawWorld(bool withEffects);
