@@ -562,6 +562,105 @@ void shotScript(int frame, int w, int h) {
         step = 10; sf = frame;
     }
     if (phase == 3 && step == 10 && frame == sf + 15) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        debugGiveItem(3);
+        equipItem(3);
+        const auto steveCheck = [](bool ok, const char* label) {
+            std::cout << "[test] steve " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        player.yaw = 0.0f;
+        player.pitch = -PI * 0.49f;
+        const auto tapPlace = [] {
+            abilityKey(AK_RMB, true);
+            abilityKey(AK_RMB, false);
+        };
+        for (float y : {1.1f, 2.1f, 3.1f, 4.1f}) {
+            player.pos = glm::vec3(0, y, 0);
+            tapPlace();
+        }
+        const bool stacked = boxes.size() == 3 && fabsf(boxes.back().bmax().y - 2.85f) < 0.02f;
+        steveCheck(stacked && groundHeightAt(player.pos, PLAYER_R) > 2.8f, "underfoot stack and limit");
+        abilityUpdate(3.1f);
+        steveCheck(boxes.size() == 3, "placement stays unlit");
+        abilityKey(AK_RMB, true);
+        abilityTestHold[AK_RMB] = true;
+        abilityUpdate(0.51f);
+        abilityTestHold[AK_RMB] = false;
+        abilityKey(AK_RMB, false);
+        abilityUpdate(1.0f);
+        abilityKey(AK_RMB, true);
+        abilityTestHold[AK_RMB] = true;
+        abilityUpdate(0.51f);
+        abilityTestHold[AK_RMB] = false;
+        abilityKey(AK_RMB, false);
+        addEnemy(glm::vec3(5, 0, 0));
+        addEnemy(glm::vec3(7, 0, 0));
+        const bool stillCounting = boxes.size() == 3;
+        abilityUpdate(1.51f);
+        steveCheck(stillCounting && boxes.empty(), "three blocks chain after irreversible ignition");
+        steveCheck(!enemies[0].alive && enemies[1].alive, "tnt blasts within six meters");
+        enemies.clear();
+
+        player.pos = glm::vec3(-10, 0, 0);
+        player.pitch = 0.0f;
+        player.hp = 1;
+        player.hurtT = 0.0f;
+        abilityKey(AK_E, true);
+        abilityTestHold[AK_E] = true;
+        abilityUpdate(1.0f);
+        const bool stillEating = player.hp == 1;
+        abilityUpdate(0.51f);
+        abilityKey(AK_E, false);
+        abilityKey(AK_E, true);
+        abilityUpdate(1.51f);
+        abilityTestHold[AK_E] = false;
+        abilityKey(AK_E, false);
+        steveCheck(stillEating && player.hp == 2, "golden apple hold and cooldown");
+        const float appleTestTime = globalTime;
+        globalTime += 12.1f;
+        player.hp = stats.maxHp;
+        abilityKey(AK_E, true);
+        abilityTestHold[AK_E] = true;
+        abilityUpdate(1.51f);
+        abilityTestHold[AK_E] = false;
+        abilityKey(AK_E, false);
+        const bool gainedBonus = player.hp == stats.maxHp && player.bonusHp == 1;
+        player.hurtT = 0.0f;
+        hurtPlayer();
+        steveCheck(gainedBonus && player.hp == stats.maxHp && player.bonusHp == 0,
+            "golden bonus hp absorbs the first hit");
+        player.hp = 2;
+        player.hurtT = 0.0f;
+        globalTime = appleTestTime;
+
+        addEnemy(player.pos + glm::vec3(0, 0, -2.0f));
+        abilityKey(AK_LMB, true);
+        steveCheck(!enemies.back().alive, "diamond sword melee");
+        addEnemy(player.pos + glm::vec3(0, 0, -5.0f));
+        enemies.back().hp = 2.0f;
+        abilityKey(AK_SHIFT, true);
+        abilityTestHold[AK_SHIFT] = true;
+        abilityUpdate(1.0f);
+        const bool waitedForRelease = enemies.back().hp == 2.0f;
+        abilityTestHold[AK_SHIFT] = false;
+        abilityKey(AK_SHIFT, false);
+        abilityUpdate(0.10f);
+        steveCheck(waitedForRelease && enemies.back().hp < 1.0f, "charged bow releases and hits");
+        enemies.clear();
+
+        abilityKey(AK_Q, true);
+        const AbilityDef* steve = curAbility();
+        const AbilityDecoy* golem = steve && steve->enemyDecoy ? steve->enemyDecoy() : nullptr;
+        bool intercepted = false;
+        if (golem) {
+            const glm::vec3 center = golem->pos + glm::vec3(0, 1.2f, 0);
+            bullets.push_back({center + glm::vec3(1, 0, 0), glm::vec3(-15, 0, 0), false, true, 1.0f});
+            updateBullets(0.1f);
+            intercepted = bullets.empty() && player.hp == 2;
+        }
+        steveCheck(intercepted, "golem intercepts enemy shot");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }
