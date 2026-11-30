@@ -612,10 +612,25 @@ static bool anchorPos(int id, glm::vec3& p) {
 static void update(float dt) {
     t9 += dt;
     // 움직이는 것의 충돌 상자를 따라 옮긴다 (월드 좌표: 방 회전 적용)
+    // 그 위에 선 플레이어와 거기 걸린 줄 끝도 같은 만큼 옮긴다 (공·열기구를 타고 가고, 매달린 채 끌려간다)
+    bool carried = false, hookMoved = false;
     for (Box& b : boxes) {
         if (!b.moving) continue;
         glm::vec3 p;
-        if (anchorPos((int)(b.mat.texScale - TAG + 0.5f), p)) b.center = ROOM_C + worldOrient * (p - ROOM_C);
+        if (!anchorPos((int)(b.mat.texScale - TAG + 0.5f), p)) continue;
+        glm::vec3 lo = b.bmin(), hi = b.bmax();     // 옮기기 전 자리
+        glm::vec3 d = ROOM_C + worldOrient * (p - ROOM_C) - b.center;
+        b.center += d;
+        if (!carried && !player.dead && fabsf(player.pos.y - hi.y) < 0.4f &&
+            player.pos.x > lo.x - PLAYER_R && player.pos.x < hi.x + PLAYER_R && player.pos.z > lo.z - PLAYER_R && player.pos.z < hi.z + PLAYER_R) {
+            player.pos += d;
+            carried = true;
+        }
+        if (!hookMoved && grap.active && !grap.onTrain && !grap.portal &&
+            glm::all(glm::greaterThan(grap.anchor, lo - 0.6f)) && glm::all(glm::lessThan(grap.anchor, hi + 0.6f))) {
+            grap.anchor += d;
+            hookMoved = true;
+        }
     }
     // 바람 리프트: 유리 관 안에 들어오면 위로 띄운다 (방의 위쪽 방향으로)
     glm::vec3 lp = ROOM_C + glm::transpose(worldOrient) * (player.pos - ROOM_C);
