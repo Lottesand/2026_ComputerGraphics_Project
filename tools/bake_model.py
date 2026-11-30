@@ -93,6 +93,18 @@ for r in g["scenes"][g.get("scene", 0)]["nodes"]:
 if not P:
     sys.exit("삼각형 메쉬 없음")
 pos, nor, uv, idx = np.vstack(P), np.vstack(N), np.vstack(U), np.concatenate(I)
+# 길이 0 인 법선(일부 AI 모델)은 셰이더에서 NaN → 검은 사각형. 둘레 삼각형 면 법선의 합으로 채운다
+bad = np.linalg.norm(nor, axis=1) < 1e-6
+if bad.any():
+    t = idx.reshape(-1, 3)
+    fn = np.cross(pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]])
+    acc_n = np.zeros_like(pos)
+    for k in range(3):
+        np.add.at(acc_n, t[:, k], fn)
+    L = np.linalg.norm(acc_n, axis=1, keepdims=True)
+    fix = np.where(L > 1e-12, acc_n / np.maximum(L, 1e-12), [0.0, 1.0, 0.0])
+    nor[bad] = fix[bad]
+    print(f"bake_model: 법선 {bad.sum()}개 다시 계산")
 
 lo, hi = pos.min(0), pos.max(0)
 center = (lo + hi) / 2
