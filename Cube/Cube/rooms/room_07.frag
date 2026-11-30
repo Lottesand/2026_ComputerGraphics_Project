@@ -89,6 +89,13 @@ void main()
         vec3 bamboo = vec3(0.30, 0.17, 0.08) * tone * (1.0 - 0.6 * seam) * (1.0 - 0.7 * joint) * (1.0 - 0.25 * node);
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         col = bamboo * (0.35 + 0.8 * dot(col, vec3(0.333))) + EMBER * fres * 0.18;
+    } else if (pattern == 9) {
+        // 긴 기둥·들보: 가장 긴 축을 따라 흐르는 굵은 나뭇결 (화면에서 지지직거리지 않게 저주파만)
+        vec3 s = objScale, p = oPos;
+        float along = s.x > s.y && s.x > s.z ? p.x : (s.y > s.z ? p.y : p.z);
+        float across = p.x + p.y + p.z - along;
+        float grain = 0.8 + 0.2 * noise(vec2(across * 5.0, along * 0.15)) + 0.08 * sin(across * 9.0 + noise(vec2(along * 0.1, 0.0)) * 6.0);
+        col *= grain;
     } else if (pattern == 5) {
         // 모델의 밝은 종이 면: 안에서 등불이 비친다
         // 밝은 종이 면은 방마다 일부만 등불이 켜져 있고(따뜻하게), 나머지는 어둡게 가라앉힌다

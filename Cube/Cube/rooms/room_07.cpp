@@ -16,6 +16,7 @@ static const Material SKYDOME{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 18 };
 static Material LANTERN_MAT, WOOD;      // WOOD: 발광 0.002 = 눈엔 안 보이고 그림자 패스만 건너뛴다 (어두운 방이라 해 그림자가 거의 안 보임)
 
 static const Material FAR_WOOD{ glm::vec3(0.16f, 0.07f, 0.035f), 0.1f, 8.0f, 0.0f, 0 };
+static const Material BEAM{ glm::vec3(0.16f, 0.06f, 0.04f), 0.08f, 8.0f, 0.0f, 9 };    // 긴 기둥·들보: 무광 옻칠 나무 (무늬 9 = 긴 축을 따라 나뭇결)
 static const Material FAR_ROOF{ glm::vec3(0.07f, 0.06f, 0.06f), 0.3f, 16.0f, 0.0f, 0 };
 struct Lod { Model* m; glm::mat4 local, farLocal; const Material* farMat; Material mat; glm::vec3 c; };
 static std::vector<Lod> lods;
@@ -237,7 +238,7 @@ static void build() {
         glm::vec3 p(U(-84, 84), 0.0f, U(-84, 84));
         if (keepClear(p, 2.0f) || keepClear(glm::vec3(p.x, ROOM_C.y, p.z), 2.0f)) continue;     // 벽 포털 높이에서도 비켜 선다
         ++placed;
-        put(pillar, p, yaw90(), glm::vec3(1.6f, TOP / 1.54f, 1.6f), 0, true);     // 구운 기둥 높이 1.54m → 천장까지 늘림
+        addBox(p + glm::vec3(0, TOP * 0.5f, 0), glm::vec3(1.3f, TOP, 1.3f), BEAM);     // 모델을 100배 늘리면 텍스처가 번들거려서 나뭇결 셰이더 상자로
     }
 
     // ===== 장지문·후스마 칸막이가 허공 여기저기 =====
@@ -302,7 +303,8 @@ static void build() {
         }
         if (!ok) continue;
         ++placed;
-        if (!keepClear(p, 3.0f * 1.6f)) addModel(pillar, orientM(p, yaw, 2, glm::vec3(1.6f, L / 1.54f, 1.6f)), WOOD, true);
+        glm::vec3 ad = glm::abs(dir);
+        if (!keepClear(p, 4.8f)) addBox(p + dir * (L * 0.5f), ad * L + (glm::vec3(1.0f) - ad) * 1.3f, BEAM);
     }
 
     // ===== 빛: 초롱 자리 몇 군데 + 가운데 통로를 따라 =====
