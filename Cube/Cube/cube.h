@@ -107,6 +107,7 @@ struct Enemy {
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
+    float enlargedUntil = 0.0f;
 };
 
 
@@ -475,6 +476,7 @@ struct AbilityDef {
     bool sprintSlide = false;           // true: Shift 누르는 동안 달리기 + 착지 슬라이드 (Shift 를 가져간다)
 
     void (*update)(float dt) = nullptr; // 장착 중 매 프레임 (플레이어 시간). 누르고 있는지는 abilityHeld(키)
+    float (*enemyTimeAt)(glm::vec3 pos) = nullptr;
     void (*equip)() = nullptr;          // 장착할 때
     void (*unequip)() = nullptr;        // 해제(Z)하거나 다른 능력으로 바꿀 때
     void (*enterRoom)() = nullptr;      // 장착 중 방을 옮길 때
@@ -637,6 +639,7 @@ void restartRun();
 void updatePortals();
 void updateTrainRide(float dt);
 EnemyRig enemyRig(const Enemy& e);
+float enemyScale(const Enemy& e);
 glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
 void hurtPlayer();
