@@ -77,7 +77,7 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
     static int idx = -1, f = 0;
     if (idx < 0) {
         for (int c = 0; c < 27; ++c)
-            if (c != HUB_CELL && (only.empty() || std::find(only.begin(), only.end(), c) != only.end())) cells.push_back(c);
+            if (only.empty() ? c != HUB_CELL : std::find(only.begin(), only.end(), c) != only.end()) cells.push_back(c);   // 허브는 칸을 줄 때만
         idx = 0;
         f = 0;
     }
