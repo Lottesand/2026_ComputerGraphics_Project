@@ -175,6 +175,9 @@ void renderHUD(int w, int h) {
     }
     for (int i = 0; i < stats.maxHp; ++i)
         b.rect((24 + i * 22) * ui, 28 * ui, 16 * ui, 16 * ui, i < player.hp ? orange : glm::vec4(0, 0, 0, 0.4f));
+    for (int i = 0; i < player.bonusHp; ++i)
+        b.rect((24 + (stats.maxHp + i) * 22) * ui, 28 * ui, 16 * ui, 16 * ui,
+            glm::vec4(1.0f, 0.87f, 0.19f, 1.0f));
 
     std::string ws = currentCell == HUB_CELL ? "HUB"
                    : (roomCleared[currentCell] ? "ROOM " + std::to_string(currentCell) + " CLEAR"

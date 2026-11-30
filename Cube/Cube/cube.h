@@ -94,19 +94,23 @@ struct Box {
     glm::vec3 shellDir = glm::vec3(0.0f);   // 방 외벽이면 바깥 방향, 아니면 0
     bool glassy = false;                    // 반투명 유리(난간 등): 불투명한 것을 다 그린 뒤 뒤에서부터 그린다
     bool hidden = false;                    // 그리지 않는 충돌 상자 (모델의 충돌용)
+    const void* owner = nullptr;             // 임시 구조물을 설치한 모듈
     glm::vec3 bmin() const { return center - size * 0.5f; }
     glm::vec3 bmax() const { return center + size * 0.5f; }
 };
 
 
 struct Enemy {
+    float frost = 0.0f, frostTouchedAt = 0.0f, frozenUntil = 0.0f;
     glm::vec3 pos;
     float yaw, shootCd, walkT, strafe, spawnT, aimT, vy;
+    float windLiftUntil = 0.0f, windDashUntil = 0.0f;
     bool alive;
     bool rusher;            // 근접형: 총 대신 달려와서 내려친다
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
+    float enlargedUntil = 0.0f;
     bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
 };
 const float DRONE_Y = 1.0f;             // 드론 몸 가운데 높이 (pos 기준. 맞는 원기둥은 사람형과 같다)
@@ -144,6 +148,7 @@ struct Player {
     int hp;
     float fireCd, recoil, bobPhase, hurtT, landDip, deadT, muzzleT;
     float camRoll, camFov;      // 웹스윙 1인칭 연출: 화면 기울기(라디안), 추가 시야각(도)
+    int bonusHp = 0;            // 기본 체력보다 먼저 소모되는 임시 체력
 };
 
 
@@ -458,6 +463,12 @@ const int ITEM_COUNT = 8;               // = 능력 수
 enum ItemId { ITEM_CAPTAIN = 0 };       // 능력 1
 enum AbilityKey { AK_LMB = 0, AK_RMB, AK_Q, AK_E, AK_SHIFT, AK_COUNT };
 
+struct AbilityDecoy {
+    glm::vec3 pos;
+    float radius, height;
+    void (*hit)();
+};
+
 struct AbilityDef {
     int id = 0;                         // 1~8 (파일 이름 ability_N 과 같게)
     const char* name = "";              // 대문자 영문 (HUD 글꼴은 대문자만)
@@ -465,26 +476,33 @@ struct AbilityDef {
     bool ready = false;                 // true 여야 랜덤 인카운터에 나온다 (F1~F8 디버그 지급은 늘 됨)
 
     // 키를 누른 순간. nullptr 인 키는 기본 플레이어 동작 그대로 (좌클 사격, 우클 웹스윙, Shift 불릿타임, Q·E 없음)
+    float (*bodyScale)() = nullptr;
+    float (*jumpMul)() = nullptr;
+    float (*cameraPitchOffset)() = nullptr;
     void (*lmb)() = nullptr;
     void (*rmb)() = nullptr;
     void (*q)() = nullptr;
+    glm::vec2 (*groundVelocity)(float dt, glm::vec2 wish, glm::vec2 adjusted) = nullptr;
     void (*e)() = nullptr;
     void (*shift)() = nullptr;
     void (*release)(AbilityKey k) = nullptr;     // 키를 뗀 순간 (위에서 가져간 키만 온다)
     bool sprintSlide = false;           // true: Shift 누르는 동안 달리기 + 착지 슬라이드 (Shift 를 가져간다)
 
     void (*update)(float dt) = nullptr; // 장착 중 매 프레임 (플레이어 시간). 누르고 있는지는 abilityHeld(키)
+    float (*enemyTimeAt)(glm::vec3 pos) = nullptr;
     void (*equip)() = nullptr;          // 장착할 때
     void (*unequip)() = nullptr;        // 해제(Z)하거나 다른 능력으로 바꿀 때
     void (*enterRoom)() = nullptr;      // 장착 중 방을 옮길 때
     void (*reset)() = nullptr;          // 새 판 시작 (장착 여부와 상관없이)
     // 플레이어가 맞기 직전. true 를 돌려주면 피해 없음. b = 날아온 총알(되쏘려면 b->fromPlayer 등을 바꾼다), 근접이면 nullptr
     bool (*onHit)(glm::vec3 incoming, Bullet* b) = nullptr;
+    float (*enemyBulletBarrier)(glm::vec3 start, glm::vec3 end) = nullptr;
     float (*moveMul)() = nullptr;       // 이동 속도 배율
 
     void (*drawWorld)() = nullptr;      // 월드에 그리기 (그림자 패스에서도 불린다: shadowPass)
     void (*drawHand)(const glm::mat4& invView, float bobX, float bobY) = nullptr;   // 1인칭 손 (기본 총 대신)
     void (*drawHud)(Batch2D& b, int w, int h) = nullptr;   // HUD (Shift 를 가져가면 불릿타임 게이지 자리를 써도 된다)
+    const AbilityDecoy* (*enemyDecoy)() = nullptr; // 적이 플레이어보다 우선 공격하는 대상
 };
 bool registerAbility(const AbilityDef& d);
 #define REGISTER_ABILITY(...) static const bool abilityRegistered_ = registerAbility(__VA_ARGS__)
@@ -646,6 +664,7 @@ void restartRun();
 void updatePortals();
 void updateTrainRide(float dt);
 EnemyRig enemyRig(const Enemy& e);
+float enemyScale(const Enemy& e);
 glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
 void hurtPlayer();
