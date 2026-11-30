@@ -9,6 +9,7 @@
 #include <wincodec.h>
 #include <map>
 #include <memory>
+#include <future>
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
@@ -84,6 +85,24 @@ static bool loadTexture(const std::string& path, GLuint& tex) {
 
 static void texParams2D(bool clamp, bool nearest);
 
+// 미리 푼 픽셀로 텍스처 (모델 텍스처 비동기 디코딩용)
+static bool uploadTexture(const std::vector<uint8_t>& px, UINT w, UINT h, GLuint& tex) {
+    if (px.empty()) return false;
+    uploadRGBA(px.data(), w, h, tex);
+    return true;
+}
+
+struct DecodedImage { std::vector<uint8_t> px; UINT w = 0, h = 0; bool ok = false; };
+static const char* TEX_SUFFIX[3] = { "_color.jpg", "_orm.jpg", "_normal.png" };
+static std::future<DecodedImage> decodeAsync(const std::string& path) {
+    return std::async(std::launch::async, [p = findFile(path)] {
+        DecodedImage im;
+        im.ok = !p.empty() && loadImage(p, im.px, im.w, im.h);
+        return im;
+    });
+}
+
+
 // 방에서 쓰는 낱장 텍스처 (레벨 메쉬 등). clamp 면 가장자리 고정, 아니면 반복. nearest 면 픽셀 그대로(마크 16px). 실패하면 0
 GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest) {
     GLuint t = 0;
@@ -126,23 +145,23 @@ static bool loadMesh(const std::string& path, Model& m) {
     f.read((char*)v.data(), v.size() * sizeof(float));
     f.read((char*)idx.data(), idx.size() * sizeof(uint32_t));
     if (!f) return false;
-    // 다른 메쉬처럼 glDrawArrays 로 그리도록 인덱스를 풀어 담는다
-    std::vector<float> d;
-    d.reserve((size_t)ni * 8);
+    // 인덱스 그대로 그린다: 공유 정점은 정점 셰이더를 한 번만 돈다 (풀어 담으면 삼각형마다 3번)
     m.bmin = glm::vec3(1e9f);
     m.bmax = glm::vec3(-1e9f);
     for (uint32_t i : idx) {
         if (i >= nv) return false;
         const float* q = &v[(size_t)i * 8];
-        d.insert(d.end(), q, q + 8);
         m.bmin = glm::min(m.bmin, glm::vec3(q[0], q[1], q[2]));
         m.bmax = glm::max(m.bmax, glm::vec3(q[0], q[1], q[2]));
     }
     glGenVertexArrays(1, &m.mesh.vao);
     glGenBuffers(1, &m.mesh.vbo);
+    glGenBuffers(1, &m.mesh.ebo);
     glBindVertexArray(m.mesh.vao);
     glBindBuffer(GL_ARRAY_BUFFER, m.mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER, d.size() * sizeof(float), d.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.mesh.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
     const GLsizei stride = 8 * sizeof(float);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
@@ -155,6 +174,7 @@ static bool loadMesh(const std::string& path, Model& m) {
 
 static void freeModel(Model& m) {
     if (m.mesh.vbo) glDeleteBuffers(1, &m.mesh.vbo);
+    if (m.mesh.ebo) glDeleteBuffers(1, &m.mesh.ebo);
     if (m.mesh.vao) glDeleteVertexArrays(1, &m.mesh.vao);
     glDeleteTextures(3, m.tex);
 }
@@ -170,15 +190,46 @@ Model* loadModel(const std::string& dir, const std::string& name, bool pinned) {
     auto m = std::make_unique<Model>();
     m->gen = buildGen;
     m->pinned = pinned;
-    m->ok = loadMesh(key + ".mesh", *m) && loadTexture(key + "_color.jpg", m->tex[0]) &&
-            loadTexture(key + "_orm.jpg", m->tex[1]) && loadTexture(key + "_normal.png", m->tex[2]);
+    m->ok = loadMesh(key + ".mesh", *m);
+    if (m->ok) {
+        // 텍스처 3장: 느린 디코딩은 동시에 (스레드마다 WIC), GL 업로드는 이 스레드에서
+        std::future<DecodedImage> job[3];
+        for (int i = 0; i < 3; ++i) job[i] = decodeAsync(key + TEX_SUFFIX[i]);
+        for (int i = 0; i < 3; ++i) {
+            DecodedImage im = job[i].get();
+            m->ok = m->ok && im.ok && uploadTexture(im.px, im.w, im.h, m->tex[i]);
+        }
+    }
     if (!m->ok) std::cerr << "[model] 읽지 못함: " << key << " (.mesh / _color.jpg / _orm.jpg / _normal.png)\n";
     Model* out = m->ok ? m.get() : nullptr;
     cache[key] = std::move(m);
     return out;
 }
 
-void beginModelBuild() { ++buildGen; localModels.clear(); }
+// 방 build 맨 앞에서 쓸 모델을 한꺼번에: 모든 텍스처를 동시에 디코딩한 뒤 하나씩 올린다 (이후 loadModel 은 캐시에서 바로)
+void preloadModels(const std::string& dir, const std::vector<std::string>& names) {
+    struct Job { std::string key; std::future<DecodedImage> img[3]; };
+    std::vector<Job> jobs;
+    for (const std::string& n : names) {
+        std::string key = dir + n;
+        if (cache.count(key)) continue;
+        jobs.push_back({ key });
+        for (int i = 0; i < 3; ++i) jobs.back().img[i] = decodeAsync(key + TEX_SUFFIX[i]);
+    }
+    for (Job& j : jobs) {
+        auto m = std::make_unique<Model>();
+        m->gen = buildGen;
+        m->ok = loadMesh(j.key + ".mesh", *m);
+        for (int i = 0; i < 3; ++i) {
+            DecodedImage im = j.img[i].get();
+            m->ok = m->ok && im.ok && uploadTexture(im.px, im.w, im.h, m->tex[i]);
+        }
+        if (!m->ok) std::cerr << "[model] 읽지 못함: " << j.key << " (.mesh / _color.jpg / _orm.jpg / _normal.png)\n";
+        cache[j.key] = std::move(m);
+    }
+}
+
+void beginModelBuild() { ++buildGen; localModels.clear(); clearRoomBatches(); }
 
 void endModelBuild() {
     for (auto it = cache.begin(); it != cache.end();) {
@@ -224,7 +275,10 @@ void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collid
 
 void drawRoomModels() {
     glm::mat4 W = roomToWorld();
-    for (const auto& mi : localModels) drawModel(mi.model, W * mi.local, mi.mat);
+    for (const auto& mi : localModels) {
+        if (shadowPass && mi.mat.emissive > 0.0f) continue;     // 발광 재질은 그림자를 만들지 않는다 (상자·부품과 같은 규칙)
+        drawModel(mi.model, W * mi.local, mi.mat);
+    }
 }
 
 // 장면 셰이더의 모델 텍스처 샘플러를 유닛 4~6 에 묶는다 (프로그램마다 한 번)

@@ -87,64 +87,136 @@ GLuint instVbo = 0;
 bool batching = false;
 GLint sceneInstancedLoc = -1, shadowInstancedLoc = -1;
 
+std::vector<Batch> roomBatches;     // 방이 등록한 메쉬·모델 (방을 옮길 때 비운다)
+
+// 인스턴싱 VAO: 메쉬 정점(일반 메쉬 = 위치·법선·정점색 9개, 모델 = 위치·법선·UV 8개) + 인스턴스 속성 3~9
+static GLuint makeInstVao(const Mesh* mesh, bool modelLayout) {
+    GLuint vao = 0;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    if (mesh->ebo) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ebo);     // VAO 가 인덱스 버퍼를 기억한다
+    if (modelLayout) {
+        const GLsizei s = 8 * sizeof(float);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, s, (void*)0);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, s, (void*)(3 * sizeof(float)));
+        glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, s, (void*)(6 * sizeof(float)));
+        for (int a : { 0, 1, 10 }) glEnableVertexAttribArray(a);
+    } else {
+        for (int a = 0; a < 3; ++a) {
+            glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(a * 3 * sizeof(float)));
+            glEnableVertexAttribArray(a);
+        }
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, instVbo);
+    const GLsizei stride = sizeof(Inst);
+    for (int c = 0; c < 4; ++c) {   // mat4 = vec4 속성 4개
+        glVertexAttribPointer(3 + c, 4, GL_FLOAT, GL_FALSE, stride, (void*)(offsetof(Inst, m) + c * sizeof(glm::vec4)));
+        glEnableVertexAttribArray(3 + c);
+        glVertexAttribDivisor(3 + c, 1);
+    }
+    glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Inst, colorEmis));
+    glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Inst, mat));
+    glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Inst, pattern));
+    for (int a = 7; a <= 9; ++a) {
+        glEnableVertexAttribArray(a);
+        glVertexAttribDivisor(a, 1);
+    }
+    glBindVertexArray(0);
+    return vao;
+}
+
 void createInstancing() {
     glGenBuffers(1, &instVbo);
     const Mesh* meshes[] = { &cubeMesh, &tetraMesh, &enemyHeadMesh, &enemyTorsoMesh, &enemyArmMesh, &enemyLegMesh, &droneBodyMesh };
     batches.resize(std::size(meshes));
     for (size_t b = 0; b < batches.size(); ++b) {
         batches[b].mesh = meshes[b];
-        glGenVertexArrays(1, &batches[b].vao);
-        glBindVertexArray(batches[b].vao);
-        glBindBuffer(GL_ARRAY_BUFFER, meshes[b]->vbo);
-        for (int a = 0; a < 3; ++a) {
-            glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(a * 3 * sizeof(float)));
-            glEnableVertexAttribArray(a);
-        }
-        glBindBuffer(GL_ARRAY_BUFFER, instVbo);
-        const GLsizei stride = sizeof(Inst);
-        for (int c = 0; c < 4; ++c) {   // mat4 = vec4 속성 4개
-            glVertexAttribPointer(3 + c, 4, GL_FLOAT, GL_FALSE, stride, (void*)(offsetof(Inst, m) + c * sizeof(glm::vec4)));
-            glEnableVertexAttribArray(3 + c);
-            glVertexAttribDivisor(3 + c, 1);
-        }
-        glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Inst, colorEmis));
-        glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Inst, mat));
-        glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Inst, pattern));
-        for (int a = 7; a <= 9; ++a) {
-            glEnableVertexAttribArray(a);
-            glVertexAttribDivisor(a, 1);
-        }
-        glBindVertexArray(0);
+        batches[b].vao = makeInstVao(meshes[b], false);
     }
+}
+
+void registerInstanced(const Mesh* mesh, const GLuint* tex) {
+    if (!mesh || !mesh->vao || (mesh->ebo && !tex)) return;      // 인덱스 레벨 메쉬는 그대로 그린다 (인덱스 모델은 인스턴싱)
+    for (const Batch& b : roomBatches) if (b.mesh == mesh) return;
+    Batch b{ mesh };
+    b.vao = makeInstVao(mesh, tex != nullptr);
+    b.tex = tex;
+    // 감싸는 구: 정점 위치를 한 번 읽어 상자 가운데와 가장 먼 거리
+    const int stride = tex ? 8 : 9;
+    GLint bytes = 0;
+    glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &bytes);
+    std::vector<float> v((size_t)bytes / sizeof(float));
+    glGetBufferSubData(GL_ARRAY_BUFFER, 0, v.size() * sizeof(float), v.data());
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (size_t i = 0; i + 2 < v.size(); i += stride) { glm::vec3 p(v[i], v[i + 1], v[i + 2]); lo = glm::min(lo, p); hi = glm::max(hi, p); }
+    b.bc = (lo + hi) * 0.5f;
+    b.br = 0.0f;
+    for (size_t i = 0; i + 2 < v.size(); i += stride) b.br = std::max(b.br, glm::length(glm::vec3(v[i], v[i + 1], v[i + 2]) - b.bc));
+    roomBatches.push_back(std::move(b));
+}
+
+// 절두체 잘라내기: 지금 패스의 view-proj 에서 평면 6개를 뽑아, 방 배치 물체가 통째로 밖이면 그리지 않는다
+static glm::vec4 cullPlanes[6];
+static bool cullOn = false;
+static void setCull(const glm::mat4& vp) {
+    glm::mat4 t = glm::transpose(vp);       // t[i] = vp 의 i 번째 행
+    glm::vec4 planes[6] = { t[3] + t[0], t[3] - t[0], t[3] + t[1], t[3] - t[1], t[3] + t[2], t[3] - t[2] };
+    for (int i = 0; i < 6; ++i) cullPlanes[i] = planes[i] / glm::length(glm::vec3(planes[i]));
+    cullOn = true;
+}
+static bool outsideFrustum(const Batch& b, const glm::mat4& m) {
+    if (!cullOn || b.br < 0.0f) return false;
+    glm::vec3 c = glm::vec3(m * glm::vec4(b.bc, 1.0f));
+    float s = std::max({ glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])) });
+    for (const glm::vec4& p : cullPlanes)
+        if (glm::dot(glm::vec3(p), c) + p.w < -b.br * s) return true;
+    return false;
+}
+
+void clearRoomBatches() {
+    for (Batch& b : roomBatches) glDeleteVertexArrays(1, &b.vao);
+    roomBatches.clear();
 }
 
 // 모아 둔 인스턴스를 메쉬마다 한 번의 glDrawArraysInstanced 로 그린다
 void flushBatches() {
     GLint loc = shadowPass ? shadowInstancedLoc : sceneInstancedLoc;
     glUniform1i(loc, 1);
-    for (auto& b : batches) {
-        if (b.items.empty()) continue;
-        glBindBuffer(GL_ARRAY_BUFFER, instVbo);
-        glBufferData(GL_ARRAY_BUFFER, b.items.size() * sizeof(Inst), nullptr, GL_STREAM_DRAW);   // 이전 프레임 버퍼를 버리고 새로 받음
-        glBufferSubData(GL_ARRAY_BUFFER, 0, b.items.size() * sizeof(Inst), b.items.data());
-        glBindVertexArray(b.vao);
-        glDrawArraysInstanced(GL_TRIANGLES, 0, b.mesh->count, (GLsizei)b.items.size());
-        ++statDrawCalls;
-        statTriangles += (long long)b.mesh->count / 3 * (long long)b.items.size();
-        b.items.clear();    // 용량은 남겨 두어 다음 프레임에 다시 할당하지 않는다
-    }
+    for (std::vector<Batch>* list : { &batches, &roomBatches })
+        for (auto& b : *list) {
+            if (b.items.empty()) continue;
+            if (b.tex && !shadowPass)
+                for (int i = 0; i < 3; ++i) {      // 모델 텍스처: 유닛 4~6 (model.cpp 의 MODEL_UNIT)
+                    glActiveTexture(GL_TEXTURE0 + 4 + i);
+                    glBindTexture(GL_TEXTURE_2D, b.tex[i]);
+                }
+            glActiveTexture(GL_TEXTURE0);
+            glBindBuffer(GL_ARRAY_BUFFER, instVbo);
+            glBufferData(GL_ARRAY_BUFFER, b.items.size() * sizeof(Inst), nullptr, GL_STREAM_DRAW);   // 이전 프레임 버퍼를 버리고 새로 받음
+            glBufferSubData(GL_ARRAY_BUFFER, 0, b.items.size() * sizeof(Inst), b.items.data());
+            glBindVertexArray(b.vao);
+            if (b.mesh->ebo) glDrawElementsInstanced(GL_TRIANGLES, b.mesh->count, GL_UNSIGNED_INT, nullptr, (GLsizei)b.items.size());
+            else glDrawArraysInstanced(GL_TRIANGLES, 0, b.mesh->count, (GLsizei)b.items.size());
+            ++statDrawCalls;
+            statTriangles += (long long)b.mesh->count / 3 * (long long)b.items.size();
+            b.items.clear();    // 용량은 남겨 두어 다음 프레임에 다시 할당하지 않는다
+        }
     glBindVertexArray(0);
     glUniform1i(loc, 0);
 }
 
 void drawMesh(const Mesh& mesh, const glm::mat4& m, const Material& mat) {
     if (batching) {
-        int bi = -1;
-        for (size_t k = 0; k < batches.size() && bi < 0; ++k)
-            if (batches[k].mesh == &mesh) bi = (int)k;
-        if (bi >= 0) {
-            batches[bi].items.push_back({ m, glm::vec4(mat.color, mat.emissive),
-                                          glm::vec4(mat.ks, mat.shininess, (float)mat.tex, mat.texScale), (float)mat.pattern });
+        Batch* hit = nullptr;
+        for (std::vector<Batch>* list : { &batches, &roomBatches })
+            for (auto& b : *list)
+                if (!hit && b.mesh == &mesh) hit = &b;
+        if (hit) {
+            if (outsideFrustum(*hit, m)) return;
+            hit->items.push_back({ m, glm::vec4(mat.color, mat.emissive),
+                                   glm::vec4(mat.ks, mat.shininess, (float)mat.tex, mat.texScale), (float)mat.pattern });
             return;
         }
     }
@@ -534,6 +606,9 @@ void drawFullscreen() {
 }
 
 void renderFrame(int w, int h) {
+    const int fw = w, fh = h;             // 화면 크기 (합성은 여기에)
+    w = std::max(1, (int)(fw * gfx.renderScale));     // 3D 장면은 설정의 렌더 해상도로 그린 뒤 합성에서 늘린다
+    h = std::max(1, (int)(fh * gfx.renderScale));
     if (w != rt.w || h != rt.h) createTargets(w, h);
 
     glm::vec3 eye = eyePosition(), fwd = forwardDir();
@@ -560,7 +635,7 @@ void renderFrame(int w, int h) {
         skyView = glm::rotate(glm::mat4(1.0f), -ability->cameraPitchOffset(), glm::vec3(1, 0, 0)) * skyView;
     }
     glm::mat4 view = skyView * rollA;
-    float fov = 75.0f - (1.0f - timeScale) * 6.0f + player.camFov;
+    float fov = gfx.fov - (1.0f - timeScale) * 6.0f + player.camFov;
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
     sceneVP = proj * view;
 
@@ -584,8 +659,10 @@ void renderFrame(int w, int h) {
     glUniform1i(shadowInstancedLoc, 0);
     glUniformMatrix4fv(shadowVPLoc, 1, GL_FALSE, glm::value_ptr(lightVP));
     batching = true;
-    drawWorld(false);
+    setCull(lightVP);
+    if (gfx.shadows) drawWorld(false);     // 끄면 깊이만 지워 둔다 (그림자 없음)
     flushBatches();
+    cullOn = false;
     batching = false;
     glDisable(GL_POLYGON_OFFSET_FILL);
     shadowPass = false;
@@ -645,18 +722,25 @@ void renderFrame(int w, int h) {
     uploadLights(eye);
     glUniform1i(sl.style, styleForCell(currentCell));
     batching = true;
+    setCull(proj * view);
     drawWorld(true);
     flushBatches();
+    cullOn = false;
     batching = false;
     drawTransparent(eye);
 
     glClear(GL_DEPTH_BUFFER_BIT);
     drawViewModel(view);
 
-    // 3) 블룸
+    // 3) 블룸 (끄면 블룸 텍스처를 검게)
     glDisable(GL_DEPTH_TEST);
     int bw = std::max(1, w / 2), bh = std::max(1, h / 2);
     glViewport(0, 0, bw, bh);
+    if (!gfx.bloom) {
+        glBindFramebuffer(GL_FRAMEBUFFER, rt.bloomFbo[0]);
+        const float black[4] = { 0, 0, 0, 1 };
+        glClearBufferfv(GL_COLOR, 0, black);
+    } else {
     glBindFramebuffer(GL_FRAMEBUFFER, rt.bloomFbo[0]);
     glUseProgram(brightProg);
     glActiveTexture(GL_TEXTURE0);
@@ -674,10 +758,11 @@ void renderFrame(int w, int h) {
         glUniform1i(U(blurProg, "horizontal"), horiz);
         drawFullscreen();
     }
+    }
 
     // 4) 합성
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, w, h);
+    glViewport(0, 0, fw, fh);
     glUseProgram(compositeProg);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, rt.hdrColor);

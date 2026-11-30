@@ -201,7 +201,7 @@ static void buildBoxGrid() {
     for (int i = 0; i < (int)boxes.size(); ++i) {
         glm::vec3 lo = boxes[i].bmin(), hi = boxes[i].bmax();
         int x0 = cellOf(lo.x), x1 = cellOf(hi.x), z0 = cellOf(lo.z), z1 = cellOf(hi.z);
-        if ((x1 - x0 + 1) * (z1 - z0 + 1) > 64) { gridBig.push_back(i); continue; }
+        if (boxes[i].moving || (x1 - x0 + 1) * (z1 - z0 + 1) > 64) { gridBig.push_back(i); continue; }
         for (int x = x0; x <= x1; ++x)
             for (int z = z0; z <= z1; ++z) gridCells[(size_t)x * gridN + z].push_back(i);
     }

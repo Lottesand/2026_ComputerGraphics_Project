@@ -96,6 +96,7 @@ struct Box {
     bool glassy = false;                    // 반투명 유리(난간 등): 불투명한 것을 다 그린 뒤 뒤에서부터 그린다
     bool hidden = false;                    // 그리지 않는 충돌 상자 (모델의 충돌용)
     const void* owner = nullptr;             // 임시 구조물을 설치한 모듈
+    bool moving = false;                    // 방 update 가 매 프레임 옮기는 상자 → 충돌 격자에 넣지 않고 늘 검사
     glm::vec3 bmin() const { return center - size * 0.5f; }
     glm::vec3 bmax() const { return center + size * 0.5f; }
 };
@@ -290,7 +291,14 @@ struct Inst {
     float pattern;
 };
 
-struct Batch { const Mesh* mesh; GLuint vao = 0; std::vector<Inst> items; };
+struct Batch {
+    const Mesh* mesh; GLuint vao = 0; std::vector<Inst> items;
+    const GLuint* tex = nullptr;     // 모델 텍스처 3장 (모델 배치만)
+    glm::vec3 bc{ 0.0f }; float br = -1.0f;      // 메쉬를 감싸는 구 (방 배치만, 화면 밖이면 건너뛴다)
+};
+// 방이 build 에서 등록하는 인스턴싱 메쉬 (같은 메쉬를 여러 번 그리면 한 번에). 모델이면 tex 에 모델 텍스처. 방을 옮기면 비워진다
+void registerInstanced(const Mesh* mesh, const GLuint* tex = nullptr);
+void clearRoomBatches();
 
 
 // 조명 후보(방 조명 + 달리는 객차의 창 불빛)를 월드로 옮기고, 화면에 영향이 큰 가까운 것부터 MAX 개를 보낸다
@@ -338,6 +346,7 @@ const Glyph FONT[] = {
     {'(',{0x02,0x04,0x08,0x08,0x08,0x04,0x02}}, {')',{0x08,0x04,0x02,0x02,0x02,0x04,0x08}},
     {'[',{0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}}, {']',{0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}},
     {'+',{0x00,0x04,0x04,0x1F,0x04,0x04,0x00}}, {'%',{0x18,0x19,0x02,0x04,0x08,0x13,0x03}},
+    {'<',{0x02,0x04,0x08,0x10,0x08,0x04,0x02}}, {'>',{0x08,0x04,0x02,0x01,0x02,0x04,0x08}},
 };
 
 
@@ -726,6 +735,7 @@ struct Model {
 struct ModelInst { Model* model; glm::mat4 local; Material mat; };
 extern std::vector<ModelInst> localModels;
 Model* loadModel(const std::string& dir, const std::string& name, bool pinned = false);   // 실패하면 nullptr
+void preloadModels(const std::string& dir, const std::vector<std::string>& names);       // 방 build 맨 앞: 텍스처를 한꺼번에 병렬 디코딩
 GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest = false);   // PNG/JPEG 한 장 → GL 텍스처 (실패하면 0)
 // 통째로 가져온 레벨 메쉬 (levelmesh.cpp, tools/bake_level_room.py 결과). 방 셰이더는 "rooms/level_mesh.frag"
 struct LevelMesh;
@@ -783,6 +793,20 @@ const unsigned char* glyphFor(char ch);
 float textWidth(const std::string& s, float scale);
 void drawText(Batch2D& b, float x, float y, float s, const std::string& str, const glm::vec4& col);
 void drawTextCentered(Batch2D& b, float cx, float y, float s, const std::string& str, const glm::vec4& col);
+
+// 설정 창 (ESC): 그래픽·조작 설정. settings.cpp, settings.ini 에 저장
+struct GfxSettings {
+    int preset = 2;                 // 0 낮음 1 중간 2 높음 3 최고 4 사용자
+    float renderScale = 1.0f;       // 3D 장면을 그리는 해상도 비율 (HUD 는 그대로)
+    float lodDist = 90.0f;          // 이 거리 밖의 방 모델은 단순한 상자로 (방이 lodDist 를 읽는다)
+    bool shadows = true, bloom = true, vsync = true;
+    float fov = 75.0f, sens = 1.0f;
+};
+extern GfxSettings gfx;
+extern bool settingsOpen;
+void loadSettings();                // 시작할 때 settings.ini 를 읽어 적용
+void settingsKey(int key);          // 설정 창이 열려 있을 때의 키
+void drawSettings(Batch2D& b, int w, int h);
 void renderHUD(int w, int h);
 void renderCubeHUD(int w, int h);
 void flushHUD(Batch2D& b, int w, int h);
