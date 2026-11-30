@@ -124,7 +124,8 @@ static void buildMeshes() {
 // ---------------- 움직이는 것들 ----------------
 // 구슬: base + amp * sin(freq * t + phase). amp·freq·phase 를 축마다 달리 줘서 위아래·옆·대각선·원·8자 궤도
 struct Orb { glm::vec3 base, amp, freq, phase; float r; int mat; };
-struct Balloon { glm::vec3 base, amp, freq, phase; float yaw0; };
+// 열기구: 건물과 겹치지 않는 둥근 항로를 돈다 (반지름 r, 높이 y 에서 위아래로 bob 만큼 출렁)
+struct Balloon { float r, y, speed, phase, bob, yaw0; };
 struct Ring { glm::vec3 c; float r; bool blue; };
 struct Ball { glm::vec3 c; float r; };
 static std::vector<Orb> orbs;
@@ -285,7 +286,11 @@ static void lounge(Model* sofa, Model* table, Model* monstera, Model* kelp, Mode
 static float t9 = 0.0f;     // 방 시간 (움직이는 것들)
 static const float TR = 20.0f, TH = 150.0f, TIN = 9.5f, LIFT_GAP = 0.3f;
 static const glm::vec3 LIFT(14.5f, 0.0f, 0.0f);
-static Mesh annulusMesh, capMesh;
+static Mesh annulusMesh, capMesh, curtainMesh;
+// 문: 동서남북 네 곳. 1층은 바닥~7m, 위층은 층마다 바닥~6m 가 뚫려 밖으로 나가 줄을 걸 수 있다
+static const float DOOR_HALF = 0.07f;      // 유리 구멍 반폭(라디안, 약 1.4m). 충돌 틈(약 1.43m)과 맞춘다
+static bool doorBand(float y0, float y1);   // 아래에서 정의 (floorY 다음)
+static bool nearDoorAngle(float a, float half) { return fabsf(remainderf(a, PI * 0.5f)) < half; }
 static Model* mDolphin;
 static const Material GLASSWALL{ glm::vec3(0.35f, 0.7f, 1.0f), 1.0f, 128.0f, 0.0f, 22 };
 static const Material ATRIUM{ glm::vec3(0.5f, 0.66f, 0.86f), 0.7f, 96.0f, 0.0f, 15 };       // 아트리움 바닥: 옅은 파랑 (흰색은 눈부시게 날아간다)
@@ -293,6 +298,16 @@ static const Material ATRIUM_UNDER{ glm::vec3(0.16f, 0.3f, 0.55f), 0.3f, 32.0f, 
 static const Material LIFTGLASS{ glm::vec3(0.5f, 0.9f, 1.0f), 1.0f, 128.0f, 0.0f, 21 };
 static float floorY(int k) { return 16.0f + 12.0f * k; }
 static const int FLOORS = 11;
+// 문 높이 구간들: [0,7], [층, 층+6]
+static std::vector<glm::vec2> doorRanges() {
+    std::vector<glm::vec2> r{ { 0.0f, 7.0f } };
+    for (int k = 0; k < FLOORS; ++k) r.push_back({ floorY(k), floorY(k) + 6.0f });
+    return r;
+}
+static bool doorBand(float y0, float y1) {
+    for (glm::vec2 d : doorRanges()) if (y0 >= d.x - 0.01f && y1 <= d.y + 0.01f) return true;
+    return false;
+}
 
 static void buildTowerMeshes() {
     if (annulusMesh.vao) return;
@@ -311,6 +326,26 @@ static void buildTowerMeshes() {
     v.clear();
     sphereVerts(v, 10, 40, PI * 0.5f, nullptr);
     capMesh = uploadMesh(v);
+    v.clear();
+    // 유리 외벽: 문 자리를 비운 원통 (단위 m, 높이 구간은 문 경계에서 끊는다)
+    std::vector<float> ys{ 0.0f, TH };
+    for (glm::vec2 d : doorRanges()) { ys.push_back(d.x); ys.push_back(d.y); }
+    std::sort(ys.begin(), ys.end());
+    ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+    const int AS = 160;
+    for (int i = 0; i < AS; ++i) {
+        float u0 = 2.0f * PI * i / AS, u1 = 2.0f * PI * (i + 1) / AS;
+        bool doorCol = nearDoorAngle((u0 + u1) * 0.5f, DOOR_HALF);
+        glm::vec3 p0(cosf(u0) * TR, 0, sinf(u0) * TR), p1(cosf(u1) * TR, 0, sinf(u1) * TR);
+        glm::vec3 n0 = -glm::normalize(p0), n1 = -glm::normalize(p1);
+        for (size_t b = 0; b + 1 < ys.size(); ++b) {
+            if (doorCol && doorBand(ys[b], ys[b + 1])) continue;
+            glm::vec3 y0(0, ys[b], 0), y1(0, ys[b + 1], 0);
+            pushVert(v, p0 + y0, n0); pushVert(v, p1 + y0, n1); pushVert(v, p1 + y1, n1);
+            pushVert(v, p0 + y0, n0); pushVert(v, p1 + y1, n1); pushVert(v, p0 + y1, n0);
+        }
+    }
+    curtainMesh = uploadMesh(v);
 }
 
 static void ringBoxes(float y, float thick, bool gap) {
@@ -327,9 +362,15 @@ static void atriumTower(Model* tree, Model* bench, Model* monstera) {
     // 바깥 벽: 동서남북 네 곳은 아래 7m 를 비워 문
     for (int s = 0; s < 40; ++s) {
         float a = s * 2.0f * PI / 40.0f;
-        float d = fabsf(remainderf(a, PI * 0.5f));
-        float y0 = d < 0.16f ? 7.0f : 0.0f;
-        hiddenBox({ cosf(a) * TR, (y0 + TH) * 0.5f, sinf(a) * TR }, { 3.4f, TH - y0, 3.4f });
+        glm::vec3 c(cosf(a) * TR, 0, sinf(a) * TR);
+        if (!nearDoorAngle(a, 0.05f)) { hiddenBox(c + glm::vec3(0, TH * 0.5f, 0), { 3.4f, TH, 3.4f }); continue; }
+        // 문 칸: 문 높이 구간 사이만 막는다
+        float y = 0.0f;
+        for (glm::vec2 d : doorRanges()) {
+            if (d.x > y + 0.01f) hiddenBox(c + glm::vec3(0, (y + d.x) * 0.5f, 0), { 3.4f, d.x - y, 3.4f });
+            y = d.y;
+        }
+        hiddenBox(c + glm::vec3(0, (y + TH) * 0.5f, 0), { 3.4f, TH - y, 3.4f });
     }
     for (int k = 0; k < FLOORS; ++k) ringBoxes(floorY(k), 0.6f, true);
     ringBoxes(TH, 1.0f, false);
@@ -373,7 +414,14 @@ static glm::vec3 dolphinPos(int i, float& yaw) {
 
 static void drawTower(const glm::mat4& W) {
     auto T = [&](glm::vec3 p, glm::vec3 s) { return W * glm::translate(glm::mat4(1.0f), p) * glm::scale(glm::mat4(1.0f), s); };
-    drawMesh(cylMesh, T({ 0, 0, 0 }, { TR, TH, TR }), GLASSWALL);
+    drawMesh(curtainMesh, W, GLASSWALL);
+    // 문틀: 문 양옆의 빛나는 청록 기둥 (어디로 나가는지 보이게)
+    for (int q = 0; q < 4; ++q)
+        for (glm::vec2 d : doorRanges())
+            for (float s : { -1.0f, 1.0f }) {
+                float a = q * PI * 0.5f + s * (DOOR_HALF + 0.01f);
+                drawMesh(cylMesh, T({ cosf(a) * TR, d.x, sinf(a) * TR }, { 0.2f, d.y - d.x, 0.2f }), RINGB);
+            }
     drawMesh(capMesh, T({ 0, TH, 0 }, { TR, 16.0f, TR }), GLASSWALL);
     drawMesh(diskMesh, W * glm::translate(glm::mat4(1.0f), glm::vec3(0, 0.05f, 0)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(TR)), ATRIUM);
     drawMesh(diskMesh, W * glm::translate(glm::mat4(1.0f), glm::vec3(0, TH, 0)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(TR)), WHITE);
@@ -507,11 +555,15 @@ static void build() {
     hiddenBox(GLOBE_C, glm::vec3(GLOBE_R * 1.45f));
     // 열기구: 높이와 위치가 제각각 천천히 떠다닌다
     for (int i = 0; i < 8; ++i)
-        balloons.push_back({ { U(-50, 50), U(55, 140), U(-50, 50) }, { U(15, 35), U(4, 12), U(15, 35) },
-                             { 6.2832f / U(40, 80), 6.2832f / U(20, 40), 6.2832f / U(45, 90) }, glm::vec3(U(0, 6.28f), U(0, 6.28f), U(0, 6.28f)), U(0, 360) });
+    {
+        // 안쪽 항로: 가운데 타워(반지름 20) 바로 바깥, 떠 있는 섬(반지름 44 이상)보다 안쪽. 바깥 항로: 모서리 건물·섬·지구본보다 높이
+        bool inner = i < 4;
+        balloons.push_back({ inner ? U(27, 31) : U(74, 78), inner ? U(28, 135) : U(110, 126), (i % 2 ? 1.0f : -1.0f) * U(0.05f, 0.09f),
+                             U(0, 6.28f), inner ? U(3, 6) : U(2, 3), U(0, 360) });
+    }
     // 움직이는 것마다 따라다니는 충돌 상자 (줄을 걸 수 있다)
     for (size_t i = 0; i < orbs.size(); ++i) movingBox((int)i, orbs[i].base, glm::vec3(orbs[i].r * 1.4f));
-    for (size_t i = 0; i < balloons.size(); ++i) movingBox(200 + (int)i, balloons[i].base, { 7.0f, 9.0f, 7.0f });
+    for (size_t i = 0; i < balloons.size(); ++i) movingBox(200 + (int)i, glm::vec3(balloons[i].r, balloons[i].y, 0), { 7.0f, 9.0f, 7.0f });
     movingBox(300, BIG_BUBBLE, glm::vec3(36.0f));
     for (int i = 0; i < 3; ++i) movingBox(400 + i, glm::vec3(0, 40, 0), { 3.0f, 2.0f, 3.0f });
     // 구름: 둥근 구 뭉치 (충돌 없음, 천천히 흐른다)
@@ -532,7 +584,10 @@ static void build() {
 }
 
 static glm::vec3 orbPos(const Orb& o) { return o.base + o.amp * glm::sin(o.freq * t9 + o.phase); }
-static glm::vec3 balloonPos(const Balloon& b) { return b.base + b.amp * glm::sin(b.freq * t9 + b.phase); }
+static glm::vec3 balloonPos(const Balloon& b) {
+    float a = b.phase + t9 * b.speed;
+    return { cosf(a) * b.r, b.y + sinf(t9 * 0.3f + b.phase) * b.bob, sinf(a) * b.r };
+}
 
 // 번호표 id 의 지금 자리 (방 좌표)
 static bool anchorPos(int id, glm::vec3& p) {
