@@ -112,23 +112,23 @@ static bool loadMesh(const std::string& path, Model& m) {
     f.read((char*)v.data(), v.size() * sizeof(float));
     f.read((char*)idx.data(), idx.size() * sizeof(uint32_t));
     if (!f) return false;
-    // 다른 메쉬처럼 glDrawArrays 로 그리도록 인덱스를 풀어 담는다
-    std::vector<float> d;
-    d.reserve((size_t)ni * 8);
+    // 인덱스 그대로 그린다: 공유 정점은 정점 셰이더를 한 번만 돈다 (풀어 담으면 삼각형마다 3번)
     m.bmin = glm::vec3(1e9f);
     m.bmax = glm::vec3(-1e9f);
     for (uint32_t i : idx) {
         if (i >= nv) return false;
         const float* q = &v[(size_t)i * 8];
-        d.insert(d.end(), q, q + 8);
         m.bmin = glm::min(m.bmin, glm::vec3(q[0], q[1], q[2]));
         m.bmax = glm::max(m.bmax, glm::vec3(q[0], q[1], q[2]));
     }
     glGenVertexArrays(1, &m.mesh.vao);
     glGenBuffers(1, &m.mesh.vbo);
+    glGenBuffers(1, &m.mesh.ebo);
     glBindVertexArray(m.mesh.vao);
     glBindBuffer(GL_ARRAY_BUFFER, m.mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER, d.size() * sizeof(float), d.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.mesh.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
     const GLsizei stride = 8 * sizeof(float);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
@@ -141,6 +141,7 @@ static bool loadMesh(const std::string& path, Model& m) {
 
 static void freeModel(Model& m) {
     if (m.mesh.vbo) glDeleteBuffers(1, &m.mesh.vbo);
+    if (m.mesh.ebo) glDeleteBuffers(1, &m.mesh.ebo);
     if (m.mesh.vao) glDeleteVertexArrays(1, &m.mesh.vao);
     glDeleteTextures(3, m.tex);
 }

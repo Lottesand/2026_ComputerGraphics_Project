@@ -15,20 +15,10 @@ static const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
 static const Material SKYDOME{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 18 };
 static Material LANTERN_MAT, WOOD;      // WOOD: 발광 0.002 = 눈엔 안 보이고 그림자 패스만 건너뛴다 (어두운 방이라 해 그림자가 거의 안 보임)
 
-static Mesh sphereMesh;
-static void buildMeshes() {
-    if (sphereMesh.vao) return;
-    std::vector<float> v;
-    auto P = [](float th, float ph) { return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph)); };
-    for (int i = 0; i < 16; ++i)
-        for (int j = 0; j < 24; ++j) {
-            float t0 = PI * i / 16, t1 = PI * (i + 1) / 16, p0 = 2 * PI * j / 24, p1 = 2 * PI * (j + 1) / 24;
-            glm::vec3 a = P(t0, p0), b = P(t1, p0), c = P(t1, p1), d = P(t0, p1);
-            pushVert(v, a, a); pushVert(v, c, c); pushVert(v, b, b);
-            pushVert(v, a, a); pushVert(v, d, d); pushVert(v, c, c);
-        }
-    sphereMesh = uploadMesh(v);
-}
+static const Material FAR_WOOD{ glm::vec3(0.16f, 0.07f, 0.035f), 0.1f, 8.0f, 0.0f, 0 };
+static const Material FAR_ROOF{ glm::vec3(0.07f, 0.06f, 0.06f), 0.3f, 16.0f, 0.0f, 0 };
+struct Lod { Model* m; glm::mat4 local, farLocal; const Material* farMat; Material mat; glm::vec3 c; };
+static std::vector<Lod> lods;
 
 static void hiddenBox(glm::vec3 c, glm::vec3 s) {
     if (bo::inPortal(c)) return;
@@ -85,7 +75,6 @@ static void lantern(Model* lan, glm::vec3 p, float s = 1.6f) {
 }
 
 static void build() {
-    buildMeshes();
     preloadModels(DIR, { "room", "shoji", "balcony", "stair", "lantern", "roof", "pillar", "fusuma" });
     Model* room = loadModel(DIR, "room");
     Model* shoji = loadModel(DIR, "shoji");
@@ -128,7 +117,7 @@ static void build() {
     // ===== 탑: 방 모듈 쌓기 (모듈 12 x 8 x 12m) =====
     const float MW = 12.0f, MH = 8.0f;
     std::vector<glm::vec3> towerTops;      // (x, 층 높이, z) 다리·계단을 이을 자리
-    std::vector<glm::vec2> grid;
+    std::vector<glm::vec2> grid, towerBases;
     for (int i = -4; i <= 4; ++i)
         for (int j = -4; j <= 4; ++j)
             if (std::max(abs(i), abs(j)) >= 1) grid.push_back({ i * 19.0f, j * 19.0f });
@@ -142,6 +131,7 @@ static void build() {
         bool hanging = towers % 4 == 0;                 // 넷에 하나는 천장에서 거꾸로 내려온다
         int levels = 9 + (int)(r() % 14);
         float y0 = hanging ? TOP - MH : (r() % 3 == 0 ? U(10, 50) : 0.0f);
+        if (!hanging && y0 == 0.0f) towerBases.push_back(c);
         for (int l = 0; l < levels; ++l) {
             float y = hanging ? y0 - l * MH : y0 + l * MH;
             if (y < 0.0f || y > TOP - MH) break;
@@ -245,20 +235,51 @@ static void build() {
         if (placed % 3 == 0) lantern(lan, p + glm::vec3(0, 7.0f, 0));
     }
 
-    // ===== 바닥: 낮은 방과 초롱 (전투 구역 바깥) =====
-    for (int n = 0, placed = 0; n < 100 && placed < 10; ++n) {
-        glm::vec3 p(U(-60, 60), 0.0f, U(-60, 60));
-        if (std::max(fabsf(p.x), fabsf(p.z)) < 30.0f || keepClear(p, 8.0f)) continue;
-        ++placed;
-        put(room, p, yaw90(), glm::vec3(2.0f));
-    }
+    // ===== 바닥: 높이가 들쭉날쭉한 지붕 바다 (성 한가운데 층에 떨어진 느낌). 지붕 위를 뛰어다닐 수 있다 =====
+    // 가운데 통로(바닥 포털)만 맨바닥, 바닥에서 시작하는 탑 자리는 비운다
+    for (float gx = -71.5f; gx <= 72.0f; gx += 13.0f)      // 벽에 쌓인 방(±80) 안쪽까지
+        for (float gz = -71.5f; gz <= 72.0f; gz += 13.0f) {
+            glm::vec2 c(gx + U(-1.0f, 1.0f), gz + U(-1.0f, 1.0f));
+            if (std::max(fabsf(c.x), fabsf(c.y)) < 15.0f + MW * 0.5f) continue;
+            bool nearTower = false;
+            for (glm::vec2 t : towerBases) nearTower |= glm::length(t - c) < 12.0f;
+            if (nearTower || u(r) < 0.05f) continue;                   // 군데군데 빈 골목
+            float top = std::round(U(-3.0f, 10.0f) / 1.5f) * 1.5f;    // 지붕 높이 (계단처럼 1.5m 단위)
+            if (fabsf(c.x) < 30.0f && fabsf(c.y) < 30.0f) top = std::min(top, 3.0f);   // 통로 둘레는 낮게 (떨어져 내려와 오르기 쉽게)
+            float yaw = yaw90();
+            glm::vec3 p(c.x, top - MH, c.y);
+            put(room, p, yaw, glm::vec3(2.0f));
+            if (top - MH > 0.5f) put(room, p - glm::vec3(0, MH, 0), yaw, glm::vec3(2.0f));   // 받침 한 층
+            for (int k = 0; k < 2; ++k) {                              // 맞배 지붕 (앞뒤 두 장)
+                float a = yaw + k * 180.0f;
+                glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f - 1.0f), MH + 0.3f, cosf(glm::radians(a)) * (MW * 0.5f - 1.0f));
+                put(roof, p + off, a, glm::vec3(2.4f, 1.4f, 1.8f), 0, false);
+            }
+            if (u(r) < 0.15f) lantern(lan, p + glm::vec3(MW * 0.5f + 0.8f, MH - 1.8f, 0));
+        }
 
     // ===== 빛: 초롱 자리 몇 군데 + 가운데 통로를 따라 =====
     for (size_t i = 0; i < lanternSpots.size(); i += 4) bo::light(lanternSpots[i], glm::vec3(1.0f, 0.55f, 0.25f) * 2.2f, 22.0f);
     for (float y = 15.0f; y < TOP; y += 30.0f) bo::light({ 0.0f, y, 0.0f }, glm::vec3(1.0f, 0.45f, 0.2f) * 1.5f, 40.0f);
 
+    // ===== 멀리 있는 모델은 같은 크기의 상자로 (LOD). 수천 개 모델의 작은 삼각형이 GPU 병목이었다 =====
+    // 엔진 목록(localModels)에서 꺼내 이 방이 직접 그린다. 충돌 상자는 addModel 이 이미 넣었다
+    lods.clear();
+    for (const ModelInst& mi : localModels) {
+        Model* m = mi.model;
+        glm::vec3 lo = m->bmin, sz = m->bmax - m->bmin, ctr = (m->bmin + m->bmax) * 0.5f;
+        const Material* fm = &FAR_WOOD;
+        if (m == room || m == shoji || m == fusuma) fm = &FACADE;              // 종이 벽 → 셰이더 외벽 무늬
+        else if (m == roof) { sz.y *= 0.35f; fm = &FAR_ROOF; }
+        else if (m == balcony) { ctr.y = lo.y + sz.y * 0.08f; sz.y *= 0.15f; } // 난간은 빼고 마루 판만
+        else if (m == stair) sz.y *= 0.5f;
+        else if (m == lan) { sz *= 0.6f; fm = &LANTERN_MAT; }
+        glm::mat4 F = mi.local * glm::translate(glm::mat4(1.0f), ctr) * glm::scale(glm::mat4(1.0f), sz);
+        lods.push_back({ m, mi.local, F, fm, mi.mat, glm::vec3(mi.local * glm::vec4(ctr, 1.0f)) });
+    }
+    localModels.clear();
+
     // 같은 모델은 인스턴싱으로
-    registerInstanced(&sphereMesh);
     for (Model* m : { room, shoji, balcony, stair, lan, roof, pillar, fusuma })
         if (m) registerInstanced(&m->mesh, m->tex);
 }
@@ -271,8 +292,19 @@ static void draw() {
     GLint cur = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
     if ((GLuint)cur == sceneProg) glUniform1f(U(sceneProg, "roomTime"), t7);
-    // 열린 방의 하늘 대신: 붉은 빛띠가 지나는 끝없는 공간
-    drawMesh(sphereMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), SKYDOME);
+    // 하늘(붉은 빛띠가 지나는 끝없는 공간)은 포털 구멍 뒤에만 판으로 둔다. 벽·천장이 다 막혀 있어 다른 데선 안 보이고,
+    // 방을 감싸는 큰 구로 그리면 온 화면에 하늘 셰이더가 돈 뒤 그 위에 다시 그려 GPU 시간이 두세 배가 됐다
+    glm::mat4 W = roomToWorld();
+    for (const glm::vec3& d : FACE_DIRS)
+        drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), ROOM_C + d * (H + 3.0f)) * glm::scale(glm::mat4(1.0f), glm::mix(glm::vec3(20.0f), glm::vec3(1.0f), glm::abs(d))), SKYDOME);
+    // 가까우면 모델, 멀면 상자 (붉은 안개가 짙어지는 거리라 바뀌는 게 잘 안 보인다)
+    glm::vec3 eye = glm::vec3(glm::inverse(W) * glm::vec4(eyePosition(), 1.0f));
+    const float NEAR2 = 60.0f * 60.0f;
+    for (const Lod& l : lods) {
+        glm::vec3 d = l.c - eye;
+        if (glm::dot(d, d) < NEAR2) drawModel(l.m, W * l.local, l.mat);
+        else drawMesh(cubeMesh, W * l.farLocal, *l.farMat);
+    }
 }
 
 REGISTER_ROOM(RoomDef{ 7, "ENDLESS CASTLE", "rooms/room_07.frag", build, update, draw, STYLE_REAL });

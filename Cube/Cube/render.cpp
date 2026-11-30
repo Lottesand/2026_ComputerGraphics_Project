@@ -94,6 +94,7 @@ static GLuint makeInstVao(const Mesh* mesh, bool modelLayout) {
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    if (mesh->ebo) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ebo);     // VAO 가 인덱스 버퍼를 기억한다
     if (modelLayout) {
         const GLsizei s = 8 * sizeof(float);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, s, (void*)0);
@@ -135,15 +136,17 @@ void createInstancing() {
 }
 
 void registerInstanced(const Mesh* mesh, const GLuint* tex) {
-    if (!mesh || !mesh->vao || mesh->ebo) return;      // 인덱스 메쉬(레벨 메쉬)는 그대로 그린다
+    if (!mesh || !mesh->vao || (mesh->ebo && !tex)) return;      // 인덱스 레벨 메쉬는 그대로 그린다 (인덱스 모델은 인스턴싱)
     for (const Batch& b : roomBatches) if (b.mesh == mesh) return;
     Batch b{ mesh };
     b.vao = makeInstVao(mesh, tex != nullptr);
     b.tex = tex;
     // 감싸는 구: 정점 위치를 한 번 읽어 상자 가운데와 가장 먼 거리
     const int stride = tex ? 8 : 9;
-    std::vector<float> v((size_t)mesh->count * stride);
+    GLint bytes = 0;
     glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &bytes);
+    std::vector<float> v((size_t)bytes / sizeof(float));
     glGetBufferSubData(GL_ARRAY_BUFFER, 0, v.size() * sizeof(float), v.data());
     glm::vec3 lo(1e9f), hi(-1e9f);
     for (size_t i = 0; i + 2 < v.size(); i += stride) { glm::vec3 p(v[i], v[i + 1], v[i + 2]); lo = glm::min(lo, p); hi = glm::max(hi, p); }
@@ -193,7 +196,8 @@ void flushBatches() {
             glBufferData(GL_ARRAY_BUFFER, b.items.size() * sizeof(Inst), nullptr, GL_STREAM_DRAW);   // 이전 프레임 버퍼를 버리고 새로 받음
             glBufferSubData(GL_ARRAY_BUFFER, 0, b.items.size() * sizeof(Inst), b.items.data());
             glBindVertexArray(b.vao);
-            glDrawArraysInstanced(GL_TRIANGLES, 0, b.mesh->count, (GLsizei)b.items.size());
+            if (b.mesh->ebo) glDrawElementsInstanced(GL_TRIANGLES, b.mesh->count, GL_UNSIGNED_INT, nullptr, (GLsizei)b.items.size());
+            else glDrawArraysInstanced(GL_TRIANGLES, 0, b.mesh->count, (GLsizei)b.items.size());
             ++statDrawCalls;
             statTriangles += (long long)b.mesh->count / 3 * (long long)b.items.size();
             b.items.clear();    // 용량은 남겨 두어 다음 프레임에 다시 할당하지 않는다
