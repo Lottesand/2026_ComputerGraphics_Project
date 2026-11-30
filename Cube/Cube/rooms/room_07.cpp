@@ -49,9 +49,20 @@ static glm::mat4 orientM(glm::vec3 p, float yawDeg, int mode, glm::vec3 s) {
     if (mode == 2) M = M * glm::rotate(glm::mat4(1.0f), PI * 0.5f, glm::vec3(0, 0, 1));
     return M * glm::scale(glm::mat4(1.0f), s);
 }
-static void put(Model* m, glm::vec3 p, float yaw, glm::vec3 s, int mode = 0, bool collide = true, const Material* mat = nullptr) {
-    if (!m || keepClear(p, 3.0f * std::min(s.x, s.z))) return;     // 모델 반쯤 크기만큼 여유 (포털·통로에 걸치지 않게)
+static bool put(Model* m, glm::vec3 p, float yaw, glm::vec3 s, int mode = 0, bool collide = true, const Material* mat = nullptr) {
+    if (!m || keepClear(p, 3.0f * std::min(s.x, s.z))) return false;     // 모델 반쯤 크기만큼 여유 (포털·통로에 걸치지 않게)
     addModel(m, orientM(p, yaw, mode, s), mat ? *mat : WOOD, collide);
+    return true;
+}
+
+// 방 모듈(p = 밑면) 위에 얹는 네 면 지붕: 몸체 위에 올라앉고 처마만 1m 남짓 나온다. 충돌 있음 (밟고 줄도 건다)
+static Model* roofM = nullptr;
+static void cap(glm::vec3 p, float yaw) {
+    for (int k = 0; k < 4; ++k) {
+        float a = yaw + k * 90.0f;
+        glm::vec3 off(sinf(glm::radians(a)) * 3.2f, 8.0f, cosf(glm::radians(a)) * 3.2f);
+        put(roofM, p + off, a, glm::vec3(3.3f, 1.4f, 1.6f), 0, true);
+    }
 }
 
 // 계단 모델 + 걸어 오를 수 있는 보이지 않는 발판 (모델은 상자 하나로 막으면 오를 수 없으므로)
@@ -84,6 +95,7 @@ static void build() {
     Model* roof = loadModel(DIR, "roof");
     Model* pillar = loadModel(DIR, "pillar");
     Model* fusuma = loadModel(DIR, "fusuma");
+    roofM = roof;
     LANTERN_MAT = modelMaterial(glm::vec3(1.0f, 0.55f, 0.25f));
     LANTERN_MAT.emissive = 1.4f;
     lanternSpots.clear();
@@ -137,16 +149,17 @@ static void build() {
             if (y < 0.0f || y > TOP - MH) break;
             glm::vec3 p(c.x + U(-1.5f, 1.5f), y, c.y + U(-1.5f, 1.5f));
             if (keepClear(p + glm::vec3(0, MH * 0.5f, 0), MW * 0.5f)) continue;
-            put(room, hanging ? p + glm::vec3(0, MH, 0) : p, yaw90(), glm::vec3(2.0f), hanging ? 1 : 0);
-            towerTops.push_back(glm::vec3(c.x, y + (hanging ? 0.0f : 0.0f), c.y));
-            if (l % 3 == 2) {           // 처마 네 면 + 처마 밑 초롱
+            float ty = yaw90();
+            if (!put(room, hanging ? p + glm::vec3(0, MH, 0) : p, ty, glm::vec3(2.0f), hanging ? 1 : 0)) continue;
+            towerTops.push_back(glm::vec3(c.x, y, c.y));
+            // 맨 위층(다음 층이 없거나 천장)엔 지붕, 몇 층마다 벽에 붙은 초롱
+            bool last = l == levels - 1 || (hanging ? y - MH < 0.0f : y + MH > TOP - MH);
+            if (!hanging && last) cap(p, ty);
+            if (l % 3 == 2)
                 for (int k = 0; k < 4; ++k) {
                     float a = k * 90.0f;
-                    glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f + 1.0f), MH + 0.3f, cosf(glm::radians(a)) * (MW * 0.5f + 1.0f));
-                    put(roof, p + off - glm::vec3(0, hanging ? MH + 0.6f : 0.0f, 0), a, glm::vec3(2.2f, 1.6f, 1.6f), hanging ? 1 : 0, false);
-                    lantern(lan, p + off * 1.12f - glm::vec3(0, hanging ? MH + 2.0f : 2.0f, 0));
+                    lantern(lan, p + glm::vec3(sinf(glm::radians(a)) * (MW * 0.5f + 0.6f), hanging ? -2.0f : MH - 2.0f, cosf(glm::radians(a)) * (MW * 0.5f + 0.6f)));
                 }
-            }
             if (l % 4 == 1) {           // 회랑 고리: 방 둘레 네 면 툇마루
                 for (int k = 0; k < 4; ++k) {
                     float a = k * 90.0f;
@@ -167,9 +180,10 @@ static void build() {
                 if (u(r) < 0.3f) continue;                           // 군데군데 빈 층 (안쪽 외벽이 보이게)
                 glm::vec3 p = d * U(79.0f, 81.0f) + side * (s + U(-1.0f, 1.0f)) + glm::vec3(0, y, 0);
                 if (keepClear(p + glm::vec3(0, MH * 0.5f, 0), MW * 0.5f)) continue;
-                put(room, p, yaw + (r() % 2) * 180.0f, glm::vec3(2.0f));
+                float wy = yaw + (r() % 2) * 180.0f;
+                if (!put(room, p, wy, glm::vec3(2.0f))) continue;
                 if (u(r) < 0.12f) lantern(lan, p - d * 7.5f + glm::vec3(0, MH - 1.5f, 0));
-                if (u(r) < 0.08f) put(roof, p - d * 7.0f + glm::vec3(0, MH + 0.3f, 0), yaw, glm::vec3(2.2f, 1.6f, 1.6f), 0, false);
+                if (u(r) < 0.08f) cap(p, wy);
             }
         }
     }
@@ -237,24 +251,41 @@ static void build() {
 
     // ===== 바닥: 높이가 들쭉날쭉한 지붕 바다 (성 한가운데 층에 떨어진 느낌). 지붕 위를 뛰어다닐 수 있다 =====
     // 가운데 통로(바닥 포털)만 맨바닥, 바닥에서 시작하는 탑 자리는 비운다
+    // 울퉁불퉁한 바닥: 0.6m 단위로 높이가 다른 기와 단 (사이를 걸어 오르내린다). 바닥 포털 둘레만 평평
+    const Material STEP{ glm::vec3(0.32f, 0.18f, 0.11f), 0.25f, 16.0f, 0.0f, 1 };     // 옆면은 밝은 나무 단 (윗면은 셰이더가 기와)
+    auto steps = [&](glm::vec2 c, float half) {
+        const int n = 3;
+        float cs = 2.0f * half / n;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) {
+                glm::vec2 q = c + glm::vec2((i + 0.5f) * cs - half, (j + 0.5f) * cs - half);
+                if (glm::length(q) < 7.0f) continue;
+                float h = 0.6f * (float)(1 + r() % 5);
+                glm::vec3 ctr(q.x, h * 0.5f, q.y);
+                if (bo::inPortal(ctr)) continue;
+                addBox(ctr, glm::vec3(cs, h, cs), STEP);
+            }
+    };
+    for (float x = -18.0f; x <= 18.0f; x += 12.0f)                 // 가운데 통로 바닥 (36m 사방)
+        for (float z = -18.0f; z <= 18.0f; z += 12.0f) steps({ x, z }, 6.0f);
+
     for (float gx = -71.5f; gx <= 72.0f; gx += 13.0f)      // 벽에 쌓인 방(±80) 안쪽까지
         for (float gz = -71.5f; gz <= 72.0f; gz += 13.0f) {
             glm::vec2 c(gx + U(-1.0f, 1.0f), gz + U(-1.0f, 1.0f));
             if (std::max(fabsf(c.x), fabsf(c.y)) < 15.0f + MW * 0.5f) continue;
             bool nearTower = false;
             for (glm::vec2 t : towerBases) nearTower |= glm::length(t - c) < 12.0f;
-            if (nearTower || u(r) < 0.05f) continue;                   // 군데군데 빈 골목
+            if (nearTower) continue;
+            if (u(r) < 0.05f) { steps(c, 6.0f); continue; }             // 군데군데 낮은 단만 있는 빈 터
             // 1~3층 건물, 밑동을 바닥 아래로 0~4.5m 묻어 지붕 높이가 1.5m 단위로 제각각 (통로 둘레는 1층: 떨어져 내려와 오르기 쉽게)
             int levels = (fabsf(c.x) < 30.0f && fabsf(c.y) < 30.0f) ? 1 : 1 + (int)(r() % 3);
             float base = -1.5f * (float)(r() % 4);
             float yaw = yaw90();
-            for (int l = 0; l < levels; ++l) put(room, glm::vec3(c.x, base + l * MH, c.y), yaw, glm::vec3(2.0f));
-            glm::vec3 p(c.x, base + (levels - 1) * MH, c.y);           // 맨 위층
-            for (int k = 0; k < 4; ++k) {                              // 탑과 같은 네 면 처마
-                float a = yaw + k * 90.0f;
-                glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f + 1.0f), MH + 0.3f, cosf(glm::radians(a)) * (MW * 0.5f + 1.0f));
-                put(roof, p + off, a, glm::vec3(2.2f, 1.6f, 1.6f), 0, false);
-            }
+            int built = 0;
+            for (int l = 0; l < levels && put(room, glm::vec3(c.x, base + l * MH, c.y), yaw, glm::vec3(2.0f)); ++l) ++built;
+            if (built == 0) { steps(c, 6.0f); continue; }               // 건물이 못 서는 자리는 울퉁불퉁한 단으로
+            glm::vec3 p(c.x, base + (built - 1) * MH, c.y);            // 맨 위층
+            cap(p, yaw);
             if (u(r) < 0.15f) lantern(lan, p + glm::vec3(MW * 0.5f + 0.8f, MH - 1.8f, 0));
         }
 
@@ -269,7 +300,8 @@ static void build() {
             for (int i = 0; i < len; ++i) {
                 glm::vec3 p = d * (74.0f - i * MW) + side * s + glm::vec3(0, y, 0);
                 if (keepClear(p + glm::vec3(0, MH * 0.5f, 0), MW * 0.5f + 2.0f)) break;
-                for (int t = 0; t < thick; ++t) put(room, p - glm::vec3(0, t * MH, 0), yaw, glm::vec3(2.0f));
+                if (!put(room, p, yaw, glm::vec3(2.0f))) break;
+                if (thick > 1) put(room, p - glm::vec3(0, MH, 0), yaw, glm::vec3(2.0f));
                 put(balcony, p + glm::vec3(0, MH, 0) + side * (MW * 0.5f + 1.0f), yaw, glm::vec3(2.2f, 1.0f, 1.2f), 0, true);   // 위는 회랑
                 if (i == len - 1 || u(r) < 0.3f) lantern(lan, p - d * (MW * 0.5f) + glm::vec3(0, -thick * MH + MH - 1.5f, 0), 1.2f);
             }
