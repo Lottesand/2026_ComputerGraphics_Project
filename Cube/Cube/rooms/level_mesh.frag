@@ -3,7 +3,9 @@
 // 통째로 가져온 레벨 메쉬(levelmesh.cpp, 방 15 칼바람·16 마리오 64 성)의 장면 셰이더: 무늬 8~12. 원작 화면 그대로 보이게:
 //   색 = N64 텍스처(modelColor, fUV) x 원작 정점 음영(fVColor). 텍스처는 sRGB 값 그대로라 선형으로 바꿔 두면
 //   마지막 감마(1/2.2)를 거쳐 원래 색이 된다. 우리 해는 그림자와 면 방향 음영만 살짝 (안개·툰·외곽선 없음, 방 스타일 FLAT)
-// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판, 13 칼바람 하늘 돔, 14 지옥 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
+// 8 불투명, 9 잎·깃발(알파 잘라냄), 10 물, 11 반투명(빛줄기), 12 그림자 판, 13 칼바람 하늘 돔, 14 지옥 하늘 돔,
+// 15 킹스 로우 밤 하늘 돔, 16 일리오스 저녁 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
+// objColor.g = 조명 방식: 0 원작 정점 음영, 1 오버워치 밤, 2 오버워치 저녁 (노멀맵 modelNormal, 발광 modelOrm 자리)
 in vec3 fVColor;
 
 void main()
@@ -43,12 +45,94 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
+    if (pattern == 15) {
+        // 킹스 로우 밤 하늘 돔 (room_12.cpp): 짙은 남색, 지평선은 도시 불빛에 물든 보라·주황 안개, 별, 달 둘레의 흐린 빛, 옅은 구름
+        vec3 d = normalize(wPos - viewPos);
+        float h = d.y;
+        vec3 c = mix(vec3(0.16, 0.13, 0.20), vec3(0.015, 0.025, 0.07), smoothstep(-0.05, 0.6, h));
+        c += vec3(0.35, 0.18, 0.08) * exp(-max(h, 0.0) * 14.0) * 0.5;      // 도시 불빛 안개
+        if (h < 0.0) c = mix(c, vec3(0.02, 0.02, 0.035), smoothstep(0.0, -0.4, h));
+        vec2 g = vec2(atan(d.z, d.x), asin(clamp(h, -1.0, 1.0))) * 90.0;
+        float star = step(0.992, hash(floor(g))) * smoothstep(0.4, 0.0, length(fract(g) - 0.5)) * smoothstep(0.05, 0.3, h);
+        c += vec3(0.8, 0.85, 1.0) * star;
+        vec3 moon = normalize(sunDir);
+        float md = dot(d, moon);
+        c += vec3(0.25, 0.3, 0.45) * pow(max(md, 0.0), 40.0) + vec3(0.9, 0.92, 1.0) * smoothstep(0.9993, 0.9996, md);
+        vec2 q = d.xz / max(h + 0.2, 0.08) * 1.3 + vec2(0.0, 4.0);
+        float n = 0.0, amp = 0.5;
+        for (int i = 0; i < 5; ++i) { n += noise(q) * amp; q = q * 2.03 + vec2(1.7, 9.2); amp *= 0.5; }
+        c = mix(c, vec3(0.09, 0.09, 0.13), smoothstep(0.5, 0.85, n) * smoothstep(-0.05, 0.2, h) * 0.8);
+        outColor = vec4(pow(c, vec3(2.2)), 1.0);
+        outNormal = vec4(0.5, 0.5, 1.0, 0.998);
+        return;
+    }
+    if (pattern == 16) {
+        // 일리오스 저녁 하늘 돔 (room_19.cpp): 위는 맑은 파랑, 지평선은 주황·분홍 노을, 해 둘레 금빛, 높은 새털구름, 아래는 짙은 바다빛
+        vec3 d = normalize(wPos - viewPos);
+        float h = d.y;
+        vec3 sunD = normalize(sunDir);
+        float sd = max(dot(d, sunD), 0.0);
+        vec3 c = mix(vec3(0.98, 0.62, 0.42), vec3(0.22, 0.42, 0.72), smoothstep(-0.02, 0.55, h));
+        c = mix(c, vec3(0.95, 0.55, 0.55), exp(-abs(h) * 9.0) * 0.35 * (1.0 - sd));
+        c += vec3(1.0, 0.7, 0.35) * pow(sd, 8.0) * 0.6 + vec3(1.0, 0.95, 0.8) * smoothstep(0.9985, 0.9992, sd) * 2.0;
+        if (h < 0.0) c = mix(c, vec3(0.12, 0.28, 0.42), smoothstep(0.0, -0.25, h));      // 에게해
+        vec2 q = d.xz / max(h + 0.15, 0.06) * vec2(0.8, 2.4);
+        float n = 0.0, amp = 0.5;
+        for (int i = 0; i < 5; ++i) { n += noise(q) * amp; q = q * 2.07 + vec2(5.3, 2.1); amp *= 0.5; }
+        float cl = smoothstep(0.55, 0.9, n) * smoothstep(0.0, 0.2, h);
+        c = mix(c, mix(vec3(1.0, 0.78, 0.65), vec3(1.0, 0.9, 0.75), pow(sd, 4.0)), cl * 0.7);
+        outColor = vec4(pow(c, vec3(2.2)), 1.0);
+        outNormal = vec4(0.5, 0.5, 1.0, 0.998);
+        return;
+    }
     if (pattern < 8 || pattern > 12) { sceneMain(); return; }
     vec4 t = texture(modelColor, fUV);
     if (pattern == 9 && t.a < 0.5) discard;
     vec3 N = normalize(wNormal);
     if (!gl_FrontFacing) N = -N;            // 나무 판처럼 양면으로 보이는 면
     vec3 L = normalize(sunDir);
+    if (objColor.g > 0.5) {
+        // 오버워치 (방 12 밤, 19 저녁): 구운 조명이 없어 우리가 비춘다. 해(달) + 그림자 + 하늘·땅 반구 빛 + 노멀맵 + 발광 + 가까운 등불.
+        //   AO 텍스처는 두 번째 UV 용이라 쓰지 않는다. 밝은 곳이 하얗게 날지 않게 부드러운 톤 곡선 (방 스타일 FLAT 은 톤 보정이 없다)
+        bool night = objColor.g < 1.5;
+        // 원작 킹스 로우 밤은 꽤 밝은 푸른 달빛 + 주황 가로등, 일리오스 저녁은 따뜻한 노을빛 + 푸른 하늘빛
+        vec3 sunC = night ? vec3(0.5, 0.62, 1.0) * 1.1 : vec3(1.0, 0.74, 0.5) * 2.3;
+        vec3 skyC = night ? vec3(0.16, 0.2, 0.34) : vec3(0.36, 0.42, 0.58);
+        vec3 gndC = night ? vec3(0.09, 0.08, 0.08) : vec3(0.34, 0.25, 0.17);
+        vec3 tn = texture(modelNormal, fUV).xyz * 2.0 - 1.0;
+        tn.y = -tn.y;           // 굽는 도구가 v 를 뒤집었다 (OpenGL 노멀은 원래 v 위쪽이 +y)
+        // 접선 틀은 화면 미분으로 (정점에 접선이 없다)
+        vec3 dp1 = dFdx(wPos), dp2 = dFdy(wPos);
+        vec2 du1 = dFdx(fUV), du2 = dFdy(fUV);
+        vec3 p2 = cross(dp2, N), p1 = cross(N, dp1);
+        vec3 Tg = p2 * du1.x + p1 * du2.x, Bg = p2 * du1.y + p1 * du2.y;
+        float im = inversesqrt(max(max(dot(Tg, Tg), dot(Bg, Bg)), 1e-20));
+        vec3 Nm = normalize(mat3(Tg * im, Bg * im, N) * tn);
+        if (dot(Nm, Nm) < 0.5 || any(isnan(Nm))) Nm = N;
+        vec3 base = pow(t.rgb, vec3(2.2));
+        float sh = shadowFactor(N, L);
+        float nl = max(dot(Nm, L), 0.0) * sh;
+        vec3 col = base * (sunC * nl + mix(gndC, skyC, Nm.y * 0.5 + 0.5));
+        vec3 V = normalize(viewPos - wPos);
+        col += sunC * pow(max(dot(Nm, normalize(L + V)), 0.0), 40.0) * 0.12 * sh;
+        for (int i = 0; i < numLights; ++i) {
+            vec3 dl = lightPos[i] - wPos;
+            float dd = length(dl);
+            if (dd > lightRange[i]) continue;
+            float fall = clamp(1.0 - pow(dd / lightRange[i], 2.0), 0.0, 1.0);
+            col += base * lightCol[i] * fall * fall / (1.0 + 0.02 * dd * dd) * max(dot(Nm, dl / dd), 0.0);
+        }
+        col += pow(texture(modelOrm, fUV).rgb, vec3(2.2)) * (night ? 3.0 : 1.6);     // 발광 (창문, 등불, 간판)
+        float fogT = 1.0 - exp(-length(wPos - viewPos) * (night ? 0.004 : 0.003));
+        col = mix(col, night ? vec3(0.025, 0.03, 0.06) : vec3(0.75, 0.58, 0.48), fogT * 0.6);
+        col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);     // ACES 근사
+        float a = alpha;
+        if (pattern == 11) a = t.a;
+        if (pattern == 10) a = 0.6;
+        outColor = vec4(col, a);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
     vec3 base = pow(t.rgb * fVColor, vec3(2.2));
     float lit = max(dot(N, L), 0.0) * shadowFactor(N, L);
     // objColor.r = 해를 얼마나 쓸지 (마당 1, 성 안 0: 지붕 그림자에 묻히지 않게 원작 음영만)

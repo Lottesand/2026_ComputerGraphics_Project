@@ -192,8 +192,8 @@ static std::vector<unsigned> gridStamp;
 static unsigned gridTick = 0;
 
 static void buildBoxGrid() {
-    gridMin = -ROOM_HALF - 8.0f;
-    gridN = (int)ceilf((ROOM_HALF * 2.0f + 16.0f) / GRID_CELL);
+    gridMin = -roomExtent - 8.0f;
+    gridN = (int)ceilf((roomExtent * 2.0f + 16.0f) / GRID_CELL);
     gridCells.assign((size_t)gridN * gridN, {});
     gridBig.clear();
     gridStamp.assign(boxes.size(), 0u);
@@ -236,6 +236,7 @@ const std::vector<int>& nearBoxes(glm::vec3 lo, glm::vec3 hi) {
 }
 
 bool roomOpen = false;
+float roomExtent = ROOM_HALF;
 bool faceSolid[6] = { true, true, true, true, true, true };
 
 float groundHeightAt(glm::vec3 p, float r) {
@@ -260,10 +261,11 @@ float standHeightAt(glm::vec3 p, float r) {
 //   막힌 면: 예전처럼 막는다. 열린 면: 넘어가면 반대쪽 면 바로 안쪽에서 같은 속도로 다시 나온다.
 //   위로 나갔는데 아래가 땅이면(평소 자세) 그냥 막는다 (땅 속에서 솟아오르지 않게). 옆도 반대쪽이 땅이면 막는다
 bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h, int* face) {
-    const float H = ROOM_HALF, M = 1.0f;     // M: 이만큼 넘어가야 넘어간 것으로 친다
+    const float E = roomExtent, M = 1.0f;     // M: 이만큼 넘어가야 넘어간 것으로 친다
     bool wrapped = false;
     for (int k = 0; k < 3; ++k) {
-        float lo = k == 1 ? 0.0f : -H + r, hi = k == 1 ? H * 2.0f - h - 0.05f : H - r;
+        float c = ROOM_C[k];
+        float lo = k == 1 ? c - E : c - E + r, hi = k == 1 ? c + E - h - 0.05f : c + E - r;
         int fPos = k * 2, fNeg = k * 2 + 1;                          // FACE_DIRS: +x -x +y -y +z -z
         bool openPos = !faceSolid[fPos] && !faceSolid[fNeg];
         bool openNeg = !faceSolid[fNeg] && (k == 1 || !faceSolid[fPos]);   // 아래로 떨어지면 위가 땅이어도 이어진다
@@ -295,7 +297,7 @@ void clearPortalZones() {
         for (const auto& d : FACE_DIRS) {
             float along = glm::dot(p, d);
             glm::vec3 lat = glm::abs(p - d * along);
-            if (along > ROOM_HALF - 13.0f && std::max({ lat.x, lat.y, lat.z }) < 7.0f) return true;
+            if (along > roomExtent - 13.0f && std::max({ lat.x, lat.y, lat.z }) < 7.0f) return true;
         }
         return false;
     }), localBoxes.end());
@@ -305,6 +307,7 @@ void clearPortalZones() {
 //   허브 → buildHub, rooms/ 에 등록된 방 → 그 방의 build, 아직 없는 방 → 테마 색 + 무작위 구조물
 void buildLocalWorld(int cell) {
     roomOpen = false;
+    roomExtent = ROOM_HALF;
     localBoxes.clear();
     localDecor.clear();
     localLights.clear();

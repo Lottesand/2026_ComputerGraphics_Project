@@ -15,6 +15,7 @@ GLuint shadowFbo, shadowTex;
 Targets rt;
 
 bool shadowPass = false;
+glm::mat4 sceneVP(1.0f), shadowLightVP(1.0f);
 
 GLuint makeTex(int w, int h, GLenum internalFmt, GLenum fmt, GLenum type) {
     GLuint t;
@@ -163,7 +164,7 @@ void drawMesh(const Mesh& mesh, const glm::mat4& m, const Material& mat) {
         glUniform3f(sl.objScale, glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
     }
     glBindVertexArray(mesh.vao);
-    if (mesh.ebo) glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+    if (mesh.ebo) glDrawElements(GL_TRIANGLES, mesh.count, mesh.idxType, nullptr);
     else glDrawArrays(GL_TRIANGLES, 0, mesh.count);
     ++statDrawCalls;
     statTriangles += mesh.count / 3;
@@ -561,13 +562,15 @@ void renderFrame(int w, int h) {
     glm::mat4 view = skyView * rollA;
     float fov = 75.0f - (1.0f - timeScale) * 6.0f + player.camFov;
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
+    sceneVP = proj * view;
 
     // 해는 큐브 공간에 고정 → 방이 돌면 빛이 들어오는 방향도 달라진다
     glm::vec3 sunW = glm::transpose(glm::mat3(rollA)) * SUN_DIR;
     // 그림자 범위도 방 크기에 비례 (방 대각선을 덮도록)
-    const float sx = 42.0f * ROOM_SCALE;
+    const float sx = std::max(42.0f * ROOM_SCALE, roomExtent * 1.02f);    // 넓힌 방(roomExtent)도 덮게
     glm::mat4 lightView = glm::lookAt(ROOM_C + sunW * (90.0f * ROOM_SCALE), ROOM_C, fabsf(sunW.y) > 0.95f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0));
     glm::mat4 lightVP = glm::ortho(-sx, sx, -sx, sx, 10.0f, 170.0f * ROOM_SCALE) * lightView;
+    shadowLightVP = lightVP;
 
     // 1) 그림자 패스
     shadowPass = true;

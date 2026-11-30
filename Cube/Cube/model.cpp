@@ -50,14 +50,20 @@ static bool loadImage(const std::string& path, std::vector<uint8_t>& px, UINT& w
     return ok;
 }
 
-static bool loadTexture(const std::string& path, GLuint& tex) {
-    std::vector<uint8_t> px;
-    UINT w = 0, h = 0;
+// 이미지 → RGBA8 픽셀만 (GL 을 안 쓰므로 작업 스레드에서 불러도 된다. 레벨 메쉬가 텍스처 수백 장을 나눠 푼다)
+bool decodeImageRGBA(const std::string& path, std::vector<uint8_t>& px, unsigned& w, unsigned& h) {
     std::string p = findFile(path);
-    if (p.empty() || !loadImage(p, px, w, h)) return false;
+    UINT W = 0, H = 0;
+    if (p.empty() || !loadImage(p, px, W, H)) return false;
+    w = W;
+    h = H;
+    return true;
+}
+
+static void uploadRGBA(const uint8_t* px, unsigned w, unsigned h, GLuint& tex) {
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -66,13 +72,36 @@ static bool loadTexture(const std::string& path, GLuint& tex) {
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(8.0f, maxAniso));
     }
+}
+
+static bool loadTexture(const std::string& path, GLuint& tex) {
+    std::vector<uint8_t> px;
+    unsigned w = 0, h = 0;
+    if (!decodeImageRGBA(path, px, w, h)) return false;
+    uploadRGBA(px.data(), w, h, tex);
     return true;
 }
+
+static void texParams2D(bool clamp, bool nearest);
 
 // 방에서 쓰는 낱장 텍스처 (레벨 메쉬 등). clamp 면 가장자리 고정, 아니면 반복. nearest 면 픽셀 그대로(마크 16px). 실패하면 0
 GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest) {
     GLuint t = 0;
     if (!loadTexture(path, t)) { std::cerr << "[model] 텍스처를 읽지 못함: " << path << "\n"; return 0; }
+    texParams2D(clamp, nearest);
+    return t;
+}
+
+// 미리 푼 픽셀로 같은 텍스처를 만든다 (decodeImageRGBA 결과)
+GLuint uploadTexture2D(const std::vector<uint8_t>& px, unsigned w, unsigned h, bool clamp, bool nearest) {
+    if (px.empty()) return 0;
+    GLuint t = 0;
+    uploadRGBA(px.data(), w, h, t);
+    texParams2D(clamp, nearest);
+    return t;
+}
+
+static void texParams2D(bool clamp, bool nearest) {
     GLint wrap = clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
@@ -80,7 +109,6 @@ GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
     }
-    return t;
 }
 
 // .mesh: 'CUBM', 정점 수, 인덱스 수, 정점(위치3 법선3 UV2), 인덱스(u32)

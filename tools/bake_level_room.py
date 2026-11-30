@@ -8,6 +8,9 @@
                    플래그(u32: 2 알파 잘라냄, 4 물, 8 반투명 섞기, 16 데칼(같은 면 위에 겹친 무늬), 32 그림자 판),
                    정점 수(u32), 인덱스 수(u32), 정점 28바이트(위치 f32x3, 법선 i8x4, 정점색 u8x4, UV f32x2), 인덱스(u32)
   <구역>_tNN.jpg/png   텍스처 (알파가 있으면 png). 한 변이 TEX_MAX 보다 크면 줄인다
+  <구역>_tNN_n.jpg, _tNN_e.jpg   그 텍스처의 노멀(OpenGL RGB)·발광 (재질에 있을 때만, 오버워치). 가림(AO)은 알베도에 곱한다
+  (작은 형식 'CSM4' 을 LZMS 로 압축해 'CSMZ' + 원래 크기 u64 로 감싼다, 방 compact=True: 텍스처 표 다음에 위치 원점 f32x3 + 칸 f32, 정점 20바이트(위치 u16x4 격자 정수, 법선 i8x4, UV f32x2),
+   정점 65535 개 이하인 부분은 인덱스 u16)
   <구역>_col.bin   'CCOL', 상자 수(u32), 상자(가운데3 크기3, float32). 보이지 않는 충돌 상자
 좌표: 원본에 구역의 OFFSET 을 더한 방 좌표 (방 바닥 y = 0, 가운데 x = z = 0). 방 코드의 문·자리 상수와 맞춘다.
 
@@ -20,7 +23,7 @@
 배경(invert_crop): crop 밖으로 잘라낸 것만 모은다. skip: 이름(무리)에 이 글자가 들어간 면은 버린다
 문 열기(SM64): 문짝마다 경첩(폭 방향 한쪽 끝)을 축으로 90도 돌리고, 충돌에서 뺀다. 쌍문은 양쪽으로 연다
 """
-import argparse, math, os, struct
+import argparse, ctypes, io, math, os, struct
 from collections import defaultdict
 import numpy as np
 from PIL import Image
@@ -30,6 +33,7 @@ ROOMS = os.path.join(ROOT, "Cube", "Cube", "assets", "rooms")
 
 # 방마다 구역 목록. obj: raw 아래 경로, off: 더할 값, cell/hq: 충돌 칸·바닥 높이 단위,
 # crop: 원본 좌표 (최소, 최대) 밖에 중심이 있는 삼각형은 버린다, no_collide: 이 이름(무리/재질)이 들어간 면은 충돌에서 뺀다
+CHUNK = 40.0        # 큰 가져온 맵(오버워치)을 이 크기(m) xz 칸으로 나눠 부분을 만든다 (화면 밖 칸 건너뛰기)
 PRESETS = {
     16: [  # 마리오 64 성 (sm64_castle_export.py 결과)
         dict(name="castle", obj="sm64_castle/castle_grounds/castle_grounds.obj", off=(0.0, 40.0, -6.0), cell=1.0, hq=0.25,
@@ -52,15 +56,31 @@ PRESETS = {
              crop=((-1.0, -1.0, -1.0), (177.0, 129.0, 177.0)), voxel=True, nearest=True, decals=False,
              doors=False, no_collide=("_a",), trees=None, tex_max=64),
     ],
+    # 오버워치: ow_map_export.py → ow_crop_obj.py(플레이 구역 176m 만) → ow_decimate_obj.py(삼각형 줄이기) 결과 _lod.obj.
+    #   정적 맵 + 엔티티(문·화물·소품)를 합친 것. 구운 조명이 없어 노멀·발광 텍스처를 같이 굽고 가림(AO)은 알베도에 곱한다
+    12: [  # 킹스 로우 (밤): 먼 배경만 빼고 맵 전체를 원본 크기 그대로 (x 320m, z 225m → 방 반경을 넓힌다, room_12.cpp). 원본 가운데 (-90, -37.5) → 방 가운데
+        dict(name="kingsrow", compact=True, chunk=CHUNK, obj="ow_kings_row/ow_kings_row_lod.obj", off=(90.0, 70.0, 37.5), cell=0.5, hq=0.1,
+             blockers="ow_kings_row/ow_kings_row_blockers.obj",
+             doors=False, no_collide=("_a",), trees=None, tex_max=512),
+    ],
+    19: [  # 일리오스 우물 (저녁): 원본 가운데 (-215, -25) → 방 가운데, 바닥 높이 약 y 60. 가운데 우물은 바닥 없는 구덩이
+        dict(name="ilios", compact=True, chunk=CHUNK, obj="ow_ilios_well/ow_ilios_well_lod.obj", off=(215.0, 60.0, 25.0), cell=0.5, hq=0.1,
+             doors=False, no_collide=("_a",), trees=None, tex_max=512),
+    ],
 }
 FLOOR_T = 1.5       # 바닥 판 두께 (빨리 떨어져도 뚫지 않게)
 CEIL_T = 0.6        # 천장 판 두께
 WALKABLE = 0.5      # 이보다 법선 y 가 크면 바닥
 CREASE = math.cos(math.radians(45))
 CELL, HQ = 0.5, 0.1     # 구역마다 바꾼다
+AO_MIX = 0.0        # 가림(AO) 텍스처를 알베도에 곱하는 세기. 오버워치 AO 는 두 번째 UV(OBJ 에 없음) 용이라 첫 UV 로 곱하면 얼룩이 된다 → 0
+SMALL_PIECE, MID_PIECE = 1.5, 6.0   # 덩어리 지름 등급 (m). 게임은 작은 것을 SMALL_FAR, 중간을 MID_FAR 밖에서 안 그린다 (levelmesh.cpp)
+QSTEP = 0.004       # 작은 형식(compact)의 위치 격자 (m)
+EXTRA_MAX = 256     # 노멀·발광 텍스처 한 변 최대
 
 
 def load_obj_mtl(path):
+    """재질 → 텍스처. tex 알베도, alpha 알파 있음, norm 노멀(OpenGL RGB), ao 가림(map_Ka), emit 발광(map_Ke). 오버워치만 뒤 셋이 있다"""
     mtl, cur = {}, None
     for line in open(path[:-4] + ".mtl"):
         q = line.split()
@@ -68,11 +88,17 @@ def load_obj_mtl(path):
             continue
         if q[0] == "newmtl":
             cur = q[1]
-            mtl[cur] = {"tex": None, "alpha": False}
+            mtl[cur] = {"tex": None, "alpha": False, "norm": None, "ao": None, "emit": None}
         elif q[0] == "map_Kd":
             mtl[cur]["tex"] = q[-1]
         elif q[0] == "map_d":
             mtl[cur]["alpha"] = True
+        elif q[0] == "norm":
+            mtl[cur]["norm"] = q[-1]
+        elif q[0] == "map_Ka" and not mtl[cur]["ao"]:
+            mtl[cur]["ao"] = q[-1]
+        elif q[0] == "map_Ke":
+            mtl[cur]["emit"] = q[-1]
     return mtl
 
 
@@ -99,18 +125,7 @@ def load_obj(path):
                 cs.append((int(p[0]) - 1, int(p[1]) - 1 if len(p) > 1 and p[1] else -1, int(p[2]) - 1 if len(p) > 2 and p[2] else -1))
             for k in range(1, len(cs) - 1):
                 faces.append((group, mat, [cs[0], cs[k], cs[k + 1]]))
-    mtl, cur = {}, None
-    for line in open(path[:-4] + ".mtl"):
-        q = line.split()
-        if not q:
-            continue
-        if q[0] == "newmtl":
-            cur = q[1]
-            mtl[cur] = {"tex": None, "alpha": False}
-        elif q[0] == "map_Kd":
-            mtl[cur]["tex"] = q[-1]
-        elif q[0] == "map_d":
-            mtl[cur]["alpha"] = True
+    mtl = load_obj_mtl(path)
     return (np.array(V), np.array(C), (np.array(T) if T else np.zeros((1, 2))), (np.array(N) if N else None), faces, mtl)
 
 
@@ -210,7 +225,7 @@ def find_decals(V, faces, fnu, area):
     return decal
 
 
-def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max, flat=False, decal=True, nearest=False):
+def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max, flat=False, decal=True, nearest=False, compact=False, chunk=0.0):
     P0 = np.array([V[cs[0][0]] for g, m, cs in faces])
     fn = np.cross(np.array([V[cs[1][0]] for g, m, cs in faces]) - P0, np.array([V[cs[2][0]] for g, m, cs in faces]) - P0)
     area = np.linalg.norm(fn, axis=1)
@@ -222,11 +237,12 @@ def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max, flat=False, decal
         for fi, (g, m, cs) in enumerate(faces):
             for c in cs:
                 corners[tuple(np.round(V[c[0]], 3))].append(fi)
-    texfiles, subs, blend_cache = [], defaultdict(list), {}
+    sclass = piece_size_class(V, faces) if chunk > 0 else None
+    texfiles, tex_index, subs, blend_cache = [], {}, defaultdict(list), {}
     for fi, (g, m, cs) in enumerate(faces):
         if area[fi] < 1e-10:
             continue
-        info = mtl.get(m, {"tex": None, "alpha": False})
+        info = mtl.get(m, {"tex": None, "alpha": False, "norm": None, "ao": None, "emit": None})
         clamp = m.endswith("_c")
         flags = (4 if g.endswith("_water") else 0) | (16 if fi in decals else 0)
         if info["alpha"]:
@@ -238,10 +254,16 @@ def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max, flat=False, decal
                 flags |= 8 if blend_cache[info["tex"]] else 2
         ti = -1
         if info["tex"] and os.path.exists(os.path.join(src, info["tex"])):
-            tk = (info["tex"], clamp)           # 같은 그림도 반복/고정이 다르면 다른 텍스처
-            if tk not in texfiles:
+            # 같은 그림도 반복/고정, 노멀·가림·발광이 다르면 다른 텍스처
+            tk = (info["tex"], clamp, info.get("norm"), info.get("ao"), info.get("emit"), info["alpha"])
+            if tk not in tex_index:
+                tex_index[tk] = len(texfiles)
                 texfiles.append(tk)
-            ti = texfiles.index(tk)
+            ti = tex_index[tk]
+        # 칸 나누기(chunk): 같은 재질도 삼각형 무게중심의 xz 칸마다 다른 부분 → 게임이 화면 밖 칸을 건너뛴다
+        ck = (int(math.floor(V[cs[0][0]][0] / chunk)), int(math.floor(V[cs[0][0]][2] / chunk))) if chunk > 0 else ()
+        if sclass is not None:      # 크기 등급: 작은 조각 64, 중간 128 (게임이 멀리서 안 그린다)
+            flags |= (0, 128, 64)[sclass[fi]]
         for c in cs:
             if N is not None and c[2] >= 0:
                 n = N[c[2]]
@@ -254,41 +276,114 @@ def bake_mesh(out, name, src, V, C, T, N, faces, mtl, tex_max, flat=False, decal
             else:
                 n = fnu[fi]
             uv = T[c[1]] if c[1] >= 0 else np.zeros(2)
-            subs[(ti, flags)].append((*V[c[0]], *n, *C[c[0]], uv[0], 1.0 - uv[1]))   # OBJ v 는 아래→위, GL 이미지는 첫 줄이 위
+            subs[(ti, flags) + ck].append((*V[c[0]], *n, *C[c[0]], uv[0], 1.0 - uv[1]))   # OBJ v 는 아래→위, GL 이미지는 첫 줄이 위
     names = []
-    for i, (t, clamp) in enumerate(texfiles):
-        im = Image.open(os.path.join(src, t)).convert("RGBA")
-        if max(im.size) > tex_max:
-            k = tex_max / max(im.size)
+
+    def shrink(im, size):
+        if max(im.size) > size:
+            k = size / max(im.size)
             im = im.resize((max(1, int(im.size[0] * k)), max(1, int(im.size[1] * k))), Image.LANCZOS)
-        has_alpha = np.asarray(im)[:, :, 3].min() < 250
-        lossless = has_alpha or max(im.size) <= 256      # 알파가 있거나 작은 픽셀 그림(N64)은 png, 큰 사진 텍스처만 jpg
+        return im
+    for i, (t, clamp, tn, tao, te, alpha_mat) in enumerate(texfiles):
+        im = shrink(Image.open(os.path.join(src, t)).convert("RGBA"), tex_max)
+        if tao and os.path.exists(os.path.join(src, tao)):
+            # 가림(AO)은 알베도에 곱해 둔다 (원작 셰이더처럼 그늘진 틈만 어둡게: 절반 세기)
+            ao = np.asarray(Image.open(os.path.join(src, tao)).convert("L").resize(im.size, Image.BILINEAR), np.float32) / 255.0
+            px = np.asarray(im, np.float32)
+            px[:, :, :3] *= (1.0 - AO_MIX + AO_MIX * ao)[:, :, None]
+            im = Image.fromarray(np.clip(px + 0.5, 0, 255).astype(np.uint8), "RGBA")
+        # 알파가 있거나 작은 픽셀 그림(N64)은 png, 큰 사진 텍스처만 jpg. 노멀·가림이 있는 재질(오버워치)은 알파 재질일 때만 알파를 본다
+        has_alpha = np.asarray(im)[:, :, 3].min() < 250 and (alpha_mat or not (tn or tao))
+        lossless = has_alpha or max(im.size) <= 256 and not (tn or tao)
         fname = "%s_t%02d.%s" % (name, i, "png" if lossless else "jpg")
         if lossless:
             im.save(os.path.join(out, fname), optimize=True)
         else:
-            im.convert("RGB").save(os.path.join(out, fname), quality=90)
+            im.convert("RGB").save(os.path.join(out, fname), quality=88)
+        # 노멀·발광: 알베도 이름 뒤에 _n / _e (levelmesh.cpp 가 있으면 읽는다)
+        for extra, suf in ((tn, "_n"), (te, "_e")):
+            if extra and os.path.exists(os.path.join(src, extra)):
+                ex = shrink(Image.open(os.path.join(src, extra)).convert("RGB"), min(tex_max, EXTRA_MAX))
+                if suf == "_e" and np.asarray(ex).max() < 8:
+                    continue        # 빛나는 곳이 없는 발광 텍스처
+                ex.save(os.path.join(out, "%s_t%02d%s.jpg" % (name, i, suf)), quality=88)
         names.append((fname, clamp))
-    with open(os.path.join(out, name + ".cmesh"), "wb") as f:
-        f.write(b"CSM3" + struct.pack("<I", len(names)))
+    f = io.BytesIO()
+    if True:
+        f.write((b"CSM4" if compact else b"CSM3") + struct.pack("<I", len(names)))
         for fname, clamp in names:
             b = fname.encode("ascii")
             f.write(struct.pack("<II", int(clamp) | (2 if nearest else 0), len(b)) + b)
+        if compact:
+            # 작게: 위치 = 레벨 전체 격자(원점 + 칸 QSTEP)의 u16 정수 (부분끼리 같은 점은 같은 값이라 틈이 안 생긴다), 정점색 없음
+            allp = np.array([v[:3] for d in subs.values() for v in d])
+            org = allp.min(0) - 0.01
+            step = max(QSTEP, float((allp.max(0) - org).max()) / 65000.0)
+            f.write(struct.pack("<4f", *org, step))
         f.write(struct.pack("<I", len(subs)))
-        vt = np.dtype([("p", "<f4", 3), ("n", "i1", 4), ("c", "u1", 4), ("uv", "<f4", 2)])
+        if compact:
+            vt = np.dtype([("p", "<u2", 4), ("n", "i1", 4), ("uv", "<f4", 2)])
+        else:
+            vt = np.dtype([("p", "<f4", 3), ("n", "i1", 4), ("c", "u1", 4), ("uv", "<f4", 2)])
         nv_total = 0
-        for (ti, flags), d in sorted(subs.items()):
+        for (ti, flags, *_), d in sorted(subs.items()):
             a = np.array(d, dtype=np.float64)
             q = np.zeros(len(a), vt)
-            q["p"] = a[:, 0:3]
+            if compact:
+                q["p"][:, :3] = np.clip(np.round((a[:, 0:3] - org) / step), 0, 65535)
+            else:
+                q["p"] = a[:, 0:3]
+                q["c"][:, :3] = np.clip(np.round(a[:, 6:9] * 255), 0, 255)
+                q["c"][:, 3] = 255
             q["n"][:, :3] = np.clip(np.round(a[:, 3:6] * 127), -127, 127)
-            q["c"][:, :3] = np.clip(np.round(a[:, 6:9] * 255), 0, 255)
-            q["c"][:, 3] = 255
             q["uv"] = a[:, 9:11]
             uniq, idx = np.unique(q, return_inverse=True)          # 같은 정점은 한 번만 (인덱스로)
             nv_total += len(uniq)
-            f.write(struct.pack("<iIII", ti, flags, len(uniq), len(idx)) + uniq.tobytes() + idx.astype("<u4").tobytes())
+            # 작은 형식: 정점이 65535 개 이하인 부분은 인덱스 u16
+            it = "<u2" if compact and len(uniq) <= 65535 else "<u4"
+            f.write(struct.pack("<iIII", ti, flags, len(uniq), len(idx)) + uniq.tobytes() + idx.astype(it).tobytes())
+    data = f.getvalue()
+    if compact:     # 작은 형식은 통째로 LZMS 압축 (Windows 압축 API. 게임도 같은 API 로 푼다): 'CSMZ', 원래 크기(u64), 압축된 것
+        data = b"CSMZ" + struct.pack("<Q", len(data)) + lzms(data)
+    open(os.path.join(out, name + ".cmesh"), "wb").write(data)
     return len(subs), nv_total, len(names), len(decals)
+
+
+def lzms(data):
+    """Windows 압축 API (cabinet.dll, COMPRESS_ALGORITHM_LZMS = 5) 버퍼 모드"""
+    cab = ctypes.WinDLL("cabinet.dll")
+    h = ctypes.c_void_p()
+    assert cab.CreateCompressor(5, None, ctypes.byref(h))
+    n = ctypes.c_size_t()
+    buf = ctypes.create_string_buffer(len(data) + 65536)
+    ok = cab.Compress(h, data, ctypes.c_size_t(len(data)), buf, ctypes.c_size_t(len(buf)), ctypes.byref(n))
+    cab.CloseCompressor(h)
+    assert ok, "LZMS 압축 실패"
+    return buf.raw[:n.value]
+
+
+def piece_size_class(V, faces):
+    """면마다 그 면이 속한 덩어리(위치를 함께 쓰는 면끼리 이은 것)의 크기 등급: 0 큼, 1 중간(지름 < MID_PIECE), 2 작음(< SMALL_PIECE)"""
+    P = np.array([[c[0] for c in cs] for g, m, cs in faces])
+    _, vid = np.unique(np.round(V, 3), axis=0, return_inverse=True)
+    F = vid.reshape(-1)[P]
+    lab = np.arange(vid.max() + 1)
+    while True:
+        m3 = lab[F].min(1)
+        new = lab.copy()
+        for k in range(3):
+            np.minimum.at(new, F[:, k], m3)
+        new = new[new]
+        if np.array_equal(new, lab):
+            break
+        lab = new
+    pos = np.zeros((len(lab), 3))
+    pos[vid.reshape(-1)] = V
+    lo = np.full((len(lab), 3), np.inf); hi = np.full((len(lab), 3), -np.inf)
+    np.minimum.at(lo, lab, pos); np.maximum.at(hi, lab, pos)
+    comp = lab[F[:, 0]]
+    diag = np.linalg.norm(hi[comp] - lo[comp], axis=1)
+    return np.where(diag < SMALL_PIECE, 2, np.where(diag < MID_PIECE, 1, 0))
 
 
 def tri_cells_xz(a, b, c):
@@ -328,10 +423,10 @@ def merge2d(cells):
     return out
 
 
-def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
+def bake_collision(out, name, V, faces, no_collide, trees, extra=(), compact=False):
     floors = defaultdict(set)      # 높이 칸 → {(ix, iz)}
     ceils = defaultdict(set)       # 천장(아래를 향한 면) 높이 칸 → {(ix, iz)}
-    walls = set()                  # (ix, iy, iz)
+    walls = {}                     # (ix, iy, iz) → [실제 최저 y, 최고 y] (벽 상자 위아래를 칸 격자가 아니라 실제 면 높이에 맞춘다)
     tree_pts = []
     for g, m, cs in faces:
         if trees and g.endswith(trees):
@@ -360,7 +455,12 @@ def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
                     if u + v > 1.0001:
                         break
                     p = a + (b - a) * u + (c - a) * v
-                    walls.add((int(math.floor(p[0] / CELL)), int(math.floor(p[1] / CELL)), int(math.floor(p[2] / CELL))))
+                    k = (int(math.floor(p[0] / CELL)), int(math.floor(p[1] / CELL)), int(math.floor(p[2] / CELL)))
+                    r = walls.get(k)
+                    if r is None:
+                        walls[k] = [p[1], p[1]]
+                    else:
+                        r[0] = min(r[0], p[1]); r[1] = max(r[1], p[1])
     boxes = list(extra)
     for hq, cells in floors.items():
         top = hq * HQ
@@ -380,18 +480,23 @@ def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
     cols = defaultdict(list)
     for ix, iy, iz in walls:
         cols[(ix, iz)].append(iy)
+    # 세로로 이은 칸 줄의 위아래는 실제 면 높이 (HQ 단위). 격자 칸 그대로면 낮은 챌판·문턱 위로 최대 한 칸 솟아
+    # 오를 수 있는 높이(STEP_H)를 넘겨 계단·문턱을 못 올라간다
     spans = defaultdict(set)
     for (ix, iz), ys in cols.items():
         ys.sort()
         s = ys[0]
         for k in range(1, len(ys) + 1):
             if k == len(ys) or ys[k] != ys[k - 1] + 1:
-                spans[(s, ys[k - 1])].add((ix, iz))
+                bot = walls[(ix, s, iz)][0]
+                top = walls[(ix, ys[k - 1], iz)][1]
+                spans[(int(math.floor(bot / HQ)), int(math.ceil(top / HQ)))].add((ix, iz))
                 if k < len(ys):
                     s = ys[k]
-    for (y0, y1), cells in spans.items():
+    for (q0, q1), cells in spans.items():
+        y0, y1 = q0 * HQ, max(q1 * HQ, q0 * HQ + 0.05)
         for ix, iz, w, d in merge2d(cells):
-            boxes.append([(ix + w / 2) * CELL, (y0 + y1 + 1) / 2 * CELL, (iz + d / 2) * CELL, w * CELL, (y1 - y0 + 1) * CELL, d * CELL])
+            boxes.append([(ix + w / 2) * CELL, (y0 + y1) / 2, (iz + d / 2) * CELL, w * CELL, y1 - y0, d * CELL])
     groups = defaultdict(list)     # 나무 줄기: 6m 칸으로 묶은 꼭짓점 무리마다 굵기 1m 기둥
     for p in tree_pts:
         groups[(int(p[0] // 6), int(p[2] // 6))].append(p)
@@ -400,8 +505,10 @@ def bake_collision(out, name, V, faces, no_collide, trees, extra=()):
         c = pts.mean(0)
         y0, y1 = pts[:, 1].min(), pts[:, 1].max()
         boxes.append([c[0], (y0 + y1) / 2, c[2], 1.0, y1 - y0, 1.0])
-    with open(os.path.join(out, name + "_col.bin"), "wb") as f:
-        f.write(b"CCOL" + struct.pack("<I", len(boxes)) + np.array(boxes, "<f4").tobytes())
+    data = b"CCOL" + struct.pack("<I", len(boxes)) + np.array(boxes, "<f4").tobytes()
+    if compact:     # 작은 형식 방은 충돌 상자도 LZMS 압축 ('CSMZ' 로 감쌈)
+        data = b"CSMZ" + struct.pack("<Q", len(data)) + lzms(data)
+    open(os.path.join(out, name + "_col.bin"), "wb").write(data)
     return len(boxes)
 
 
@@ -550,14 +657,26 @@ for A in PRESETS[a.room]:
         if A.get("skip"):
             faces = [f for f in faces if not any(t in (f[0] or "") for t in A["skip"])]
         col_faces = faces
+        if A.get("blockers"):
+            # 원작의 보이지 않는 차단 벽 (ow_map_export.py --only-blockers): 그리지 않고 충돌에만 더한다 (안이 빈 건물·출발지 차단)
+            Vb, _, _, _, fb, _ = load_obj(os.path.join(out, "raw", A["blockers"]))
+            nb0 = len(V)
+            V = np.vstack([V, Vb])
+            C = np.vstack([C, np.ones((len(Vb), 3))])
+            # 세로 면만: 원작 차단 벽에는 맵 위를 덮는 가로판(높이 제한)도 있는데, 그걸 넣으면 보이지 않는 지붕·바닥이 생긴다
+            def steep(cs):
+                n = np.cross(Vb[cs[1][0]] - Vb[cs[0][0]], Vb[cs[2][0]] - Vb[cs[0][0]])
+                return abs(n[1]) <= WALKABLE * max(np.linalg.norm(n), 1e-12)
+            col_faces = col_faces + [(g, m, [(c[0] + nb0, -1, -1) for c in cs]) for g, m, cs in fb if steep(cs)]
     doors = open_doors(V, faces) if A["doors"] else 0
     off = np.array(A["off"])
     V = V + off
     extra = [[b[0] + off[0], b[1] + off[1], b[2] + off[2], b[3], b[4], b[5]] for b in extra]
     parts, nv, nt, nd = bake_mesh(out, A["name"], os.path.dirname(path), V, C, T, N, faces, mtl, A["tex_max"],
-                                  flat=A.get("voxel", False), decal=A.get("decals", True), nearest=A.get("nearest", False))
+                                  flat=A.get("voxel", False), decal=A.get("decals", True), nearest=A.get("nearest", False),
+                                  compact=A.get("compact", False), chunk=A.get("chunk", 0.0))
     if A.get("collide", True):
-        nb = bake_collision(out, A["name"], V, col_faces, A["no_collide"], A["trees"], extra)
+        nb = bake_collision(out, A["name"], V, col_faces, A["no_collide"], A["trees"], extra, compact=A.get("compact", False))
     else:
         nb = bake_collision(out, A["name"], V, [], (), None)
     used = np.array(sorted({c[0] for g, m, cs in faces for c in cs}))
