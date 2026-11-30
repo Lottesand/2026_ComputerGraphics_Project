@@ -605,6 +605,9 @@ void drawFullscreen() {
 }
 
 void renderFrame(int w, int h) {
+    const int fw = w, fh = h;             // 화면 크기 (합성은 여기에)
+    w = std::max(1, (int)(fw * gfx.renderScale));     // 3D 장면은 설정의 렌더 해상도로 그린 뒤 합성에서 늘린다
+    h = std::max(1, (int)(fh * gfx.renderScale));
     if (w != rt.w || h != rt.h) createTargets(w, h);
 
     glm::vec3 eye = eyePosition(), fwd = forwardDir();
@@ -631,7 +634,7 @@ void renderFrame(int w, int h) {
         skyView = glm::rotate(glm::mat4(1.0f), -ability->cameraPitchOffset(), glm::vec3(1, 0, 0)) * skyView;
     }
     glm::mat4 view = skyView * rollA;
-    float fov = 75.0f - (1.0f - timeScale) * 6.0f + player.camFov;
+    float fov = gfx.fov - (1.0f - timeScale) * 6.0f + player.camFov;
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
 
     // 해는 큐브 공간에 고정 → 방이 돌면 빛이 들어오는 방향도 달라진다
@@ -654,7 +657,7 @@ void renderFrame(int w, int h) {
     glUniformMatrix4fv(shadowVPLoc, 1, GL_FALSE, glm::value_ptr(lightVP));
     batching = true;
     setCull(lightVP);
-    drawWorld(false);
+    if (gfx.shadows) drawWorld(false);     // 끄면 깊이만 지워 둔다 (그림자 없음)
     flushBatches();
     cullOn = false;
     batching = false;
@@ -726,10 +729,15 @@ void renderFrame(int w, int h) {
     glClear(GL_DEPTH_BUFFER_BIT);
     drawViewModel(view);
 
-    // 3) 블룸
+    // 3) 블룸 (끄면 블룸 텍스처를 검게)
     glDisable(GL_DEPTH_TEST);
     int bw = std::max(1, w / 2), bh = std::max(1, h / 2);
     glViewport(0, 0, bw, bh);
+    if (!gfx.bloom) {
+        glBindFramebuffer(GL_FRAMEBUFFER, rt.bloomFbo[0]);
+        const float black[4] = { 0, 0, 0, 1 };
+        glClearBufferfv(GL_COLOR, 0, black);
+    } else {
     glBindFramebuffer(GL_FRAMEBUFFER, rt.bloomFbo[0]);
     glUseProgram(brightProg);
     glActiveTexture(GL_TEXTURE0);
@@ -747,10 +755,11 @@ void renderFrame(int w, int h) {
         glUniform1i(U(blurProg, "horizontal"), horiz);
         drawFullscreen();
     }
+    }
 
     // 4) 합성
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, w, h);
+    glViewport(0, 0, fw, fh);
     glUseProgram(compositeProg);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, rt.hdrColor);

@@ -249,26 +249,8 @@ static void build() {
         if (placed % 3 == 0) lantern(lan, p + glm::vec3(0, 7.0f, 0));
     }
 
-    // ===== 바닥: 높이가 들쭉날쭉한 지붕 바다 (성 한가운데 층에 떨어진 느낌). 지붕 위를 뛰어다닐 수 있다 =====
-    // 가운데 통로(바닥 포털)만 맨바닥, 바닥에서 시작하는 탑 자리는 비운다
-    // 울퉁불퉁한 바닥: 0.6m 단위로 높이가 다른 기와 단 (사이를 걸어 오르내린다). 바닥 포털 둘레만 평평
-    const Material STEP{ glm::vec3(0.32f, 0.18f, 0.11f), 0.25f, 16.0f, 0.0f, 1 };     // 옆면은 밝은 나무 단 (윗면은 셰이더가 기와)
-    auto steps = [&](glm::vec2 c, float half) {
-        const int n = 3;
-        float cs = 2.0f * half / n;
-        for (int i = 0; i < n; ++i)
-            for (int j = 0; j < n; ++j) {
-                glm::vec2 q = c + glm::vec2((i + 0.5f) * cs - half, (j + 0.5f) * cs - half);
-                if (glm::length(q) < 7.0f) continue;
-                float h = 0.6f * (float)(1 + r() % 5);
-                glm::vec3 ctr(q.x, h * 0.5f, q.y);
-                if (bo::inPortal(ctr)) continue;
-                addBox(ctr, glm::vec3(cs, h, cs), STEP);
-            }
-    };
-    for (float x = -18.0f; x <= 18.0f; x += 12.0f)                 // 가운데 통로 바닥 (36m 사방)
-        for (float z = -18.0f; z <= 18.0f; z += 12.0f) steps({ x, z }, 6.0f);
-
+    // ===== 바닥 둘레: 높이가 들쭉날쭉한 건물 지붕 (성 한가운데 층에 떨어진 느낌). 지붕 위를 뛰어다닐 수 있다 =====
+    // 가운데(바닥 포털 둘레)는 평평한 대나무 마루, 바닥에서 시작하는 탑 자리는 비운다
     for (float gx = -71.5f; gx <= 72.0f; gx += 13.0f)      // 벽에 쌓인 방(±80) 안쪽까지
         for (float gz = -71.5f; gz <= 72.0f; gz += 13.0f) {
             glm::vec2 c(gx + U(-1.0f, 1.0f), gz + U(-1.0f, 1.0f));
@@ -276,14 +258,14 @@ static void build() {
             bool nearTower = false;
             for (glm::vec2 t : towerBases) nearTower |= glm::length(t - c) < 12.0f;
             if (nearTower) continue;
-            if (u(r) < 0.05f) { steps(c, 6.0f); continue; }             // 군데군데 낮은 단만 있는 빈 터
+            if (u(r) < 0.05f) continue;                                  // 군데군데 빈 터
             // 1~3층 건물, 밑동을 바닥 아래로 0~4.5m 묻어 지붕 높이가 1.5m 단위로 제각각 (통로 둘레는 1층: 떨어져 내려와 오르기 쉽게)
             int levels = (fabsf(c.x) < 30.0f && fabsf(c.y) < 30.0f) ? 1 : 1 + (int)(r() % 3);
             float base = -1.5f * (float)(r() % 4);
             float yaw = yaw90();
             int built = 0;
             for (int l = 0; l < levels && put(room, glm::vec3(c.x, base + l * MH, c.y), yaw, glm::vec3(2.0f)); ++l) ++built;
-            if (built == 0) { steps(c, 6.0f); continue; }               // 건물이 못 서는 자리는 울퉁불퉁한 단으로
+            if (built == 0) continue;
             glm::vec3 p(c.x, base + (built - 1) * MH, c.y);            // 맨 위층
             cap(p, yaw);
             if (u(r) < 0.15f) lantern(lan, p + glm::vec3(MW * 0.5f + 0.8f, MH - 1.8f, 0));
@@ -364,7 +346,7 @@ static void draw() {
         drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), ROOM_C + d * (H + 3.0f)) * glm::scale(glm::mat4(1.0f), glm::mix(glm::vec3(20.0f), glm::vec3(1.0f), glm::abs(d))), SKYDOME);
     // 가까우면 모델, 멀면 상자 (붉은 안개가 짙어지는 거리라 바뀌는 게 잘 안 보인다)
     glm::vec3 eye = glm::vec3(glm::inverse(W) * glm::vec4(eyePosition(), 1.0f));
-    const float NEAR2 = 60.0f * 60.0f;
+    const float NEAR2 = gfx.lodDist * gfx.lodDist;      // 설정 창의 DISTANT DETAIL (기본 90m)
     for (const Lod& l : lods) {
         glm::vec3 d = l.c - eye;
         if (glm::dot(d, d) < NEAR2) drawModel(l.m, W * l.local, l.mat);

@@ -79,14 +79,16 @@ void main()
         vec2 q = abs(N.y) > 0.5 ? wPos.xz : (abs(N.x) > 0.5 ? vec2(wPos.z, wPos.y) : vec2(wPos.x, wPos.y));
         col = facade(q, floor(dot(N, vec3(1.0, 2.0, 3.0))));
     } else if (pattern == 1 && N.y > 0.5) {
-        // 바닥: 지붕 사이로 보이는 더 아래층 기와 지붕 (골기와 줄 + 줄마다 엇갈린 기와 끝)
+        // 바닥: 평평한 대나무 마루. 가는 대 줄(0.12m) + 1.8m 마다 엇갈린 이음매, 등불이 번지는 윤기
         vec2 q = wPos.xz;
-        float row = floor(q.y / 0.45);
-        float ridge = abs(sin((q.x + row * 0.17) * 9.0));                // 골기와 둥근 줄
-        float tileEnd = smoothstep(0.85, 1.0, fract(q.y / 0.45));       // 줄 끝의 그림자
-        float blk = noise(floor(q / 6.0) * 3.1);                          // 지붕 덩어리마다 조금 다른 색
-        col = vec3(0.07, 0.06, 0.06) * (0.55 + 0.45 * ridge) * (1.0 - 0.5 * tileEnd) * (0.7 + 0.6 * blk) * (0.6 + 0.6 * dot(col, vec3(0.333)))
-            + EMBER * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.04;
+        float strip = floor(q.x / 0.12);
+        float joint = step(0.985, fract(q.y / 1.8 + hash(vec2(strip, 3.0))));                         // 판 이음매
+        float seam = step(0.9, fract(q.x / 0.12));                                                   // 대 사이 홈
+        float node = smoothstep(0.02, 0.0, abs(fract(q.y / 0.45 + hash(vec2(strip, 7.0))) - 0.5) - 0.48); // 대 마디
+        float tone = 0.8 + 0.3 * hash(vec2(strip, floor(q.y / 1.8)));
+        vec3 bamboo = vec3(0.30, 0.17, 0.08) * tone * (1.0 - 0.6 * seam) * (1.0 - 0.7 * joint) * (1.0 - 0.25 * node);
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        col = bamboo * (0.35 + 0.8 * dot(col, vec3(0.333))) + EMBER * fres * 0.18;
     } else if (pattern == 5) {
         // 모델의 밝은 종이 면: 안에서 등불이 비친다
         // 밝은 종이 면은 방마다 일부만 등불이 켜져 있고(따뜻하게), 나머지는 어둡게 가라앉힌다

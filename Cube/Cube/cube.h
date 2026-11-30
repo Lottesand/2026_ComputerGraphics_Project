@@ -345,6 +345,7 @@ const Glyph FONT[] = {
     {'(',{0x02,0x04,0x08,0x08,0x08,0x04,0x02}}, {')',{0x08,0x04,0x02,0x02,0x02,0x04,0x08}},
     {'[',{0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}}, {']',{0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}},
     {'+',{0x00,0x04,0x04,0x1F,0x04,0x04,0x00}}, {'%',{0x18,0x19,0x02,0x04,0x08,0x13,0x03}},
+    {'<',{0x02,0x04,0x08,0x10,0x08,0x04,0x02}}, {'>',{0x08,0x04,0x02,0x01,0x02,0x04,0x08}},
 };
 
 
@@ -783,6 +784,20 @@ const unsigned char* glyphFor(char ch);
 float textWidth(const std::string& s, float scale);
 void drawText(Batch2D& b, float x, float y, float s, const std::string& str, const glm::vec4& col);
 void drawTextCentered(Batch2D& b, float cx, float y, float s, const std::string& str, const glm::vec4& col);
+
+// 설정 창 (ESC): 그래픽·조작 설정. settings.cpp, settings.ini 에 저장
+struct GfxSettings {
+    int preset = 2;                 // 0 낮음 1 중간 2 높음 3 최고 4 사용자
+    float renderScale = 1.0f;       // 3D 장면을 그리는 해상도 비율 (HUD 는 그대로)
+    float lodDist = 90.0f;          // 이 거리 밖의 방 모델은 단순한 상자로 (방이 lodDist 를 읽는다)
+    bool shadows = true, bloom = true, vsync = true;
+    float fov = 75.0f, sens = 1.0f;
+};
+extern GfxSettings gfx;
+extern bool settingsOpen;
+void loadSettings();                // 시작할 때 settings.ini 를 읽어 적용
+void settingsKey(int key);          // 설정 창이 열려 있을 때의 키
+void drawSettings(Batch2D& b, int w, int h);
 void renderHUD(int w, int h);
 void renderCubeHUD(int w, int h);
 void flushHUD(Batch2D& b, int w, int h);
