@@ -133,6 +133,67 @@ void shotScript(int frame, int w, int h) {
         std::cout << "[test] augment picked " << augments[ownedAugments.back()].name << " owned " << ownedAugments.size()
                   << " paused-then-resumed " << !augPicking << " stats changed " << (before != after || stats.pierce || stats.pellets > 1 || stats.clearHeal || stats.killsPerHeal || stats.focusDrain != 0.22f || stats.focusRegen != 0.12f || stats.pump != 10.0f || stats.steer != 8.0f || stats.releasePop != 1.0f || stats.sprintMul != 1.0f) << "\n";
     }
+    if (frame == 3) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(5);
+        const float time = globalTime;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] yasuo " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        const auto spawn = [](glm::vec3 pos, float hp) {
+            Enemy target{};
+            target.pos = pos;
+            target.alive = true;
+            target.spawnT = 1.0f;
+            target.hp = hp;
+            target.shootCd = 1e9f;
+            enemies.push_back(target);
+        };
+        player.pos = player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        spawn({0, 0, -2}, 1.0f);
+        abilityKey(AK_LMB, true);
+        check(fabsf(enemies.front().hp - 0.2f) < 0.001f, "sword melee");
+
+        enemies.clear();
+        abilityKey(AK_RMB, true);
+        bullets.push_back({{0, 1, -4}, {0, 0, 15}, false, true, 2.0f});
+        bullets.push_back({{0, 1,  0}, {0, 0, -15}, true, true, 2.0f});
+        const int hp = player.hp;
+        updateBullets(0.3f);
+        check(bullets.size() == 1 && bullets.front().fromPlayer && player.hp == hp, "wind wall blocks enemy shots only");
+        bullets.clear();
+
+        spawn({0, 0, -4}, 3.0f);
+        abilityKey(AK_SHIFT, true);
+        const bool through = player.pos.z < -4.8f && enemies.front().hp < 3.0f;
+        player.pos = glm::vec3(0);
+        globalTime += 0.30f;
+        abilityKey(AK_SHIFT, true);
+        check(through && player.pos.z == 0.0f, "target dash and same enemy lock");
+
+        enemies.front().hp = 3.0f;
+        abilityKey(AK_Q, true);
+        const bool groundedRejected = player.pos.z == 0.0f;
+        abilityKey(AK_E, true);
+        globalTime += 0.70f;
+        abilityKey(AK_E, true);
+        const bool thrustsHit = fabsf(enemies.front().hp - 1.70f) < 0.001f;
+        globalTime += 0.70f;
+        abilityKey(AK_E, true);
+        abilityUpdate(0.15f);
+        const bool lifted = enemies.front().vy > 5.0f && enemies.front().alive;
+        updateEnemies(0.06f);
+        abilityKey(AK_Q, true);
+        const bool movedToTarget = player.pos.z < -2.0f;
+        abilityUpdate(0.37f);
+        check(groundedRejected && thrustsHit && lifted && movedToTarget && !enemies.front().alive,
+            "two thrusts into whirlwind and Q finisher");
+        globalTime = time;
+        restartRun();
+    }
     if (frame == 30) { player.pitch = 0.3f; player.yaw = 0.6f; }
     if (frame == 59) {
         // 첫 장면은 가장 가까운 객차를 바라보게 한다

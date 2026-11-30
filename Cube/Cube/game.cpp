@@ -653,6 +653,16 @@ void updateBullets(float dt) {
 
         float tWall;
         bool wall = segmentBlocked(p0, p1, &tWall);
+        if (!b.fromPlayer) {
+            const AbilityDef* ability = curAbility();
+            if (ability && ability->enemyBulletBarrier) {
+                const float barrier = ability->enemyBulletBarrier(p0, p1);
+                if (barrier >= 0.0f && barrier <= 1.0f && barrier < tWall) {
+                    tWall = barrier;
+                    wall = true;
+                }
+            }
+        }
         float tHitT = wall ? tWall : 1.0f;
         glm::vec3 dir = glm::normalize(b.vel);
 

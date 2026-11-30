@@ -101,6 +101,7 @@ struct Box {
 struct Enemy {
     glm::vec3 pos;
     float yaw, shootCd, walkT, strafe, spawnT, aimT, vy;
+    float windLiftUntil = 0.0f, windDashUntil = 0.0f;
     bool alive;
     bool rusher;            // 근접형: 총 대신 달려와서 내려친다
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
@@ -473,6 +474,7 @@ struct AbilityDef {
     void (*reset)() = nullptr;          // 새 판 시작 (장착 여부와 상관없이)
     // 플레이어가 맞기 직전. true 를 돌려주면 피해 없음. b = 날아온 총알(되쏘려면 b->fromPlayer 등을 바꾼다), 근접이면 nullptr
     bool (*onHit)(glm::vec3 incoming, Bullet* b) = nullptr;
+    float (*enemyBulletBarrier)(glm::vec3 start, glm::vec3 end) = nullptr;
     float (*moveMul)() = nullptr;       // 이동 속도 배율
 
     void (*drawWorld)() = nullptr;      // 월드에 그리기 (그림자 패스에서도 불린다: shadowPass)
