@@ -1,319 +1,255 @@
-// 7번 칸: 귀멸의 칼날 '무한성' 느낌 (블록아웃, 상자만)
-// 끝없이 겹친 일본식 실내: 다다미 단, 붉은 기둥, 장지문(쇼지) 벽, 미닫이 방 상자, 사방으로 뻗는 계단, 초롱불.
-// 아래(0~20m): 낮은 마루 단·미닫이 방·병풍 같은 쇼지 칸막이·석등, 가운데 근처 12층 다다미 탑(60m, 바깥 계단이 탑을 감아 오름).
-// 중간(20~95m): 계단 사슬 두 줄(-72,-72 / 72,72 에서 시작, 16칸 계단 + 7m 층참을 무작위로 꺾으며 88m 까지),
-//              그 사이를 아무 높이에나 떠 있는 다다미 단(쇼지·미닫이 방·허공으로 뻗은 계단) 이 채운다.
-// 위(110m+): 천장에 거꾸로 매달린 다다미 단(다다미가 아래를 봄)과 거꾸로 된 탑, 172m 천장 들보.
+// 7번 칸: 끝없는 성 — 사방으로 쌓이고 뒤집히고 옆으로 누운 일본식 목조 방들로 위아래 끝까지 꽉 찬 세로 미궁.
+// 포털로 들어오면 가운데 빈 수직 통로(|x|,|z| < 15)를 따라 떨어지며 사방을 본다.
+//   탑: 방 모듈을 6~16층 쌓은 기둥(층마다 방향이 바뀌고, 몇 층마다 기와 처마와 회랑, 처마 밑 초롱)
+//   떠 있는 방 덩어리: 바로 선 것·거꾸로 매달린 것·옆으로 누운 것, 허공으로 뻗은 계단
+//   탑과 탑 사이 회랑 다리, 층과 층을 잇는 계단, 바닥부터 천장까지 긴 기둥, 장지문·후스마 칸막이
+//   벽과 천장은 셰이더가 그리는 끝없이 반복되는 목조 외벽(무늬 8), 그 너머 하늘은 붉은 빛띠가 지나는 끝없는 공간(무늬 18)
+// 모델(Meshy): room, shoji, balcony, stair, lantern, roof, pillar, fusuma — 같은 모델은 인스턴싱 + 화면 밖 잘라내기
 #include "blockout.h"
 
-static const Material WOOD = bo::mat({ 0.32f, 0.15f, 0.08f }, TEX_PANEL, 4.0f, 0.2f, 20.0f);
-static const Material WOOD_LT = bo::mat({ 0.55f, 0.34f, 0.18f }, TEX_PANEL, 3.0f);
-static const Material LACQUER = bo::mat({ 0.58f, 0.09f, 0.06f }, -1, 6.0f, 0.35f, 40.0f);
-static const Material TATAMI = bo::mat({ 0.66f, 0.62f, 0.36f }, TEX_TILE, 1.8f, 0.1f, 12.0f);
-static const Material PAPER = bo::mat({ 0.93f, 0.89f, 0.78f }, TEX_PANEL, 1.5f, 0.05f, 8.0f);
-static const Material PAPER_LIT = bo::glow({ 1.0f, 0.82f, 0.55f }, 0.9f);
-static const Material FRAME = bo::mat({ 0.18f, 0.09f, 0.05f }, -1);
-static const Material LANTERN = bo::glow({ 1.0f, 0.5f, 0.18f }, 3.5f);
-static const Material STONE = bo::mat({ 0.45f, 0.43f, 0.40f }, TEX_CONCRETE, 3.0f);
-static const Material GOLD = bo::metal({ 0.85f, 0.62f, 0.22f });
+static const char* DIR = "assets/rooms/07/";
+static const float H = ROOM_HALF, TOP = ROOM_HALF * 2.0f;
 
-// 자리 예약: 계단 사슬·탑·떠 있는 단이 서로 (머리 위 공간까지) 겹치지 않게
-namespace { struct AB { glm::vec3 lo, hi; int owner; }; }
-static std::vector<AB> reserved;
-static int lightsLeft = 0;
+static const Material FACADE{ glm::vec3(0.32f, 0.16f, 0.08f), 0.2f, 16.0f, 0.01f, 8 };     // 발광 > 0: 그림자 패스에서 빠진다 (해를 가리지 않게)
+static const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
+static const Material SKYDOME{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 18 };
+static Material LANTERN_MAT;
 
-static bool freeAt(glm::vec3 lo, glm::vec3 hi, int owner = -1) {
-    for (const AB& b : reserved)
-        if (b.owner != owner && lo.x < b.hi.x && hi.x > b.lo.x && lo.y < b.hi.y && hi.y > b.lo.y && lo.z < b.hi.z && hi.z > b.lo.z)
-            return false;
-    return true;
-}
-static void reserve(glm::vec3 lo, glm::vec3 hi, int owner = -1) { reserved.push_back({ glm::min(lo, hi), glm::max(lo, hi), owner }); }
-
-static void glowLight(glm::vec3 p, float range) {
-    if (lightsLeft <= 0) return;
-    --lightsLeft;
-    bo::light(p, glm::vec3(1.0f, 0.55f, 0.25f) * 2.0f, range);
+static Mesh sphereMesh;
+static void buildMeshes() {
+    if (sphereMesh.vao) return;
+    std::vector<float> v;
+    auto P = [](float th, float ph) { return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph)); };
+    for (int i = 0; i < 16; ++i)
+        for (int j = 0; j < 24; ++j) {
+            float t0 = PI * i / 16, t1 = PI * (i + 1) / 16, p0 = 2 * PI * j / 24, p1 = 2 * PI * (j + 1) / 24;
+            glm::vec3 a = P(t0, p0), b = P(t1, p0), c = P(t1, p1), d = P(t0, p1);
+            pushVert(v, a, a); pushVert(v, c, c); pushVert(v, b, b);
+            pushVert(v, a, a); pushVert(v, d, d); pushVert(v, c, c);
+        }
+    sphereMesh = uploadMesh(v);
 }
 
-// 다다미 단: 윗면 top. inverted 면 다다미가 아랫면(bottom = top)에 붙고 나무가 그 위
-static void deck(float x, float z, float top, float w, float d, bool inverted = false) {
-    if (!inverted) {
-        bo::slab(x, z, top - 0.2f, w, d, WOOD, 1.2f);
-        bo::slab(x, z, top, w - 0.4f, d - 0.4f, TATAMI, 0.2f);
-    } else {
-        bo::slab(x, z, top + 1.4f, w, d, WOOD, 1.2f);
-        bo::slab(x, z, top + 0.2f, w - 0.4f, d - 0.4f, TATAMI, 0.2f);
+static void hiddenBox(glm::vec3 c, glm::vec3 s) {
+    if (bo::inPortal(c)) return;
+    Box b{ c, s, HIDDEN, true };
+    b.hidden = true;
+    localBoxes.push_back(b);
+}
+
+// 비워 둘 자리: 가운데 수직 통로와 벽 포털 앞
+static bool keepClear(glm::vec3 p, float r) {
+    if (std::max(fabsf(p.x), fabsf(p.z)) < 15.0f + r) return true;
+    for (const glm::vec3& d : FACE_DIRS) {
+        if (d.y != 0.0f) continue;
+        glm::vec3 portal = ROOM_C + d * (H - 2.0f);
+        if (glm::length(p - portal) < 20.0f + r) return true;
+    }
+    return false;
+}
+
+// 놓는 방향: 0 바로, 1 거꾸로(위아래 뒤집힘), 2 옆으로 누움
+static glm::mat4 orientM(glm::vec3 p, float yawDeg, int mode, glm::vec3 s) {
+    glm::mat4 M = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), glm::vec3(0, 1, 0));
+    if (mode == 1) M = M * glm::rotate(glm::mat4(1.0f), PI, glm::vec3(1, 0, 0));
+    if (mode == 2) M = M * glm::rotate(glm::mat4(1.0f), PI * 0.5f, glm::vec3(0, 0, 1));
+    return M * glm::scale(glm::mat4(1.0f), s);
+}
+static void put(Model* m, glm::vec3 p, float yaw, glm::vec3 s, int mode = 0, bool collide = true, const Material* mat = nullptr) {
+    if (!m || keepClear(p, 0.0f)) return;
+    addModel(m, orientM(p, yaw, mode, s), mat ? *mat : modelMaterial(), collide);
+}
+
+// 계단 모델 + 걸어 오를 수 있는 보이지 않는 발판 (모델은 상자 하나로 막으면 오를 수 없으므로)
+static void stairs(Model* stair, glm::vec3 base, float yawDeg, float rise, float run) {
+    if (!stair || keepClear(base, 6.0f)) return;
+    addModel(stair, orientM(base, yawDeg, 0, glm::vec3(rise / 4.5f)), modelMaterial(), false);
+    glm::vec3 dir(sinf(glm::radians(yawDeg)), 0, cosf(glm::radians(yawDeg)));
+    int n = std::max(2, (int)(rise / 0.5f));
+    for (int i = 0; i < n; ++i) {
+        glm::vec3 c = base + dir * (run * ((i + 0.5f) / n - 0.5f)) + glm::vec3(0, rise * (i + 1) / n - 0.25f, 0);
+        bool alongX = fabsf(dir.x) > 0.5f;
+        hiddenBox(c, alongX ? glm::vec3(run / n, 0.5f, 2.6f) : glm::vec3(2.6f, 0.5f, run / n));
     }
 }
 
-// 쇼지 벽: (x0,z0)→(x1,z1) 직선, 바닥 y0, 높이 h. 종이 + 위아래 살
-static void shoji(float x0, float z0, float x1, float z1, float y0, float h, bool lit) {
-    bool alongX = fabsf(x1 - x0) >= fabsf(z1 - z0);
-    float L = alongX ? fabsf(x1 - x0) : fabsf(z1 - z0);
-    glm::vec3 c((x0 + x1) * 0.5f, y0 + h * 0.5f, (z0 + z1) * 0.5f);
-    glm::vec3 s = alongX ? glm::vec3(L, h, 0.15f) : glm::vec3(0.15f, h, L);
-    glm::vec3 rs = alongX ? glm::vec3(L, 0.2f, 0.25f) : glm::vec3(0.25f, 0.2f, L);
-    bo::box(c, s, lit ? PAPER_LIT : PAPER);
-    bo::box({ c.x, y0 + 0.1f, c.z }, rs, FRAME);
-    bo::box({ c.x, y0 + h - 0.1f, c.z }, rs, FRAME);
-}
-
-// 미닫이 방 상자: 바닥 y0, 가운데 (x, z), w x d, 높이 h. 앞(-z) 벽 가운데에 2m 문틈
-static void slidingRoom(float x, float y0, float z, float w, float d, float h, bool lit) {
-    float hx = w * 0.5f, hz = d * 0.5f;
-    shoji(x - hx, z + hz, x + hx, z + hz, y0, h, lit);
-    shoji(x - hx, z - hz, x - hx, z + hz, y0, h, lit);
-    shoji(x + hx, z - hz, x + hx, z + hz, y0, h, lit);
-    shoji(x - hx, z - hz, x - 1.0f, z - hz, y0, h, lit);
-    shoji(x + 1.0f, z - hz, x + hx, z - hz, y0, h, lit);
-    bo::slab(x, z, y0 + h + 0.4f, w + 1.0f, d + 1.0f, WOOD, 0.4f);
-}
-
-// 초롱: 천장 쪽 끝 ytop 에서 줄 len 만큼 내려와 매달림
-static void lantern(float x, float ytop, float z, float len) {
-    bo::box({ x, ytop - len * 0.5f, z }, { 0.08f, len, 0.08f }, FRAME, false);
-    bo::box({ x, ytop - len - 0.1f, z }, { 1.1f, 0.2f, 1.1f }, FRAME);
-    bo::box({ x, ytop - len - 0.85f, z }, { 0.9f, 1.3f, 0.9f }, LANTERN);
-    bo::box({ x, ytop - len - 1.6f, z }, { 1.1f, 0.2f, 1.1f }, FRAME);
-}
-
-// 석등
-static void toro(float x, float z) {
-    bo::box({ x, 0.3f, z }, { 1.4f, 0.6f, 1.4f }, STONE);
-    bo::box({ x, 1.2f, z }, { 0.5f, 1.2f, 0.5f }, STONE);
-    bo::box({ x, 2.2f, z }, { 0.9f, 0.8f, 0.9f }, LANTERN);
-    bo::box({ x, 2.75f, z }, { 1.6f, 0.3f, 1.6f }, STONE);
-}
-
-// 계단 사슬: p 에서 시작해 16칸(8m 오름) 계단 + 7m 층참을 되돌아가지 않는 방향으로 꺾으며 88m 까지
-static void chain(glm::vec2 p, int owner, std::mt19937& r) {
-    const glm::vec2 DIRS[4] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
-    const int N = 16;
-    const float rise = 0.5f, run = 0.9f, W = 3.0f, L = N * run, LAND = 7.0f;
-    float y = 0.0f;
-    int last = -1;
-    for (int seg = 0; y < 84.0f && seg < 14; ++seg) {
-        float startOff = (seg == 0) ? 0.0f : LAND * 0.5f;
-        int d = -1;
-        glm::vec2 from2, q;
-        for (int t = 0; t < 24; ++t) {
-            int c = r() % 4;
-            if (last >= 0 && c == (last + 2) % 4) continue;
-            glm::vec2 f = p + DIRS[c] * startOff, e = f + DIRS[c] * L, qq = e + DIRS[c] * (LAND * 0.5f);
-            if (fabsf(qq.x) > 76.0f || fabsf(qq.y) > 76.0f) continue;
-            if (y < 16.0f && fabsf(qq.x) < 16.0f && fabsf(qq.y) < 16.0f) continue;
-            glm::vec2 side(fabsf(DIRS[c].y), fabsf(DIRS[c].x));
-            glm::vec2 lo = glm::min(f, e) - side * (W * 0.5f + 0.5f), hi = glm::max(f, e) + side * (W * 0.5f + 0.5f);
-            if (!freeAt({ lo.x, y - 0.5f, lo.y }, { hi.x, y + 11.5f, hi.y }, owner)) continue;
-            if (!freeAt({ qq.x - 4.0f, y + 6.0f, qq.y - 4.0f }, { qq.x + 4.0f, y + 11.5f, qq.y + 4.0f }, owner)) continue;
-            d = c; from2 = f; q = qq;
-            reserve({ lo.x, y - 0.5f, lo.y }, { hi.x, y + 11.5f, hi.y }, owner);
-            reserve({ qq.x - 4.0f, y + 6.0f, qq.y - 4.0f }, { qq.x + 4.0f, y + 11.5f, qq.y + 4.0f }, owner);
-            break;
-        }
-        if (d < 0) break;
-        bo::stairs({ from2.x, y, from2.y }, { DIRS[d].x, 0, DIRS[d].y }, N, rise, run, W, WOOD_LT);
-        y += N * rise;
-        deck(q.x, q.y, y, LAND, LAND);
-        // 층참 모서리에 붉은 기둥 둘 (위로 3m, 계단 줄은 피함)
-        glm::vec2 side(fabsf(DIRS[d].y), fabsf(DIRS[d].x));
-        for (float sg : { -1.0f, 1.0f }) {
-            glm::vec2 cp = q + DIRS[d] * (LAND * 0.5f - 0.4f) + side * sg * (LAND * 0.5f - 0.4f);
-            bo::column(cp.x, cp.y, y, y + 3.0f, 0.5f, LACQUER);
-        }
-        lantern(q.x, y - 1.4f, q.y, 1.0f);
-        if (seg % 2 == 1) glowLight({ q.x, y - 3.5f, q.y }, 24.0f);
-        p = q;
-        last = d;
-    }
-}
-
-// 가운데 근처 다다미 탑: (17, -17), 14x14, 5m 마다 12층. 바깥 계단이 남→동→북→서로 감아 오른다
-static void tower(std::mt19937& r) {
-    const float cx = 17.0f, cz = -17.0f, hw = 7.0f;
-    const float x0 = cx - hw, x1 = cx + hw, z0 = cz - hw, z1 = cz + hw;
-    reserve({ x0 - 4.0f, 0.0f, z0 - 4.0f }, { x1 + 4.0f, 73.0f, z1 + 4.0f });
-    for (float sx : { -1.0f, 1.0f })
-        for (float sz : { -1.0f, 1.0f }) bo::column(cx + sx * (hw - 2.0f), cz + sz * (hw - 2.0f), 0.0f, 63.0f, 0.9f, LACQUER);  // 모서리 계단 입구는 비움
-    for (int k = 0; k < 12; ++k) {
-        float y = 5.0f * k;
-        switch (k % 4) {
-        case 0: bo::stairs({ x0, y, z0 - 1.5f }, { 1, 0, 0 }, 10, 0.5f, 1.0f, 3.0f, WOOD_LT); break;
-        case 1: bo::stairs({ x1 + 1.5f, y, z0 }, { 0, 0, 1 }, 10, 0.5f, 1.0f, 3.0f, WOOD_LT); break;
-        case 2: bo::stairs({ x1, y, z1 + 1.5f }, { -1, 0, 0 }, 10, 0.5f, 1.0f, 3.0f, WOOD_LT); break;
-        default: bo::stairs({ x0 - 1.5f, y, z1 }, { 0, 0, -1 }, 10, 0.5f, 1.0f, 3.0f, WOOD_LT); break;
-        }
-        int f = k + 1;
-        float fy = 5.0f * f;
-        deck(cx, cz, fy, 2.0f * hw, 2.0f * hw);
-        lantern(cx, fy - 1.4f, cz, 0.8f);
-        if (f % 3 == 2) glowLight({ cx, fy - 3.0f, cz }, 18.0f);
-        // 쇼지: 도착 면((f-1)%4)과 출발 면(f%4)을 비운 나머지 한 면
-        int side = (f + 1) % 4;
-        float sh = 2.8f, in = 0.3f;
-        bool lit = r() % 2 == 0;
-        if (side == 0) shoji(x0 + 1.0f, z0 + in, x1 - 1.0f, z0 + in, fy, sh, lit);
-        else if (side == 1) shoji(x1 - in, z0 + 1.0f, x1 - in, z1 - 1.0f, fy, sh, lit);
-        else if (side == 2) shoji(x0 + 1.0f, z1 - in, x1 - 1.0f, z1 - in, fy, sh, lit);
-        else shoji(x0 + in, z0 + 1.0f, x0 + in, z1 - 1.0f, fy, sh, lit);
-    }
-    bo::slab(cx, cz, 64.0f, 20.0f, 20.0f, WOOD, 1.0f);
-    bo::slab(cx, cz, 65.5f, 14.0f, 14.0f, LACQUER, 1.5f);
-    bo::slab(cx, cz, 67.0f, 8.0f, 8.0f, WOOD, 1.5f);
-    bo::column(cx, cz, 67.0f, 72.0f, 0.6f, GOLD);
+static std::vector<glm::vec3> lanternSpots;
+static void lantern(Model* lan, glm::vec3 p, float s = 1.6f) {
+    if (!lan || keepClear(p, 0.0f)) return;
+    addModel(lan, orientM(p, p.x * 7.0f, 0, glm::vec3(s)), LANTERN_MAT, false);
+    lanternSpots.push_back(p);
 }
 
 static void build() {
-    bo::shell({ 0.30f, 0.12f, 0.08f }, { 0.62f, 0.58f, 0.34f });
-    std::mt19937 r(7u * 7919u + 3u);
+    buildMeshes();
+    preloadModels(DIR, { "room", "shoji", "balcony", "stair", "lantern", "roof", "pillar", "fusuma" });
+    Model* room = loadModel(DIR, "room");
+    Model* shoji = loadModel(DIR, "shoji");
+    Model* balcony = loadModel(DIR, "balcony");
+    Model* stair = loadModel(DIR, "stair");
+    Model* lan = loadModel(DIR, "lantern");
+    Model* roof = loadModel(DIR, "roof");
+    Model* pillar = loadModel(DIR, "pillar");
+    Model* fusuma = loadModel(DIR, "fusuma");
+    LANTERN_MAT = modelMaterial(glm::vec3(1.0f, 0.85f, 0.7f));
+    LANTERN_MAT.emissive = 1.4f;
+    lanternSpots.clear();
+
+    bo::shell({ 0.30f, 0.12f, 0.08f }, { 0.28f, 0.16f, 0.09f });
+    std::mt19937 r(7u * 7919u + 11u);
     std::uniform_real_distribution<float> u(0.0f, 1.0f);
     auto U = [&](float a, float b) { return a + (b - a) * u(r); };
-    reserved.clear();
-    lightsLeft = 29;
-    // 포털 자리(벽 4면 가운데, 바닥·천장 가운데)와 거꾸로 된 탑 자리를 먼저 막아 둔다
-    const float H = bo::H;
-    reserve({ H - 16, H - 9, -9 }, { H, H + 9, 9 });
-    reserve({ -H, H - 9, -9 }, { -H + 16, H + 9, 9 });
-    reserve({ -9, H - 9, H - 16 }, { 9, H + 9, H });
-    reserve({ -9, H - 9, -H }, { 9, H + 9, -H + 16 });
-    reserve({ -10, 0, -10 }, { 10, 16, 10 });
-    reserve({ -9, bo::TOP - 16, -9 }, { 9, bo::TOP, 9 });
-    reserve({ -27, 116, 15 }, { -13, bo::TOP, 29 });
+    auto yaw90 = [&]() { return 90.0f * (float)(r() % 4); };
 
-    // ===== 가운데 근처: 다다미 탑 =====
-    tower(r);
-
-    // ===== 계단 사슬 두 줄 =====
-    chain({ -72.0f, -72.0f }, 1, r);
-    chain({ 72.0f, 72.0f }, 2, r);
-
-    // ===== 아래: 마루 단 (0.5~1.5m, 높으면 한 칸 디딤돌) =====
-    for (int n = 0, placed = 0; n < 40 && placed < 10; ++n) {
-        float x = U(-80, 80), z = U(-80, 80), w = U(8, 16), d = U(8, 16);
-        if (fabsf(x) < 14.0f + w * 0.5f && fabsf(z) < 14.0f + d * 0.5f) continue;
-        float h = 0.5f * (1 + (int)(r() % 3));
-        glm::vec3 lo(x - w * 0.5f, 0.0f, z - d * 0.5f), hi(x + w * 0.5f, h + 4.0f, z + d * 0.5f);
-        if (!freeAt(lo - glm::vec3(1.5f, 0, 1.5f), hi + glm::vec3(1.5f, 0, 1.5f))) continue;
-        reserve(lo, hi);
-        ++placed;
-        deck(x, z, h, w, d);
-        if (h > 0.5f) bo::box({ x, (h - 0.5f) * 0.5f, z - d * 0.5f - 0.6f }, { 3.0f, h - 0.5f, 1.2f }, WOOD_LT);
-        if (r() % 2 == 0) slidingRoom(x + U(-1, 1), h, z + U(-1, 1), std::min(w, d) - 3.0f, std::min(w, d) - 3.0f, 3.2f, r() % 3 == 0);
-        else shoji(x - w * 0.5f + 0.3f, z + d * 0.5f - 0.3f, x + w * 0.5f - 0.3f, z + d * 0.5f - 0.3f, h, 3.0f, false);
-    }
-    // 가운데 엄폐: 미닫이 방 둘, 쇼지 칸막이, 석등
-    slidingRoom(-18.0f, 0.0f, 16.0f, 7.0f, 6.0f, 3.4f, true);
-    slidingRoom(-16.0f, 0.0f, -20.0f, 6.0f, 6.0f, 3.4f, false);
-    reserve({ -22, 0, 12 }, { -14, 4, 20 });
-    reserve({ -20, 0, -24 }, { -12, 4, -16 });
-    for (int n = 0, placed = 0; n < 30 && placed < 10; ++n) {
-        float x = U(-26, 26), z = U(-26, 26);
-        if (fabsf(x) < 11.0f && fabsf(z) < 11.0f) continue;
-        bool alongX = r() % 2 == 0;
-        float L = U(4, 7);
-        glm::vec3 lo = alongX ? glm::vec3(x - L * 0.5f, 0, z - 0.5f) : glm::vec3(x - 0.5f, 0, z - L * 0.5f);
-        glm::vec3 hi = alongX ? glm::vec3(x + L * 0.5f, 3, z + 0.5f) : glm::vec3(x + 0.5f, 3, z + L * 0.5f);
-        if (!freeAt(lo - glm::vec3(1), hi + glm::vec3(1))) continue;
-        reserve(lo, hi);
-        ++placed;
-        if (alongX) shoji(x - L * 0.5f, z, x + L * 0.5f, z, 0.0f, 2.6f, r() % 3 == 0);
-        else shoji(x, z - L * 0.5f, x, z + L * 0.5f, 0.0f, 2.6f, r() % 3 == 0);
-    }
-    for (glm::vec2 p : { glm::vec2(-10, 24), glm::vec2(24, 10), glm::vec2(-26, -6), glm::vec2(4, -26), glm::vec2(-40, 40), glm::vec2(45, -50) }) {
-        toro(p.x, p.y);
-    }
-    glowLight({ -10.0f, 3.0f, 24.0f }, 14.0f);
-    glowLight({ 24.0f, 3.0f, 10.0f }, 14.0f);
-    glowLight({ -26.0f, 3.0f, -6.0f }, 14.0f);
-
-    // 붉은 기둥 숲 (바닥에서 20~60m, 꼭대기에 작은 단)
-    for (int n = 0, placed = 0; n < 40 && placed < 9; ++n) {
-        float x = U(-82, 82), z = U(-82, 82), top = U(20, 60);
-        if (fabsf(x) < 30.0f && fabsf(z) < 30.0f) continue;
-        if (!freeAt({ x - 3, 0, z - 3 }, { x + 3, top + 4, z + 3 })) continue;
-        reserve({ x - 2.5f, 0, z - 2.5f }, { x + 2.5f, top + 3.0f, z + 2.5f });
-        ++placed;
-        bo::column(x, z, 0.0f, top - 1.4f, 1.0f, LACQUER);
-        deck(x, z, top, 5.0f, 5.0f);
-    }
-
-    // ===== 중간: 아무 높이에 떠 있는 다다미 단 =====
-    for (int n = 0, placed = 0; n < 90 && placed < 18; ++n) {
-        float x = U(-78, 78), z = U(-78, 78), top = U(18, 100), w = U(6, 18), d = U(6, 18);
-        glm::vec3 lo(x - w * 0.5f, top - 2.0f, z - d * 0.5f), hi(x + w * 0.5f, top + 4.0f, z + d * 0.5f);
-        if (!freeAt(lo - glm::vec3(1), hi + glm::vec3(1))) continue;
-        // 허공으로 뻗는 계단 (가장자리에서 위나 아래로)
-        int sd = r() % 4;
-        const glm::vec2 D[4] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
-        int ns = 6 + (int)(r() % 10);
-        bool up = r() % 2 == 0;
-        glm::vec2 edge(x + D[sd].x * w * 0.5f, z + D[sd].y * d * 0.5f);
-        glm::vec2 tip = edge + D[sd] * (ns * 0.9f);
-        glm::vec2 slo = glm::min(edge, tip) - glm::vec2(2.0f), shi = glm::max(edge, tip) + glm::vec2(2.0f);
-        float sy0 = up ? top - 0.5f : top - ns * 0.5f - 0.5f, sy1 = up ? top + ns * 0.5f + 3.5f : top + 3.5f;
-        bool stairOk = r() % 3 != 0 && fabsf(tip.x) < 86.0f && fabsf(tip.y) < 86.0f &&
-                       freeAt({ slo.x, sy0, slo.y }, { shi.x, sy1, shi.y });
-        reserve(lo, hi);
-        ++placed;
-        deck(x, z, top, w, d);
-        if (stairOk) {
-            reserve({ slo.x, sy0, slo.y }, { shi.x, sy1, shi.y });
-            if (up) bo::stairs({ edge.x, top, edge.y }, { D[sd].x, 0, D[sd].y }, ns, 0.5f, 0.9f, 2.5f, WOOD_LT);
-            else bo::stairs({ tip.x, top - ns * 0.5f, tip.y }, { -D[sd].x, 0, -D[sd].y }, ns, 0.5f, 0.9f, 2.5f, WOOD_LT);
-        }
-        int extra = r() % 4;
-        int wallSide = (sd + 2) % 4;  // 계단 반대편 가장자리
-        if (extra == 0 && w > 9.0f && d > 9.0f) slidingRoom(x, top, z, w - 4.0f, d - 4.0f, 3.2f, r() % 2 == 0);
-        else if (extra <= 2) {
-            float ex = x + D[wallSide].x * (w * 0.5f - 0.3f), ez = z + D[wallSide].y * (d * 0.5f - 0.3f);
-            if (D[wallSide].x != 0) shoji(ex, z - d * 0.5f + 0.5f, ex, z + d * 0.5f - 0.5f, top, 3.0f, r() % 3 == 0);
-            else shoji(x - w * 0.5f + 0.5f, ez, x + w * 0.5f - 0.5f, ez, top, 3.0f, r() % 3 == 0);
-        }
-        // 아래로 처진 기둥 끝 + 초롱
-        for (float sx : { -1.0f, 1.0f })
-            for (float sz : { -1.0f, 1.0f })
-                if (r() % 2 == 0) bo::column(x + sx * (w * 0.5f - 0.5f), z + sz * (d * 0.5f - 0.5f), top - 1.4f - U(2, 6), top - 1.4f, 0.6f, LACQUER);
-        if (r() % 2 == 0) {
-            lantern(x, top - 1.4f, z, U(0.5f, 3.0f));
-            if (placed % 5 == 0) glowLight({ x, top - 4.0f, z }, 22.0f);
+    // ===== 벽·천장: 끝없이 반복되는 목조 외벽 (셰이더). 면마다 가운데 포털 자리 14m 를 비운 네 조각 =====
+    const float h = 7.0f, T = 2.0f;
+    for (int f = 0; f < 6; ++f) {
+        glm::vec3 d = FACE_DIRS[f];
+        if (d.y < -0.5f) continue;                                  // 바닥은 외벽 상자
+        glm::vec3 ad = glm::abs(d), c = ROOM_C + d * (H - T * 0.5f);
+        int a = ad.x > 0.5f ? 1 : 0, b = ad.z > 0.5f ? 1 : 2;     // 면 위의 두 축
+        if (ad.y > 0.5f) { a = 0; b = 2; }
+        for (int k = 0; k < 4; ++k) {
+            glm::vec3 lo = c - ad * (T * 0.5f), hi = c + ad * (T * 0.5f);
+            float lo0 = -H, hi0 = H, lo1 = -H, hi1 = H;
+            if (k == 0) hi0 = -h; else if (k == 1) lo0 = h; else { lo0 = -h; hi0 = h; if (k == 2) hi1 = -h; else lo1 = h; }
+            lo[a] = ROOM_C[a] + lo0; hi[a] = ROOM_C[a] + hi0;
+            lo[b] = ROOM_C[b] + lo1; hi[b] = ROOM_C[b] + hi1;
+            addBox((lo + hi) * 0.5f, hi - lo, FACADE);
         }
     }
 
-    // ===== 위: 거꾸로 매달린 다다미 단 (다다미가 아래를 봄, 쇼지·초롱도 거꾸로) =====
-    for (int n = 0, placed = 0; n < 60 && placed < 12; ++n) {
-        float x = U(-78, 78), z = U(-78, 78), bot = U(112, 162), w = U(8, 20), d = U(8, 20);
-        glm::vec3 lo(x - w * 0.5f, bot - 9.0f, z - d * 0.5f - 3.5f), hi(x + w * 0.5f, bot + 2.0f, z + d * 0.5f);
-        if (!freeAt(lo - glm::vec3(1), hi + glm::vec3(1))) continue;
-        reserve(lo, hi);
-        ++placed;
-        deck(x, z, bot, w, d, true);
-        if (r() % 3 == 0) slidingRoom(x, bot - 3.6f, z, w - 4.0f, d - 4.0f, 3.2f, true);
-        else shoji(x - w * 0.5f + 0.5f, z, x + w * 0.5f - 0.5f, z, bot - 3.0f, 3.0f, r() % 2 == 0);
-        bo::box({ x + w * 0.3f, bot - 0.9f, z + d * 0.3f }, { 0.9f, 1.3f, 0.9f }, LANTERN);   // 거꾸로 선 초롱
-        if (r() % 2 == 0 && (fabsf(x) > 10.0f || fabsf(z) > 10.0f)) bo::column(x, z, bot + 1.4f, bo::TOP, 0.8f, LACQUER);
-        else bo::stairs({ x - w * 0.5f, bot - 8.0f, z - d * 0.5f - 1.5f }, { 1, 0, 0 }, 16, 0.5f, 0.9f, 2.5f, WOOD_LT);
+    // ===== 탑: 방 모듈 쌓기 (모듈 12 x 8 x 12m) =====
+    const float MW = 12.0f, MH = 8.0f;
+    std::vector<glm::vec3> towerTops;      // (x, 층 높이, z) 다리·계단을 이을 자리
+    std::vector<glm::vec2> grid;
+    for (int i = -3; i <= 3; ++i)
+        for (int j = -3; j <= 3; ++j)
+            if (std::max(abs(i), abs(j)) >= 1 && (i * j != 0 || std::max(abs(i), abs(j)) <= 2)) grid.push_back({ i * 24.0f, j * 24.0f });
+    std::shuffle(grid.begin(), grid.end(), r);
+    int towers = 0;
+    for (glm::vec2 g : grid) {
+        if (towers >= 18) break;
+        glm::vec2 c = g + glm::vec2(U(-3, 3), U(-3, 3));
+        if (std::max(fabsf(c.x), fabsf(c.y)) < 15.0f + MW * 0.5f + 2.0f) continue;
+        ++towers;
+        bool hanging = towers % 5 == 0;                 // 다섯에 하나는 천장에서 거꾸로 내려온다
+        int levels = 6 + (int)(r() % 11);
+        float y0 = hanging ? TOP - MH : (r() % 3 == 0 ? U(10, 50) : 0.0f);
+        for (int l = 0; l < levels; ++l) {
+            float y = hanging ? y0 - l * MH : y0 + l * MH;
+            if (y < 0.0f || y > TOP - MH) break;
+            glm::vec3 p(c.x + U(-1.5f, 1.5f), y, c.y + U(-1.5f, 1.5f));
+            if (keepClear(p + glm::vec3(0, MH * 0.5f, 0), MW * 0.5f)) continue;
+            put(room, hanging ? p + glm::vec3(0, MH, 0) : p, yaw90(), glm::vec3(2.0f), hanging ? 1 : 0);
+            towerTops.push_back(glm::vec3(c.x, y + (hanging ? 0.0f : 0.0f), c.y));
+            if (l % 3 == 2) {           // 처마 네 면 + 처마 밑 초롱
+                for (int k = 0; k < 4; ++k) {
+                    float a = k * 90.0f;
+                    glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f + 1.0f), MH + 0.3f, cosf(glm::radians(a)) * (MW * 0.5f + 1.0f));
+                    put(roof, p + off - glm::vec3(0, hanging ? MH + 0.6f : 0.0f, 0), a, glm::vec3(2.2f, 1.6f, 1.6f), hanging ? 1 : 0, false);
+                    lantern(lan, p + off * 1.12f - glm::vec3(0, hanging ? MH + 2.0f : 2.0f, 0));
+                }
+            }
+            if (l % 4 == 1) {           // 회랑 고리: 방 둘레 네 면 툇마루
+                for (int k = 0; k < 4; ++k) {
+                    float a = k * 90.0f;
+                    glm::vec3 off(sinf(glm::radians(a)) * (MW * 0.5f + 1.6f), 0.0f, cosf(glm::radians(a)) * (MW * 0.5f + 1.6f));
+                    put(balcony, p + off, a + 90.0f, glm::vec3(2.2f, 1.0f, 1.2f), 0, true);
+                }
+            }
+        }
     }
-    // 거꾸로 된 탑: (-20, 22) 에 천장부터 6m 마다 8층
-    for (float sx : { -1.0f, 1.0f })
-        for (float sz : { -1.0f, 1.0f }) bo::column(-20.0f + sx * 5.5f, 22.0f + sz * 5.5f, 118.0f, bo::TOP, 0.9f, LACQUER);
-    for (int k = 1; k <= 8; ++k) {
-        float bot = bo::TOP - 6.0f * k - 4.0f;
-        deck(-20.0f, 22.0f, bot, 12.0f, 12.0f, true);
-        shoji(-26.0f + 0.3f, 16.5f, -26.0f + 0.3f, 27.5f, bot - 3.0f, 3.0f, k % 2 == 0);
-        if (k % 3 == 0) lantern(-20.0f, bot, 22.0f, 0.1f);   // 아래로 내민 초롱
-    }
-    glowLight({ -20.0f, 125.0f, 22.0f }, 26.0f);
-    glowLight({ -20.0f, 150.0f, 22.0f }, 26.0f);
 
-    // 천장 들보 격자 (172m)
-    for (float t = -80.0f; t <= 80.1f; t += 20.0f) {
-        bo::box({ 0.0f, 172.0f, t }, { 2.0f * bo::H - 0.5f, 1.2f, 1.2f }, WOOD);
-        bo::box({ t, 173.2f, 0.0f }, { 1.2f, 1.2f, 2.0f * bo::H - 0.5f }, WOOD);
+    // ===== 탑 사이 회랑 다리 (같은 높이, 가까운 두 탑) =====
+    int bridges = 0;
+    for (size_t i = 0; i < towerTops.size() && bridges < 34; ++i)
+        for (size_t j = i + 1; j < towerTops.size() && bridges < 34; ++j) {
+            glm::vec3 a = towerTops[i], b = towerTops[j];
+            if (fabsf(a.y - b.y) > 0.5f || (r() % 3)) continue;
+            glm::vec3 dv = b - a;
+            bool alongX = fabsf(dv.x) > fabsf(dv.z);
+            float L = alongX ? fabsf(dv.x) : fabsf(dv.z);
+            if (L < 20.0f || L > 30.0f || (alongX ? fabsf(dv.z) : fabsf(dv.x)) > 6.0f) continue;
+            int segs = (int)((L - MW) / 12.0f + 0.999f);
+            for (int s = 0; s < segs; ++s) {
+                float t = (MW * 0.5f + 6.0f + s * 12.0f) / L;
+                glm::vec3 p = a + dv * t;
+                put(balcony, p, alongX ? 90.0f : 0.0f, glm::vec3(2.0f, 1.0f, 1.2f), 0, true);
+                if (s == segs / 2) lantern(lan, p + glm::vec3(0, 6.0f, 0), 1.4f);
+            }
+            ++bridges;
+        }
+
+    // ===== 떠 있는 방 덩어리 (바로·거꾸로·옆으로) + 허공으로 뻗은 계단 =====
+    for (int n = 0, placed = 0; n < 200 && placed < 26; ++n) {
+        glm::vec3 p(U(-80, 80), U(14, TOP - 20), U(-80, 80));
+        if (keepClear(p, 14.0f)) continue;
+        ++placed;
+        int mode = r() % 4 == 0 ? 1 : (r() % 3 == 0 ? 2 : 0);
+        int k = 1 + (int)(r() % 3);
+        for (int i = 0; i < k; ++i) {
+            glm::vec3 q = p + glm::vec3(i * (mode == 2 ? 0.0f : MW), mode == 2 ? i * MW : 0.0f, 0);
+            put(room, q, yaw90(), glm::vec3(2.0f), mode);
+        }
+        if (mode != 1) stairs(stair, p + glm::vec3(0, 0, -MW * 0.5f - 4.0f), 180.0f, 8.0f, 8.0f);
+        lantern(lan, p + glm::vec3(0, mode == 1 ? -2.0f : MH + 2.5f, MW * 0.5f + 1.0f));
+        put(fusuma, p + glm::vec3(MW * 0.5f + 0.6f, mode == 1 ? -MH : 0.0f, 0), 90.0f, glm::vec3(2.0f, 2.6f, 2.0f), mode == 1 ? 1 : 0, true);
     }
-    // 남은 빛: 높은 곳에 따뜻한 빛
-    for (glm::vec3 p : { glm::vec3(-50, 140, 50), glm::vec3(50, 140, -50), glm::vec3(50, 140, 50), glm::vec3(-50, 140, -50) })
-        glowLight(p, 60.0f);
+
+    // ===== 층과 층을 잇는 계단 (탑 옆) =====
+    for (size_t i = 0; i < towerTops.size(); i += 2) {
+        glm::vec3 t = towerTops[i];
+        float a = yaw90();
+        glm::vec3 off(sinf(glm::radians(a + 90.0f)) * (MW * 0.5f + 5.0f), 0, cosf(glm::radians(a + 90.0f)) * (MW * 0.5f + 5.0f));
+        stairs(stair, t + off, a, 8.0f, 9.0f);
+    }
+
+    // ===== 바닥부터 천장까지 긴 기둥 (줄을 걸 곳) =====
+    for (int n = 0, placed = 0; n < 120 && placed < 34; ++n) {
+        glm::vec3 p(U(-84, 84), 0.0f, U(-84, 84));
+        if (keepClear(p, 2.0f)) continue;
+        ++placed;
+        put(pillar, p, yaw90(), glm::vec3(1.6f, TOP / 1.54f, 1.6f), 0, true);     // 구운 기둥 높이 1.54m → 천장까지 늘림
+    }
+
+    // ===== 장지문·후스마 칸막이가 허공 여기저기 =====
+    for (int n = 0, placed = 0; n < 200 && placed < 36; ++n) {
+        glm::vec3 p(U(-82, 82), U(0, TOP - 10), U(-82, 82));
+        if (keepClear(p, 8.0f)) continue;
+        ++placed;
+        put(r() % 2 ? shoji : fusuma, p, yaw90(), glm::vec3(2.0f), r() % 5 == 0 ? 1 : 0, true);
+        if (placed % 3 == 0) lantern(lan, p + glm::vec3(0, 7.0f, 0));
+    }
+
+    // ===== 바닥: 낮은 방과 초롱 (전투 구역 바깥) =====
+    for (int n = 0, placed = 0; n < 100 && placed < 10; ++n) {
+        glm::vec3 p(U(-60, 60), 0.0f, U(-60, 60));
+        if (std::max(fabsf(p.x), fabsf(p.z)) < 30.0f || keepClear(p, 8.0f)) continue;
+        ++placed;
+        put(room, p, yaw90(), glm::vec3(2.0f));
+    }
+
+    // ===== 빛: 초롱 자리 몇 군데 + 가운데 통로를 따라 =====
+    for (size_t i = 0; i < lanternSpots.size(); i += 4) bo::light(lanternSpots[i], glm::vec3(1.0f, 0.55f, 0.25f) * 2.2f, 22.0f);
+    for (float y = 15.0f; y < TOP; y += 30.0f) bo::light({ 0.0f, y, 0.0f }, glm::vec3(1.0f, 0.45f, 0.2f) * 1.5f, 40.0f);
+
+    // 같은 모델은 인스턴싱으로
+    registerInstanced(&sphereMesh);
+    for (Model* m : { room, shoji, balcony, stair, lan, roof, pillar, fusuma })
+        if (m) registerInstanced(&m->mesh, m->tex);
 }
 
-REGISTER_ROOM(RoomDef{ 7, "INFINITY CASTLE", nullptr, build, nullptr, nullptr, STYLE_REAL });
+static float t7 = 0.0f;
+static void update(float dt) { t7 += dt; }
+
+static void draw() {
+    if (shadowPass) return;
+    GLint cur = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+    if ((GLuint)cur == sceneProg) glUniform1f(U(sceneProg, "roomTime"), t7);
+    // 열린 방의 하늘 대신: 붉은 빛띠가 지나는 끝없는 공간
+    drawMesh(sphereMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), SKYDOME);
+}
+
+REGISTER_ROOM(RoomDef{ 7, "ENDLESS CASTLE", "rooms/room_07.frag", build, update, draw, STYLE_REAL });
