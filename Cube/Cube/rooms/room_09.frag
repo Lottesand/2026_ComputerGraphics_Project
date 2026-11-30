@@ -54,19 +54,29 @@ vec3 skyDome(vec3 d)
         float cloud = smoothstep(0.5, 0.7, c) * smoothstep(0.02, 0.2, d.y);
         col = mix(col, mix(vec3(0.62, 0.74, 0.88), vec3(0.9, 0.94, 0.97), smoothstep(0.55, 0.8, c)), cloud * 0.9);
     }
-    // 지평선의 둥근 흰 탑들
-    float az = atan(d.z, d.x) * 9.0;
-    float id = floor(az), fu = abs(fract(az) - 0.5);
-    float h = 0.015 + 0.075 * hash(vec2(id, 4.0)) - 0.03 * fu * fu;
-    if (d.y > -0.01 && d.y < h && fu < 0.32 && hash(vec2(id, 7.0)) > 0.3) {
-        float band = step(0.5, fract(d.y * 160.0));
-        col = mix(mix(vec3(0.78, 0.86, 0.92), vec3(0.25, 0.6, 0.88), band * 0.6), horizon, 0.3);
-    }
-    if (d.y < 0.0) {     // 아래: 초록 들판이 멀리서 안개로 흐려진다
+    if (d.y < 0.0) {     // 아래: 초록 들판과 호수가 멀리서 안개로 흐려진다
         vec2 q = d.xz / max(-d.y, 0.02);
-        vec3 field = mix(vec3(0.22, 0.6, 0.18), vec3(0.45, 0.8, 0.28), fbm(q * 0.3));
-        col = mix(field, horizon, exp(d.y * 12.0));
+        vec3 field = mix(vec3(0.16, 0.5, 0.12), vec3(0.32, 0.68, 0.2), fbm(q * 0.3));     // 지형 잔디와 비슷한 밝기
+        field = mix(field, vec3(0.15, 0.45, 0.85), smoothstep(0.66, 0.7, fbm(q * 0.06 + 7.0)));
+        col = mix(field, horizon, exp(d.y * 25.0));
     }
+    // 지평선의 푸른 유리 빌딩 숲: 두 방향에 큰 도시, 나머지는 드문드문
+    float az = atan(d.z, d.x);
+    float dens = max(exp(-pow((az - 2.3) / 0.55, 2.0)), 0.8 * exp(-pow((az + 0.9) / 0.4, 2.0))) + 0.3;
+    float k = az * 70.0;
+    float id = floor(k), fu = fract(k);
+    float bw = 0.4 + 0.5 * hash(vec2(id, 2.0));
+    float bh = (0.01 + 0.26 * pow(hash(vec2(id, 4.0)), 2.0)) * dens;
+    if (d.y > -0.004 && d.y < bh && abs(fu - 0.5) < bw * 0.5) {
+        float t = d.y / max(bh, 1e-4);
+        vec3 glass = mix(vec3(0.07, 0.22, 0.52), vec3(0.45, 0.76, 0.96), t);
+        float win = step(0.55, fract(d.y * 600.0)) * step(0.35, fract(fu * 7.0));
+        glass = mix(glass, glass * 1.3 + 0.04, win * 0.5) + vec3(0.12) * smoothstep(0.25, 0.5, fu);
+        col = mix(glass, horizon, 0.15);
+    }
+    // 앞쪽 낮은 초록 언덕 띠
+    float hillY = 0.004 + 0.012 * noise(vec2(az * 9.0, 1.0)) + 0.006 * noise(vec2(az * 31.0, 5.0));
+    if (d.y < hillY && d.y > -0.03) col = mix(vec3(0.26, 0.62, 0.2), vec3(0.42, 0.78, 0.28), noise(vec2(az * 60.0, d.y * 400.0)));
     return col;
 }
 
@@ -96,6 +106,39 @@ void main()
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
+    // 타워 유리 외벽(22): 푸른 유리가 반쯤 비치고, 4m 마다 가로 흰 창살·세로 가는 창살은 늘 보인다
+    if (pattern == 22) {
+        float ang = atan(oPos.z, oPos.x);
+        float hy = oPos.y * objScale.y;                 // 원통은 높이 0~1 → 월드 높이
+        bool frame = abs(fract(hy / 4.0) - 0.5) > 0.485 || abs(fract(ang * 40.0 / 6.2832) - 0.5) > 0.49;
+        float edge = 1.0 - abs(dot(N, V));
+        vec3 H = normalize(normalize(sunDir) + V);
+        float glint = pow(max(dot(N, H), 0.0), 120.0);
+        if (!frame && bayer(gl_FragCoord.xy) > 0.28 + 0.5 * edge && glint < 0.3) discard;
+        vec3 col = frame ? vec3(0.85, 0.9, 0.95) : mix(vec3(0.2, 0.5, 0.85), skyCol(E), 0.35 + 0.4 * edge) + vec3(1.0) * glint * 2.0;
+        outColor = vec4(col, 1.0);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
+    // 색 유리 구슬(20)과 수족관 유리(21): 디더로 반쯤 비친다
+    if (pattern == 20 || pattern == 21) {
+        float edge = 1.0 - abs(dot(N, V));
+        float keep = pattern == 20 ? 0.5 + 0.5 * edge : 0.3 + 0.45 * edge;
+        vec3 H = normalize(normalize(sunDir) + V);
+        float glint = pow(max(dot(N, H), 0.0), 160.0);
+        if (bayer(gl_FragCoord.xy) > keep && glint < 0.3) discard;
+        vec3 col;
+        if (pattern == 20) {
+            float swirl = noise(oPos.xy * 3.0 + roomTime * 0.4);
+            col = objColor * (0.55 + 0.5 * swirl) + vec3(0.9, 1.0, 1.0) * pow(edge, 2.0) * 0.8 + vec3(1.0) * glint * 3.0 + objColor * emissive;
+        } else {
+            float c = caustic(vec2(wPos.x + wPos.z, wPos.y) * 0.6, roomTime);
+            col = mix(vec3(0.25, 0.85, 0.95) * (0.75 + 0.4 * c), skyCol(E), edge * 0.5) + vec3(1.0) * glint * 2.0;
+        }
+        outColor = vec4(col, 1.0);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
 
     sceneMain();
     float dist = length(viewPos - wPos);
@@ -111,6 +154,28 @@ void main()
             grass *= 0.92 + 0.08 * step(0.5, fract(q.x / 12.0));
             col = grass * (col / max(dot(objColor, vec3(0.333)), 0.05)) * 0.55 + skyCol(E) * fres * 0.25;
         }
+    } else if (pattern == 19) {
+        // 지형(방 좌표 oPos): 잔디 + 작은 꽃 + 가운데 원형 돌길과 바깥으로 굽이치는 네 갈래 길
+        vec2 q = oPos.xz;
+        float g = fbm(q * 0.08);
+        vec3 alb = mix(vec3(0.24, 0.66, 0.16), vec3(0.5, 0.86, 0.28), g);
+        alb *= 0.92 + 0.08 * step(0.5, fract((q.x + q.y) / 14.0));
+        float fl = hash(floor(q * 2.0));
+        float dot0 = length(fract(q * 2.0) - 0.5);                        // 칸 안의 둥근 점 (네모가 보이지 않게)
+        if (fl > 0.985) alb = mix(alb, fl > 0.993 ? vec3(1.0, 0.95, 0.4) : vec3(1.0), 0.85 * (1.0 - smoothstep(0.12, 0.18, dot0)));
+        float L = length(q), a = atan(q.y, q.x);
+        float path = abs(L - 38.0);
+        for (int i = 0; i < 4; ++i) {
+            float a0 = 0.45 + 1.5708 * float(i) + 0.18 * sin(L * 0.08 + float(i));
+            float da = abs(mod(a - a0 + 3.14159, 6.28318) - 3.14159);
+            if (L > 38.0 && L < 86.0) path = min(path, L * sin(min(da, 1.5)));
+        }
+        float onPath = 1.0 - smoothstep(1.3, 1.7, path);
+        vec2 st = q * 1.4 + 0.3 * vec2(noise(q * 0.7), noise(q * 0.7 + 3.0));
+        vec2 sf = abs(fract(st) - 0.5);
+        vec3 stone = vec3(0.78, 0.8, 0.82) * (0.85 + 0.15 * hash(floor(st))) * (1.0 - 0.35 * smoothstep(0.38, 0.48, max(sf.x, sf.y)));
+        alb = mix(alb, stone, onPath);
+        col = alb * (col / max(dot(objColor, vec3(0.333)), 0.05)) * 0.55 + skyCol(E) * fres * 0.25;
     } else if (pattern == 16) {
         // 물: 하늘 반사 + 흐르는 물결빛
         float c = caustic(wPos.xz * 0.45, roomTime * 1.3);
