@@ -477,6 +477,7 @@ void updatePlayer(float dt) {
         float add = speed - glm::dot(hv, wd);
         if (add > 0.0f) hv += wd * std::min(add, 12.0f * dt);
     }
+    if (player.onGround && ab && ab->groundVelocity) hv = ab->groundVelocity(dt, target, hv);
     player.vel.x = hv.x;
     player.vel.z = hv.y;
     if (player.onGround && glm::length(hv) > 0.5f) player.bobPhase += dt * glm::length(hv) * 1.5f;
@@ -565,6 +566,7 @@ void updateEnemies(float dt) {
         if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
 
         // 방이 회전하면 적도 새 바닥으로 떨어진다
+        if (e.frozenUntil > globalTime) continue;
         e.vy = std::max(e.vy - 18.0f * dt, -30.0f);
         e.pos.y += e.vy * dt;
         float eg = groundHeightAt(e.pos, ENEMY_R * 0.7f);

@@ -93,12 +93,14 @@ struct Box {
     glm::vec3 shellDir = glm::vec3(0.0f);   // 방 외벽이면 바깥 방향, 아니면 0
     bool glassy = false;                    // 반투명 유리(난간 등): 불투명한 것을 다 그린 뒤 뒤에서부터 그린다
     bool hidden = false;                    // 그리지 않는 충돌 상자 (모델의 충돌용)
+    const void* owner = nullptr;             // 임시 구조물을 설치한 모듈
     glm::vec3 bmin() const { return center - size * 0.5f; }
     glm::vec3 bmax() const { return center + size * 0.5f; }
 };
 
 
 struct Enemy {
+    float frost = 0.0f, frostTouchedAt = 0.0f, frozenUntil = 0.0f;
     glm::vec3 pos;
     float yaw, shootCd, walkT, strafe, spawnT, aimT, vy;
     bool alive;
@@ -461,6 +463,7 @@ struct AbilityDef {
     void (*lmb)() = nullptr;
     void (*rmb)() = nullptr;
     void (*q)() = nullptr;
+    glm::vec2 (*groundVelocity)(float dt, glm::vec2 wish, glm::vec2 adjusted) = nullptr;
     void (*e)() = nullptr;
     void (*shift)() = nullptr;
     void (*release)(AbilityKey k) = nullptr;     // 키를 뗀 순간 (위에서 가져간 키만 온다)
