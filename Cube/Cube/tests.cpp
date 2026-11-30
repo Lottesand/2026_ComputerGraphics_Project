@@ -137,6 +137,97 @@ void aimAt(glm::vec3 p) {
 }
 
 void shotScript(int frame, int w, int h) {
+    if (frame == 1) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(4);
+        player.pos = glm::vec3(0);
+        player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] doraemon " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        Enemy target{}; target.pos = {0, 0, -4}; target.alive = true;
+        target.hp = target.spawnT = 1.0f;
+        enemies.push_back(target);
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.10f);
+        const bool selectsFirst = enemies.front().hp == 1.0f;
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.10f);
+        check(selectsFirst && enemies.front().hp == 0.5f && enemies.front().pos.z < -5.5f,
+            "air cannon equips then hits and pushes");
+
+        abilityKey(AK_RMB, true);
+        const bool lightSelected = enemyScale(enemies.front()) == 1.0f;
+        abilityTestHold[AK_LMB] = true;
+        abilityKey(AK_RMB, true);
+        abilityTestHold[AK_LMB] = false;
+        const bool conflictingClickIgnored = enemyScale(enemies.front()) == 1.0f;
+        abilityKey(AK_RMB, true);
+        check(lightSelected && conflictingClickIgnored && enemyScale(enemies.front()) == 1.5f &&
+            enemies.front().hp == 0.5f, "big light expands hit size and mouse lock");
+
+        player.pitch = -PI * 0.40f;
+        abilityKey(AK_E, true);
+        abilityKey(AK_E, true);
+        bullets.push_back({{0, 1, -2}, {4, 0, 0}, false, true, 4.0f});
+        updateBullets(0.5f);
+        check(bullets.size() == 1 && fabsf(bullets.front().pos.x - 0.8f) < 0.01f, "time cloth slows enemy shots");
+        bullets.clear();
+        enemies.clear();
+
+        const auto tapQ = [] {
+            abilityKey(AK_Q, true);
+            abilityKey(AK_Q, false);
+        };
+        player.pitch = -PI * 0.49f;
+        tapQ(); // 도구 꺼내기
+        tapQ(); // 바닥
+        boxes.push_back({{10, 4, 0}, {1, 8, 8}, M_DARK, true});
+        player.pos = {4, 0, 0};
+        player.yaw = PI * 0.5f;
+        player.pitch = 0.0f;
+        tapQ(); // 벽
+        player.pos = {0, 0, 0};
+        abilityUpdate(0.05f);
+        const bool floorToWall = player.pos.x > 8.0f;
+        abilityUpdate(0.50f);
+        player.pos = {9.06f, 0.35f, 0};
+        abilityUpdate(0.05f);
+        check(floorToWall && fabsf(player.pos.x) < 0.2f && player.pos.z > 0.4f &&
+            player.pos.z < 0.8f && fabsf(player.vel.y) < 0.01f, "standing floor door and wall round trip");
+
+        player.pos = {4, 0, 0};
+        player.yaw = PI * 0.5f;
+        abilityKey(AK_Q, true);
+        abilityTestHold[AK_Q] = true;
+        abilityUpdate(0.61f);
+        abilityTestHold[AK_Q] = false;
+        abilityKey(AK_Q, false);
+        boxes.push_back({{7, 6, 0}, {4, 1, 4}, M_DARK, true});
+        player.pos = {7, 0, 0};
+        player.pitch = PI * 0.49f;
+        tapQ(); // 지운 벽 문 대신 천장에 설치
+        player.pos = {0, 0, 0};
+        abilityUpdate(0.05f);
+        check(player.pos.x > 6.5f && player.pos.x < 8.0f && player.pos.y > 2.5f,
+            "selective door deletion and ceiling exit");
+
+        player.pos = {-8, 0, 4}; // 문 진입 판정과 비행을 분리한다.
+        player.vel = glm::vec3(0);
+        player.onGround = true;
+        abilityKey(AK_SHIFT, true);
+        const bool rotorSelected = player.vel.y == 0.0f;
+        abilityKey(AK_SHIFT, true);
+        abilityKey(AK_SHIFT, false);
+        abilityUpdate(0.50f);
+        const bool fliesAfterRelease = player.vel.y > 0.0f;
+        abilityUpdate(3.51f);
+        check(rotorSelected && fliesAfterRelease && player.vel.y <= 0.0f, "rotor flies without holding for four seconds");
+        restartRun();
+    }
     auto shot = [&](int n) { saveScreenshot(w, h, "shot_" + std::to_string(n) + ".ppm"); };
     auto pv = [](glm::vec3 p) { return std::to_string((int)p.x) + "," + std::to_string((int)p.y) + "," + std::to_string((int)p.z); };
     static int phase = 0, t0 = 0, rideCell = -1, pickupShotFrame = -1;
@@ -160,6 +251,95 @@ void shotScript(int frame, int w, int h) {
         pickupShotFrame = frame + 2;
     }
     if (frame == pickupShotFrame) { shot(32); tryInteract(); }
+    if (frame == 5) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(6);
+        const float time = globalTime;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] mario " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        const auto spawn = [](glm::vec3 pos) {
+            Enemy target{};
+            target.pos = pos;
+            target.alive = true;
+            target.spawnT = target.hp = 1.0f;
+            enemies.push_back(target);
+        };
+        const AbilityDef* mario = curAbility();
+        player.pos = player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        check(mario && mario->id == 7 && mario->jumpMul() > 1.35f, "higher jump");
+        spawn({0, 0, -4});
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.23f);
+        check(fabsf(enemies.front().hp - 0.4f) < 0.001f, "fireball hits");
+
+        enemies.clear();
+        spawn({0, 0, 0});
+        player.pos.y = 2.2f;
+        player.onGround = false;
+        abilityUpdate(0.01f);
+        player.pos.y = 1.85f;
+        abilityUpdate(0.02f);
+        check(!enemies.front().alive && player.vel.y > 8.0f, "head stomp rebounds");
+
+        enemies.clear();
+        spawn({5.8f, 0, 0});
+        spawn({11.8f, 0, 0});
+        player.pos = {0, 2.2f, 0};
+        abilityKey(AK_RMB, true);
+        abilityUpdate(0.15f);
+        const bool gentleTilt = fabsf(mario->cameraPitchOffset() + 0.20f) < 0.02f;
+        abilityUpdate(0.16f);
+        const bool dives = player.vel.y < -20.0f && mario->cameraPitchOffset() == 0.0f;
+        player.pos.y = 0.0f;
+        player.onGround = true;
+        abilityUpdate(0.01f);
+        check(gentleTilt && dives && enemies[0].hp == 0.5f && enemies[1].hp == 1.0f,
+            "gentle tilt and six meter ground pound");
+
+        boxes.push_back({{0, 2.2f, 0}, {2, 0.25f, 2}, M_DARK, true});
+        abilityKey(AK_Q, true);
+        const bool rejected = mario->bodyScale() == 1.0f;
+        boxes.clear();
+        abilityKey(AK_Q, true);
+        const float beforeGrowth = eyePosition().y;
+        abilityUpdate(0.50f);
+        const float midGrowth = eyePosition().y;
+        abilityUpdate(0.37f);
+        check(midGrowth > beforeGrowth + 0.25f && eyePosition().y > midGrowth + 0.25f,
+            "mushroom raises camera gradually");
+        const bool enlarged = mario->bodyScale() > 2.2f && eyePosition().y > 3.5f;
+        check(!abilityBlocksHit({0, 0, 1}, nullptr), "mega is vulnerable");
+        spawn({12.1f, 0, 0});
+        player.pos.y = 2.2f;
+        player.onGround = false;
+        abilityKey(AK_RMB, true);
+        abilityUpdate(0.31f);
+        player.pos.y = 0.0f;
+        player.onGround = true;
+        abilityUpdate(0.01f);
+        check(rejected && enlarged && !enemies[1].alive && enemies[2].alive, "mega clearance and twelve meter pound");
+
+        abilityKey(AK_E, true);
+        const bool invulnerable = abilityBlocksHit({0, 0, 1}, nullptr);
+        abilityUpdate(4.01f);
+        check(invulnerable && !abilityBlocksHit({0, 0, 1}, nullptr), "star expires after four seconds");
+        player.onGround = true;
+        abilityKey(AK_SHIFT, true);
+        check(!player.onGround && player.vel.z < -12.0f && player.vel.y > 0.0f, "long jump");
+        const float fullSize = mario->bodyScale();
+        abilityUpdate(2.5f);
+        const float shrinking = mario->bodyScale();
+        abilityUpdate(0.4f);
+        check(shrinking > 1.0f && shrinking < fullSize && mario->bodyScale() == 1.0f,
+            "mega shrinks gradually before expiration");
+        globalTime = time;
+        restartRun();
+    }
     if (frame == tabShotFrame) openCubeView();
     if (frame == tabShotFrame + 1) { shot(31); closeCubeView(); }
     if (augPicking) {
@@ -182,6 +362,67 @@ void shotScript(int frame, int w, int h) {
         std::cout << "[test] augment picked " << augments[ownedAugments.back()].name << " owned " << ownedAugments.size()
                   << " paused-then-resumed " << !augPicking << " stats changed " << (before != after || stats.pierce || stats.pellets > 1 || stats.clearHeal || stats.killsPerHeal || stats.focusDrain != 0.22f || stats.focusRegen != 0.12f || stats.pump != 10.0f || stats.steer != 8.0f || stats.releasePop != 1.0f || stats.sprintMul != 1.0f) << "\n";
     }
+    if (frame == 3) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(5);
+        const float time = globalTime;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] yasuo " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        const auto spawn = [](glm::vec3 pos, float hp) {
+            Enemy target{};
+            target.pos = pos;
+            target.alive = true;
+            target.spawnT = 1.0f;
+            target.hp = hp;
+            target.shootCd = 1e9f;
+            enemies.push_back(target);
+        };
+        player.pos = player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        spawn({0, 0, -2}, 1.0f);
+        abilityKey(AK_LMB, true);
+        check(fabsf(enemies.front().hp - 0.2f) < 0.001f, "sword melee");
+
+        enemies.clear();
+        abilityKey(AK_RMB, true);
+        bullets.push_back({{0, 1, -4}, {0, 0, 15}, false, true, 2.0f});
+        bullets.push_back({{0, 1,  0}, {0, 0, -15}, true, true, 2.0f});
+        const int hp = player.hp;
+        updateBullets(0.3f);
+        check(bullets.size() == 1 && bullets.front().fromPlayer && player.hp == hp, "wind wall blocks enemy shots only");
+        bullets.clear();
+
+        spawn({0, 0, -4}, 3.0f);
+        abilityKey(AK_SHIFT, true);
+        const bool through = player.pos.z < -4.8f && enemies.front().hp < 3.0f;
+        player.pos = glm::vec3(0);
+        globalTime += 0.30f;
+        abilityKey(AK_SHIFT, true);
+        check(through && player.pos.z == 0.0f, "target dash and same enemy lock");
+
+        enemies.front().hp = 3.0f;
+        abilityKey(AK_Q, true);
+        const bool groundedRejected = player.pos.z == 0.0f;
+        abilityKey(AK_E, true);
+        globalTime += 0.70f;
+        abilityKey(AK_E, true);
+        const bool thrustsHit = fabsf(enemies.front().hp - 1.70f) < 0.001f;
+        globalTime += 0.70f;
+        abilityKey(AK_E, true);
+        abilityUpdate(0.15f);
+        const bool lifted = enemies.front().vy > 5.0f && enemies.front().alive;
+        updateEnemies(0.06f);
+        abilityKey(AK_Q, true);
+        const bool movedToTarget = player.pos.z < -2.0f;
+        abilityUpdate(0.37f);
+        check(groundedRejected && thrustsHit && lifted && movedToTarget && !enemies.front().alive,
+            "two thrusts into whirlwind and Q finisher");
+        globalTime = time;
+        restartRun();
+    }
     if (frame == 30) { player.pitch = 0.3f; player.yaw = 0.6f; }
     if (frame == 59) {
         // 첫 장면은 가장 가까운 객차를 바라보게 한다
@@ -196,6 +437,63 @@ void shotScript(int frame, int w, int h) {
                 if (d < best && d > 12.0f) { best = d; look = c; }
             }
         if (best < 1e9f) aimAt(look);
+    }
+    if (frame == 7) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        equipItem(7);
+        const float time = globalTime;
+        const auto check = [](bool ok, const char* label) {
+            std::cout << "[test] frozone " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        const auto spawn = [](glm::vec3 pos) {
+            Enemy target{};
+            target.pos = pos;
+            target.alive = true;
+            target.spawnT = target.hp = 1.0f;
+            enemies.push_back(target);
+        };
+        player.pos = player.vel = glm::vec3(0);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        spawn({0, 0, -4});
+        for (int i = 0; i < 4; ++i) {
+            abilityKey(AK_LMB, true);
+            globalTime += 0.17f;
+        }
+        const auto frozenAt = enemies.front().pos;
+        updateEnemies(0.1f);
+        check(enemies.front().frozenUntil > globalTime && enemies.front().pos == frozenAt, "spray freezes enemy movement");
+        abilityKey(AK_RMB, true);
+        abilityUpdate(0.12f);
+        check(!enemies.front().alive, "shard shatters frozen enemy");
+
+        enemies.clear();
+        spawn({0, 0, -9});
+        spawn({0, 0, 5});
+        bullets.push_back({{0, 1.3f, -5}, {0, 0, 12}, false, true, 2.0f});
+        bullets.push_back({{0, 1.3f, -5}, {0, 0, 12}, true, true, 2.0f});
+        abilityKey(AK_Q, true);
+        check(enemies[0].frozenUntil > globalTime && enemies[1].frozenUntil == 0.0f &&
+            !bullets[0].alive && bullets[1].alive, "cone freezes enemies and hostile shots");
+
+        abilityKey(AK_E, true);
+        check(boxes.size() == 11 && boxes.back().bmax().y > 2.7f, "ice ramp has walkable steps");
+        const AbilityDef* frozone = curAbility();
+        player.onGround = false;
+        abilityKey(AK_SHIFT, true);
+        check(glm::length(frozone->groundVelocity(0.3f, {}, {})) < 0.01f, "airborne glide cannot start");
+        player.onGround = true;
+        abilityKey(AK_SHIFT, true);
+        const glm::vec2 speed = frozone->groundVelocity(0.3f, {0, -5}, {});
+        abilityKey(AK_SHIFT, false);
+        const glm::vec2 remaining = frozone->groundVelocity(0.06f, {}, {});
+        check(speed.y < -15.0f && remaining.y < -10.0f, "ground glide accelerates and coasts");
+        abilityUpdate(7.1f);
+        check(boxes.empty(), "temporary ramp expires");
+        globalTime = time;
+        restartRun();
     }
     if (frame == 60) {
         shot(0);
@@ -393,6 +691,9 @@ void shotScript(int frame, int w, int h) {
         ck(curAbility() && transformItem == ITEM_CAPTAIN && abilityOwns(AK_LMB) && abilityOwns(AK_SHIFT), "short C equips");
         // 빈 방(외벽만)에서 전투 확인
         boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.shellDir == glm::vec3(0.0f); }), boxes.end());
+        roomOpen = false;
+        std::fill(std::begin(faceSolid), std::end(faceSolid), true);
+        roomCleared[currentCell] = true;
         enemies.clear(); bullets.clear();
         player.pos = glm::vec3(-15.0f, 0, 0); player.vel = glm::vec3(0.0f);
         player.yaw = PI * 0.5f; player.pitch = 0.0f;     // +x 방향
@@ -464,11 +765,8 @@ void shotScript(int frame, int w, int h) {
         ck(kills - killsAt >= 3 && cap.qCd > 0.0f, "ricochet kills and cooldown");
         revertTransform();
         ck(transformItem == -1, "Z reverts");
-        // 빈 능력(2번): Q·E 만 가져가고 좌클·우클·Shift 는 기본 동작 그대로
-        debugGiveItem(1);
-        equipItem(1);
-        ck(curAbility() && curAbility()->id == 2 && abilityOwns(AK_Q) && abilityOwns(AK_E) && !abilityOwns(AK_LMB) && !abilityOwns(AK_RMB) && !abilityOwns(AK_SHIFT), "empty ability keeps base keys");
-        revertTransform();
+        ck(!curAbility() && !abilityOwns(AK_LMB) && !abilityOwns(AK_RMB) && !abilityOwns(AK_SHIFT),
+            "reverting restores base keys");
         cKeyDown();     // 꾹 → 휠
         step = 8; sf = frame;
     }
@@ -542,6 +840,68 @@ void shotScript(int frame, int w, int h) {
         }
     }
     if (phase == 3 && step == 22) {
+        // 다음 판을 시작하기 전에 장애물 없는 장면에서 트레이서 능력을 확인한다.
+        enemies.clear();
+        boxes.clear();
+        debugGiveItem(1);
+        equipItem(1);
+        const auto tracerCheck = [](bool ok, const char* label) {
+            std::cout << "[test] tracer " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        tracerCheck(curAbility() && curAbility()->id == 2 && abilityOwns(AK_LMB) &&
+            abilityOwns(AK_RMB) && abilityOwns(AK_Q) && abilityOwns(AK_E) && abilityOwns(AK_SHIFT), "controls");
+        const float testTime = globalTime;
+        player.pos = glm::vec3(-20, 0, 0);
+        player.vel = glm::vec3(0);
+        player.onGround = true;
+        player.yaw = PI * 0.5f;
+        player.pitch = 0.85f;
+        player.hp = stats.maxHp;
+        const glm::vec3 oldPos = player.pos;
+        const int oldHp = player.hp;
+        abilityUpdate(0.0f);
+        abilityKey(AK_RMB, true);
+        const glm::vec3 afterRightClick = player.pos;
+        abilityKey(AK_SHIFT, true);
+        tracerCheck(afterRightClick.x > oldPos.x + 1.0f && afterRightClick.y == oldPos.y &&
+            glm::distance(player.pos, afterRightClick) < 0.001f, "horizontal shared blink");
+        globalTime += 1.1f;
+        abilityKey(AK_SHIFT, true);
+        tracerCheck(player.pos.x > afterRightClick.x + 1.0f && player.pos.y == oldPos.y, "shift blink");
+        player.hp = 1;
+        globalTime += 2.0f;
+        abilityKey(AK_E, true);
+        tracerCheck(glm::distance(player.pos, oldPos) < 0.001f && player.hp == oldHp, "recall position and hp");
+
+        player.pitch = 0.0f;
+        addEnemy(player.pos + glm::vec3(4, 0, 0));
+        const float beforeShot = enemies.front().hp;
+        abilityKey(AK_LMB, true);
+        tracerCheck(fabsf(enemies.front().hp - (beforeShot - 0.5f)) < 0.001f && enemies.front().alive,
+            "both pistols hit in one volley");
+        abilityKey(AK_Q, true);
+        for (int i = 0; i < 6; ++i) abilityUpdate(0.06f);
+        enemies.front().pos.z += 2.5f;
+        addEnemy(enemies.front().pos + glm::vec3(0, 0, 7.25f));
+        enemies.back().spawnT = 1.01f;
+        addEnemy(enemies.front().pos + glm::vec3(0, 0, 10.0f));
+        enemies.back().spawnT = 1.02f;
+        for (int i = 0; i < 18; ++i) abilityUpdate(0.06f);
+        tracerCheck(!enemies[0].alive && !enemies[1].alive && enemies[2].alive,
+            "sticky bomb follows enemy and blasts within nine meters");
+        enemies.clear();
+        addEnemy(player.pos + glm::vec3(4, 0, 0));
+        enemies.front().hp = 20.0f;
+        for (int i = 0; i < 19; ++i) {
+            abilityKey(AK_LMB, true);
+            abilityUpdate(0.14f);
+        }
+        abilityKey(AK_LMB, true);
+        tracerCheck(fabsf(enemies.front().hp - 10.5f) < 0.001f, "forty rounds in twenty volleys");
+        abilityUpdate(0.90f);
+        abilityKey(AK_LMB, true);
+        tracerCheck(fabsf(enemies.front().hp - 10.0f) < 0.001f, "automatic reload");
+        globalTime = testTime;
         restartRun();
         std::cout << "[test] restart -> cell " << currentCell << " cleared rooms " << std::count(std::begin(roomCleared), std::end(roomCleared), true)
                   << " transform " << transformItem << " items " << (invSlots[0] >= 0) << "\n";
@@ -552,6 +912,105 @@ void shotScript(int frame, int w, int h) {
         step = 10; sf = frame;
     }
     if (phase == 3 && step == 10 && frame == sf + 15) {
+        boxes.clear();
+        enemies.clear();
+        bullets.clear();
+        debugGiveItem(3);
+        equipItem(3);
+        const auto steveCheck = [](bool ok, const char* label) {
+            std::cout << "[test] steve " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        player.yaw = 0.0f;
+        player.pitch = -PI * 0.49f;
+        const auto tapPlace = [] {
+            abilityKey(AK_RMB, true);
+            abilityKey(AK_RMB, false);
+        };
+        for (float y : {1.1f, 2.1f, 3.1f, 4.1f}) {
+            player.pos = glm::vec3(0, y, 0);
+            tapPlace();
+        }
+        const bool stacked = boxes.size() == 3 && fabsf(boxes.back().bmax().y - 2.85f) < 0.02f;
+        steveCheck(stacked && groundHeightAt(player.pos, PLAYER_R) > 2.8f, "underfoot stack and limit");
+        abilityUpdate(3.1f);
+        steveCheck(boxes.size() == 3, "placement stays unlit");
+        abilityKey(AK_RMB, true);
+        abilityTestHold[AK_RMB] = true;
+        abilityUpdate(0.51f);
+        abilityTestHold[AK_RMB] = false;
+        abilityKey(AK_RMB, false);
+        abilityUpdate(1.0f);
+        abilityKey(AK_RMB, true);
+        abilityTestHold[AK_RMB] = true;
+        abilityUpdate(0.51f);
+        abilityTestHold[AK_RMB] = false;
+        abilityKey(AK_RMB, false);
+        addEnemy(glm::vec3(5, 0, 0));
+        addEnemy(glm::vec3(7, 0, 0));
+        const bool stillCounting = boxes.size() == 3;
+        abilityUpdate(1.51f);
+        steveCheck(stillCounting && boxes.empty(), "three blocks chain after irreversible ignition");
+        steveCheck(!enemies[0].alive && enemies[1].alive, "tnt blasts within six meters");
+        enemies.clear();
+
+        player.pos = glm::vec3(-10, 0, 0);
+        player.pitch = 0.0f;
+        player.hp = 1;
+        player.hurtT = 0.0f;
+        abilityKey(AK_E, true);
+        abilityTestHold[AK_E] = true;
+        abilityUpdate(1.0f);
+        const bool stillEating = player.hp == 1;
+        abilityUpdate(0.51f);
+        abilityKey(AK_E, false);
+        abilityKey(AK_E, true);
+        abilityUpdate(1.51f);
+        abilityTestHold[AK_E] = false;
+        abilityKey(AK_E, false);
+        steveCheck(stillEating && player.hp == 2, "golden apple hold and cooldown");
+        const float appleTestTime = globalTime;
+        globalTime += 12.1f;
+        player.hp = stats.maxHp;
+        abilityKey(AK_E, true);
+        abilityTestHold[AK_E] = true;
+        abilityUpdate(1.51f);
+        abilityTestHold[AK_E] = false;
+        abilityKey(AK_E, false);
+        const bool gainedBonus = player.hp == stats.maxHp && player.bonusHp == 1;
+        player.hurtT = 0.0f;
+        hurtPlayer();
+        steveCheck(gainedBonus && player.hp == stats.maxHp && player.bonusHp == 0,
+            "golden bonus hp absorbs the first hit");
+        player.hp = 2;
+        player.hurtT = 0.0f;
+        globalTime = appleTestTime;
+
+        addEnemy(player.pos + glm::vec3(0, 0, -2.0f));
+        abilityKey(AK_LMB, true);
+        steveCheck(!enemies.back().alive, "diamond sword melee");
+        addEnemy(player.pos + glm::vec3(0, 0, -5.0f));
+        enemies.back().hp = 2.0f;
+        abilityKey(AK_SHIFT, true);
+        abilityTestHold[AK_SHIFT] = true;
+        abilityUpdate(1.0f);
+        const bool waitedForRelease = enemies.back().hp == 2.0f;
+        abilityTestHold[AK_SHIFT] = false;
+        abilityKey(AK_SHIFT, false);
+        abilityUpdate(0.10f);
+        steveCheck(waitedForRelease && enemies.back().hp < 1.0f, "charged bow releases and hits");
+        enemies.clear();
+
+        abilityKey(AK_Q, true);
+        const AbilityDef* steve = curAbility();
+        const AbilityDecoy* golem = steve && steve->enemyDecoy ? steve->enemyDecoy() : nullptr;
+        bool intercepted = false;
+        if (golem) {
+            const glm::vec3 center = golem->pos + glm::vec3(0, 1.2f, 0);
+            bullets.push_back({center + glm::vec3(1, 0, 0), glm::vec3(-15, 0, 0), false, true, 1.0f});
+            updateBullets(0.1f);
+            intercepted = bullets.empty() && player.hp == 2;
+        }
+        steveCheck(intercepted, "golem intercepts enemy shot");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

@@ -8,9 +8,15 @@ glm::vec3 forwardDir() {
     return glm::vec3(sinf(player.yaw) * cosf(player.pitch), sinf(player.pitch), -cosf(player.yaw) * cosf(player.pitch));
 }
 
+static float currentBodyScale() {
+    const AbilityDef* ability = curAbility();
+    return ability && ability->bodyScale ? ability->bodyScale() : 1.0f;
+}
+
 glm::vec3 eyePosition() {
     float bob = player.onGround ? sinf(player.bobPhase * 2.0f) * 0.035f : 0.0f;
     glm::vec3 e = player.pos + glm::vec3(0, EYE_H - player.landDip + bob - (slideT > 0.0f ? 0.55f : 0.0f), 0);   // 슬라이드 중엔 눈이 낮다
+    e.y += EYE_H * (currentBodyScale() - 1.0f);
     if (player.dead) e.y = player.pos.y + std::max(0.4f, EYE_H - player.deadT * 1.2f);
     return e;
 }
@@ -409,11 +415,21 @@ void updateTrainRide(float dt) {
     player.pos.z = glm::clamp(player.pos.z, -ROOM_HALF + PLAYER_R, ROOM_HALF - PLAYER_R);
 }
 
+float enemyScale(const Enemy& e) {
+    return e.enlargedUntil > globalTime ? 1.5f : 1.0f;
+}
+
+static float enemyTimeAt(glm::vec3 pos) {
+    const AbilityDef* ability = curAbility();
+    return ability && ability->enemyTimeAt ? ability->enemyTimeAt(pos) : 1.0f;
+}
+
 EnemyRig enemyRig(const Enemy& e) {
     EnemyRig r;
     float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
     r.root = glm::translate(glm::mat4(1.0f), e.pos + glm::vec3(0, (rise - 1.0f) * 2.0f, 0));
     r.root = glm::rotate(r.root, e.yaw, glm::vec3(0, 1, 0));
+    r.root = glm::scale(r.root, glm::vec3(enemyScale(e)));
     float swing = sinf(e.walkT * 7.0f) * 0.55f;
     for (int i = 0; i < 2; ++i) {
         float s = i == 0 ? -1.0f : 1.0f;
@@ -468,7 +484,8 @@ void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
 
 void hurtPlayer() {
     if (player.dead || player.hurtT > 0.5f) return;    // 맞은 직후 약 0.3초 무적 (여럿에게 한꺼번에 맞아 즉사하지 않게)
-    --player.hp;
+    if (player.bonusHp > 0) --player.bonusHp;
+    else --player.hp;
     player.hurtT = 1.0f;
     if (player.hp <= 0) {
         player.hp = 0;
@@ -503,16 +520,15 @@ void firePlayer() {
 // 플레이어와 상자: 발밑(계단 높이 안)은 바닥이 받고, 몸에 걸치면 옆으로 민다.
 // 머리 위 판에 아래에서 박혔으면(박힌 깊이가 옆으로 빠질 거리보다 얕으면) 아래로 민다 → 큰 판 끝으로 순간이동하지 않는다
 const float MOVE_STEP = 0.3f;   // 한 번에 움직이는 최대 거리 (가장 얇은 벽 0.5m 보다 작게)
-static void collidePlayer() {
-    const float R = PLAYER_R;
-    for (int i : nearBoxes(player.pos - glm::vec3(R + 0.5f, 0, R + 0.5f), player.pos + glm::vec3(R + 0.5f, PLAYER_H, R + 0.5f))) {
+static void collidePlayer(float R, float height) {
+    for (int i : nearBoxes(player.pos - glm::vec3(R + 0.5f, 0, R + 0.5f), player.pos + glm::vec3(R + 0.5f, height, R + 0.5f))) {
         const Box& b = boxes[i];
         if (!b.solid) continue;
         glm::vec3 mn = b.bmin(), mx = b.bmax();
-        if (!(mx.y > player.pos.y + STEP_H && mn.y < player.pos.y + PLAYER_H) || !circleOverlapsBoxXZ(player.pos, R, b)) continue;
-        float down = player.pos.y + PLAYER_H - mn.y;
+        if (!(mx.y > player.pos.y + STEP_H && mn.y < player.pos.y + height) || !circleOverlapsBoxXZ(player.pos, R, b)) continue;
+        float down = player.pos.y + height - mn.y;
         float side = std::min(std::min(player.pos.x + R - mn.x, mx.x - (player.pos.x - R)), std::min(player.pos.z + R - mn.z, mx.z - (player.pos.z - R)));
-        if (mn.y > player.pos.y + PLAYER_H * 0.5f && down < side) {
+        if (mn.y > player.pos.y + height * 0.5f && down < side) {
             player.pos.y -= down;
             player.vel.y = std::min(player.vel.y, 0.0f);
         } else {
@@ -554,6 +570,8 @@ void updatePlayer(float dt) {
     // 변신 중엔 Shift 도 달리기 (기본 상태의 Shift 는 불릿타임)
     bool shiftKey = glfwGetKey(gWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
     const AbilityDef* ab = curAbility();
+    const float bodyScale = currentBodyScale();
+    const float bodyRadius = PLAYER_R * bodyScale, bodyHeight = PLAYER_H * bodyScale;
     bool sprintSlide = ab && ab->sprintSlide;
     bool sprint = glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || (sprintSlide && shiftKey);
     float speed = (sprint ? 8.5f * stats.sprintMul : 5.5f) * stats.moveMul;
@@ -607,12 +625,13 @@ void updatePlayer(float dt) {
         float add = speed - glm::dot(hv, wd);
         if (add > 0.0f) hv += wd * std::min(add, 12.0f * dt);
     }
+    if (player.onGround && ab && ab->groundVelocity) hv = ab->groundVelocity(dt, target, hv);
     player.vel.x = hv.x;
     player.vel.z = hv.y;
     if (player.onGround && glm::length(hv) > 0.5f) player.bobPhase += dt * glm::length(hv) * 1.5f;
 
     if (player.onGround && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS) {
-        player.vel.y = stats.jump;
+        player.vel.y = stats.jump * (ab && ab->jumpMul ? ab->jumpMul() : 1.0f);
         player.onGround = false;
         slideT = 0.0f;      // 슬라이드 중 점프 = 캔슬 (미끄러지던 속도는 그대로 갖고 뜬다)
     }
@@ -624,7 +643,7 @@ void updatePlayer(float dt) {
         int steps = std::max(1, (int)ceilf(glm::length(move) / MOVE_STEP));
         for (int k = 0; k < steps; ++k) {
             player.pos += move / (float)steps;
-            collidePlayer();
+            collidePlayer(bodyRadius, bodyHeight);
             if (move.y < 0.0f) {
                 float g = groundHeightAt(player.pos, PLAYER_R * 0.7f);
                 if (player.pos.y < g) { player.pos.y = g; move.y = 0.0f; player.vel.y = std::max(player.vel.y, 0.0f); }
@@ -656,16 +675,16 @@ void updatePlayer(float dt) {
         }
         // 호 아래쪽에서 바닥에 닿기 직전일 때만 줄을 조금씩 짧게 해 발이 바닥 위로 지나가게 한다.
         // 한 번에 줄이면 먼 타점에 걸었을 때 앞으로 순간이동하므로 초당 12 까지만
-        float ground = groundHeightAt(player.pos, PLAYER_R * 0.7f);
+        float ground = groundHeightAt(player.pos, bodyRadius * 0.7f);
         float maxLen = grap.anchor.y - 1.5f - ground - 0.8f;
         glm::vec3 da = player.pos + glm::vec3(0, 1.5f, 0) - grap.anchor;
         bool nearBottom = da.y < -0.7f * glm::length(da) && player.pos.y - ground < 2.0f;
         if (nearBottom && maxLen > 2.5f && grap.len > maxLen) grap.len = std::max(maxLen, grap.len - 12.0f * dt);
     }
-    collidePlayer();       // 줄에 당겨진 뒤 한 번 더
+    collidePlayer(bodyRadius, bodyHeight);       // 줄에 당겨진 뒤 한 번 더
     // 방 경계: 막힌 면은 막고, 열린 방의 하늘 쪽은 반대편에서 다시 떨어진다
     int outFace = -1;
-    if (wrapInRoom(player.pos, player.vel, PLAYER_R, PLAYER_H, &outFace)) {
+    if (wrapInRoom(player.pos, player.vel, bodyRadius, bodyHeight, &outFace)) {
         // 방을 깬 뒤라면, 하늘로 나간 그 면 너머 방으로 간다 (열린 방은 면 전체가 포털. 바닥으로 떨어지면 아래 방)
         if (outFace >= 0 && portalsOn() && roomCleared[currentCell] && landedHere) {
             int target = portalTarget(FACE_DIRS[outFace]);
@@ -690,7 +709,7 @@ void updatePlayer(float dt) {
         }
     }
 
-    float ground = groundHeightAt(player.pos, PLAYER_R * 0.7f);
+    float ground = groundHeightAt(player.pos, bodyRadius * 0.7f);
     bool wasGround = player.onGround;
     if (player.pos.y <= ground + 0.001f || (!grap.active && wasGround && player.vel.y <= 0.0f && player.pos.y - ground < 0.25f)) {
         if (!wasGround && player.vel.y < -6.0f) player.landDip = 0.18f;
@@ -715,6 +734,11 @@ void updatePlayer(float dt) {
     if (fire && player.fireCd <= 0.0f) firePlayer();
 }
 
+static const AbilityDecoy* currentDecoy() {
+    const AbilityDef* ability = curAbility();
+    return ability && ability->enemyDecoy ? ability->enemyDecoy() : nullptr;
+}
+
 // 공 r 이 상자에 박혔으면 가장 얕은 쪽으로 밀어낸다 (드론)
 static void pushOutSphere(glm::vec3& c, float r, const Box& b) {
     glm::vec3 mn = b.bmin(), mx = b.bmax();
@@ -731,9 +755,13 @@ static void pushOutSphere(glm::vec3& c, float r, const Box& b) {
 }
 
 // 드론: 중력 없이 떠다닌다. 파랑 = 다가와 자폭, 빨강 = 위쪽에서 맴돌며 쏜다
-static void updateDrone(Enemy& e, float dt, glm::vec3 head, int& enemyBullets) {
+static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
     e.walkT += dt;
     glm::vec3 c = e.pos + glm::vec3(0, DRONE_Y, 0);
+    const AbilityDecoy* decoy = currentDecoy();
+    const glm::vec3 playerHead = eyePosition();
+    const glm::vec3 head = decoy ? decoy->pos + glm::vec3(0, decoy->height * 0.65f, 0) :
+        player.pos + glm::vec3(0, 1.45f, 0);
     glm::vec3 to = head - c;
     float d = glm::length(to);
     glm::vec3 dir = d > 0.01f ? to / d : glm::vec3(0, 0, 1);
@@ -744,7 +772,8 @@ static void updateDrone(Enemy& e, float dt, glm::vec3 head, int& enemyBullets) {
             e.atkT -= dt;
             c += dir * std::min(d, 3.0f * dt);
             if (e.atkT <= 0.0f) {
-                if (!player.dead && glm::length(head - c) < DRONE_BLAST_R && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
+                if (decoy && glm::distance(head, c) < DRONE_BLAST_R) decoy->hit();
+                if (!player.dead && glm::distance(playerHead, c) < DRONE_BLAST_R && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
                 spawnSparks(c, M_RUSHER_VISOR.color, 26, 9.0f);
                 spawnSparks(c, glm::vec3(1.0f, 0.75f, 0.35f), 14, 6.0f);
                 e.pos = c - glm::vec3(0, DRONE_Y, 0);
@@ -772,7 +801,8 @@ static void updateDrone(Enemy& e, float dt, glm::vec3 head, int& enemyBullets) {
         e.shootCd -= dt;
         if (e.shootCd <= 0.0f && see && !player.dead && e.aimT > 0.8f && enemyBullets < ENEMY_BULLET_CAP) {
             ++enemyBullets;
-            glm::vec3 aim = player.pos + glm::vec3(0, 1.25f, 0) + glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
+            glm::vec3 aim = (decoy ? head : player.pos + glm::vec3(0, 1.25f, 0)) +
+                glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
             bullets.push_back({ muzzle, glm::normalize(aim - muzzle) * 15.0f, false, true, 6.0f });
             e.shootCd = frand(2.0f, 4.0f);
             spawnSparks(muzzle, glm::vec3(1.0f, 0.55f, 0.15f), 4, 1.5f);
@@ -787,13 +817,15 @@ static void updateDrone(Enemy& e, float dt, glm::vec3 head, int& enemyBullets) {
 void updateEnemies(float dt) {
     int enemyBullets = 0;
     for (const auto& b : bullets) enemyBullets += b.alive && !b.fromPlayer;
-    glm::vec3 head = player.pos + glm::vec3(0, 1.45f, 0);
     std::vector<glm::vec3> before(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i) before[i] = enemies[i].pos;
     for (auto& e : enemies) {
         if (!e.alive) continue;
+        const float worldDt = dt;
+        const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
         if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
-        if (e.drone) { updateDrone(e, dt, head, enemyBullets); continue; }
+        if (e.frozenUntil > globalTime) continue;
+        if (e.drone) { updateDrone(e, dt, enemyBullets); continue; }
 
         // 방이 회전하면 적도 새 바닥으로 떨어진다
         e.vy = std::max(e.vy - 18.0f * dt, -30.0f);
@@ -806,7 +838,10 @@ void updateEnemies(float dt) {
             continue;
         }
 
-        glm::vec3 toP = player.pos - e.pos;
+        const AbilityDecoy* decoy = currentDecoy();
+        const glm::vec3 target = decoy ? decoy->pos : player.pos;
+        const float targetHeight = decoy ? decoy->height : PLAYER_H;
+        glm::vec3 toP = target - e.pos;
         toP.y = 0;
         float dist = glm::length(toP);
         glm::vec3 dir = dist > 0.01f ? toP / dist : glm::vec3(0, 0, 1);
@@ -828,14 +863,19 @@ void updateEnemies(float dt) {
 
         if (e.rusher) {
             // 근접형: 곧장 달려와서, 가까우면 팔을 들고(0.4초 준비) 내려친다. 그 사이 피하면 빗나간다
-            float vdist = fabsf(player.pos.y - e.pos.y);
+            float vdist = fabsf(target.y - e.pos.y);
             if (e.atkT > 0.0f) {
                 e.atkT -= dt;
                 if (e.atkT <= 0.0f) {
                     e.atkT = 0.0f;
                     e.atkCd = 1.0f;
                     if (!player.dead && dist < 2.0f && vdist < 1.6f) {
-                        if (!abilityBlocksHit(dir, nullptr)) hurtPlayer();    // 능력(캡틴 가드 등)이 막으면 피해 없음
+                        if (decoy) {
+                            const glm::vec3 height(0, 1.0f, 0);
+                            if (!segmentBlocked(e.pos + height, target + height)) decoy->hit();
+                        } else if (!abilityBlocksHit(dir, nullptr)) {
+                            hurtPlayer();
+                        }
                     }
                     spawnSparks(e.pos + dir * 0.8f + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.5f, 0.1f), 8, 3.0f);
                 }
@@ -855,12 +895,13 @@ void updateEnemies(float dt) {
         }
 
         glm::vec3 muzzle = enemyMuzzle(e);
-        bool see = !segmentBlocked(muzzle, head);
+        bool see = !segmentBlocked(muzzle, target + glm::vec3(0, decoy ? targetHeight * 0.70f : 1.45f, 0));
         e.aimT = glm::clamp(e.aimT + (see ? dt * 2.0f : -dt), 0.0f, 1.0f);
         e.shootCd -= dt;
         if (e.shootCd <= 0.0f && see && !player.dead && e.aimT > 0.8f && enemyBullets < ENEMY_BULLET_CAP) {
             ++enemyBullets;
-            glm::vec3 aim = player.pos + glm::vec3(0, 1.25f, 0) + glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
+            glm::vec3 aim = target + glm::vec3(0, decoy ? targetHeight * 0.65f : 1.25f, 0) +
+                glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
             bullets.push_back({ muzzle, glm::normalize(aim - muzzle) * 15.0f, false, true, 6.0f });
             e.shootCd = frand(2.5f, 5.0f);
             spawnSparks(muzzle, glm::vec3(1.0f, 0.55f, 0.15f), 4, 1.5f);
@@ -888,11 +929,22 @@ void updateEnemies(float dt) {
 void updateBullets(float dt) {
     for (auto& b : bullets) {
         if (!b.alive) continue;
-        b.life -= dt;
-        glm::vec3 p0 = b.pos, p1 = b.pos + b.vel * dt;
+        const float bulletDt = b.fromPlayer ? dt : dt * enemyTimeAt(b.pos);
+        b.life -= bulletDt;
+        glm::vec3 p0 = b.pos, p1 = b.pos + b.vel * bulletDt;
 
         float tWall;
         bool wall = segmentBlocked(p0, p1, &tWall);
+        if (!b.fromPlayer) {
+            const AbilityDef* ability = curAbility();
+            if (ability && ability->enemyBulletBarrier) {
+                const float barrier = ability->enemyBulletBarrier(p0, p1);
+                if (barrier >= 0.0f && barrier <= 1.0f && barrier < tWall) {
+                    tWall = barrier;
+                    wall = true;
+                }
+            }
+        }
         float tHitT = wall ? tWall : 1.0f;
         glm::vec3 dir = glm::normalize(b.vel);
 
@@ -900,7 +952,8 @@ void updateBullets(float dt) {
             for (auto& e : enemies) {
                 if (!e.alive || e.spawnT < 0.5f) continue;
                 glm::vec3 end = p0 + (p1 - p0) * tHitT;
-                if (segHitsCylinder(p0, end, e.pos, ENEMY_R, ENEMY_H)) {
+                const float scale = enemyScale(e);
+                if (segHitsCylinder(p0, end, e.pos, ENEMY_R * scale, ENEMY_H * scale)) {
                     killEnemy(e, dir);
                     if (b.pierce > 0) --b.pierce;   // 관통: 이 적을 지나 계속 날아간다
                     else b.alive = false;
@@ -909,7 +962,18 @@ void updateBullets(float dt) {
             }
         } else if (!player.dead) {
             glm::vec3 end = p0 + (p1 - p0) * tHitT;
-            if (segHitsCylinder(p0, end, player.pos, PLAYER_R, PLAYER_H)) {
+            const bool hitsPlayer = segHitsCylinder(p0, end, player.pos, PLAYER_R, PLAYER_H);
+            if (const AbilityDecoy* decoy = currentDecoy(); decoy &&
+                segHitsCylinder(p0, end, decoy->pos, decoy->radius, decoy->height)) {
+                const glm::vec3 decoyCenter = decoy->pos + glm::vec3(0, decoy->height * 0.5f, 0);
+                const glm::vec3 playerCenter = player.pos + glm::vec3(0, PLAYER_H * 0.5f, 0);
+                if (!hitsPlayer || glm::dot(decoyCenter - playerCenter, dir) <= 0.0f) {
+                    decoy->hit();
+                    b.alive = false;
+                    continue;
+                }
+            }
+            if (hitsPlayer) {
                 if (abilityBlocksHit(dir, &b)) {
                     // 능력이 막았다. 되쏘지 않았으면(아직 적 총알이면) 사라진다
                     if (!b.fromPlayer) b.alive = false;
