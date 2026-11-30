@@ -37,6 +37,9 @@ PRESETS = {
         dict(name="abyss", obj="howling_abyss/howling_abyss.obj", off=(-66.5, 60.0, 63.0), cell=1.0, hq=0.25,
              crop=((-24.0, -44.0, -152.0), (156.0, 40.0, 26.0)), doors=False,
              no_collide=("_a", "ICICLE", "periph", "Skybox", "cliffer", "healthpack"), trees=None, tex_max=512),
+        # 포탑 8·억제기 2·넥서스 2·우물 포탑 2·체력 구슬 4 (lol_structures_export.py 결과, 맵과 같은 좌표). 구슬은 충돌 없음
+        dict(name="structures", obj="howling_abyss/howling_abyss_structures.obj", off=(-66.5, 60.0, 63.0), cell=0.5, hq=0.1,
+             crop=((-24.0, -44.0, -152.0), (156.0, 40.0, 26.0)), doors=False, no_collide=("HealthRelic",), trees=None, tex_max=512),
     ],
 }
 FLOOR_T = 1.5       # 바닥 판 두께 (빨리 떨어져도 뚫지 않게)
