@@ -52,6 +52,11 @@ MISSING = [dict(osm="제2기숙사 (TIP)", h=55.0, face="orange")]      # 2017�
 PASSAGES = [dict(x0=21.0, x1=35.0, h=8.0, front=-56.4, back=-87.0)]
 # 덧붙이는 상자 (lo, hi, 재질): 공학관 E동 서쪽 끝 큰 흰 지붕판 + 흰 기둥 (학교 전경사진 "공학관 E동")
 EXTRA_BOXES = [((112.0, 23.4, -51.0), (132.0, 24.2, -9.0), "white")] +               [((113.0, 0.0, z - 0.4), (113.8, 23.4, z + 0.4), "white") for z in (-49.0, -37.0, -24.0, -11.0)]
+# 공학관 사이 구름다리 (항공사진 research/gap_ab.jpg·gap_cd.jpg 의 밝은 띠, A-B·C-D VR): 짙은 자주 다리판 6~7.2m + 양쪽 흰 난간
+BRIDGES = [(-31.5, -19.0, -7.0), (-31.5, -19.0, 16.0), (71.5, 84.5, -5.5)]        # (x 시작, x 끝, z 가운데)
+for x0, x1, zc in BRIDGES:
+    EXTRA_BOXES += [((x0, 6.0, zc - 1.5), (x1, 7.2, zc + 1.5), "bridge"),
+                    ((x0, 7.2, zc - 1.5), (x1, 8.2, zc - 1.4), "white"), ((x0, 7.2, zc + 1.4), (x1, 8.2, zc + 1.5), "white")]
 
 
 def clip(poly, a, b, c):
@@ -154,7 +159,10 @@ def plain_textures(mtl_extra):
     Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(os.path.join(fac, "pass_brick.jpg"), quality=90)
     Image.new("RGB", (16, 16), (238, 238, 234)).save(os.path.join(fac, "white.jpg"))
     Image.new("RGB", (16, 16), (196, 194, 188)).save(os.path.join(fac, "ceil_conc.jpg"))
-    for m in ("pass_brick", "white", "ceil_conc"):
+    # 구름다리 옆면: A-B 사이 VR 사진 위쪽에 가로로 걸린 다리를 잘라 쓴다
+    Image.open(os.path.join(RAW, "research", "vr", "KPU_ab_e", "f.jpg")).convert("RGB").crop((300, 250, 1750, 400)).save(
+        os.path.join(fac, "bridge.jpg"), quality=90)
+    for m in ("pass_brick", "white", "ceil_conc", "bridge"):
         mtl_extra.append("newmtl %s\nmap_Kd ../facade/%s.jpg\n" % (m, m))
 
 
