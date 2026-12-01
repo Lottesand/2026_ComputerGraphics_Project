@@ -13,12 +13,14 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW = os.path.join(ROOT, "Cube", "Cube", "assets", "rooms", "10", "raw")
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import realmap_cfg as CFG       # 방마다 설정 (--room N)
+RAW = CFG.RAW
 OUT = os.path.join(RAW, "ortho")
-LAT0, LON0 = 37.5440233, 127.0524975
-ROT, CY = math.radians(20.0), 45.0
-NEAR_R, NEAR_Z = 230.0, 19
+LAT0, LON0 = CFG.LAT0, CFG.LON0
+ROT, CY = math.radians(CFG.ROT_DEG), CFG.CY
+NEAR_R, NEAR_Z = CFG.EXT + 68.0, 19
 FAR_R, FAR_Z = 1300.0, 17
 KEY = open(os.path.expanduser("~/.vworld_key")).read().strip()
 

@@ -12,8 +12,11 @@ POST /save/<폴더>/<이름>.png   raw/<폴더>/ 에 저장 (폴더: vworld, vwo
 """
 import http.server, os
 
+import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW = os.path.join(ROOT, "Cube", "Cube", "assets", "rooms", "10", "raw")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import realmap_cfg as CFG       # 방마다 설정 (--room N)
+RAW = CFG.RAW
 TOOLS = os.path.join(ROOT, "tools")
 SAVE_DIRS = ("vworld", "vworld_hi", "rv")
 

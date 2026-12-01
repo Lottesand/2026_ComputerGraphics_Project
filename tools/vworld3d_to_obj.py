@@ -10,11 +10,12 @@
 import bpy, json, math, os, sys
 import numpy as np
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW = os.path.join(ROOT, "Cube", "Cube", "assets", "rooms", "10", "raw")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import realmap_cfg as CFG       # 방마다 설정 (--room N)
+RAW = CFG.RAW
 SRC, OUT = os.path.join(RAW, "vtiles"), os.path.join(RAW, "vworld")
-LAT0, LON0 = 37.5440233, 127.0524975
-ROT, CY, MAIN_R = math.radians(20.0), 45.0, 175.0
+LAT0, LON0 = CFG.LAT0, CFG.LON0
+ROT, CY, MAIN_R = math.radians(CFG.ROT_DEG), CFG.CY, CFG.EXT + 13.0
 
 
 def ecef(lat, lon, h):

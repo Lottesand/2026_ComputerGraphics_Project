@@ -8,21 +8,22 @@
         FAR_R 안이면 geometricError 가 FAR_GE 이하인 첫 단계에서 멈춘다 (먼 배경은 거친 모델)
 자료: https://cdn.vworld.kr/TDServer/services/map4/TG9ENA.json (브이월드 웹 3D 지도 vworld.json 의 '3차원 건물 객체(LoD4)' 층)
 """
-import json, math, os, struct, urllib.parse, urllib.request
+import json, math, os, struct, sys, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "Cube", "Cube", "assets", "rooms", "10", "raw", "vtiles")
-TILESET = "https://cdn.vworld.kr/TDServer/services/map4/TG9ENA.json"
-LAT0, LON0 = 37.5440233, 127.0524975
-ROT = math.radians(20.0)
-NEAR_R, FAR_R, FAR_GE = 260.0, 650.0, 10.0
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import realmap_cfg as CFG       # 방마다 설정 (--room N)
+OUT = os.path.join(CFG.RAW, "vtiles")
+TILESET = CFG.TILESET
+LAT0, LON0 = CFG.LAT0, CFG.LON0
+ROT = math.radians(CFG.ROT_DEG)
+NEAR_R, FAR_R, FAR_GE = CFG.EXT + 98.0, 650.0, 10.0
 UA = {"User-Agent": "cube-classproject/1.0"}
 
 # 방 가운데 (돌린 좌표 (0, 45m 북)) 의 위경도
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110540
-CLAT = LAT0 + 45.0 * math.cos(ROT) / KY
-CLON = LON0 + 45.0 * math.sin(ROT) / KX
+CLAT = LAT0 + CFG.CY * math.cos(ROT) / KY
+CLON = LON0 + CFG.CY * math.sin(ROT) / KX
 
 
 def get(u):
