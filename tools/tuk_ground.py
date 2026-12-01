@@ -17,6 +17,7 @@ import realmap_cfg as CFG
 import tuk_vr_project as VP
 import tuk_props as TP
 import tuk_terrain as TT
+import tuk_interiors as TI
 
 RAW = CFG.RAW
 OFF = VP.OFF
@@ -91,7 +92,47 @@ def surface_classes(out, top, bld, tree):
     pv = pv * np.clip(150.0 / np.maximum(TP.box_mean(lum, int(4 * GPX)), 1.0), 1.0, 1.6)[..., None]
     res[pave] = pv[pave]
     print("surface: asphalt %.1f%%  grass %.1f%%  pitch %.1f%%  paver %.1f%%" % tuple(m.mean() * 100 for m in (asph, grass, pitch, pave)))
-    return res
+    return res, asph, pave | grass
+
+
+CURB_W, CURB_H = 0.2, 0.15
+
+
+def curb_segments(asph, side):
+    """1m 격자로 줄인 아스팔트 마스크의 경계를 마칭 스퀘어로 → [(점 a, 점 b, 보도 쪽 단위 법선)] (방 좌표 xz).
+    한쪽이 보도·잔디일 때만 (건물·운동장 경계는 뺀다)"""
+    k = int(GPX)
+    H, W = asph.shape[0] // k, asph.shape[1] // k
+    A = asph[:H * k, :W * k].reshape(H, k, W, k).mean((1, 3)) > 0.5
+    S = side[:H * k, :W * k].reshape(H, k, W, k).mean((1, 3)) > 0.3
+    out = []
+
+    def room(i, j):          # 격자 점 (i 줄, j 칸) → 방 좌표 (칸 가운데가 격자 점)
+        return (j + 0.5) - MX, (i + 0.5) - MZ
+    for i in range(H - 1):
+        for j in range(W - 1):
+            c = (A[i, j], A[i, j + 1], A[i + 1, j + 1], A[i + 1, j])
+            n = sum(c)
+            if n in (0, 4):
+                continue
+            if not (S[i:i + 2, j:j + 2] & ~A[i:i + 2, j:j + 2]).any():
+                continue
+            # 모서리 가운데 점: 위(i, j~j+1), 오른쪽, 아래, 왼쪽
+            mids = {0: (i, j + 0.5), 1: (i + 0.5, j + 1), 2: (i + 1, j + 0.5), 3: (i + 0.5, j)}
+            ed = [e for e, (p, q) in enumerate(((0, 1), (1, 2), (2, 3), (3, 0))) if c[p] != c[q]]
+            pairs = [(ed[0], ed[1])] if len(ed) == 2 else [(ed[0], ed[1]), (ed[2], ed[3])]
+            for e1, e2 in pairs:
+                a = room(*mids[e1]); b = room(*mids[e2])
+                d = np.array([b[0] - a[0], b[1] - a[1]]); L = np.linalg.norm(d)
+                if L < 1e-6:
+                    continue
+                nrm = np.array([-d[1], d[0]]) / L
+                mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                ti, tj = int(round(mid[1] + nrm[1] * 0.7 + MZ - 0.5)), int(round(mid[0] + nrm[0] * 0.7 + MX - 0.5))
+                if 0 <= ti < H and 0 <= tj < W and A[ti, tj]:
+                    nrm = -nrm               # 법선이 아스팔트 쪽이면 뒤집어 보도 쪽으로
+                out.append((a, b, tuple(nrm)))
+    return out
 
 
 def main():
@@ -135,7 +176,7 @@ def main():
     out = out * (1 - w) + litc * detail * w
     shadow = fac > 1.3
     print("tree px %.1f%%  shadow px %.1f%%" % (tree.mean() * 100, shadow.mean() * 100))
-    out = surface_classes(out, top, bld, tree)
+    out, ASPH, SIDE = surface_classes(out, top, bld, tree)
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(os.path.join(RAW, "ortho", "ground_fix.jpg"), quality=92)
     sp = TT.SUNKEN[0]
     LOW = (sp["x0"], sp["x1"], sp["z0"], sp["z1"])
@@ -170,6 +211,24 @@ def main():
         if l.startswith("v ") or l.startswith("vt ") or l.startswith("mtllib"):
             continue
         body.append(repl.get(i, l))
+    # 4) 경계석: 아스팔트와 보도·잔디가 맞닿는 선 (1m 격자 마칭 스퀘어) 을 따라 보도 쪽에 폭 CURB_W, 높이 CURB_H 돌 띠
+    V = [tuple(p) for p in V]
+    curb = []
+    for (ax, az), (bx, bz), (nx, nz) in curb_segments(ASPH, SIDE):
+        a0 = np.array([ax, 0.0, az]); b0 = np.array([bx, 0.0, bz]); nv = np.array([nx, 0.0, nz]) * CURB_W
+        up = np.array([0.0, CURB_H, 0.0])
+        # 윗면 (위를 봄), 아스팔트 쪽 옆면, 보도 쪽 옆면 (점 순서는 add_quad 의 앞면 = 반시계)
+        top_q = [a0 + up, b0 + up, b0 + nv + up, a0 + nv + up]
+        if np.cross(top_q[1] - top_q[0], top_q[3] - top_q[0])[1] < 0:
+            top_q = top_q[::-1]
+        TI.add_quad(curb, V, T, [], top_q, "steps_stone", 1.0)
+        for p, q, out_n in ((a0, b0, -nv), (a0 + nv, b0 + nv, nv)):
+            sq = [p, q, q + up, p + up]
+            if np.cross(sq[1] - sq[0], sq[3] - sq[0]) @ out_n < 0:
+                sq = [q, p, p + up, q + up]
+            TI.add_quad(curb, V, T, [], sq, "steps_stone", 1.0)
+    body += ["g ground"] + curb
+    print("curb segments", len(curb) // 9)
     head = ["mtllib ground_t.mtl"] + ["v %.4f %.4f %.4f" % tuple(p) for p in V] + ["vt %.6f %.6f" % tuple(u) for u in T]
     open(path, "w").write("\n".join(head + body) + "\n")
     m = open(os.path.join(RAW, "ortho", "ground_t.mtl")).read()

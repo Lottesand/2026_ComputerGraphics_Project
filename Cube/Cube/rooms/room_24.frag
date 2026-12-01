@@ -36,7 +36,7 @@ void main()
             // 브이월드 건물·항공사진 땅: 실제 사진 그대로 + 살짝 언샤프 (사진에 그늘이 이미 있어 해는 약하게)
             vec3 photo = t.rgb + (t.rgb - textureLod(modelColor, fUV, 2.0).rgb) * 0.45;
             bool inside = objColor.r < 0.01;      // 실내 (drawLevelMesh 해 세기 0): 사진의 실내 조명 그대로, 보도블록 없이
-            if (!inside && oPos.y < 1.9 && N.y > 0.9) {     // oPos 는 메쉬 최저점(꺼진 광장 -1.5) 기준: 땅 0 = 1.5, 광장 바닥 = 0, 지붕(5m~)은 빠진다
+            if (!inside && oPos.y < 1.6 && N.y > 0.9) {     // oPos 는 메쉬 최저점(꺼진 광장 -1.5) 기준: 땅 0 = 1.5, 광장 바닥 = 0. 경계석 윗면(1.65)·지붕은 빠진다
                 // 항공사진 땅을 눈높이에서 보면 뭉개진다 → 가까이는 보도블록(0.3 x 0.15m 엇갈림, 줄눈)을 그 자리 사진 평균색으로 칠해 보이고, 멀면 사진
                 float dist = length(viewPos - wPos);
                 vec3 avg = textureLod(modelColor, fUV, 5.0).rgb;     // 땅 그림(6px/m) 5단계 = 약 5m 평균: 가까운 보도블록 색이 얼룩지지 않게
@@ -50,8 +50,14 @@ void main()
                 float joint = 1.0 - smoothstep(0.0, 0.06 + aa, min(min(f.x, 1.0 - f.x) * 2.0, min(f.y, 1.0 - f.y)));
                 float tone = 0.92 + 0.12 * hash(floor(q));
                 vec3 pave = paveC * tone * (1.0 - 0.35 * joint * clamp(1.0 - aa * 3.0, 0.0, 1.0));
-                float blade = noise(oPos.xz * 9.0) * 0.5 + noise(oPos.xz * 31.0) * 0.35 + noise(oPos.xz * 2.0) * 0.3;
-                vec3 grass = avg * (0.75 + 0.5 * blade) * vec3(0.95, 1.08, 0.9);
+                // 잔디: 큰 얼룩(2m) · 포기(0.3m) · 잎(3cm) 세 겹. 잎 결은 화면에서 한 픽셀보다 촘촘해지면(멀면) 평균으로 바래 반짝이지 않게
+                float patchN = noise(oPos.xz * 0.5);
+                float clump = noise(oPos.xz * 3.3);
+                vec2 bq = oPos.xz * vec2(31.0, 37.0);
+                float bw = max(fwidth(bq.x), fwidth(bq.y));
+                float bladeN = mix(noise(bq) * 0.7 + hash(floor(bq)) * 0.3, 0.5, clamp(bw * 1.5, 0.0, 1.0));
+                vec3 gBase = mix(vec3(0.30, 0.42, 0.17), vec3(0.42, 0.50, 0.22), patchN);       // 사진 땅에서 잰 잔디 밝은·짙은 색
+                vec3 grass = gBase * (0.62 + 0.38 * clump) * (0.70 + 0.55 * bladeN);
                 pave = mix(pave, grass, green);
                 // 땅 그림은 tools/tuk_ground.py 가 종류마다 색을 맞춰 두었다: 아스팔트 = 무채색 어두운 회색 → 차선은 그림 그대로 + 고운 골재 결,
                 // 운동장(흙·트랙·코트) = 채도 높은 사진 → 사진 그대로
