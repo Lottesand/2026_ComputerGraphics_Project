@@ -80,8 +80,8 @@ PRESETS = {
     24: [  # 한국공학대학교 (tools/realmap_cfg.py 24): 브이월드 LoD3 건물 + 항공사진 땅·지붕. 조각마다 사진 텍스처, _bg = 방 밖 (충돌 없음)
         dict(name="ortho", compact=True, chunk=0.0, obj="ortho/ground.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=4096),
-        dict(name="vworld", compact=True, chunk=0.0, obj="vworld/vworld_r.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
-             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=2048),
+        dict(name="vworld", compact=True, chunk=0.0, obj="vworld/vworld_rt.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=2048),   # 벽은 학교 사진 (tools/tuk_facades.py)
         dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=(), trees=None, tex_max=512, collide=False),
     ],

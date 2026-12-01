@@ -1,0 +1,225 @@
+"""24번 방 한국공학대학교: 학교 누리집 캠퍼스 안내의 건물 드론 사진(raw/webphotos)을 펴서 건물 벽에 입힌다.
+
+실행: python tools/tuk_facades.py        (vworld_ortho.py --room 24 다음, bake_level_room.py --room 24 전)
+읽음: raw/webphotos/*.jpg (https://www.tukorea.ac.kr/tukorea/1085/subview.do 의 건물 사진), raw/vworld/vworld_r.obj, OSM 건물 외곽선(raw/osm.json)
+씀:   raw/facade/<이름>.jpg (건물마다 높이에 맞춰 쌓은 앞면), raw/vworld/vworld_rt.obj (+ .mtl)
+방법: 사진마다 앞면 네 귀퉁이(사진 % 좌표)로 원근을 펴고(호모그래피), 필요하면 창 가운데가 고르게 되도록 가로를 한 번 더 편다.
+      편 그림에서 되풀이되는 칸(창 칸 정수 개 x 층)을 잘라, 건물 높이만큼 위 띠 + 되풀이 띠로 쌓는다.
+      OSM 건물 외곽선(이름)으로 브이월드 벽 삼각형이 어느 건물인지 찾고, 벽을 따라간 거리 / 칸 폭 을 u, 높이 / 건물 높이 를 v 로 준다.
+"""
+import json, math, os, sys, urllib.parse, urllib.request
+import numpy as np
+from PIL import Image
+
+sys.argv += [] if "--room" in sys.argv else ["--room", "24"]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import realmap_cfg as CFG
+
+RAW = CFG.RAW
+PH = os.path.join(RAW, "webphotos")
+OUT = os.path.join(RAW, "facade")
+
+# 앞면: 사진, 네 귀퉁이(%, 왼위·오른위·오른아래·왼아래), 편 크기, 창 가운데(고르게 펴기, 없으면 생략),
+#       잘라 쓸 x 범위, 위 띠 y 범위(없으면 None), 되풀이 띠 y 범위, 1m 당 픽셀
+FACES = {
+    "brick": dict(photo="eng_a.jpg", quad=(35.7, 38.9, 60, 37.6, 60, 68.9, 35.7, 76.3), size=(1000, 800), even=None,
+                  x=(120, 820), top=(20, 245), rep=(245, 640), ppm=62.0),
+    "eng_g": dict(photo="eng_g.jpg", quad=(18.0, 44.0, 66.5, 29.8, 66.5, 56.0, 18.0, 72.0), size=(1200, 500), even=(165, 415, 640, 840, 1020),
+                  x=(300, 1200), top=None, rep=(75, 345), ppm=75.0),
+    "eng_e": dict(photo="eng_e.jpg", quad=(48, 43.0, 88, 30.0, 88, 52.5, 48, 71.0), size=(1400, 600), even=None,
+                  x=(30, 1130), top=None, rep=(0, 545), ppm=75.7),
+    "eng_p": dict(photo="eng_p.jpg", quad=(21, 34, 64.5, 30.5, 64.5, 62.5, 21, 84.5), size=(900, 1000), even=None,
+                  x=(0, 900), top=(0, 145), rep=(145, 415), ppm=79.0),
+    "gym": dict(photo="gym.jpg", quad=(35, 50.5, 86, 45.5, 86, 67.0, 35, 79.5), size=(1400, 500), even=None,
+                x=(0, 1400), top=None, rep=(0, 500), ppm=55.0),
+    "admin": dict(photo="admin.jpg", quad=(6.5, 56.0, 65, 50.5, 65, 64.8, 7.5, 74.0), size=(1400, 400), even=None,
+                  x=(0, 1400), top=None, rep=(0, 400), ppm=66.0),
+    "biz": dict(photo="biz.jpg", quad=(49.2, 30.5, 68.6, 27.6, 65.5, 86.6, 51.2, 90.0), size=(500, 1500), even=None,
+                x=(0, 500), top=None, rep=(0, 1500), ppm=25.0, whole=True),
+    "sanhak": dict(photo="sanhak.jpg", quad=(48.2, 35.8, 76.8, 41.5, 76.8, 69.0, 48.2, 52.5), size=(1400, 700), even=None,
+                   x=(0, 1400), top=None, rep=(30, 560), ppm=36.8),
+    "orange": dict(photo="sanhak.jpg", quad=(16, 33.5, 46.5, 32.0, 46.5, 54.5, 16.5, 63.5), size=(900, 700), even=None,
+                   x=(140, 900), top=None, rep=(100, 640), ppm=27.0),
+}
+# OSM 건물 이름 → 앞면
+BUILDINGS = {"공학관A동": "brick", "공학관B동": "brick", "공학관C동": "brick", "공학관D동": "brick", "종합교육관": "brick", "제1기숙사": "brick",
+             "공학관G동": "eng_g", "공학관E동": "eng_e", "공학관P동": "eng_p", "창업보육센터": "eng_p", "체육관": "gym", "행정동": "admin",
+             "시흥비즈니스센터": "biz", "산학융합본부": "sanhak", "제2기숙사 (TIP)": "orange"}
+
+
+def rectify(f):
+    im = Image.open(os.path.join(PH, f["photo"])).convert("RGB"); iw, ih = im.size
+    q = f["quad"]; W, H = f["size"]
+    src = [(q[i] / 100 * iw, q[i + 1] / 100 * ih) for i in range(0, 8, 2)]
+    dst = [(0, 0), (W, 0), (W, H), (0, H)]
+    A, B = [], []
+    for (x, y), (u, v) in zip(dst, src):
+        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); B.append(u)
+        A.append([0, 0, 0, x, y, 1, -v * x, -v * y]); B.append(v)
+    coef = np.linalg.solve(np.array(A, float), np.array(B, float))
+    a = np.asarray(im.transform((W, H), Image.PERSPECTIVE, tuple(coef), Image.BICUBIC), np.float32)
+    if f["even"]:
+        c = np.array(f["even"], float); k = np.arange(len(c))
+        Aa, Bb, Cc = np.linalg.lstsq(np.stack([k, np.ones_like(k), -k * c], 1), c, rcond=None)[0]
+        period = 300
+        u = np.arange(period * len(c)); kk = u / period - 0.5
+        xs = np.clip((Aa * kk + Bb) / (Cc * kk + 1), 0, W - 1.001); x0 = np.floor(xs).astype(int); fr = (xs - x0)[None, :, None]
+        a = a[:, x0] * (1 - fr) + a[:, np.minimum(x0 + 1, W - 1)] * fr
+    return a
+
+
+def stack(f, a, h_m):
+    """건물 높이 h_m 만큼: 위 띠(있으면) + 되풀이 띠를 아래로 쌓는다. 반환 그림, 칸 폭(m)"""
+    x0, x1 = f["x"]
+    rep = a[f["rep"][0]:f["rep"][1], x0:x1]
+    if f.get("whole"):
+        return rep, (x1 - x0) / f["ppm"]
+    top = a[f["top"][0]:f["top"][1], x0:x1] if f["top"] else rep[:0]
+    need = int(max(h_m, 4.0) * f["ppm"])
+    rows = [top]
+    tot = top.shape[0]
+    while tot < need:
+        rows.append(rep); tot += rep.shape[0]
+    img = np.concatenate(rows, 0)[:need]
+    return img, (x1 - x0) / f["ppm"]
+
+
+KX = None
+
+
+def ll_to_room(lat, lon):
+    A_, E2 = 6378137.0, 6.69437999014e-3
+    s = math.sin(math.radians(CFG.LAT0))
+    RN = A_ / math.sqrt(1 - E2 * s * s); RM = A_ * (1 - E2) / (1 - E2 * s * s) ** 1.5
+    e = math.radians(lon - CFG.LON0) * RN * math.cos(math.radians(CFG.LAT0)); n = math.radians(lat - CFG.LAT0) * RM
+    c, sn = math.cos(math.radians(CFG.ROT_DEG)), math.sin(math.radians(CFG.ROT_DEG))
+    X, Y = e * c - n * sn, e * sn + n * c
+    return X, CFG.CY - Y
+
+
+def osm_buildings():
+    path = os.path.join(RAW, "osm.json")
+    if not os.path.exists(path):
+        lat, lon = CFG.LAT0, CFG.LON0
+        dl, dn = 400 / 110950, 400 / 88400
+        bb = f"{lat-dl},{lon-dn},{lat+dl},{lon+dn}"
+        q = f'[out:json][timeout:90];(way["building"]({bb}););out geom tags;'
+        r = urllib.request.Request("https://overpass-api.de/api/interpreter", urllib.parse.urlencode({"data": q}).encode(), {"User-Agent": "cube-classproject/1.0"})
+        open(path, "wb").write(urllib.request.urlopen(r, timeout=120).read())
+    d = json.load(open(path, encoding="utf-8"))
+    out = []
+    for e in d["elements"]:
+        n = e.get("tags", {}).get("name")
+        if n in BUILDINGS and "geometry" in e:
+            out.append((n, np.array([ll_to_room(p["lat"], p["lon"]) for p in e["geometry"]])))
+    return out
+
+
+def poly_dist(px, pz, P):
+    """외곽선 안이면 0, 밖이면 가장 가까운 변까지 거리"""
+    if inside(px, pz, P, 0.0):
+        return 0.0
+    best = 1e9
+    for i in range(len(P)):
+        a, b = P[i - 1], P[i]
+        ab = b - a; L2 = ab @ ab or 1
+        t = max(0, min(1, ((px - a[0]) * ab[0] + (pz - a[1]) * ab[1]) / L2))
+        best = min(best, math.hypot(a[0] + ab[0] * t - px, a[1] + ab[1] * t - pz))
+    return best
+
+
+def inside(px, pz, P, margin=2.5):
+    xs, zs = P[:, 0], P[:, 1]
+    c = False
+    for i in range(len(P)):
+        x0, z0, x1, z1 = xs[i], zs[i], xs[i - 1], zs[i - 1]
+        if (z0 > pz) != (z1 > pz) and px < x0 + (x1 - x0) * (pz - z0) / (z1 - z0):
+            c = not c
+    if c:
+        return True
+    for i in range(len(P)):          # 외곽선에서 margin 안 (브이월드와 지도가 조금 어긋난다)
+        a, b = P[i - 1], P[i]
+        ab = b - a; L2 = ab @ ab or 1
+        t = max(0, min(1, ((px - a[0]) * ab[0] + (pz - a[1]) * ab[1]) / L2))
+        if math.hypot(a[0] + ab[0] * t - px, a[1] + ab[1] * t - pz) < margin:
+            return True
+    return False
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    blds = osm_buildings()
+    print("osm buildings", len(blds), sorted({b[0] for b in blds}))
+    src = os.path.join(RAW, "vworld", "vworld_r.obj")
+    lines = open(src).read().split("\n")
+    V = np.array([list(map(float, l.split()[1:4])) for l in lines if l.startswith("v ")])
+    faces = [(i, [tuple(int(x) for x in t.split("/")) for t in l.split()[1:]]) for i, l in enumerate(lines) if l.startswith("f ")]
+    # 삼각형 → 건물
+    owner = {}
+    for li, idx in faces:
+        p = V[[k[0] - 1 for k in idx]]
+        n = np.cross(p[1] - p[0], p[2] - p[0]); ln = np.linalg.norm(n)
+        if ln < 1e-9 or abs(n[1] / ln) > 0.35:
+            continue
+        c = p.mean(0)
+        # 안에 들면 그 건물, 아니면 12m 안의 가장 가까운 건물 (브이월드 모델과 지도 외곽선이 몇 m 어긋난 곳이 있다)
+        best, bd = None, 12.0
+        for name, P in blds:
+            d = poly_dist(c[0], c[2], P)
+            if d < bd:
+                best, bd = name, d
+        if best:
+            owner[li] = (best, n / ln)
+    # 건물 높이
+    height = {}
+    for li, (name, _) in owner.items():
+        p = V[[k[0] - 1 for k in dict(faces)[li]]]
+        height[name] = max(height.get(name, 0.0), float(p[:, 1].max()))
+    print("walls matched", len(owner), {k: round(v, 1) for k, v in height.items()})
+    # 건물마다 그림
+    rect = {}
+    tile = {}
+    for name, h in height.items():
+        key = BUILDINGS[name]
+        if key not in rect:
+            rect[key] = rectify(FACES[key])
+        img, w_m = stack(FACES[key], rect[key], h)
+        fn = "fac_%s_%d.jpg" % (key, int(round(h)))
+        Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(os.path.join(OUT, fn), quality=90)
+        tile[name] = (fn[:-4], w_m, h)
+    # OBJ 다시 쓰기
+    nvt = sum(1 for l in lines if l.startswith("vt "))
+    extra, body, grp, cur = [], [], None, None
+    fdict = dict(faces)
+    for i, l in enumerate(lines):
+        if l.startswith("g "):
+            grp = l
+        if l.startswith("usemtl"):
+            cur = l
+        if i in owner and owner[i][0] in tile:
+            name, n = owner[i]
+            mat, w_m, h = tile[name]
+            ang = math.atan2(n[2], n[0]); ang = round(ang / math.radians(5)) * math.radians(5)
+            t = (-math.sin(ang), math.cos(ang))
+            idx = fdict[i]; ts = []
+            for k in idx:
+                q = V[k[0] - 1]
+                extra.append(((q[0] * t[0] + q[2] * t[1]) / w_m, max(0.0, q[1]) / h)); ts.append(nvt + len(extra))
+            body += [grp, "usemtl " + mat, "f %d/%d %d/%d %d/%d" % (idx[0][0], ts[0], idx[1][0], ts[1], idx[2][0], ts[2])]
+            if cur:
+                body.append(cur)
+            continue
+        if not (l.startswith("v ") or l.startswith("vt ") or l.startswith("mtllib")):
+            body.append(l)
+    head = ["mtllib vworld_rt.mtl"] + [l for l in lines if l.startswith("v ") or l.startswith("vt ")] + ["vt %.6f %.6f" % e for e in extra]
+    open(os.path.join(RAW, "vworld", "vworld_rt.obj"), "w").write("\n".join(head + body) + "\n")
+    mtl = open(os.path.join(RAW, "vworld", "vworld_r.mtl")).read()
+    for name, (mat, _, _) in tile.items():
+        if "newmtl " + mat + "\n" not in mtl:
+            mtl += "newmtl %s\nmap_Kd ../facade/%s.jpg\n" % (mat, mat)
+    open(os.path.join(RAW, "vworld", "vworld_rt.mtl"), "w").write(mtl)
+    print("retextured walls", len([i for i in owner if owner[i][0] in tile]), "textures", len(tile))
+
+
+if __name__ == "__main__":
+    main()
