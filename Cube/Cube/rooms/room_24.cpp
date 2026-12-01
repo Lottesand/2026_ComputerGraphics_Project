@@ -64,8 +64,8 @@ void build() {
     addLevelCollision(ortho);
     addLevelCollision(vworld);
     addLevelCollision(interior);
-    // 방 바닥 외벽 (윗면 y -0.3, 땅 메쉬 바로 밑이라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
-    Box floor{ glm::vec3(0.0f, -0.8f, 0.0f), glm::vec3(HALF.x * 2.0f + 2.0f, 1.0f, HALF.z * 2.0f + 2.0f),
+    // 방 바닥 외벽 (윗면 y -2.6, 꺼진 중앙광장(-1.5) 보다도 아래라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
+    Box floor{ glm::vec3(0.0f, -3.1f, 0.0f), glm::vec3(HALF.x * 2.0f + 2.0f, 1.0f, HALF.z * 2.0f + 2.0f),
                Material{ glm::vec3(0.3f), 0.0f, 1.0f, 0.0f, PAT_PLAIN }, true };
     floor.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
     localBoxes.push_back(floor);

@@ -352,6 +352,16 @@ def main():
 
 if __name__ == "__main__":
     props = main()
+    import tuk_terrain as TT              # 꺼진 중앙광장: 안이면 바닥 높이로, 계단 띠 위면 뺀다
+    fixed = []
+    for p in props:
+        if abs(p[2]) < 0.01:
+            h = TT.inside_sunken(p[1], p[3], 0.3)
+            if h is None:
+                continue
+            p = (p[0], p[1], h, p[3], p[4], p[5])
+        fixed.append(p)
+    props = fixed
     out = os.path.join(os.path.dirname(RAW), "props.txt")
     with open(out, "w") as f:
         f.write("# 종류 x y z 방향(rad, 모델의 긴 축이 향함) 충돌. tools/tuk_props.py 가 만든다\n")

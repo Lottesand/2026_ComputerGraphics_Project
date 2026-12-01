@@ -30,10 +30,10 @@ INTERIORS = [
     dict(name="gym", pano="KPU_gym", c=(-49.6, -58.0), half=(9.0, 14.0), h=10.5, yaw=0.0,
          door=dict(side="+z", w=4.0, h=3.4, outer=-43.0)),
     # 종합교육관 1층 (앞 광장에서 정면): 서쪽 도서관, 동쪽 열람실. 긴 축 동서, 사진 앞(f) = 동쪽. 앞벽(남쪽, 3도 비스듬)에 문
-    dict(name="libr", pano="KPU_libr", c=(12.0, -65.6), half=(16.0, 7.0), h=3.2, yaw=90.0,
-         door=dict(side="+z", w=2.4, h=2.6, outer=-57.3)),
-    dict(name="read", pano="KPU_read", c=(46.0, -63.4), half=(14.0, 7.0), h=3.0, yaw=90.0,
-         door=dict(side="+z", w=2.4, h=2.6, outer=-55.4)),
+    dict(name="libr", pano="KPU_libr", c=(7.0, -65.6), half=(13.0, 7.0), h=3.2, yaw=90.0,
+         door=dict(side="+z", w=2.4, h=2.6, outer=-57.6)),
+    dict(name="read", pano="KPU_read", c=(50.0, -63.4), half=(13.0, 7.0), h=3.0, yaw=90.0,
+         door=dict(side="+z", w=2.4, h=2.6, outer=-55.1)),
     # 제2기숙사 1층 남쪽 (브이월드에 없어 MISSING 으로 세운 건물): 2인실 (앞 f = 창, 뒤 b = 문 → 문이 남쪽), 4인실 (앞 f = 문 → yaw 180)
     dict(name="dorm2", pano="KPU_2_Do", c=(-108.0, -49.4), half=(1.6, 2.75), h=2.5, yaw=0.0,
          door=dict(side="+z", w=1.0, h=2.1, outer=-45.95)),
@@ -47,6 +47,11 @@ FLOOR_TILE = {"libr": ("d", (1180, 1250, 1580, 1650)), "read": ("d", (820, 300, 
               "dorm2": ("d", (900, 300, 1300, 700)), "dorm4": ("d", (820, 1400, 1220, 1800))}
 # 브이월드 3D 건물에 없는 건물 (그 뒤에 지었다): OSM 외곽선을 높이만큼 세운다. 벽 바탕 = 드론 사진 앞면(tuk_facades.FACES), 지붕 = 항공사진
 MISSING = [dict(osm="제2기숙사 (TIP)", h=55.0, face="orange")]      # 2017년 준공, 15층 55m (OSM)
+# 건물을 꿰뚫는 통로 (브이월드 LoD3 는 막혀 있다): 종합교육관 가운데 2층 높이 정문 (학교 전경사진 "종합교육관", 중앙광장 VR)
+#   x 범위, 높이, 앞벽(남, n +z) 평면 z, 뒷벽(북) 평면 z
+PASSAGES = [dict(x0=21.0, x1=35.0, h=8.0, front=-56.4, back=-87.0)]
+# 덧붙이는 상자 (lo, hi, 재질): 공학관 E동 서쪽 끝 큰 흰 지붕판 + 흰 기둥 (학교 전경사진 "공학관 E동")
+EXTRA_BOXES = [((112.0, 23.4, -51.0), (132.0, 24.2, -9.0), "white")] +               [((113.0, 0.0, z - 0.4), (113.8, 23.4, z + 0.4), "white") for z in (-49.0, -37.0, -24.0, -11.0)]
 
 
 def clip(poly, a, b, c):
@@ -138,6 +143,63 @@ def ear_clip(Q):
     return tris
 
 
+def plain_textures(mtl_extra):
+    """통로 벽돌 (학교 전경사진 "중앙광장" 아래쪽 벽돌 담을 되풀이), 흰 칠, 천장"""
+    fac = os.path.join(RAW, "facade")
+    src = Image.open(os.path.join(RAW, "research", "board", "40529", "000.jpg")).convert("RGB").crop((0, 1086, 585, 1131))
+    big = Image.new("RGB", (585, 45 * 12))
+    for k in range(12):
+        big.paste(src, (0, 45 * k))
+    a = np.asarray(big.resize((512, 512), Image.LANCZOS), np.float32) * np.array([0.70, 0.47, 0.44])   # 담 벽돌(주황빛)을 건물 벽돌(짙은 빨강) 쪽으로
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(os.path.join(fac, "pass_brick.jpg"), quality=90)
+    Image.new("RGB", (16, 16), (238, 238, 234)).save(os.path.join(fac, "white.jpg"))
+    Image.new("RGB", (16, 16), (196, 194, 188)).save(os.path.join(fac, "ceil_conc.jpg"))
+    for m in ("pass_brick", "white", "ceil_conc"):
+        mtl_extra.append("newmtl %s\nmap_Kd ../facade/%s.jpg\n" % (m, m))
+
+
+def add_quad(lines, V, T, F, pts, mat, scale=3.0):
+    """방 좌표 네 점 (반시계 = 앞면) → OBJ 줄 끝에. uv 는 면 위 m / scale"""
+    pts = [np.asarray(p, float) for p in pts]
+    e1, e2 = pts[1] - pts[0], pts[3] - pts[0]
+    u1, u2 = e1 / max(np.linalg.norm(e1), 1e-9), e2 / max(np.linalg.norm(e2), 1e-9)
+    vb, tb = len(V), len(T)
+    for p in pts:
+        V.append(p - OFF); d = p - pts[0]
+        T.append((d @ u1 / scale, d @ u2 / scale))
+    lines.append("usemtl " + mat)
+    for tri in ((0, 1, 2), (0, 2, 3)):
+        lines.append("f " + " ".join("%d/%d" % (vb + j + 1, tb + j + 1) for j in tri))
+        F.append((len(lines) - 1, mat, [(vb + j, tb + j) for j in tri]))
+
+
+def add_box(lines, V, T, F, lo, hi, mat):
+    x0, y0, z0 = lo; x1, y1, z1 = hi
+    c = [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), (x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)]
+    for q in ((4, 7, 6, 5), (0, 1, 2, 3), (3, 2, 6, 7), (1, 0, 4, 5), (2, 1, 5, 6), (0, 3, 7, 4)):     # 위 아래 +z -z +x -x (밖을 봄)
+        add_quad(lines, V, T, F, [c[i] for i in q], mat)
+
+
+def add_shapes(lines, V, T, F, mtl_extra, rects):
+    """PASSAGES (앞·뒤 벽 구멍 + 통로 옆벽·천장) 와 EXTRA_BOXES 를 붙인다"""
+    V, T = list(V), list(T)
+    plain_textures(mtl_extra)
+    lines.append("g vw")
+    for p in PASSAGES:
+        x0, x1, h, zf, zb = p["x0"], p["x1"], p["h"], p["front"], p["back"]
+        um = (x0 + x1) / 2
+        rects.append((np.array([0.0, 0.0, 1.0]), zf, np.array([1.0, 0.0, 0.0]), x0, x1, -1.0, h, 3.5))        # 앞벽 (밖에서 오른쪽 = +x)
+        rects.append((np.array([0.0, 0.0, -1.0]), -zb, np.array([-1.0, 0.0, 0.0]), -x1, -x0, -1.0, h, 3.5))    # 뒷벽 (밖에서 오른쪽 = -x)
+        zf2, zb2 = zf + 0.6, zb - 0.6
+        add_quad(lines, V, T, F, [(x0, 0, zb2), (x0, 0, zf2), (x0, h, zf2), (x0, h, zb2)], "pass_brick")   # 서쪽 옆벽 (안 = +x 를 봄)
+        add_quad(lines, V, T, F, [(x1, 0, zf2), (x1, 0, zb2), (x1, h, zb2), (x1, h, zf2)], "pass_brick")   # 동쪽 옆벽
+        add_quad(lines, V, T, F, [(x0, h, zf2), (x1, h, zf2), (x1, h, zb2), (x0, h, zb2)], "ceil_conc")    # 천장 (아래를 봄)
+    for lo, hi, mat in EXTRA_BOXES:
+        add_box(lines, V, T, F, lo, hi, mat)
+    print("passages", len(PASSAGES), "boxes", len(EXTRA_BOXES))
+    return np.array(V), np.array(T)
+
+
 def add_missing(lines, V, T, F, mtl_extra):
     """MISSING 건물을 OBJ 줄 끝에 붙인다. 반환 새 V, T (F 와 lines 는 그 자리에서 늘린다)"""
     import json
@@ -224,6 +286,7 @@ def main():
     mtl_extra = []
     V, T = add_missing(lines, V, T, F, mtl_extra)
     rects = []
+    V, T = add_shapes(lines, V, T, F, mtl_extra, rects)
     iv, it, ilines, imtl = [], [], [], []
 
     def quad(p0, p1, p2, p3, mat, uvs=((0, 0), (1, 0), (1, 1), (0, 1))):

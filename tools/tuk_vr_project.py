@@ -114,6 +114,21 @@ class Cam:
         return col
 
 
+def load_trees():
+    p = os.path.join(os.path.dirname(RAW), "props.txt")
+    out = []
+    if os.path.exists(p):
+        for l in open(p):
+            q = l.split()
+            if len(q) >= 6 and q[0].startswith("tree"):
+                out.append((float(q[1]), float(q[3])))
+    return np.array(out).reshape(-1, 2)
+
+
+TREES = load_trees()                 # 방 좌표 xz (tools/tuk_props.py 가 항공사진에서 찾은 나무)
+TREE_R, TREE_Y0, TREE_Y1 = 3.5, 2.0, 11.0
+
+
 def junk(col, rel_h):
     """나무(초록이 가장 큼) 또는 벽 위쪽(rel_h > 0.6)의 하늘(밝은 파랑·흰 구름) 색이면 True"""
     r, g, b = col[:, 0], col[:, 1], col[:, 2]
@@ -214,6 +229,20 @@ def main():
                 need = np.where(hit, CAM_H + (segH[None, :] - CAM_H) / np.maximum(tt, 1e-3), -1e9)
                 minv[cc] = need.max(1)
             vis = ok[None, :] & (yy[:, None] > minv[None, :])
+            # 나무 가림: 카메라 → 열 선이 나무(props.txt 의 3D 나무) 잎 둘레 TREE_R 안을 지나면, 그 높이(잎 TREE_Y0~TREE_Y1)로 보이는 줄은 버린다
+            #   (사진에 찍힌 나무가 벽에 번지지 않게. 그 나무는 3D 로 서 있다)
+            if len(TREES):
+                for ch in range(0, len(cols), 512):
+                    cc = cols[ch:ch + 512]
+                    Dv = dxz[cc]; L2 = np.maximum((Dv ** 2).sum(1), 1e-6)
+                    rel = TREES[None, :, :] - cam.C[[0, 2]][None, None, :]
+                    tt = (rel * Dv[:, None, :]).sum(2) / L2[:, None]
+                    perp = np.linalg.norm(rel - tt[..., None] * Dv[:, None, :], axis=2)
+                    hit = (perp < TREE_R) & (tt > 0.03) & (tt < 0.97)
+                    for a, b in zip(*np.nonzero(hit)):
+                        t = tt[a, b]
+                        lo, hi = CAM_H + (TREE_Y0 - CAM_H) / t, CAM_H + (TREE_Y1 - CAM_H) / t
+                        vis[(yy > lo) & (yy < hi), cc[a]] = False
             if not vis.any():
                 continue
             r, q = np.where(vis)
