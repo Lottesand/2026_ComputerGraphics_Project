@@ -1,195 +1,346 @@
-// 3번 칸: 엘리베이터 도시. 상자만으로 잡은 블록아웃 (움직이는 칸 없음, 전부 정지)
-// 4x4 격자(x,z = -54,-18,18,54)에 12m 너비 열린 강철 승강로 16개(기둥 넷 + 24m 마다 테 = 그네로 빠져나갈 수 있다).
-// 바닥(0~20m): 로비. 안내 데스크, 개찰구 줄, 화분, 벤치, 짐 상자. 바닥에 서 있는 칸 몇 대.
-// 가운데(20~80m)·위(80m~): 승강로마다 서로 다른 높이에 멈춘 칸(밟을 수 있는 지붕), 평형추, 케이블,
-//   층 높이 24·48·72·96·120·144 의 승강장과 이웃 승강로를 잇는 노란 통로. 꼭대기(156~)는 기계실과 천장 들보.
-// 오르는 길: 비상계단 코어 세 곳 — (0,54) → y 48, (54,0) → y 72, (-54,0) → y 24. 코어 꼭대기에서 통로로 승강로에 닿는다
+// 3번 칸: 엘리베이터 홀. 사방이 막힌 거대한 콘크리트 홀 안에 여러 방향(세로·가로)의 승강로가 서 있고,
+// 칸은 층마다 멈추며 오르내리거나(움직임) 멈춰 서 있다. 칸 바닥·지붕은 밟고 탈 수 있고 줄도 걸린다 (타고 가고, 매달린 채 끌려간다).
+//   승강로: 짙은 강철 기둥 넷 + 24m 마다 테, 꼭대기에 권상기. 층(24m 마다)에 노란 난간 승강장, 이웃 승강로를 잇는 다리
+//   가로 승강로: 벽에서 가운데 쪽으로 누운 승강로, 칸이 옆으로 오간다
+//   벽: 콘크리트 판, 세로 조명 줄, 층마다 노란 사선 띠(셰이더). 벽 승강장엔 엘리베이터 문과 호출 버튼
+// 비워 둘 자리: 가운데 기둥 공간(바닥·천장 포털, 시작 자리)과 벽 포털에서 가운데로 이어지는 길
+// 모델(Meshy): car, doors, panel, pulley
 #include "blockout.h"
 
-// 오르기용 나선: 한 바퀴 perTurn 칸(4의 배수), 칸마다 0.8m 이하로 오른다. 마지막 칸은 축 방향이라 가운데로 곧은 통로를 깐다
-static void climb(float x, float z, float r, float y0, float y1, float step, const Material& m, int perTurn, const Material* core) {
-    int q = perTurn / 4;
-    int n = (int)ceilf((y1 - y0) / 0.8f);
-    n = ((n - 1 + q - 1) / q) * q + 1;
-    float da = 2.0f * PI / perTurn;
-    for (int i = 0; i < n; ++i) {
-        float a = i * da, y = y0 + (y1 - y0) * (i + 1) / n;
-        bo::box({ x + cosf(a) * r, y - 0.4f, z + sinf(a) * r }, { step, 0.8f, step }, m);
+static const char* DIR = "assets/rooms/03/";
+static const float H = ROOM_HALF, TOP = ROOM_HALF * 2.0f;
+static const float SH = 11.0f;      // 승강로 너비
+static const float LV = 24.0f;      // 층 간격
+
+static const Material WALL{ glm::vec3(0.55f), 0.15f, 16.0f, 0.01f, 8 };         // 무늬 8: 콘크리트 벽 (발광 > 0: 그림자 패스에서 빠짐)
+static const Material VOID{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 18 };           // 포털 구멍 너머
+static const Material HAZARD{ glm::vec3(1.0f), 0.3f, 24.0f, 0.0f, 11 };        // 무늬 11: 검정·노랑 사선
+static const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
+
+static bool keepClear(glm::vec3 p, float r) {
+    if (std::max(fabsf(p.x), fabsf(p.z)) < 12.0f + r) return true;            // 가운데 (바닥·천장 포털)
+    for (const glm::vec3& d : FACE_DIRS) {
+        if (d.y != 0.0f) continue;
+        glm::vec3 portal = ROOM_C + d * (H - 2.0f), inner = ROOM_C + d * 12.0f, ab = inner - portal;
+        if (glm::length(p - portal) < 14.0f + r) return true;
+        float t = glm::clamp(glm::dot(p - portal, ab) / glm::dot(ab, ab), 0.0f, 1.0f);
+        if (glm::length(p - (portal + ab * t)) < 8.0f + r) return true;
     }
-    float a = (n - 1) * da;
-    glm::vec3 e{ x + cosf(a) * r, y1, z + sinf(a) * r }, c{ x, y1, z };
-    glm::vec3 hs{ step * 0.5f, 0.0f, step * 0.5f };
-    bo::span(glm::min(c, e) - hs - glm::vec3(0, 0.8f, 0), glm::max(c, e) + hs, m);
-    if (core) bo::column(x, z, y0, y1 - 0.8f, (r - step * 0.5f) * 1.4f, *core);
+    return false;
+}
+
+// ---- 칸: 축(0 세로 y, 1 가로 x, 2 가로 z) 위의 멈춤 자리들을 오가며 자리마다 잠깐 선다 ----
+struct Car {
+    glm::vec3 base;             // 축 좌표가 0 인 자리 (세로면 바닥 높이, 가로면 축 성분 0)
+    int axis;
+    std::vector<float> stops;   // 축 위 멈춤 자리 (칸 바닥/뒤끝 기준)
+    float speed, phase, yaw;
+    bool moving;
+};
+static std::vector<Car> cars;
+static Model *carM = nullptr, *doorsM = nullptr, *panelM = nullptr, *pulleyM = nullptr;
+static float t3 = 0.0f;
+static const float CABIN_W = 5.0f, CABIN_H = 6.0f, PAUSE = 2.5f;     // 구운 칸 4.35 x 6 x 6m: 바닥·지붕 충돌은 5m 정사각
+
+static float carS(const Car& c) {
+    if (!c.moving || c.stops.size() < 2) return c.stops.empty() ? 0.0f : c.stops[0];
+    // 앞으로 갔다가 되돌아오는 한 바퀴: 구간마다 (거리/속도 + 멈춤)
+    float total = 0.0f;
+    for (size_t i = 0; i + 1 < c.stops.size(); ++i) total += fabsf(c.stops[i + 1] - c.stops[i]) / c.speed + PAUSE;
+    float t = fmodf(t3 + c.phase, total * 2.0f);
+    bool back = t >= total;
+    if (back) t -= total;
+    int n = (int)c.stops.size();
+    for (int i = 0; i + 1 < n; ++i) {
+        float a = c.stops[back ? n - 1 - i : i], b = c.stops[back ? n - 2 - i : i + 1];
+        float leg = fabsf(b - a) / c.speed;
+        if (t < PAUSE) return a;
+        t -= PAUSE;
+        if (t < leg) return glm::mix(a, b, glm::smoothstep(0.0f, 1.0f, t / leg));
+        t -= leg;
+    }
+    return c.stops[back ? 0 : n - 1];
+}
+static glm::vec3 carPos(const Car& c) {     // 칸 바닥 가운데
+    glm::vec3 p = c.base;
+    p[c.axis == 0 ? 1 : (c.axis == 1 ? 0 : 2)] += carS(c);
+    return p;
+}
+
+// 칸 바닥·지붕: 보이지 않는 움직이는 상자 (번호표 = 칸 번호*2 + 0 바닥 / 1 지붕)
+static const float TAG = 1000.0f;
+static void movingBox(int id, glm::vec3 c, glm::vec3 s) {
+    Box b{ c, s, HIDDEN, true };
+    b.hidden = true;
+    b.moving = true;
+    b.mat.texScale = TAG + (float)id;
+    localBoxes.push_back(b);
+}
+static glm::vec3 carPart(int id) {
+    glm::vec3 p = carPos(cars[id / 2]);
+    return p + glm::vec3(0, id % 2 ? CABIN_H - 0.25f : 0.25f, 0);
 }
 
 static void build() {
-    bo::shell({ 0.36f, 0.37f, 0.40f }, { 0.62f, 0.60f, 0.56f });
-    std::mt19937 r(7919u * 3u + 101u);
-    auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
+    preloadModels(DIR, { "car", "doors", "panel", "pulley" });
+    carM = loadModel(DIR, "car");
+    doorsM = loadModel(DIR, "doors");
+    panelM = loadModel(DIR, "panel");
+    pulleyM = loadModel(DIR, "pulley");
+    cars.clear();
+    bo::shell({ 0.5f, 0.5f, 0.5f }, { 0.42f, 0.41f, 0.40f });
+    std::mt19937 r(3u * 7919u + 17u);
+    std::uniform_real_distribution<float> u(0.0f, 1.0f);
+    auto U = [&](float a, float b) { return a + (b - a) * u(r); };
 
-    const Material steel = bo::metal({ 0.40f, 0.42f, 0.46f });
-    const Material steelDark = bo::metal({ 0.20f, 0.21f, 0.24f });
-    const Material car = bo::metal({ 0.78f, 0.62f, 0.32f });
-    const Material carIn = bo::mat({ 0.86f, 0.82f, 0.72f }, TEX_PANEL, 3.0f);
-    const Material hazard = bo::mat({ 0.95f, 0.75f, 0.10f }, TEX_METAL, 2.0f, 0.3f, 24.0f);
-    const Material conc = bo::mat({ 0.70f, 0.69f, 0.66f }, TEX_CONCRETE, 6.0f);
-    const Material marble = bo::mat({ 0.88f, 0.86f, 0.82f }, TEX_TILE, 4.0f, 0.4f, 48.0f);
-    const Material weight = bo::mat({ 0.25f, 0.25f, 0.27f }, TEX_CONCRETE, 2.0f);
-    const Material cable = bo::metal({ 0.12f, 0.12f, 0.13f });
-    const Material plant = bo::mat({ 0.20f, 0.42f, 0.22f }, -1);
-    const Material crate = bo::mat({ 0.70f, 0.50f, 0.30f }, TEX_CRATE, -1.0f);
-    const Material lamp = bo::glow({ 1.0f, 0.92f, 0.75f }, 2.8f);
-    const Material amber = bo::glow({ 1.0f, 0.55f, 0.1f }, 3.0f);
-    const glm::vec3 warmL{ 2.3f, 2.0f, 1.5f }, amberL{ 2.6f, 1.4f, 0.4f };
+    const Material steel{ glm::vec3(0.07f, 0.075f, 0.085f), 0.5f, 32.0f, 0.0f, PAT_PLAIN };     // 짙은 강철 (녹 텍스처 없이)
+    const Material yellow = bo::mat({ 0.95f, 0.62f, 0.12f }, TEX_METAL, 2.0f, 0.4f, 32.0f);
+    const Material conc{ glm::vec3(0.55f), 0.15f, 16.0f, 0.0f, 8 };     // 발판·다리: 벽과 같은 콘크리트 셰이더 (그림자는 드리운다)
+    const Material lamp = bo::glow({ 1.0f, 0.86f, 0.62f }, 2.6f);
+    const glm::vec3 warmL{ 2.2f, 1.8f, 1.2f };
 
-    const float P[4] = { -54, -18, 18, 54 };
-    const float LV[6] = { 24, 48, 72, 96, 120, 144 };
-    const float SH = 12.0f, TOPY = 156.0f;  // 승강로 너비, 승강로 꼭대기
-    // 비상계단 코어 (x, z, 꼭대기 높이): 이 둘레엔 통로·승강장·잡동사니를 두지 않는다
-    const glm::vec3 CORES[3] = { { 0, 54, 48 }, { 54, 0, 72 }, { -54, 0, 24 } };
-    auto nearCore = [&](float x, float z, float d) {
-        for (const auto& c : CORES) if (hypotf(x - c.x, z - c.y) < d) return true;
-        return false;
+    // ===== 벽·천장: 콘크리트 (셰이더). 면마다 가운데 포털 자리 14m 를 비운 네 조각 + 구멍 너머 어두운 판 =====
+    const float h = 7.0f, T = 2.0f;
+    for (int f = 0; f < 6; ++f) {
+        glm::vec3 d = FACE_DIRS[f];
+        if (d.y < -0.5f) continue;
+        glm::vec3 ad = glm::abs(d), c = ROOM_C + d * (H - T * 0.5f);
+        int a = ad.x > 0.5f ? 1 : 0, b = ad.z > 0.5f ? 1 : 2;
+        if (ad.y > 0.5f) { a = 0; b = 2; }
+        for (int k = 0; k < 4; ++k) {
+            glm::vec3 lo = c - ad * (T * 0.5f), hi = c + ad * (T * 0.5f);
+            float lo0 = -H, hi0 = H, lo1 = -H, hi1 = H;
+            if (k == 0) hi0 = -h; else if (k == 1) lo0 = h; else { lo0 = -h; hi0 = h; if (k == 2) hi1 = -h; else lo1 = h; }
+            lo[a] = ROOM_C[a] + lo0; hi[a] = ROOM_C[a] + hi0;
+            lo[b] = ROOM_C[b] + lo1; hi[b] = ROOM_C[b] + hi1;
+            addBox((lo + hi) * 0.5f, hi - lo, WALL);
+        }
+        addBox(ROOM_C + d * (H + 3.0f), glm::mix(glm::vec3(20.0f), glm::vec3(1.0f), ad), VOID, false);
+    }
+
+    // 노란 난간: 발판 가장자리 (열린 변만). dir = 바깥쪽
+    auto railing = [&](glm::vec3 c, glm::vec3 along, float len) {
+        glm::vec3 ad = glm::abs(along);
+        glm::vec3 thin = (glm::vec3(1.0f) - ad) * 0.12f;
+        addBox(c + glm::vec3(0, 1.1f, 0), ad * len + thin + glm::vec3(0, 0.12f, 0), yellow);                // 손잡이
+        addBox(c + glm::vec3(0, 0.55f, 0), ad * len + thin + glm::vec3(0, 0.06f, 0), yellow, false);       // 중간 살
+        for (float s = -len * 0.5f; s <= len * 0.5f + 0.01f; s += len / std::max(1.0f, floorf(len / 2.5f)))
+            addBox(c + along * s + glm::vec3(0, 0.55f, 0), glm::vec3(0.12f, 1.1f, 0.12f), yellow, false);
+    };
+    // 승강장 발판: 윗면 y, 가운데 c, 크기 (w, d). 가장자리에 노란 줄 + 열린 세 변 난간 (open 쪽 = 승강로 쪽은 비움)
+    auto landing = [&](glm::vec3 c, float w, float d, glm::vec3 toShaft) {
+        if (keepClear(c, std::max(w, d) * 0.5f)) return false;
+        addBox(c - glm::vec3(0, 0.4f, 0), glm::vec3(w, 0.8f, d), conc);
+        glm::vec3 side(toShaft.z, 0, -toShaft.x);
+        float along = fabsf(side.x) > 0.5f ? w : d, deep = fabsf(side.x) > 0.5f ? d : w;
+        addBox(c + toShaft * (deep * 0.5f - 0.3f) + glm::vec3(0, 0.02f, 0), glm::abs(side) * along + glm::abs(toShaft) * 0.6f + glm::vec3(0, 0.04f, 0), HAZARD, false);
+        railing(c - toShaft * (deep * 0.5f - 0.1f), side, along);
+        railing(c + side * (along * 0.5f - 0.1f), toShaft, deep);
+        railing(c - side * (along * 0.5f - 0.1f), toShaft, deep);
+        return true;
     };
 
-    // ---- 승강로: 기둥 넷 + 층마다 테 (테 윗면 = 층 높이) + 꼭대기 기계실 ----
-    int lit = 0;
-    for (int ix = 0; ix < 4; ++ix)
-        for (int iz = 0; iz < 4; ++iz) {
-            float x = P[ix], z = P[iz], h = SH * 0.5f;
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    bo::column(x + sx * (h - 0.5f), z + sz * (h - 0.5f), 0, TOPY, 1.0f, steel);
-            for (float L : LV) {
-                bo::box({ x, L - 0.3f, z + h - 0.3f }, { SH, 0.6f, 0.6f }, steelDark);
-                bo::box({ x, L - 0.3f, z - h + 0.3f }, { SH, 0.6f, 0.6f }, steelDark);
-                bo::box({ x + h - 0.3f, L - 0.3f, z }, { 0.6f, 0.6f, SH }, steelDark);
-                bo::box({ x - h + 0.3f, L - 0.3f, z }, { 0.6f, 0.6f, SH }, steelDark);
-            }
-            bo::box({ x, 2.0f, z + ((iz % 2) ? h - 0.3f : -h + 0.3f) }, { SH, 4, 0.6f }, conc);  // 승강로 밑 문틀 벽 (엄폐)
-            bo::box({ x, TOPY + 4, z }, { SH + 1, 8, SH + 1 }, conc);           // 기계실
-            bo::box({ x, TOPY + 8.6f, z }, { 4, 1.2f, 4 }, steelDark);          // 도르래
-
-            // 칸 1~2대: 층 높이에 맞춰 멈추거나(반) 사이 높이에 멈춘다
-            int cars = U(0, 1) < 0.35f ? 2 : 1;
-            float lastY = -100;
-            for (int k = 0; k < cars; ++k) {
-                float y;
-                if (k == 0 && (ix + iz) % 5 == 0) y = 0.0f;  // 로비에 내려온 칸
-                else if (U(0, 1) < 0.5f) y = LV[(int)U(0, 5.99f)];
-                else y = floorf(U(20, 140));
-                if (fabsf(y - lastY) < 8) y = std::min(TOPY - 12, lastY + 30);
-                lastY = y;
-                float cx = x - 1.0f;   // 칸은 -x 쪽, 평형추는 +x 쪽 틈
-                bool openZ = (ix + iz + k) % 2 == 0;     // 열린 문 방향
-                bo::box({ cx, y + 0.25f, z }, { 8.4f, 0.5f, 9.6f }, car);       // 바닥
-                bo::box({ cx, y + 3.6f, z }, { 8.4f, 0.4f, 9.6f }, car);        // 지붕 (밟을 수 있다)
-                if (openZ) {
-                    bo::box({ cx - 4.05f, y + 1.9f, z }, { 0.3f, 3.0f, 9.6f }, carIn);
-                    bo::box({ cx + 4.05f, y + 1.9f, z }, { 0.3f, 3.0f, 9.6f }, carIn);
-                    bo::box({ cx, y + 1.9f, z - 4.65f }, { 8.4f, 3.0f, 0.3f }, carIn);
-                } else {
-                    bo::box({ cx, y + 1.9f, z - 4.65f }, { 8.4f, 3.0f, 0.3f }, carIn);
-                    bo::box({ cx, y + 1.9f, z + 4.65f }, { 8.4f, 3.0f, 0.3f }, carIn);
-                    bo::box({ cx - 4.05f, y + 1.9f, z }, { 0.3f, 3.0f, 9.6f }, carIn);
-                }
-                bo::box({ cx, y + 3.35f, z }, { 3, 0.1f, 3 }, lamp, false);
-                for (int s = -1; s <= 1; s += 2)                                   // 케이블
-                    bo::column(cx + s * 1.2f, z, y + 3.8f, TOPY, 0.2f, cable);
-                float wy = std::clamp(TOPY - y - 20.0f, 6.0f, TOPY - 10.0f);       // 평형추는 칸과 반대 높이
-                bo::box({ x + 4.6f, wy, z }, { 1.4f, 6, 4 }, weight);
-                bo::column(x + 4.6f, z, wy + 3, TOPY, 0.2f, cable);
-                if (lit < 14 && k == 0 && ((ix + iz) & 1)) {
-                    bo::light({ cx, y + 2.5f, z }, warmL, 20.0f);
-                    ++lit;
-                }
-            }
-            // 바깥 승강장: 층마다 확률로 한 면에 붙은 발판
-            for (float L : LV)
-                if (U(0, 1) < 0.35f) {
-                    int f = (int)U(0, 3.99f);
-                    if (nearCore(x + (f == 0 ? h : f == 1 ? -h : 0.0f), z + (f == 2 ? h : f == 3 ? -h : 0.0f), 16)) continue;
-                    if (f == 0) bo::slab(x + h + 2.5f, z, L, 5, SH, hazard, 0.6f);
-                    else if (f == 1) bo::slab(x - h - 2.5f, z, L, 5, SH, hazard, 0.6f);
-                    else if (f == 2) bo::slab(x, z + h + 2.5f, L, SH, 5, hazard, 0.6f);
-                    else bo::slab(x, z - h - 2.5f, L, SH, 5, hazard, 0.6f);
-                }
+    // ===== 세로 승강로 =====
+    struct Shaft { float x, z; };
+    std::vector<Shaft> shafts;
+    std::vector<glm::vec2> grid;
+    for (int i = -3; i <= 3; ++i)
+        for (int j = -3; j <= 3; ++j) grid.push_back({ i * 22.0f, j * 22.0f });
+    std::shuffle(grid.begin(), grid.end(), r);
+    const int TOPLV = (int)((TOP - 14.0f) / LV);     // 맨 위 층 번호 (권상기 밑)
+    for (glm::vec2 g : grid) {
+        if (shafts.size() >= 22) break;
+        float x = g.x, z = g.y;
+        if (keepClear({ x, H, z }, SH * 0.5f) || keepClear({ x, 5.0f, z }, SH * 0.5f)) continue;     // 벽 포털 높이에서도 비켜 선다
+        shafts.push_back({ x, z });
+        float hs = SH * 0.5f;
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                addBox({ x + sx * (hs - 0.35f), TOP * 0.5f, z + sz * (hs - 0.35f) }, { 0.7f, TOP, 0.7f }, steel);
+        // 승강로 한 변(가끔 두 변)은 콘크리트 뒷벽, 칸이 미끄러지는 가이드 레일 둘
+        int backSide = (int)(r() % 4);
+        for (int k = 0; k < 4; ++k) {
+            if (k != backSide && !(k == (backSide + 1) % 4 && u(r) < 0.25f)) continue;
+            glm::vec3 d = FACE_DIRS[k == 0 ? 0 : (k == 1 ? 1 : (k == 2 ? 4 : 5))];
+            glm::vec3 ad = glm::abs(d);
+            addBox(glm::vec3(x, TOP * 0.5f, z) + d * (hs - 0.25f), ad * 0.5f + (glm::vec3(1.0f) - ad) * (SH - 1.4f) * glm::vec3(1, 0, 1) + glm::vec3(0, TOP, 0), WALL);
+            glm::vec3 sd(d.z, 0, -d.x);
+            for (int s2 = -1; s2 <= 1; s2 += 2)
+                addBox(glm::vec3(x, TOP * 0.5f, z) + d * (hs - 0.8f) + sd * (s2 * 2.6f), glm::vec3(0.25f, TOP, 0.25f) + ad * 0.25f, steel, false);
         }
+        for (int l = 1; l <= TOPLV + 1; ++l) {          // 층마다 테 (네 변 들보)
+            float y = l * LV - 0.3f;
+            addBox({ x, y, z + hs - 0.3f }, { SH, 0.6f, 0.6f }, steel);
+            addBox({ x, y, z - hs + 0.3f }, { SH, 0.6f, 0.6f }, steel);
+            addBox({ x + hs - 0.3f, y, z }, { 0.6f, 0.6f, SH }, steel);
+            addBox({ x - hs + 0.3f, y, z }, { 0.6f, 0.6f, SH }, steel);
+        }
+        if (pulleyM) addModel(pulleyM, glm::translate(glm::mat4(1.0f), glm::vec3(x, TOP - 2.0f - 9.0f, z)), modelMaterial(), true);   // 꼭대기 권상기
 
-    // ---- 이웃 승강로를 잇는 통로 (테 윗면 높이) ----
-    for (float L : LV)
-        for (int a = 0; a < 4; ++a)
-            for (int b = 0; b < 3; ++b) {
-                // 코어를 가로지르는 가운데 칸 통로는 코어 꼭대기 위에서만
-                bool blockX = false, blockZ = false;
-                for (const auto& c : CORES) {
-                    if (b == 1 && c.x == 0 && c.y == P[a] && L <= c.z) blockX = true;
-                    if (b == 1 && c.y == 0 && c.x == P[a] && L <= c.z) blockZ = true;
-                }
-                if (U(0, 1) < 0.45f && !blockX) bo::bridge({ P[b] + 6, L, P[a] }, { P[b + 1] - 6, L, P[a] }, 3.0f, hazard, 1.1f, &steel);
-                if (U(0, 1) < 0.45f && !blockZ) bo::bridge({ P[a], L, P[b] + 6 }, { P[a], L, P[b + 1] - 6 }, 3.0f, hazard, 1.1f, &steel);
+        // 칸: 1대, 60% 는 움직인다. 멈춤 자리 = 층 높이들 (가끔 몇 층만 오가는 칸)
+        Car c;
+        c.base = { x, 0.0f, z };
+        c.axis = 0;
+        int lo = (int)(r() % 3), hi = TOPLV - (int)(r() % 3);
+        for (int l = lo; l <= hi; ++l) if (u(r) < 0.6f || l == lo || l == hi) c.stops.push_back(l * LV);
+        c.moving = u(r) < 0.6f;
+        if (!c.moving) { float s = c.stops[r() % c.stops.size()] + (u(r) < 0.3f ? U(4.0f, 14.0f) : 0.0f); c.stops = { s }; }   // 몇 대는 층 사이에 멈춰 섰다
+        c.speed = U(5.0f, 9.0f);
+        c.phase = U(0.0f, 100.0f);
+        c.yaw = 90.0f * (float)(r() % 4);
+        cars.push_back(c);
+
+        // 승강장: 층 몇 곳에 한 변으로 붙은 발판
+        for (int l = 1; l <= TOPLV; ++l) {
+            if (u(r) > 0.35f) continue;
+            glm::vec3 dir = FACE_DIRS[r() % 4 == 0 ? 0 : (r() % 2 ? 1 : (r() % 2 ? 4 : 5))];
+            if (dir.y != 0.0f) dir = glm::vec3(1, 0, 0);
+            glm::vec3 c2 = glm::vec3(x, l * LV, z) + dir * (hs + 3.5f);
+            if (landing(c2, fabsf(dir.x) > 0.5f ? 7.0f : SH, fabsf(dir.x) > 0.5f ? SH : 7.0f, -dir) && u(r) < 0.4f) {
+                addBox(c2 + glm::vec3(0, 3.2f, 0) + dir * 3.0f, glm::vec3(fabsf(dir.x) > 0.5f ? 0.3f : 1.6f, 0.15f, fabsf(dir.x) > 0.5f ? 1.6f : 0.3f), lamp, false);
+                bo::light(c2 + glm::vec3(0, 3.0f, 0), warmL * 0.8f, 14.0f);
             }
-
-    // ---- 비상계단 코어 ----
-    climb(0, 54, 9.5f, 0, 48, 3.4f, conc, 20, &conc);
-    bo::bridge({ 0, 48, 54 }, { 12, 48, 54 }, 3.0f, hazard, 1.1f, &steel);
-    bo::bridge({ 0, 48, 54 }, { -12, 48, 54 }, 3.0f, hazard, 1.1f, &steel);
-    climb(54, 0, 9.5f, 0, 72, 3.4f, conc, 20, &conc);
-    bo::bridge({ 54, 72, 0 }, { 54, 72, 12 }, 3.0f, hazard, 1.1f, &steel);
-    bo::bridge({ 54, 72, 0 }, { 54, 72, -12 }, 3.0f, hazard, 1.1f, &steel);
-    climb(-54, 0, 9.5f, 0, 24, 3.4f, conc, 20, &conc);
-    bo::bridge({ -54, 24, 0 }, { -54, 24, 12 }, 3.0f, hazard, 1.1f, &steel);
-    bo::bridge({ -54, 24, 0 }, { -54, 24, -12 }, 3.0f, hazard, 1.1f, &steel);
-    for (glm::vec3 p : { glm::vec3(0, 50, 54), glm::vec3(54, 74, 0), glm::vec3(-54, 26, 0) }) {
-        bo::box(p + glm::vec3(0, 1, 0), { 1, 1, 1 }, amber, false);
-        bo::light(p + glm::vec3(0, 2, 0), amberL, 22.0f);
-    }
-
-    // ---- 바닥: 로비 ----
-    // 안내 데스크 (전투장 엄폐)
-    bo::box({ 0, 0.6f, -14 }, { 10, 1.2f, 2 }, marble);
-    bo::box({ -14, 0.6f, 4 }, { 2, 1.2f, 8 }, marble);
-    bo::box({ 12, 0.6f, 10 }, { 6, 1.2f, 2 }, marble);
-    // 개찰구 줄
-    for (int i = 0; i < 6; ++i) {
-        bo::box({ -8.0f + i * 3.2f, 0.55f, 26 }, { 0.6f, 1.1f, 3 }, steel);
-        bo::box({ -8.0f + i * 3.2f, 0.55f, -26 }, { 0.6f, 1.1f, 3 }, steel);
-    }
-    // 화분·벤치·짐 상자 무더기
-    for (int i = 0; i < 26; ++i) {
-        float x = floorf(U(-84, 84)), z = floorf(U(-84, 84));
-        bool inCombat = fabsf(x) < 27 && fabsf(z) < 27;
-        if ((fabsf(x) < 10 && fabsf(z) < 10) || nearCore(x, z, 13)) continue;
-        int kind = i % 3;
-        if (kind == 0) { bo::box({ x, 0.5f, z }, { 2, 1, 2 }, marble); bo::box({ x, 1.6f, z }, { 1.6f, 1.2f, 1.6f }, plant); }
-        else if (kind == 1) bo::box({ x, 0.25f, z }, { 4, 0.5f, 1.2f }, steelDark);
-        else {
-            int n = inCombat ? 1 : 1 + (int)U(0, 2.99f);
-            for (int k = 0; k < n; ++k) bo::box({ x + k * 0.4f, 0.75f + 1.5f * k, z }, glm::vec3(1.5f), crate);
         }
     }
-    // 로비 기둥과 낮은 칸막이 (멀리 보이는 시선 끊기)
-    for (float x : { -36.0f, 36.0f })
-        for (float z : { -36.0f, 36.0f }) bo::column(x, z, 0, 18, 3, marble);
-    for (float t : { -36.0f, 36.0f }) {
-        bo::box({ t, 1.5f, -72 }, { 14, 3, 1 }, conc);
-        bo::box({ t, 1.5f, 72 }, { 14, 3, 1 }, conc);
-        bo::box({ -72, 1.5f, t }, { 1, 3, 14 }, conc);
-        bo::box({ 72, 1.5f, t }, { 1, 3, 14 }, conc);
-    }
-    for (glm::vec3 p : { glm::vec3(-36, 16, -36), glm::vec3(36, 16, 36), glm::vec3(-36, 16, 36), glm::vec3(36, 16, -36) }) {
-        bo::box(p + glm::vec3(0, 2.6f, 0), { 4, 0.3f, 4 }, lamp, false);
-        bo::light(p, warmL, 30.0f);
+
+    // ===== 이웃 승강로를 잇는 다리 (같은 층, 22m 이웃) =====
+    for (size_t i = 0; i < shafts.size(); ++i)
+        for (size_t j = i + 1; j < shafts.size(); ++j) {
+            glm::vec2 a(shafts[i].x, shafts[i].z), b(shafts[j].x, shafts[j].z);
+            if (fabsf(glm::length(a - b) - 22.0f) > 0.5f || u(r) > 0.45f) continue;
+            float y = (float)(1 + r() % TOPLV) * LV;
+            glm::vec2 dir = glm::normalize(b - a);
+            glm::vec3 p0(a.x + dir.x * SH * 0.5f, y, a.y + dir.y * SH * 0.5f), p1(b.x - dir.x * SH * 0.5f, y, b.y - dir.y * SH * 0.5f);
+            if (keepClear((p0 + p1) * 0.5f, 3.0f)) continue;
+            bo::bridge(p0, p1, 3.0f, conc, 1.1f, &yellow);
+        }
+
+    // ===== 가로 승강로: 벽에서 가운데 쪽으로 누운 승강로, 칸이 옆으로 오간다 =====
+    for (int n = 0, placed = 0; n < 60 && placed < 6; ++n) {
+        int ax = r() % 2 ? 1 : 2;                       // 1 = x 방향, 2 = z 방향
+        float sgn = r() % 2 ? 1.0f : -1.0f, y = (float)(1 + r() % (TOPLV - 1)) * LV + 8.0f, lat = U(-70.0f, 70.0f);
+        float a0 = 18.0f, a1 = H - 4.0f;                // 축 위 범위 (가운데 쪽 끝 ~ 벽)
+        auto at = [&](float s) { glm::vec3 p(0, y, 0); p[ax == 1 ? 0 : 2] = sgn * s; p[ax == 1 ? 2 : 0] = lat; return p; };
+        bool ok = true;
+        for (float s = a0; s <= a1 && ok; s += 4.0f) ok = !keepClear(at(s) + glm::vec3(0, CABIN_H * 0.5f, 0), SH * 0.5f);
+        for (const Shaft& s : shafts)                      // 세로 승강로를 뚫지 않게
+            for (float q = a0; q <= a1 && ok; q += 4.0f) {
+                glm::vec3 p = at(q);
+                ok = std::max(fabsf(p.x - s.x), fabsf(p.z - s.z)) > SH + 1.0f;
+            }
+        if (!ok) continue;
+        ++placed;
+        glm::vec3 axisV(0.0f); axisV[ax == 1 ? 0 : 2] = 1.0f;
+        glm::vec3 side(axisV.z, 0, axisV.x), mid = at((a0 + a1) * 0.5f);
+        float L = a1 - a0, hs = SH * 0.5f;
+        for (int sy = 0; sy <= 1; ++sy)                  // 네 모서리 긴 레일
+            for (int ss = -1; ss <= 1; ss += 2)
+                addBox(mid + glm::vec3(0, sy ? CABIN_H + 1.5f : -0.5f, 0) + side * (ss * (hs - 0.35f)), axisV * L + (glm::vec3(1.0f) - axisV) * 0.7f, steel);
+        for (float s = a0; s <= a1 + 0.1f; s += 12.0f) {   // 12m 마다 문틀 테
+            glm::vec3 p = at(s);
+            addBox(p + glm::vec3(0, CABIN_H * 0.5f + 0.5f, 0) + side * (hs - 0.35f), glm::vec3(0.7f, CABIN_H + 2.6f, 0.7f) * (glm::vec3(1.0f) - axisV) + axisV * 0.7f, steel);
+            addBox(p + glm::vec3(0, CABIN_H * 0.5f + 0.5f, 0) - side * (hs - 0.35f), glm::vec3(0.7f, CABIN_H + 2.6f, 0.7f) * (glm::vec3(1.0f) - axisV) + axisV * 0.7f, steel);
+        }
+        landing(at(a0) - axisV * sgn * 4.0f + glm::vec3(0, 0, 0), ax == 1 ? 7.0f : SH, ax == 1 ? SH : 7.0f, axisV * sgn);   // 가운데 쪽 끝 승강장
+        Car c;
+        c.base = at(0.0f);
+        c.base[ax == 1 ? 0 : 2] = 0.0f;
+        c.axis = ax;
+        float e0 = a0 + CABIN_W * 0.5f, e1 = a1 - CABIN_W * 0.5f;
+        c.stops = { sgn * e0, sgn * (e0 + e1) * 0.5f, sgn * e1 };
+        c.moving = u(r) < 0.8f;
+        if (!c.moving) c.stops = { c.stops[r() % 3] };
+        c.speed = U(4.0f, 7.0f);
+        c.phase = U(0.0f, 100.0f);
+        c.yaw = ax == 1 ? 90.0f : 0.0f;
+        cars.push_back(c);
     }
 
-    // ---- 위: 천장 들보 (기계실 사이) ----
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 3; ++j) {
-            bo::box({ (P[j] + P[j + 1]) * 0.5f, 166, P[i] }, { 24, 1.4f, 1.4f }, steelDark);
-            bo::box({ P[i], 169, (P[j] + P[j + 1]) * 0.5f }, { 1.4f, 1.4f, 24 }, steelDark);
+    // ===== 벽 승강장: 엘리베이터 문 + 호출 버튼 + 난간 + 등 (그림 속 벽처럼) =====
+    for (int n = 0, placed = 0; n < 200 && placed < 18; ++n) {
+        glm::vec3 d = FACE_DIRS[r() % 6];
+        if (d.y != 0.0f) continue;
+        glm::vec3 side(d.z, 0, -d.x);
+        float y = (float)(r() % (TOPLV + 1)) * LV, s = U(-70.0f, 70.0f);
+        glm::vec3 c = d * (H - T - 4.0f) + side * s + glm::vec3(0, y, 0);
+        if (keepClear(c, 6.0f)) continue;
+        bool nearShaft = false;
+        for (const Shaft& sh : shafts) nearShaft |= std::max(fabsf(c.x - sh.x), fabsf(c.z - sh.z)) < SH * 0.5f + 7.0f;
+        if (nearShaft) continue;
+        ++placed;
+        if (y > 0.5f) {
+            addBox(c - glm::vec3(0, 0.4f, 0), glm::abs(side) * 14.0f + glm::abs(d) * 8.0f + glm::vec3(0, 0.8f, 0), conc);
+            addBox(c - d * 3.7f + glm::vec3(0, 0.02f, 0), glm::abs(side) * 14.0f + glm::abs(d) * 0.6f + glm::vec3(0, 0.04f, 0), HAZARD, false);
+            railing(c - d * 3.9f, side, 14.0f);
+            railing(c + side * 6.9f, d, 8.0f);
+            railing(c - side * 6.9f, d, 8.0f);
         }
-    for (int i = 0; i < 4; ++i) bo::light({ P[i], 150, P[3 - i] }, amberL, 28.0f);
+        float yaw = glm::degrees(atan2f(-d.x, -d.z));
+        glm::vec3 wall = d * (H - T) + side * s + glm::vec3(0, y, 0);     // 벽 안쪽 면
+        glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0, 1, 0));
+        if (doorsM) addModel(doorsM, glm::translate(glm::mat4(1.0f), wall - d * 1.07f) * rot, modelMaterial(), false);    // 문 모델 깊이 2.13m
+        if (panelM) addModel(panelM, glm::translate(glm::mat4(1.0f), wall - d * 0.05f + side * 3.9f + glm::vec3(0, 1.3f, 0)) * rot, modelMaterial(), false);
+        addBox(wall - d * 0.15f + glm::vec3(0, 5.8f, 0), glm::abs(side) * 3.5f + glm::vec3(0, 0.25f, 0) + glm::abs(d) * 0.2f, lamp, false);
+        bo::light(c + glm::vec3(0, 4.0f, 0), warmL, 16.0f);
+    }
+
+    // ===== 바닥: 가운데 둘레 낮은 승강장 몇 개 (엄폐) + 천장 등 줄 =====
+    for (int n = 0, placed = 0; n < 60 && placed < 6; ++n) {
+        glm::vec3 c(U(-60, 60), 1.2f, U(-60, 60));
+        if (keepClear(c, 6.0f)) continue;
+        bool hit = false;
+        for (const Shaft& sh : shafts) hit |= std::max(fabsf(c.x - sh.x), fabsf(c.z - sh.z)) < SH * 0.5f + 6.0f;
+        if (hit) continue;
+        ++placed;
+        landing(c, 10.0f, 8.0f, glm::vec3(1, 0, 0));
+    }
+    for (float x = -66.0f; x <= 66.0f; x += 33.0f)
+        for (float z = -66.0f; z <= 66.0f; z += 33.0f) {
+            glm::vec3 p(x, TOP - T - 0.3f, z);
+            if (keepClear(p, 2.0f)) continue;
+            addBox(p, glm::vec3(8.0f, 0.3f, 0.8f), lamp, false);
+            bo::light(p - glm::vec3(0, 6.0f, 0), warmL * 1.2f, 40.0f);
+        }
+
+    // 칸 바닥·지붕 충돌 (움직이면 매 프레임 옮긴다)
+    for (size_t i = 0; i < cars.size(); ++i) {
+        movingBox((int)i * 2, carPart((int)i * 2), { CABIN_W, 0.5f, CABIN_W });
+        movingBox((int)i * 2 + 1, carPart((int)i * 2 + 1), { CABIN_W, 0.5f, CABIN_W });
+    }
+    registerInstanced(&carM->mesh, carM->tex);
+    for (Model* m : { doorsM, panelM, pulleyM }) if (m) registerInstanced(&m->mesh, m->tex);
 }
 
-REGISTER_ROOM(RoomDef{ 3, "ELEVATOR CITY", nullptr, build, nullptr, nullptr, STYLE_MINIMAL });
+static void update(float dt) {
+    t3 += dt;
+    // 칸 충돌 상자를 따라 옮기고, 그 위에 선 플레이어와 거기 걸린 줄 끝도 같이 옮긴다 (방 9 와 같은 방식)
+    bool carried = false, hookMoved = false;
+    for (Box& b : boxes) {
+        if (!b.moving) continue;
+        int id = (int)(b.mat.texScale - TAG + 0.5f);
+        if (id < 0 || id / 2 >= (int)cars.size()) continue;
+        glm::vec3 lo = b.bmin(), hi = b.bmax();
+        glm::vec3 d = ROOM_C + worldOrient * (carPart(id) - ROOM_C) - b.center;
+        b.center += d;
+        if (!carried && !player.dead && fabsf(player.pos.y - hi.y) < 0.4f &&
+            player.pos.x > lo.x - PLAYER_R && player.pos.x < hi.x + PLAYER_R && player.pos.z > lo.z - PLAYER_R && player.pos.z < hi.z + PLAYER_R) {
+            player.pos += d;
+            carried = true;
+        }
+        if (!hookMoved && grap.active && !grap.onTrain && !grap.portal &&
+            glm::all(glm::greaterThan(grap.anchor, lo - 0.6f)) && glm::all(glm::lessThan(grap.anchor, hi + 0.6f))) {
+            grap.anchor += d;
+            hookMoved = true;
+        }
+    }
+}
+
+static void draw() {
+    if (!carM) return;
+    glm::mat4 W = roomToWorld();
+    const Material m = modelMaterial();
+    for (const Car& c : cars)
+        drawModel(carM, W * glm::translate(glm::mat4(1.0f), carPos(c)) * glm::rotate(glm::mat4(1.0f), glm::radians(c.yaw), glm::vec3(0, 1, 0)), m);
+}
+
+REGISTER_ROOM(RoomDef{ 3, "ELEVATOR HALL", "rooms/room_03.frag", build, update, draw, STYLE_REAL });
