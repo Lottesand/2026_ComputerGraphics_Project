@@ -51,10 +51,20 @@ static bool loadImage(const std::string& path, std::vector<uint8_t>& px, UINT& w
     return ok;
 }
 
-static bool uploadTexture(const std::vector<uint8_t>& px, UINT w, UINT h, GLuint& tex) {
+// 이미지 → RGBA8 픽셀만 (GL 을 안 쓰므로 작업 스레드에서 불러도 된다. 레벨 메쉬가 텍스처 수백 장을 나눠 푼다)
+bool decodeImageRGBA(const std::string& path, std::vector<uint8_t>& px, unsigned& w, unsigned& h) {
+    std::string p = findFile(path);
+    UINT W = 0, H = 0;
+    if (p.empty() || !loadImage(p, px, W, H)) return false;
+    w = W;
+    h = H;
+    return true;
+}
+
+static void uploadRGBA(const uint8_t* px, unsigned w, unsigned h, GLuint& tex) {
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -63,6 +73,22 @@ static bool uploadTexture(const std::vector<uint8_t>& px, UINT w, UINT h, GLuint
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(8.0f, maxAniso));
     }
+}
+
+static bool loadTexture(const std::string& path, GLuint& tex) {
+    std::vector<uint8_t> px;
+    unsigned w = 0, h = 0;
+    if (!decodeImageRGBA(path, px, w, h)) return false;
+    uploadRGBA(px.data(), w, h, tex);
+    return true;
+}
+
+static void texParams2D(bool clamp, bool nearest);
+
+// 미리 푼 픽셀로 텍스처 (모델 텍스처 비동기 디코딩용)
+static bool uploadTexture(const std::vector<uint8_t>& px, UINT w, UINT h, GLuint& tex) {
+    if (px.empty()) return false;
+    uploadRGBA(px.data(), w, h, tex);
     return true;
 }
 
@@ -76,17 +102,25 @@ static std::future<DecodedImage> decodeAsync(const std::string& path) {
     });
 }
 
-static bool loadTexture(const std::string& path, GLuint& tex) {
-    std::vector<uint8_t> px;
-    UINT w = 0, h = 0;
-    std::string p = findFile(path);
-    return !p.empty() && loadImage(p, px, w, h) && uploadTexture(px, w, h, tex);
-}
 
 // 방에서 쓰는 낱장 텍스처 (레벨 메쉬 등). clamp 면 가장자리 고정, 아니면 반복. nearest 면 픽셀 그대로(마크 16px). 실패하면 0
 GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest) {
     GLuint t = 0;
     if (!loadTexture(path, t)) { std::cerr << "[model] 텍스처를 읽지 못함: " << path << "\n"; return 0; }
+    texParams2D(clamp, nearest);
+    return t;
+}
+
+// 미리 푼 픽셀로 같은 텍스처를 만든다 (decodeImageRGBA 결과)
+GLuint uploadTexture2D(const std::vector<uint8_t>& px, unsigned w, unsigned h, bool clamp, bool nearest) {
+    if (px.empty()) return 0;
+    GLuint t = 0;
+    uploadRGBA(px.data(), w, h, t);
+    texParams2D(clamp, nearest);
+    return t;
+}
+
+static void texParams2D(bool clamp, bool nearest) {
     GLint wrap = clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
@@ -94,7 +128,6 @@ GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
     }
-    return t;
 }
 
 // .mesh: 'CUBM', 정점 수, 인덱스 수, 정점(위치3 법선3 UV2), 인덱스(u32)
@@ -112,23 +145,23 @@ static bool loadMesh(const std::string& path, Model& m) {
     f.read((char*)v.data(), v.size() * sizeof(float));
     f.read((char*)idx.data(), idx.size() * sizeof(uint32_t));
     if (!f) return false;
-    // 다른 메쉬처럼 glDrawArrays 로 그리도록 인덱스를 풀어 담는다
-    std::vector<float> d;
-    d.reserve((size_t)ni * 8);
+    // 인덱스 그대로 그린다: 공유 정점은 정점 셰이더를 한 번만 돈다 (풀어 담으면 삼각형마다 3번)
     m.bmin = glm::vec3(1e9f);
     m.bmax = glm::vec3(-1e9f);
     for (uint32_t i : idx) {
         if (i >= nv) return false;
         const float* q = &v[(size_t)i * 8];
-        d.insert(d.end(), q, q + 8);
         m.bmin = glm::min(m.bmin, glm::vec3(q[0], q[1], q[2]));
         m.bmax = glm::max(m.bmax, glm::vec3(q[0], q[1], q[2]));
     }
     glGenVertexArrays(1, &m.mesh.vao);
     glGenBuffers(1, &m.mesh.vbo);
+    glGenBuffers(1, &m.mesh.ebo);
     glBindVertexArray(m.mesh.vao);
     glBindBuffer(GL_ARRAY_BUFFER, m.mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER, d.size() * sizeof(float), d.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.mesh.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
     const GLsizei stride = 8 * sizeof(float);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
@@ -141,6 +174,7 @@ static bool loadMesh(const std::string& path, Model& m) {
 
 static void freeModel(Model& m) {
     if (m.mesh.vbo) glDeleteBuffers(1, &m.mesh.vbo);
+    if (m.mesh.ebo) glDeleteBuffers(1, &m.mesh.ebo);
     if (m.mesh.vao) glDeleteVertexArrays(1, &m.mesh.vao);
     glDeleteTextures(3, m.tex);
 }
@@ -241,7 +275,10 @@ void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collid
 
 void drawRoomModels() {
     glm::mat4 W = roomToWorld();
-    for (const auto& mi : localModels) drawModel(mi.model, W * mi.local, mi.mat);
+    for (const auto& mi : localModels) {
+        if (shadowPass && mi.mat.emissive > 0.0f) continue;     // 발광 재질은 그림자를 만들지 않는다 (상자·부품과 같은 규칙)
+        drawModel(mi.model, W * mi.local, mi.mat);
+    }
 }
 
 // 장면 셰이더의 모델 텍스처 샘플러를 유닛 4~6 에 묶는다 (프로그램마다 한 번)

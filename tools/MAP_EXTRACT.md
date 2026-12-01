@@ -25,10 +25,21 @@
 | 16 | 마리오 64 성 | `sm64_castle_export.py`, `render_shots.py` | ROM 디컴파일 데이터 |
 | 15 | 칼바람 나락 | `lol_wad.py`, `lol_mapgeo.py`, `lol_howling_export.py`, `lol_structures_export.py` | 설치된 게임 파일(WAD)을 직접 파싱. 라이트맵은 정점 색으로 넣음 |
 | 0 | 마크 지옥 | `mc_nether_gen.py`, `mc_nether_export.py` | 로컬 서버로 월드를 생성한 뒤 블록 모델을 메쉬로 변환 |
+| 12 | 오버워치 킹스 로우 (Night - Hybrid) | `ow_map_export.py` | DataTool `extract-maps` → `.owmap` 을 직접 파싱 (Blender 애드온 불필요) |
+| 19 | 오버워치 일리오스 우물 (Evening - Elimination) | `ow_map_export.py` | 위와 같음 |
 
-## 다음 작업: 오버워치 맵 2개 (방 12, 방 19)
+## 오버워치 (완료: 방 12, 19)
 
-이 PC 에는 오버워치가 없어서, 오버워치가 설치된 PC 에서 한다. 어떤 맵 2개를 뽑을지는 **먼저 사용자에게 묻는다.**
+결국 메인 PC 에서 넥슨 클라이언트(`C:\Nexon\Overwatch`)로 뽑았다. DataTool v2.25.1 이상이 넥슨 클라이언트를 지원한다.
+`python -E tools/ow_map_export.py "<.owmap>" <이름>` → `out/<이름>/`.
+- owmdl 메쉬는 Z 위쪽이고 맵 배치는 Y 위쪽이라 메쉬만 돌려서 맞춘다 (스크립트 안 주석 참고).
+- 게임에서 안 보이는 보조 메쉬("Player Only" 판, 차단 상자, 관전 카메라)와 빛 번짐 카드는 알베도 텍스처 GUID 로 거른다 (`SKIP_TEX`). 새 맵에서 이상한 판이 보이면 `textures/_sources.txt` 로 GUID 를 찾아 추가한다.
+- 구운 조명은 없어서 정점 색 없이 텍스처만 나온다. 대신 노멀(`_n`, OpenGL RGB 로 복원)·AO(`_ao`)·발광(`_e`)·PBR 원본(`_pbr`, 채널 의미 미확인) 텍스처를 MTL 에 넣었다.
+  오버워치 느낌은 조명에서 나오므로 볼 때는 햇빛 + 하늘빛 + 노멀맵 + AO 로 렌더한다 (`render_lol_shots.py` 의 `LIT`).
+- 출력: `<이름>.obj`(정적 맵), `<이름>_entities.obj`(문·화물·부서지는/물리 소품 등 동적 엔티티), `props/<모델>.obj`(모델마다 로컬 좌표 하나씩),
+  `placements.json`(모든 인스턴스의 모델·종류·4x4 행렬). 데이터에 "물리 적용" 표시는 없어서 물리 소품만 골라낼 수는 없고, 엔티티 전체를 따로 둔다.
+
+아래는 처음에 다른 PC 용으로 쓴 안내다(애드온을 거치는 방식, 참고용).
 
 ### 도구
 

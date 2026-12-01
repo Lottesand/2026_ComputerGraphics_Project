@@ -20,6 +20,88 @@ void benchSetup(const BenchScene& s) {
     player.pos = s.pos;
 }
 
+// --loadtime 12 19: 칸마다 (처음 들어가기 → 프레임 3장 → 허브 → 다시 들어가기 → 프레임 3장) 시간을 잰다.
+// 프레임 하나가 끝날 때(glFinish 뒤)마다 부른다. 끝나면 false
+double lastUpdateMs = 0.0, lastRenderMs = 0.0, lastHudMs = 0.0;
+bool loadTimeFinish = true;
+
+bool loadTimeStep(const std::vector<int>& cells) {
+    static size_t ci = 0;
+    static std::vector<double> fr, up;
+    static double gsum[4] = {}, rsum = 0.0, hsum = 0.0;
+    static long long dsum = 0, tsum = 0;
+    static int step = 0;
+    static double t0 = 0.0;
+    static std::vector<std::string> lines;
+    if (ci >= cells.size()) {
+        std::ofstream out("loadtime_result.txt");
+        for (auto& l : lines) out << l << "\n";
+        return false;
+    }
+    int cell = cells[ci];
+    double now = glfwGetTime() * 1000.0;
+    char buf[256];
+    if (step == 0) loadTimeFinish = true;
+    if (step == 0 || step == 5) {          // 들어가기 (첫 번째 / 다시)
+        for (double& v : loadStat) v = 0.0;
+        double a = glfwGetTime() * 1000.0;
+        travelTo(cell, glm::vec3(0.0f));
+        double b = glfwGetTime() * 1000.0;
+        snprintf(buf, sizeof(buf), "[load] room %2d %s travelTo %7.1f ms  (level: read+unzip %6.1f  tex decode %6.1f  upload %6.1f (tex %6.1f)  collision %6.1f  total %6.1f)",
+                 cell, step == 0 ? "first " : "again ", b - a, loadStat[0], loadStat[1], loadStat[2], loadStat[5], loadStat[3], loadStat[4]);
+        std::cout << buf << "\n";
+        lines.push_back(buf);
+        t0 = b;
+    } else if (step == 1 || step == 2 || step == 3 || step == 6 || step == 7 || step == 8) {
+        snprintf(buf, sizeof(buf), "[load] room %2d frame %d %7.1f ms", cell, (step % 5), now - t0);
+        std::cout << buf << "\n";
+        lines.push_back(buf);
+        t0 = now;
+    } else if (step == 4) {
+        travelTo(HUB_CELL, glm::vec3(0.0f));
+    } else if (step == 9) {             // 적 두 웨이브를 띄우고 300 프레임: 평균·1% 최악 프레임, 그중 update(CPU) 시간
+        loadTimeFinish = false;         // 플레이 구간은 실제 게임처럼 CPU·GPU 가 겹쳐 돈다 (프레임마다 기다리지 않음)
+        gpuTiming = false;              // GPU 타이머는 결과를 기다려 겹침을 깨므로 플레이 구간은 끔 (단계별 GPU 시간은 이 전 버전 측정값)
+        travelTo(cell, glm::vec3(0.0f));
+        roomCleared[cell] = false;
+        spawnWave(); spawnWave();
+        waveTimer = 1e9f;
+        player.hp = 1000000;
+        fr.clear(); up.clear();
+        for (double& g : gsum) g = 0.0;
+        dsum = tsum = 0;
+        rsum = hsum = 0.0;
+        t0 = now;
+    } else if (step > 9 && step < 320) {
+        if (step > 20) {
+            fr.push_back(now - t0); up.push_back(lastUpdateMs);
+            for (int k = 0; k < 4; ++k) gsum[k] += gpuMs[k];
+            dsum += statDrawCalls; tsum += statTriangles;
+            rsum += lastRenderMs; hsum += lastHudMs;
+        }
+        t0 = now;
+        player.yaw += 0.02f;            // 천천히 돌며 여러 방향을 본다
+    } else if (step == 320) {
+        std::vector<double> s = fr;
+        std::sort(s.begin(), s.end());
+        double avg = std::accumulate(fr.begin(), fr.end(), 0.0) / fr.size();
+        double ua = std::accumulate(up.begin(), up.end(), 0.0) / up.size();
+        double umax = *std::max_element(up.begin(), up.end());
+        snprintf(buf, sizeof(buf), "[load] room %2d play  frame avg %6.1f ms  1%%worst %6.1f ms  max %6.1f ms | update avg %5.1f ms max %5.1f ms | enemies %d boxes %d",
+                 cell, avg, s[(size_t)(s.size() * 0.99)], s.back(), ua, umax, (int)enemies.size(), (int)boxes.size());
+        std::cout << buf << "\n";
+        lines.push_back(buf);
+        double nn = (double)fr.size();
+        snprintf(buf, sizeof(buf), "[load] room %2d gpu   shadow %5.1f  scene %5.1f  bloom %5.1f  composite %5.1f ms | cpu renderFrame %5.1f hud %5.1f ms | draws %lld tris %lld",
+                 cell, gsum[0] / nn, gsum[1] / nn, gsum[2] / nn, gsum[3] / nn, rsum / nn, hsum / nn, (long long)(dsum / nn), (long long)(tsum / nn));
+        std::cout << buf << "\n";
+        lines.push_back(buf);
+    }
+    if (step == 8) { ++step; return true; }
+    if (++step > 320) { step = 0; ++ci; }
+    return true;
+}
+
 // 매 프레임 루프 맨 앞에서 호출. 끝나면 false
 bool benchStep(float frameMs) {
     static int scene = -1, f = 0;

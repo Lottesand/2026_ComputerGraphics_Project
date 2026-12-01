@@ -25,6 +25,7 @@ uniform int pattern;
 uniform int texLayer;
 uniform float texScale;
 
+uniform vec4 uvXform = vec4(0.0, 0.0, 1.0, 1.0);    // UV = vUV * zw + xy (작은 레벨 메쉬의 u16 UV 범위. 다른 메쉬는 그대로)
 uniform mat4 view;
 uniform mat4 proj;
 uniform mat4 lightVP;
@@ -81,7 +82,7 @@ void main()
     lsPos = lightVP * w;
     oPos = vPos * fObjScale;
     oNormal = vNormal;
-    fUV = vUV;
+    fUV = vUV * uvXform.zw + uvXform.xy;
     fVColor = vColor;
     wRadial = mat3(M) * vec3(vPos.xy, 0.0);
     vec4 v = view * w;

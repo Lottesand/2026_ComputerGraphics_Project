@@ -15,6 +15,8 @@ GLuint shadowFbo, shadowTex;
 Targets rt;
 
 bool shadowPass = false;
+glm::mat4 sceneVP(1.0f), shadowLightVP(1.0f);
+float sceneProjY = 1.0f;
 
 GLuint makeTex(int w, int h, GLenum internalFmt, GLenum fmt, GLenum type) {
     GLuint t;
@@ -94,6 +96,7 @@ static GLuint makeInstVao(const Mesh* mesh, bool modelLayout) {
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    if (mesh->ebo) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ebo);     // VAO 가 인덱스 버퍼를 기억한다
     if (modelLayout) {
         const GLsizei s = 8 * sizeof(float);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, s, (void*)0);
@@ -135,15 +138,17 @@ void createInstancing() {
 }
 
 void registerInstanced(const Mesh* mesh, const GLuint* tex) {
-    if (!mesh || !mesh->vao || mesh->ebo) return;      // 인덱스 메쉬(레벨 메쉬)는 그대로 그린다
+    if (!mesh || !mesh->vao || (mesh->ebo && !tex)) return;      // 인덱스 레벨 메쉬는 그대로 그린다 (인덱스 모델은 인스턴싱)
     for (const Batch& b : roomBatches) if (b.mesh == mesh) return;
     Batch b{ mesh };
     b.vao = makeInstVao(mesh, tex != nullptr);
     b.tex = tex;
     // 감싸는 구: 정점 위치를 한 번 읽어 상자 가운데와 가장 먼 거리
     const int stride = tex ? 8 : 9;
-    std::vector<float> v((size_t)mesh->count * stride);
+    GLint bytes = 0;
     glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &bytes);
+    std::vector<float> v((size_t)bytes / sizeof(float));
     glGetBufferSubData(GL_ARRAY_BUFFER, 0, v.size() * sizeof(float), v.data());
     glm::vec3 lo(1e9f), hi(-1e9f);
     for (size_t i = 0; i + 2 < v.size(); i += stride) { glm::vec3 p(v[i], v[i + 1], v[i + 2]); lo = glm::min(lo, p); hi = glm::max(hi, p); }
@@ -193,7 +198,8 @@ void flushBatches() {
             glBufferData(GL_ARRAY_BUFFER, b.items.size() * sizeof(Inst), nullptr, GL_STREAM_DRAW);   // 이전 프레임 버퍼를 버리고 새로 받음
             glBufferSubData(GL_ARRAY_BUFFER, 0, b.items.size() * sizeof(Inst), b.items.data());
             glBindVertexArray(b.vao);
-            glDrawArraysInstanced(GL_TRIANGLES, 0, b.mesh->count, (GLsizei)b.items.size());
+            if (b.mesh->ebo) glDrawElementsInstanced(GL_TRIANGLES, b.mesh->count, GL_UNSIGNED_INT, nullptr, (GLsizei)b.items.size());
+            else glDrawArraysInstanced(GL_TRIANGLES, 0, b.mesh->count, (GLsizei)b.items.size());
             ++statDrawCalls;
             statTriangles += (long long)b.mesh->count / 3 * (long long)b.items.size();
             b.items.clear();    // 용량은 남겨 두어 다음 프레임에 다시 할당하지 않는다
@@ -231,7 +237,7 @@ void drawMesh(const Mesh& mesh, const glm::mat4& m, const Material& mat) {
         glUniform3f(sl.objScale, glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
     }
     glBindVertexArray(mesh.vao);
-    if (mesh.ebo) glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
+    if (mesh.ebo) glDrawElements(GL_TRIANGLES, mesh.count, mesh.idxType, nullptr);
     else glDrawArrays(GL_TRIANGLES, 0, mesh.count);
     ++statDrawCalls;
     statTriangles += mesh.count / 3;
@@ -452,7 +458,20 @@ void drawAugmentPickup() {
 }
 
 void drawWorld(bool withEffects) {
-    for (const auto& b : boxes) {
+    // 그릴 상자만 (가져온 맵은 보이지 않는 충돌 상자가 수십만 개라 매 패스 전부 돌면 프레임마다 수십 MB 를 읽는다).
+    // 목록은 상자 배열이 바뀌었을 때만 다시 (rebuildWorld 의 worldGen, 개수, 주소)
+    static std::vector<int> drawable;
+    static size_t seenN = (size_t)-1;
+    static const Box* seenData = nullptr;
+    static unsigned seenGen = ~0u;
+    if (boxes.size() != seenN || boxes.data() != seenData || worldGen != seenGen) {
+        drawable.clear();
+        for (int i = 0; i < (int)boxes.size(); ++i)
+            if (!boxes[i].hidden) drawable.push_back(i);
+        seenN = boxes.size(); seenData = boxes.data(); seenGen = worldGen;
+    }
+    for (int bi : drawable) {
+        const Box& b = boxes[bi];
         if (shadowPass && b.mat.emissive > 0.0f) continue;
         if (b.glassy || b.hidden) continue;     // 반투명은 drawTransparent 에서, 숨은 충돌 상자는 그리지 않음
         if (b.shellDir != glm::vec3(0.0f)) {
@@ -550,8 +569,18 @@ void drawTransparent(glm::vec3 eye) {
     glDepthMask(GL_FALSE);
     glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);   // 외곽선용 법선 버퍼는 건드리지 않는다
 
+    // 유리 상자 번호는 상자 배열이 바뀔 때만 다시 모은다 (가져온 맵은 상자가 수십만 개)
+    static std::vector<int> glassIdx;
+    static size_t seenN = (size_t)-1;
+    static const Box* seenData = nullptr;
+    static unsigned seenGen = ~0u;
+    if (boxes.size() != seenN || boxes.data() != seenData || worldGen != seenGen) {
+        glassIdx.clear();
+        for (int i = 0; i < (int)boxes.size(); ++i) if (boxes[i].glassy) glassIdx.push_back(i);
+        seenN = boxes.size(); seenData = boxes.data(); seenGen = worldGen;
+    }
     std::vector<const Box*> glassList;
-    for (const auto& b : boxes) if (b.glassy) glassList.push_back(&b);
+    for (int i : glassIdx) glassList.push_back(&boxes[i]);
     std::sort(glassList.begin(), glassList.end(), [&](const Box* a, const Box* b) {
         return glm::length(a->center - eye) > glm::length(b->center - eye);
     });
@@ -600,7 +629,29 @@ void drawFullscreen() {
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
+// GPU 시간 (측정 모드 --loadtime): 그림자, 장면, 블룸, 합성 (ms). 한 프레임 늦은 값
+double gpuMs[4] = {};
+bool gpuTiming = false;     // 측정 모드에서만 (결과를 기다리느라 프레임이 멈춘다)
+static GLuint gpuQ[5] = {};
+static bool gpuQUsed = false;
+static void gpuMark(int i) {
+    if (!gpuTiming) return;
+    if (!gpuQ[0]) glGenQueries(5, gpuQ);
+    glQueryCounter(gpuQ[i], GL_TIMESTAMP);
+}
+static void gpuCollect() {
+    if (!gpuTiming || !gpuQUsed) return;
+    GLuint64 t[5];
+    for (int i = 0; i < 5; ++i) glGetQueryObjectui64v(gpuQ[i], GL_QUERY_RESULT, &t[i]);
+    for (int i = 0; i < 4; ++i) gpuMs[i] = (t[i + 1] - t[i]) / 1e6;
+}
+
 void renderFrame(int w, int h) {
+    gpuCollect();
+    gpuQUsed = true;
+    const int fw = w, fh = h;             // 화면 크기 (합성은 여기에)
+    w = std::max(1, (int)(fw * gfx.renderScale));     // 3D 장면은 설정의 렌더 해상도로 그린 뒤 합성에서 늘린다
+    h = std::max(1, (int)(fh * gfx.renderScale));
     if (w != rt.w || h != rt.h) createTargets(w, h);
 
     glm::vec3 eye = eyePosition(), fwd = forwardDir();
@@ -627,16 +678,20 @@ void renderFrame(int w, int h) {
         skyView = glm::rotate(glm::mat4(1.0f), -ability->cameraPitchOffset(), glm::vec3(1, 0, 0)) * skyView;
     }
     glm::mat4 view = skyView * rollA;
-    float fov = 75.0f - (1.0f - timeScale) * 6.0f + player.camFov;
+    float fov = gfx.fov - (1.0f - timeScale) * 6.0f + player.camFov;
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
+    sceneVP = proj * view;
+    sceneProjY = proj[1][1];
 
     // 해는 큐브 공간에 고정 → 방이 돌면 빛이 들어오는 방향도 달라진다
     glm::vec3 sunW = glm::transpose(glm::mat3(rollA)) * SUN_DIR;
     // 그림자 범위도 방 크기에 비례 (방 대각선을 덮도록)
-    const float sx = 42.0f * ROOM_SCALE;
+    const float sx = std::max(42.0f * ROOM_SCALE, roomExtent * 1.02f);    // 넓힌 방(roomExtent)도 덮게
     glm::mat4 lightView = glm::lookAt(ROOM_C + sunW * (90.0f * ROOM_SCALE), ROOM_C, fabsf(sunW.y) > 0.95f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0));
     glm::mat4 lightVP = glm::ortho(-sx, sx, -sx, sx, 10.0f, 170.0f * ROOM_SCALE) * lightView;
+    shadowLightVP = lightVP;
 
+    gpuMark(0);
     // 1) 그림자 패스
     shadowPass = true;
     glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
@@ -650,13 +705,14 @@ void renderFrame(int w, int h) {
     glUniformMatrix4fv(shadowVPLoc, 1, GL_FALSE, glm::value_ptr(lightVP));
     batching = true;
     setCull(lightVP);
-    drawWorld(false);
+    if (gfx.shadows) drawWorld(false);     // 끄면 깊이만 지워 둔다 (그림자 없음)
     flushBatches();
     cullOn = false;
     batching = false;
     glDisable(GL_POLYGON_OFFSET_FILL);
     shadowPass = false;
 
+    gpuMark(1);
     // 2) 씬 패스 (HDR, MRT)
     glBindFramebuffer(GL_FRAMEBUFFER, rt.hdrFbo);
     glViewport(0, 0, w, h);
@@ -722,10 +778,16 @@ void renderFrame(int w, int h) {
     glClear(GL_DEPTH_BUFFER_BIT);
     drawViewModel(view);
 
-    // 3) 블룸
+    gpuMark(2);
+    // 3) 블룸 (끄면 블룸 텍스처를 검게)
     glDisable(GL_DEPTH_TEST);
     int bw = std::max(1, w / 2), bh = std::max(1, h / 2);
     glViewport(0, 0, bw, bh);
+    if (!gfx.bloom) {
+        glBindFramebuffer(GL_FRAMEBUFFER, rt.bloomFbo[0]);
+        const float black[4] = { 0, 0, 0, 1 };
+        glClearBufferfv(GL_COLOR, 0, black);
+    } else {
     glBindFramebuffer(GL_FRAMEBUFFER, rt.bloomFbo[0]);
     glUseProgram(brightProg);
     glActiveTexture(GL_TEXTURE0);
@@ -743,10 +805,12 @@ void renderFrame(int w, int h) {
         glUniform1i(U(blurProg, "horizontal"), horiz);
         drawFullscreen();
     }
+    }
 
+    gpuMark(3);
     // 4) 합성
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, w, h);
+    glViewport(0, 0, fw, fh);
     glUseProgram(compositeProg);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, rt.hdrColor);
@@ -762,10 +826,14 @@ void renderFrame(int w, int h) {
     glUniform1f(U(compositeProg, "hurt"), std::max(player.hurtT, player.dead ? 0.6f : 0.0f));
     glUniform1f(U(compositeProg, "time"), globalTime);
     glUniform1i(U(compositeProg, "style"), styleForCell(currentCell));
+    glUniform1f(U(compositeProg, "projY"), sceneProjY);               // 화면 공간 AO (STYLE_OW)
+    glUniform1f(U(compositeProg, "aspect"), (float)fw / (float)std::max(fh, 1));
+    glUniform1f(U(compositeProg, "farPlane"), FAR_PLANE);
     glUniform3fv(U(compositeProg, "fadeColor"), 1, glm::value_ptr(fadeColor));
     glUniform1f(U(compositeProg, "fade"), fadeT * fadeT);
     drawFullscreen();
     glActiveTexture(GL_TEXTURE0);
+    gpuMark(4);
 }
 
 // ===================================================================
@@ -780,7 +848,7 @@ int styleForCell(int cell) {
 }
 
 const char* styleName(int style) {
-    static const char* names[STYLE_COUNT] = { "REAL", "MINIMAL", "TOON", "PIXEL", "NOIR", "NEON", "BLUEPRINT", "ORIGINAL" };
+    static const char* names[STYLE_COUNT] = { "REAL", "MINIMAL", "TOON", "PIXEL", "NOIR", "NEON", "BLUEPRINT", "ORIGINAL", "OVERWATCH" };
     return style >= 0 && style < STYLE_COUNT ? names[style] : "?";
 }
 
@@ -789,6 +857,7 @@ glm::vec3 styleTint(int style) {
     static const glm::vec3 tints[STYLE_COUNT] = {
         { 0.75f, 0.86f, 1.0f }, { 1.0f, 0.8f, 0.55f }, { 1.0f, 0.55f, 0.2f }, { 0.45f, 1.0f, 0.4f },
         { 0.92f, 0.92f, 0.92f }, { 1.0f, 0.2f, 0.9f }, { 0.3f, 0.6f, 1.0f }, { 1.0f, 1.0f, 1.0f },
+        { 1.0f, 0.72f, 0.3f },
     };
     return tints[glm::clamp(style, 0, STYLE_COUNT - 1)];
 }

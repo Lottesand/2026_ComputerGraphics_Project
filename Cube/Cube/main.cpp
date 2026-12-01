@@ -10,12 +10,13 @@ bool firstMouse = true;
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods) {
     if (key == GLFW_KEY_C && action == GLFW_RELEASE) { cKeyUp(); return; }   // C 를 뗄 때 장착 (짧게 / 휠)
-    if (!cubeView && !augPicking && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
+    if (!cubeView && !augPicking && !settingsOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
         // 능력 키 (Q, E, 왼쪽 Shift) → 지금 능력에 전달
         AbilityKey ak = key == GLFW_KEY_Q ? AK_Q : key == GLFW_KEY_E ? AK_E : key == GLFW_KEY_LEFT_SHIFT ? AK_SHIFT : AK_COUNT;
         if (ak != AK_COUNT) { abilityKey(ak, action == GLFW_PRESS); return; }
     }
     if (action != GLFW_PRESS) return;
+    if (settingsOpen) { settingsKey(key); firstMouse = true; return; }
     if (augPicking) {
         // 증강 고르는 중: 1/2/3 으로 고르기 (마우스 클릭도 됨). 다른 키는 막는다
         if (key >= GLFW_KEY_1 && key <= GLFW_KEY_3) chooseAugment(key - GLFW_KEY_1);
@@ -29,7 +30,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
         else if (key == GLFW_KEY_R && idle) initCube();
         return;
     }
-    if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, true);
+    if (key == GLFW_KEY_ESCAPE) settingsOpen = true;      // 설정 창 (게임 멈춤, 종료도 여기서)
     else if (key == GLFW_KEY_R) {
         // R = 소모품(욘두 화살). 죽었을 때는 다시 하기, Shift + R 은 언제든 처음부터
         if (player.dead || (mods & GLFW_MOD_SHIFT)) restartRun();
@@ -58,6 +59,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
         chooseAugment(augmentCardAt(mx * fw / ww, fh - my * fh / wh, fw, fh));
         return;
     }
+    if (settingsOpen) return;
     if (!cubeView) {
         // 좌클·우클 → 지금 능력 (가져가지 않은 버튼은 game.cpp 가 기본 동작으로 처리)
         if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)
@@ -76,7 +78,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 }
 
 void cursor_callback(GLFWwindow* window, double x, double y) {
-    if (augPicking) return;
+    if (augPicking || settingsOpen) return;
     if (cubeView) {
         cubeMouseMove(x, y);
         return;
@@ -87,14 +89,18 @@ void cursor_callback(GLFWwindow* window, double x, double y) {
     lastMouseY = y;
     if (player.dead || fabs(dx) > 300.0 || fabs(dy) > 300.0) return;   // 커서 캡처 직후 튐 무시
     if (wheelOpen) { wheelMouse(dx, dy); return; }      // 휠이 열려 있으면 시점 대신 칸 고르기
-    player.yaw += (float)dx * 0.0022f;
-    player.pitch = glm::clamp(player.pitch - (float)dy * 0.0022f, -1.45f, 1.45f);
+    player.yaw += (float)dx * 0.0022f * gfx.sens;
+    player.pitch = glm::clamp(player.pitch - (float)dy * 0.0022f * gfx.sens, -1.45f, 1.45f);
 }
 
 int main(int argc, char** argv) {
     bool shotMode = argc > 1 && std::string(argv[1]) == "--shot";
     bool benchMode = argc > 1 && std::string(argv[1]) == "--bench";
     bool tourMode = argc > 1 && std::string(argv[1]) == "--tour";     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
+    bool loadMode = argc > 1 && std::string(argv[1]) == "--loadtime"; // 방 들어가는 시간 재기 (--loadtime 12 19)
+    std::vector<int> loadCells;
+    for (int i = 2; loadMode && i < argc; ++i) loadCells.push_back(atoi(argv[i]));
+    gpuTiming = loadMode;
     std::vector<int> tourCells;
     for (int i = 2; tourMode && i < argc; ++i) tourCells.push_back(atoi(argv[i]));
     int benchW = argc > 3 ? atoi(argv[2]) : 1280, benchH = argc > 3 ? atoi(argv[3]) : 720;
@@ -112,7 +118,8 @@ int main(int argc, char** argv) {
     }
     gWindow = window;
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(benchMode || tourMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
+    glfwSwapInterval(benchMode || tourMode || loadMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
+    if (!benchMode && !tourMode && !shotMode && !loadMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
@@ -181,7 +188,7 @@ int main(int argc, char** argv) {
               << "방을 깨면 벽 중앙의 포털이 열린다. 큐브를 돌리면 포털 너머의 방이 바뀐다\n"
               << "F 상호작용(증강, 이상 현상), C 짧게 = 첫 변신 아이템 / 꾹 = 휠, Z 변신 해제\n"
               << "캡틴: 좌클릭 근접, 우클릭 가드(반사), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드\n"
-              << "R 소모품(욘두 화살) 사용, 죽었을 때 R 다시 하기, Shift+R 처음부터, ESC 종료\n"
+              << "R 소모품(욘두 화살) 사용, 죽었을 때 R 다시 하기, Shift+R 처음부터, ESC 설정(그래픽·감도·종료)\n"
               << "Tab 큐브 화면: 바깥 드래그 = 큐브 전체 회전, 칸 위 드래그 = 한 면 회전\n"
               << "               더블클릭/Enter = 그 칸으로 이동, R = 큐브 초기화, Tab = 돌아가며 회전 적용\n";
 
@@ -199,7 +206,9 @@ int main(int argc, char** argv) {
         if (fpsAcc >= 0.5f) { fps = fpsFrames / fpsAcc; fpsAcc = 0.0f; fpsFrames = 0; }
         if (dt > 0.05f) dt = 0.05f;
 
-        update(dt);
+        double tu0 = glfwGetTime();
+        if (!settingsOpen) update(dt);      // 설정 창이 열려 있으면 멈춘다
+        lastUpdateMs = (glfwGetTime() - tu0) * 1000.0;
 
         int w, h;
         glfwGetFramebufferSize(window, &w, &h);
@@ -208,12 +217,17 @@ int main(int argc, char** argv) {
                 renderCubeView(w, h);
                 renderCubeHUD(w, h);
             } else {
+                double tr0 = glfwGetTime();
                 renderFrame(w, h);
+                double tr1 = glfwGetTime();
                 renderHUD(w, h);
+                lastRenderMs = (tr1 - tr0) * 1000.0;
+                lastHudMs = (glfwGetTime() - tr1) * 1000.0;
             }
             if (shotMode) shotScript(++frameCount, w, h);
             if (tourMode && !tourStep(++frameCount, w, h, tourCells)) break;
             if (benchMode) glFinish();     // GPU 가 끝날 때까지 기다려 실제 프레임 시간을 잰다
+            if (loadMode) { if (loadTimeFinish) glFinish(); if (!loadTimeStep(loadCells)) break; }
         }
 
         glfwSwapBuffers(window);

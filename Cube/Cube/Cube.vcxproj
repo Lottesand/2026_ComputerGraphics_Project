@@ -191,6 +191,7 @@
     <!-- 능력 모듈: abilities 폴더의 ability_N.cpp 하나 = 능력 하나 (ABILITIES.md) -->
     <ClCompile Include="abilities\*.cpp" />
     <ClCompile Include="hud.cpp" />
+    <ClCompile Include="settings.cpp" />
     <ClCompile Include="tests.cpp" />
   </ItemGroup>
   <ItemGroup>

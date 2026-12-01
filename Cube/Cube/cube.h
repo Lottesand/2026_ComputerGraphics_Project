@@ -59,7 +59,8 @@ struct Mesh {
     GLuint vao = 0;
     GLuint vbo = 0;
     GLsizei count = 0;
-    GLuint ebo = 0;     // 있으면 인덱스(u32)로 그린다 (count = 인덱스 수). 레벨 메쉬
+    GLuint ebo = 0;     // 있으면 인덱스로 그린다 (count = 인덱스 수). 레벨 메쉬
+    GLenum idxType = GL_UNSIGNED_INT;   // 인덱스 형식 (작은 레벨 메쉬 부분은 GL_UNSIGNED_SHORT)
 };
 
 
@@ -345,6 +346,7 @@ const Glyph FONT[] = {
     {'(',{0x02,0x04,0x08,0x08,0x08,0x04,0x02}}, {')',{0x08,0x04,0x02,0x02,0x02,0x04,0x08}},
     {'[',{0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}}, {']',{0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}},
     {'+',{0x00,0x04,0x04,0x1F,0x04,0x04,0x00}}, {'%',{0x18,0x19,0x02,0x04,0x08,0x13,0x03}},
+    {'<',{0x02,0x04,0x08,0x10,0x08,0x04,0x02}}, {'>',{0x08,0x04,0x02,0x01,0x02,0x04,0x08}},
 };
 
 
@@ -374,7 +376,7 @@ const int BENCH_WARM = 120, BENCH_MEAS = 240;
 
 
 // 방마다 다른 렌더 스타일. 허브는 실사, 다른 방은 각자 다른 그래픽
-enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_FLAT, STYLE_COUNT };   // FLAT: 후처리 없음 (원작 화면 그대로)
+enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_FLAT, STYLE_OW, STYLE_COUNT };   // FLAT: 후처리 없음 (원작 화면 그대로), OW: 오버워치 맵 (AO·블룸·톤·색 보정·FXAA)
 
 const float RIDE_ROPE = 5.5f;
 
@@ -460,6 +462,9 @@ extern GLint sceneInstancedLoc, shadowInstancedLoc;
 extern int statLights;
 extern GLuint cubeProg;
 extern glm::mat4 cubeVP;
+extern glm::mat4 sceneVP;      // 이번 프레임 장면 카메라 proj * view (레벨 메쉬가 화면 밖 부분을 건너뛸 때)
+extern glm::mat4 shadowLightVP;
+extern float sceneProjY;        // 이번 프레임 proj[1][1] (= 1 / tan(시야각/2)). 합성의 화면 공간 AO 가 뷰 공간 위치를 되살릴 때 // 이번 프레임 그림자 빛 행렬 (레벨 메쉬가 그림자 캐시를 다시 그릴지 볼 때)
 extern double lastMouseX, lastMouseY;
 extern bool firstMouse;
 
@@ -648,6 +653,10 @@ float standHeightAt(glm::vec3 p, float r);     // 물건 놓을 높이: 발밑 �
 bool spotIsFree(glm::vec3 p, float r);
 // 열린 방(가벽 없음, 바닥 한 면만): rooms/blockout.h 의 bo::shell 이 켠다. 2·8번처럼 addRoomShell 을 직접 부르는 방은 닫힌 방
 extern bool roomOpen;
+// 방 반경 (방 가운데 ROOM_C 에서 세 축 모두 같은 거리). 기본은 ROOM_HALF. 원본 크기 그대로 가져온 맵이 더 넓으면 방 build 에서 키운다
+// (킹스 로우). 경계·넘어가기·적 생성·떨어짐·포털 자리가 이 값을 따른다. 세 축이 같아서 큐브가 어떻게 돌아도 맞다
+extern float roomExtent;
+extern unsigned worldGen;      // rebuildWorld 마다 하나씩 (상자 목록이 바뀐 것을 알아채는 캐시용)
 extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
 // 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true
 bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h, int* face = nullptr);   // face: 나간 면 (FACE_DIRS 번호)
@@ -734,7 +743,10 @@ GLuint loadTexture2D(const std::string& path, bool clamp, bool nearest = false);
 struct LevelMesh;
 LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name);   // 처음 한 번 읽고 계속 둔다. 실패하면 nullptr
 void addLevelCollision(const LevelMesh* m);                                    // localBoxes 에 보이지 않는 충돌 상자 (build 에서)
-void drawLevelMesh(const LevelMesh* m, const glm::mat4& W, float sunWeight);  // sunWeight: 우리 해·그림자 비중 (실내 0, 바깥 1)
+bool decodeImageRGBA(const std::string& path, std::vector<uint8_t>& px, unsigned& w, unsigned& h);   // GL 없이 픽셀만 (작업 스레드용)
+GLuint uploadTexture2D(const std::vector<uint8_t>& px, unsigned w, unsigned h, bool clamp, bool nearest);   // 푼 픽셀 → loadTexture2D 와 같은 텍스처
+void addLevelLights(const std::string& dir, const std::string& name);   // <이름>_lights.bin 점광원을 localLights 에 (방 좌표)
+void drawLevelMesh(const LevelMesh* m, const glm::mat4& W, float sunWeight, int light = 0);  // sunWeight: 우리 해·그림자 비중 (실내 0, 바깥 1), light: 0 원작 정점 음영, 1 오버워치 밤, 2 오버워치 저녁
 void drawSkyDome(int pattern);   // 방 draw 맨 처음에: 카메라를 감싸는 하늘 (level_mesh.frag 무늬 13 칼바람, 14 지옥)
 Material modelMaterial(glm::vec3 tint = glm::vec3(1.0f));
 void addModel(Model* m, const glm::mat4& local, const Material& mat, bool collide = true);
@@ -783,6 +795,20 @@ const unsigned char* glyphFor(char ch);
 float textWidth(const std::string& s, float scale);
 void drawText(Batch2D& b, float x, float y, float s, const std::string& str, const glm::vec4& col);
 void drawTextCentered(Batch2D& b, float cx, float y, float s, const std::string& str, const glm::vec4& col);
+
+// 설정 창 (ESC): 그래픽·조작 설정. settings.cpp, settings.ini 에 저장
+struct GfxSettings {
+    int preset = 2;                 // 0 낮음 1 중간 2 높음 3 최고 4 사용자
+    float renderScale = 1.0f;       // 3D 장면을 그리는 해상도 비율 (HUD 는 그대로)
+    float lodDist = 90.0f;          // 이 거리 밖의 방 모델은 단순한 상자로 (방이 lodDist 를 읽는다)
+    bool shadows = true, bloom = true, vsync = true;
+    float fov = 75.0f, sens = 1.0f;
+};
+extern GfxSettings gfx;
+extern bool settingsOpen;
+void loadSettings();                // 시작할 때 settings.ini 를 읽어 적용
+void settingsKey(int key);          // 설정 창이 열려 있을 때의 키
+void drawSettings(Batch2D& b, int w, int h);
 void renderHUD(int w, int h);
 void renderCubeHUD(int w, int h);
 void flushHUD(Batch2D& b, int w, int h);
@@ -793,6 +819,12 @@ void aimAt(glm::vec3 p);
 void shotScript(int frame, int w, int h);
 void benchSetup(const BenchScene& s);
 bool benchStep(float frameMs);
+bool loadTimeStep(const std::vector<int>& cells);
+extern double lastUpdateMs, lastRenderMs, lastHudMs;
+extern bool loadTimeFinish;     // --loadtime: 들어가는 시간을 잴 때만 프레임마다 glFinish (플레이 구간은 실제 게임처럼 CPU·GPU 가 겹쳐 돈다)   // 이번 프레임 CPU 시간: update, renderFrame, renderHUD
+extern double gpuMs[4];
+extern bool gpuTiming;                             // GPU 시간: 그림자, 장면, 블룸, 합성 (render.cpp)                         // 이번 프레임 update() 시간 (--loadtime 측정)   // --loadtime: 방 들어가는 시간·첫 프레임 시간 (tests.cpp)
+extern double loadStat[6];                          // 레벨 읽기 단계별 ms: 파일+압축 해제, 텍스처 디코딩, GPU 업로드, 충돌, 전체, (예비)
 bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
 int main(int argc, char** argv);
