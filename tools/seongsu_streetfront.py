@@ -3,13 +3,14 @@
 카카오 로드뷰(2026년 7월)를 눈으로 보고 건물마다 재질·간판·1층 유리·층 구성을 따라 그린 입면(elevation) 그림이다
 (사진을 붙인 게 아니라 손으로 그린 그림). 브이월드 건물 모양은 그대로, 길을 향한 벽 삼각형의 재질·UV 만 바꾼다.
 
-실행: python tools/seongsu_streetfront.py      (vworld_ortho.py 다음, bake_level_room.py --room 10 전)
+실행: python tools/seongsu_streetfront.py      (vworld_ortho.py 다음) → python tools/seongsu_photofront.py (사진 투영)
+      → python tools/seongsu_streetfront.py --retex-only (사진이 덮은 삼각형만 바꾼다) → bake_level_room.py --room 10
 읽음: raw/vworld/vworld_r.obj (+ .mtl)
 씀:   raw/front/<쪽>_<조각>.png (입면, 1m = PPM 픽셀), raw/vworld/vworld_rf.obj (+ .mtl)
 좌표: 방 x = 길을 따라 (연무장길이 거의 x 축), 북쪽 벽은 +z 를 보고(z ≈ 113~115), 남쪽 벽은 -z 를 본다(z ≈ 124~125).
       그림 u = (x - 조각 시작) / 조각 폭, v = y / H. 북쪽(+z 를 봄)에서 보면 x 가 왼쪽→오른쪽, 남쪽은 거꾸로라 그림을 좌우로 뒤집어 그린다
 """
-import math, os
+import math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -348,7 +349,13 @@ def south(e):
 def main():
     os.makedirs(OUT, exist_ok=True)
     mats = {}
+    retex_only = "--retex-only" in sys.argv     # 사진 투영 뒤: 그림은 그대로 두고 OBJ 만 다시
     for side, fn in (("north", north), ("south", south)):
+        if retex_only:
+            for k in range(int(math.ceil((X1 - X0) / CHUNK))):
+                xa, xb = X0 + k * CHUNK, min(X1, X0 + (k + 1) * CHUNK)
+                mats["front_%s_%d" % (side, k)] = (side, xa, xb)
+            continue
         e = Elev(flip=(side == "south"))
         fn(e)
         img = Image.fromarray(np.clip(e.a, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.4))
@@ -359,6 +366,12 @@ def main():
             name = "front_%s_%d" % (side, k)
             img.crop((pa, 0, pb, e.h)).save(os.path.join(OUT, name + ".png"))
             mats[name] = (side, xa, xb)
+    # 사진 투영(seongsu_photofront.py)이 남긴 덮임 그림 (있으면)
+    covers = {}
+    for name in mats:
+        cp = os.path.join(OUT, name + "_cover.png")
+        if os.path.exists(cp) and "--retex-only" in sys.argv:
+            covers[name] = np.asarray(Image.open(cp))
     # OBJ: 길을 향한 벽 삼각형 → 입면 재질·UV
     src = os.path.join(RAW, "vworld", "vworld_r.obj")
     lines = open(src).read().split("\n")
@@ -386,6 +399,16 @@ def main():
                 k = min(int((c[0] - X0) // CHUNK), int(math.ceil((X1 - X0) / CHUNK)) - 1)
                 name = "front_%s_%d" % (hit, k)
                 _, xa, xb = mats[name]
+                cov = covers.get(name)
+                if cov is not None:          # 사진이 덮지 않은 삼각형은 브이월드 원래 사진 그대로
+                    u_ = (c[0] - xa) / (xb - xa)
+                    if hit == "south":
+                        u_ = 1.0 - u_
+                    px_ = min(cov.shape[1] - 1, max(0, int(u_ * cov.shape[1])))
+                    py_ = min(cov.shape[0] - 1, max(0, int((1.0 - c[1] / H) * cov.shape[0])))
+                    if cov[py_, px_] < 128:
+                        hit = None
+            if hit:
                 ts = []
                 for q in p:
                     u = (q[0] - xa) / (xb - xa)
