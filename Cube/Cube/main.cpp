@@ -77,6 +77,9 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     }
 }
 
+// 마우스 한 칸(raw count) 당 회전(rad). 감도 1.0 = 800 DPI 에서 한 바퀴 약 20cm (보통 FPS 기본값 정도)
+static const float MOUSE_RAD = 0.001f;
+
 void cursor_callback(GLFWwindow* window, double x, double y) {
     if (augPicking || settingsOpen) return;
     if (cubeView) {
@@ -89,8 +92,8 @@ void cursor_callback(GLFWwindow* window, double x, double y) {
     lastMouseY = y;
     if (player.dead || fabs(dx) > 300.0 || fabs(dy) > 300.0) return;   // 커서 캡처 직후 튐 무시
     if (wheelOpen) { wheelMouse(dx, dy); return; }      // 휠이 열려 있으면 시점 대신 칸 고르기
-    player.yaw += (float)dx * 0.0022f * gfx.sens;
-    player.pitch = glm::clamp(player.pitch - (float)dy * 0.0022f * gfx.sens, -1.45f, 1.45f);
+    player.yaw += (float)dx * MOUSE_RAD * gfx.sens;
+    player.pitch = glm::clamp(player.pitch - (float)dy * MOUSE_RAD * gfx.sens, -1.45f, 1.45f);
 }
 
 int main(int argc, char** argv) {
