@@ -41,6 +41,10 @@ INTERIORS = [
          door=dict(side="+z", w=1.0, h=2.1, outer=-45.2)),
 ]
 CAM_H = 1.6
+# 바닥: 사진을 바닥에 투영하면 가구가 바닥에 그림으로 눕는다 → 가구 없는 바닥 결을 카메라 바로 아래(d 면, 1.6m 높이 90도 = 2048px 가 3.2m)
+#       에서 잘라 되풀이 (가구는 tools/tuk_props.py 가 3D 로 세운다). 체육관은 빈 코트라 투영 그대로 (선이 맞아야 한다)
+FLOOR_TILE = {"libr": ("d", (1180, 1250, 1580, 1650)), "read": ("d", (820, 300, 1220, 700)),
+              "dorm2": ("d", (900, 300, 1300, 700)), "dorm4": ("d", (820, 1400, 1220, 1800))}
 # 브이월드 3D 건물에 없는 건물 (그 뒤에 지었다): OSM 외곽선을 높이만큼 세운다. 벽 바탕 = 드론 사진 앞면(tuk_facades.FACES), 지붕 = 항공사진
 MISSING = [dict(osm="제2기숙사 (TIP)", h=55.0, face="orange")]      # 2017년 준공, 15층 55m (OSM)
 
@@ -250,6 +254,21 @@ def main():
         dr = spec["door"]
         for fname, o, au, av, w, h in faces:
             tex = "in_%s_%s" % (nm, fname)
+            if fname == "floor" and nm in FLOOR_TILE:
+                fc, box = FLOOR_TILE[nm]
+                tile = Image.open(os.path.join(VP.VR, spec["pano"], fc + ".jpg")).convert("RGB").crop(box)
+                tm = (box[2] - box[0]) / 2048 * 2 * CAM_H                 # 잘라낸 조각의 실제 크기 (m)
+                tile = tile.resize((256, 256), Image.LANCZOS)
+                nx, ny = max(1, round(w / tm)), max(1, round(h / tm))
+                big = Image.new("RGB", (256 * min(nx, 8), 256 * min(ny, 8)))
+                for i in range(min(nx, 8)):
+                    for j in range(min(ny, 8)):
+                        big.paste(tile.transpose(Image.FLIP_LEFT_RIGHT) if (i + j) % 2 else tile, (256 * i, 256 * j))
+                big.save(os.path.join(OUT, tex + ".jpg"), quality=92)
+                imtl.append("newmtl %s\nmap_Kd %s.jpg\n" % (tex, tex))
+                rep = (nx / min(nx, 8), ny / min(ny, 8))
+                quad(o, o + au * w, o + au * w + av * h, o + av * h, tex, uvs=((0, 0), (rep[0], 0), (rep[0], rep[1]), (0, rep[1])))
+                continue
             project_face(cam, o, au, av, w, h, tex)
             imtl.append("newmtl %s\nmap_Kd %s.jpg\n" % (tex, tex))
             side = {"north": "-z", "south": "+z", "west": "-x", "east": "+x"}.get(fname)

@@ -15,8 +15,20 @@
 //   없는 건물: 제2기숙사 (2017년, 55m) 는 브이월드에 없어 OSM 외곽선으로 세웠다 (tools/tuk_interiors.py MISSING)
 //   포털: 벽 가운데는 공중 높이라 닿지 않아서, 빈 땅 위·옥상 위 공중에 띄운 고리 6개 (방 좌표, +x -x +y -y +z -z)
 #include "../cube.h"
+#include <fstream>
+#include <sstream>
+#include <map>
 
 namespace r24 {
+
+// 실행 폴더가 Cube/Cube 든 Cube 든 읽게 (levelmesh.cpp 와 같은 규칙)
+std::ifstream openAsset(const std::string& p) {
+    for (const char* base : { "", "Cube/" }) {
+        std::ifstream f(std::string(base) + p);
+        if (f.is_open()) return f;
+    }
+    return std::ifstream();
+}
 
 const char* DIR = "assets/rooms/24/";
 LevelMesh* ortho = nullptr;
@@ -24,6 +36,13 @@ LevelMesh* vworld = nullptr;
 LevelMesh* vworldBg = nullptr;
 LevelMesh* interior = nullptr;     // 들어갈 수 있는 실내 (체육관): 실내 360° 사진을 상자에 투영, 해·그림자 없이
 bool loaded = false;
+// 소품 (Meshy 로 만든 모델, tools/tuk_meshy_gen.py → tools/tuk_bake_models.py). 자리는 assets/rooms/24/props.txt (tools/tuk_props.py:
+// 항공사진에서 찾은 나무·차, 학교 VR 길 따라 가로등, 지붕 실외기, 실내 가구)
+const char* PROPS[] = { "tree_zelkova", "tree_ginkgo", "tree_pine", "shrub", "azalea", "car_sedan", "car_suv", "car_compact", "car_van", "bus",
+                        "truck", "lamp_campus", "gate_pillar", "bench", "bin", "bikerack", "bollard", "barrier", "busstop", "monument",
+                        "noticeboard", "flagpoles", "hoop", "futsal_goal", "fence", "bleachers", "climbwall", "hvac_big", "hvac_small", "vent",
+                        "solar", "canopy", "steps", "gym_hoop", "lib_table", "lib_chair", "lib_shelf", "sofa_red", "sofa_green", "bench_blue",
+                        "carrel", "chair_green", "dorm_bed", "dorm_desk", "wardrobe", "loft_bed", "desk_chair" };
 
 // 방 반경 (x, 높이, z). 높이는 하늘 (열린 방)
 const glm::vec3 HALF(235.0f, 235.0f, 122.0f);
@@ -50,6 +69,31 @@ void build() {
                Material{ glm::vec3(0.3f), 0.0f, 1.0f, 0.0f, PAT_PLAIN }, true };
     floor.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
     localBoxes.push_back(floor);
+
+    std::vector<std::string> names(std::begin(PROPS), std::end(PROPS));
+    preloadModels(DIR, names);
+    std::map<std::string, Model*> M;
+    for (const auto& n : names) M[n] = loadModel(DIR, n);
+    const Material mat{ glm::vec3(0.85f), 0.12f, 16.0f, 0.0f, PAT_MODEL };     // 덜 번들거리게 (사진 건물보다 칙칙하지 않게 0.85)
+    // 줄: 종류 x y z 방향(긴 축이 향함) 충돌
+    std::ifstream pp = openAsset(std::string(DIR) + "props.txt");
+    for (std::string line; std::getline(pp, line);) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream q(line);
+        std::string type;
+        float x, y, z, yaw;
+        int col;
+        if (!(q >> type >> x >> y >> z >> yaw >> col)) continue;
+        Model* m = M[type];
+        if (!m) continue;
+        glm::vec3 ext = m->bmax - m->bmin;
+        float phi = ext.x >= ext.z ? yaw - PI * 0.5f : yaw;      // 모델 x 가 긴 축이면 x 를, 아니면 z 를 그 방향으로
+        glm::mat4 L = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) * glm::rotate(glm::mat4(1.0f), phi, glm::vec3(0, 1, 0)) *
+                      glm::translate(glm::mat4(1.0f), -glm::vec3((m->bmin.x + m->bmax.x) * 0.5f, m->bmin.y, (m->bmin.z + m->bmax.z) * 0.5f));
+        addModel(m, L, mat, col != 0);
+    }
+    for (auto& kv : M)
+        if (kv.second) registerInstanced(&kv.second->mesh, kv.second->tex);
 }
 
 void draw() {
