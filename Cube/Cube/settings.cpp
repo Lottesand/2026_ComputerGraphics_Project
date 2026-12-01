@@ -39,7 +39,7 @@ void loadSettings() {
         else if (k == "bloom") gfx.bloom = v != 0.0f;
         else if (k == "vsync") gfx.vsync = v != 0.0f;
         else if (k == "fov") gfx.fov = glm::clamp(v, 60.0f, 110.0f);
-        else if (k == "sens") gfx.sens = glm::clamp(v, 0.25f, 3.0f);
+        else if (k == "sens") gfx.sens = glm::clamp(v, 0.1f, 3.0f);
     }
     apply();
 }
@@ -62,7 +62,7 @@ static void change(int dir) {
     case S_BLOOM: gfx.bloom = !gfx.bloom; gfx.preset = 4; break;
     case S_VSYNC: gfx.vsync = !gfx.vsync; break;
     case S_FOV: gfx.fov = glm::clamp(gfx.fov + 5.0f * dir, 60.0f, 110.0f); break;
-    case S_SENS: gfx.sens = glm::clamp(gfx.sens + 0.25f * dir, 0.25f, 3.0f); break;
+    case S_SENS: gfx.sens = glm::clamp(roundf((gfx.sens + 0.1f * dir) * 10.0f) * 0.1f, 0.1f, 3.0f); break;
     default: return;
     }
     apply();
