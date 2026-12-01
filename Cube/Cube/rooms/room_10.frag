@@ -34,6 +34,21 @@ void main()
         } else {
             // 브이월드 건물·항공사진 땅: 실제 사진 그대로 + 살짝 언샤프 (사진에 그늘이 이미 있어 해는 약하게)
             vec3 photo = t.rgb + (t.rgb - textureLod(modelColor, fUV, 2.0).rgb) * 0.45;
+            if (oPos.y < 0.3 && N.y > 0.9) {
+                // 항공사진 땅을 눈높이에서 보면 뭉개진다 → 가까이는 보도블록(0.3 x 0.15m 엇갈림, 줄눈)을 그 자리 사진 평균색으로 칠해 보이고, 멀면 사진
+                float dist = length(viewPos - wPos);
+                vec3 avg = textureLod(modelColor, fUV, 3.0).rgb;
+                float lum = dot(avg, vec3(0.3, 0.59, 0.11));
+                vec3 paveC = mix(vec3(lum), avg, 0.35) * 1.15 + 0.06;              // 초록·그늘 얼룩은 줄이고 밝게
+                vec2 q = oPos.xz / vec2(0.3, 0.15);
+                q.x += mod(floor(q.y), 2.0) * 0.5;
+                vec2 f = fract(q);
+                float aa = max(fwidth(q.x), fwidth(q.y));
+                float joint = 1.0 - smoothstep(0.0, 0.06 + aa, min(min(f.x, 1.0 - f.x) * 2.0, min(f.y, 1.0 - f.y)));
+                float tone = 0.92 + 0.12 * hash(floor(q));
+                vec3 pave = paveC * tone * (1.0 - 0.35 * joint * clamp(1.0 - aa * 3.0, 0.0, 1.0));
+                photo = mix(photo, pave, 1.0 - smoothstep(18.0, 70.0, dist));
+            }
             vec3 col = toLin(clamp(photo, 0.0, 1.0)) * (0.82 + 0.3 * lit);
             outColor = vec4(airHaze(col), alpha);
         }

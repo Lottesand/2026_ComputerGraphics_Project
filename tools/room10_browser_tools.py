@@ -5,6 +5,7 @@ Python 에 Basis(KTX2) 디코더가 없어서 앱 안 브라우저가 three.js �
 실행: python tools/room10_browser_tools.py
       브라우저로 http://127.0.0.1:8765/vworld_ktx_decode.html   (KTX2 → PNG, tools/vworld_ktx_decode.py 가 jobs 를 만든다)
                   http://127.0.0.1:8765/kakao_rv.html           (카카오 로드뷰: 키는 홈 .kakao_key 에서 채운다)
+                  http://127.0.0.1:8765/kakao_shoot.html        (사용자가 직접 캡처하는 촬영 순서 + 카메라 위치·각도 기록 → raw/photos/)
 GET  /raw/<경로>          raw 폴더 파일 (읽기만)
 GET  /<이름>.html·.js     tools 폴더 페이지
 POST /save/<폴더>/<이름>.png   raw/<폴더>/ 에 저장 (폴더: vworld, vworld_hi)
@@ -29,8 +30,8 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         # 카카오 로드뷰 페이지: 키 자리를 사용자 홈 .kakao_key 로 채워 준다
-        if self.path.split("?")[0] == "/kakao_rv.html":
-            html = open(os.path.join(TOOLS, "kakao_rv.html"), encoding="utf-8").read()
+        if self.path.split("?")[0] in ("/kakao_rv.html", "/kakao_shoot.html"):
+            html = open(os.path.join(TOOLS, self.path.split("?")[0][1:]), encoding="utf-8").read()
             html = html.replace("__KAKAO_KEY__", open(os.path.expanduser("~/.kakao_key")).read().strip()).encode("utf-8")
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(html)
             return
@@ -38,6 +39,12 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if parts[0] == "meta" and len(parts) == 2 and parts[1].endswith(".json") and ".." not in parts[1]:
+            # 촬영 페이지의 카메라 위치·각도 기록 (숫자만)
+            os.makedirs(os.path.join(RAW, "photos"), exist_ok=True)
+            n = int(self.headers["Content-Length"])
+            open(os.path.join(RAW, "photos", parts[1]), "wb").write(self.rfile.read(min(n, 4096)))
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok"); return
         if parts[0] == "save" and len(parts) == 2:          # 옛 경로 /save/<이름>.png → vworld
             parts = ["save", "vworld", parts[1]]
         if len(parts) != 3 or parts[0] != "save" or parts[1] not in SAVE_DIRS or not parts[2].endswith(".png") or "/" in parts[2] or ".." in parts[2]:
