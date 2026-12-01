@@ -66,7 +66,7 @@ void spawnWave() {
         for (int attempt = 0; attempt < 60 && !found; ++attempt) {
             float a = frand(0.0f, 2.0f * PI), rad = frand(14.0f, 26.0f);
             glm::vec3 p = player.pos + glm::vec3(cosf(a) * rad, frand(4.0f, 10.0f), sinf(a) * rad);
-            p = glm::clamp(p, ROOM_C - glm::vec3(roomExtent - 2.0f), ROOM_C + glm::vec3(roomExtent - 2.0f, roomExtent - 3.0f, roomExtent - 2.0f));
+            p = glm::clamp(p, ROOM_C - roomHalf() + 2.0f, ROOM_C + roomHalf() - glm::vec3(2.0f, 3.0f, 2.0f));
             spot = p - glm::vec3(0, DRONE_Y, 0);
             found = !insideSolid(p, 0.9f);
         }
@@ -219,12 +219,13 @@ static bool spotBlocked(glm::vec3 feet) {
 }
 
 static glm::vec3 findSafeSpot(glm::vec3 near) {
-    for (float top : { std::min(near.y + 20.0f, ROOM_C.y + roomExtent - 3.0f), ROOM_C.y + roomExtent - 3.0f })
+    const glm::vec3 RH = roomHalf();
+    for (float top : { std::min(near.y + 20.0f, ROOM_C.y + RH.y - 3.0f), ROOM_C.y + RH.y - 3.0f })
         for (int ring = 0; ring < 14; ++ring)
             for (int k = 0; k < 8; ++k) {
                 float a = k * PI * 0.25f + ring * 0.37f, rad = ring * 6.0f;
-                glm::vec3 p(glm::clamp(near.x + cosf(a) * rad, -roomExtent + 2.0f, roomExtent - 2.0f), top,
-                            glm::clamp(near.z + sinf(a) * rad, -roomExtent + 2.0f, roomExtent - 2.0f));
+                glm::vec3 p(glm::clamp(near.x + cosf(a) * rad, -RH.x + 2.0f, RH.x - 2.0f), top,
+                            glm::clamp(near.z + sinf(a) * rad, -RH.z + 2.0f, RH.z - 2.0f));
                 float g = groundHeightAt(p, 0.6f);
                 if (g > VOID_Y * 0.5f && !spotBlocked(glm::vec3(p.x, g + 0.05f, p.z))) return glm::vec3(p.x, g, p.z);   // 머리 위가 막힌 틈은 건너뛴다
             }
@@ -246,7 +247,7 @@ bool portalCustom() {
 // 월드 방향 D 의 포털 가운데. 방이 돌아가 있으면 그 방향에 온 방 면(방 좌표)의 자리를 돌려 쓴다
 glm::vec3 portalWorldPos(glm::vec3 D) {
     const RoomDef* d = findRoom(currentCell);
-    if (!d || !d->portals) return ROOM_C + D * roomExtent;      // 넓힌 방은 넓힌 경계에
+    if (!d || !d->portals) return ROOM_C + D * roomHalf();      // 넓힌 방은 넓힌 경계에
     glm::vec3 L = glm::transpose(worldOrient) * D;     // 방 좌표의 면 방향
     int f = 0;
     for (int k = 0; k < 6; ++k)
@@ -271,7 +272,8 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     enemies.clear(); bullets.clear(); shards.clear(); sparks.clear();
     wave = 0;
     waveTimer = 1.5f;
-    const float H = roomExtent;
+    const glm::vec3 RH = roomHalf();
+    const float H = RH.y;
     if (portalCustom()) {
         // 포털 자리를 따로 정한 방 (닫힌 동굴 등): 어떻게 들어오든(포털·열차·큐브 화면) 고리 앞에 선다.
         // 벽 가운데나 방 바닥은 그 방의 바깥 벽 너머일 수 있다. 방향이 없으면 -x 쪽 고리 앞
@@ -297,7 +299,8 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     } else {
         glm::vec3 h = glm::normalize(glm::vec3(D.x, 0, D.z));
         float y = glm::clamp(player.pos.y, ROOM_C.y - H + 0.5f, ROOM_C.y + H - 4.0f);
-        player.pos = -h * (H - 3.5f) + glm::vec3(0, y, 0);
+        const float Hd = glm::dot(glm::abs(h), RH);
+        player.pos = -h * (Hd - 3.5f) + glm::vec3(0, y, 0);
         player.vel = h * 7.0f + glm::vec3(0, 3.0f, 0);
         player.yaw = atan2f(h.x, -h.z);
         if (viaTrain) {
@@ -307,7 +310,7 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
             int axis = fabsf(h.x) > fabsf(h.z) ? 0 : 2;
             n[axis] = h[axis] > 0.0f ? 1.0f : -1.0f;      // 방 안쪽 방향
             arrivalHolePos = player.pos + glm::vec3(0, 1.0f, 0);
-            arrivalHolePos[axis] = -n[axis] * (H - 0.05f);
+            arrivalHolePos[axis] = -n[axis] * (RH[axis] - 0.05f);
             arrivalHoleNormal = n;
             arrivalHoleColor = styleTint(styleForCell(id));
             arrivalHoleT = 1.0f;
@@ -424,8 +427,8 @@ void updateTrainRide(float dt) {
         }
         releaseGrapple();
     }
-    player.pos.x = glm::clamp(player.pos.x, -roomExtent + PLAYER_R, roomExtent - PLAYER_R);
-    player.pos.z = glm::clamp(player.pos.z, -roomExtent + PLAYER_R, roomExtent - PLAYER_R);
+    player.pos.x = glm::clamp(player.pos.x, -roomHalf().x + PLAYER_R, roomHalf().x - PLAYER_R);
+    player.pos.z = glm::clamp(player.pos.z, -roomHalf().z + PLAYER_R, roomHalf().z - PLAYER_R);
 }
 
 float enemyScale(const Enemy& e) {
@@ -617,9 +620,10 @@ void updatePlayer(float dt) {
         if (L < 1.0f) { releaseGrapple(); return; }     // 바닥·천장 포털은 몸 중심이 이보다 가까이 못 간다
         player.vel = to / L * PORTAL_ZIP_SPEED;
         player.pos += to / L * std::min(L, PORTAL_ZIP_SPEED * dt);
-        player.pos.x = glm::clamp(player.pos.x, -roomExtent + PLAYER_R, roomExtent - PLAYER_R);
-        player.pos.z = glm::clamp(player.pos.z, -roomExtent + PLAYER_R, roomExtent - PLAYER_R);
-        player.pos.y = glm::clamp(player.pos.y, ROOM_C.y - roomExtent, ROOM_C.y + roomExtent - PLAYER_H - 0.05f);
+        const glm::vec3 RH = roomHalf();
+        player.pos.x = glm::clamp(player.pos.x, -RH.x + PLAYER_R, RH.x - PLAYER_R);
+        player.pos.z = glm::clamp(player.pos.z, -RH.z + PLAYER_R, RH.z - PLAYER_R);
+        player.pos.y = glm::clamp(player.pos.y, ROOM_C.y - RH.y, ROOM_C.y + RH.y - PLAYER_H - 0.05f);
         player.onGround = false;
         return;
     }
@@ -823,7 +827,7 @@ static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
     }
     for (int i : nearBoxes(c - 0.6f, c + 0.6f))
         if (boxes[i].solid) pushOutSphere(c, 0.55f, boxes[i]);
-    c = glm::clamp(c, ROOM_C - glm::vec3(roomExtent - 1.0f), ROOM_C + glm::vec3(roomExtent - 1.0f));
+    c = glm::clamp(c, ROOM_C - roomHalf() + 1.0f, ROOM_C + roomHalf() - 1.0f);
     e.pos = c - glm::vec3(0, DRONE_Y, 0);
 }
 
@@ -846,7 +850,8 @@ void updateEnemies(float dt) {
         float eg = groundHeightAt(e.pos, ENEMY_R * 0.7f);
         if (e.pos.y <= eg) { e.pos.y = eg; e.vy = 0.0f; }
         // 열린 방에서 하늘로 떨어지면 부서진다 (처치로 친다 → 밀어 떨어뜨려도 된다)
-        if (e.pos.y < ROOM_C.y - roomExtent - 4.0f || e.pos.y > ROOM_C.y + roomExtent + 4.0f || fabsf(e.pos.x) > roomExtent + 4.0f || fabsf(e.pos.z) > roomExtent + 4.0f) {
+        const glm::vec3 RH = roomHalf();
+        if (e.pos.y < ROOM_C.y - RH.y - 4.0f || e.pos.y > ROOM_C.y + RH.y + 4.0f || fabsf(e.pos.x) > RH.x + 4.0f || fabsf(e.pos.z) > RH.z + 4.0f) {
             killEnemy(e, glm::vec3(0, -1, 0));
             continue;
         }

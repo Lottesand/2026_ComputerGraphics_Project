@@ -656,6 +656,11 @@ extern bool roomOpen;
 // 방 반경 (방 가운데 ROOM_C 에서 세 축 모두 같은 거리). 기본은 ROOM_HALF. 원본 크기 그대로 가져온 맵이 더 넓으면 방 build 에서 키운다
 // (킹스 로우). 경계·넘어가기·적 생성·떨어짐·포털 자리가 이 값을 따른다. 세 축이 같아서 큐브가 어떻게 돌아도 맞다
 extern float roomExtent;
+// 정사각형이 아닌 방: 방 좌표 축마다 반경 (x, y, z). 0 이면 세 축 모두 roomExtent. 쓰는 방은 roomExtent 를 셋 중 가장 큰 값으로 둔다
+// (하늘·그림자·격자는 roomExtent). 큐브가 돌면 축이 바뀌므로 경계는 roomHalf() (월드 축) 로 잰다
+extern glm::vec3 roomHalfLocal;
+glm::vec3 roomHalfL();         // 방 좌표 축마다 반경
+glm::vec3 roomHalf();          // 월드 축마다 반경 (worldOrient 로 돌린 것)
 extern unsigned worldGen;      // rebuildWorld 마다 하나씩 (상자 목록이 바뀐 것을 알아채는 캐시용)
 extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
 // 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true

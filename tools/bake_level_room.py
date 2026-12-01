@@ -77,12 +77,13 @@ PRESETS = {
         dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=(), trees=None, tex_max=512, collide=False),
     ],
-    24: [  # 한국공학대학교 (tools/realmap_cfg.py 24): 브이월드 LoD3 건물 + 항공사진 땅·지붕. 조각마다 사진 텍스처, _bg = 방 밖 (충돌 없음)
-        dict(name="ortho", compact=True, chunk=0.0, obj="ortho/ground.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+    24: [  # 한국공학대학교 (tools/realmap_cfg.py 24): 브이월드 LoD3 건물 + 항공사진 땅·지붕. 조각마다 사진 텍스처, _bg = 방 밖 (충돌 없음).
+        #     off: 방 가운데를 캠퍼스 땅 가운데로 (realmap_cfg 원점에서 x -14.5, z +1.5. 방은 470 x 244m, room_24.cpp)
+        dict(name="ortho", compact=True, chunk=0.0, obj="ortho/ground.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=4096),
-        dict(name="vworld", compact=True, chunk=0.0, obj="vworld/vworld_rt.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
-             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=2048),   # 벽은 학교 사진 (tools/tuk_facades.py)
-        dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+        dict(name="vworld", compact=True, chunk=0.0, obj="vworld/vworld_rv.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=2048),   # 벽은 학교 VR 360° 사진 투영 (tools/tuk_vr_project.py), 못 본 벽은 드론 사진 (tools/tuk_facades.py)
+        dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=(), trees=None, tex_max=512, collide=False),
     ],
     19: [  # 일리오스 우물 (저녁): 원본 가운데 (-215, -25) → 방 가운데, 바닥 높이 약 y 60. 가운데 우물은 바닥 없는 구덩이
