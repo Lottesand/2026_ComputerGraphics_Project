@@ -100,6 +100,10 @@ int main(int argc, char** argv) {
     bool shotMode = argc > 1 && std::string(argv[1]) == "--shot";
     bool benchMode = argc > 1 && std::string(argv[1]) == "--bench";
     bool tourMode = argc > 1 && std::string(argv[1]) == "--tour";     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
+    bool loadMode = argc > 1 && std::string(argv[1]) == "--loadtime"; // 방 들어가는 시간 재기 (--loadtime 12 19)
+    std::vector<int> loadCells;
+    for (int i = 2; loadMode && i < argc; ++i) loadCells.push_back(atoi(argv[i]));
+    gpuTiming = loadMode;
     std::vector<int> tourCells;
     for (int i = 2; tourMode && i < argc; ++i) tourCells.push_back(atoi(argv[i]));
     int benchW = argc > 3 ? atoi(argv[2]) : 1280, benchH = argc > 3 ? atoi(argv[3]) : 720;
@@ -117,8 +121,8 @@ int main(int argc, char** argv) {
     }
     gWindow = window;
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(benchMode || tourMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
-    if (!benchMode && !tourMode && !shotMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
+    glfwSwapInterval(benchMode || tourMode || loadMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
+    if (!benchMode && !tourMode && !shotMode && !loadMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
@@ -205,7 +209,9 @@ int main(int argc, char** argv) {
         if (fpsAcc >= 0.5f) { fps = fpsFrames / fpsAcc; fpsAcc = 0.0f; fpsFrames = 0; }
         if (dt > 0.05f) dt = 0.05f;
 
+        double tu0 = glfwGetTime();
         if (!settingsOpen) update(dt);      // 설정 창이 열려 있으면 멈춘다
+        lastUpdateMs = (glfwGetTime() - tu0) * 1000.0;
 
         int w, h;
         glfwGetFramebufferSize(window, &w, &h);
@@ -214,12 +220,17 @@ int main(int argc, char** argv) {
                 renderCubeView(w, h);
                 renderCubeHUD(w, h);
             } else {
+                double tr0 = glfwGetTime();
                 renderFrame(w, h);
+                double tr1 = glfwGetTime();
                 renderHUD(w, h);
+                lastRenderMs = (tr1 - tr0) * 1000.0;
+                lastHudMs = (glfwGetTime() - tr1) * 1000.0;
             }
             if (shotMode) shotScript(++frameCount, w, h);
             if (tourMode && !tourStep(++frameCount, w, h, tourCells)) break;
             if (benchMode) glFinish();     // GPU 가 끝날 때까지 기다려 실제 프레임 시간을 잰다
+            if (loadMode) { if (loadTimeFinish) glFinish(); if (!loadTimeStep(loadCells)) break; }
         }
 
         glfwSwapBuffers(window);

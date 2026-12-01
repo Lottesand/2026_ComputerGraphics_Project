@@ -20,6 +20,11 @@ def mc(x, y, z):
     return Vector((x, -z, y))
 
 
+def ow(x, y, z):
+    """Overwatch raw (Y up, metres) -> Blender after OBJ import."""
+    return Vector((x, -z, y))
+
+
 # config: obj, sky, nearest filtering, backface culling, shots (name, camera, look-at, lens mm)
 CONFIGS = {
     "howling_abyss": ("howling_abyss", (0.05, 0.07, 0.12), False, False, [
@@ -35,14 +40,81 @@ CONFIGS = {
         ("top_down", mc(128, 420, 128), mc(128, 0, 128.01), 30),
         ("fortress", mc(175, 150, 205), mc(128, 65, 128), 28),
         ("cave", mc(40, 60, 40), mc(128, 40, 128), 18)]),
+    "ow_kings_row": ("ow_kings_row", (0.04, 0.05, 0.09), False, False, [
+        ("aerial", ow(40, 70, 90), ow(-60, 0, -15), 22),
+        ("top_down", ow(-60, 130, -15), ow(-60, 0, -14.99), 14),
+        ("street_a", ow(10, 3, 40), ow(-40, 4, 0), 20),
+        ("aerial_rev", ow(-180, 70, -110), ow(-60, 0, -15), 22)]),
+    "ow_ilios_well": ("ow_ilios_well", (0.55, 0.7, 0.9), False, False, [
+        ("aerial", ow(-110, 60, -90), ow(-208, 0, -24), 22),
+        ("top_down", ow(-208, 160, -24), ow(-208, 0, -23.99), 14),
+        ("aerial_rev", ow(-310, 70, -120), ow(-208, 0, -24), 22)]),
+}
+# lit configs (no baked light in the export): sun (elevation, azimuth deg, colour, strength), sky colour/strength
+LIT = {
+    "ow_kings_row": ((28, 215), (1.0, 0.82, 0.62), 3.5, (0.35, 0.45, 0.65), 0.9),
+    "ow_ilios_well": ((40, 120), (1.0, 0.9, 0.75), 4.5, (0.55, 0.7, 0.95), 1.0),
 }
 CFG = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "howling_abyss"
 NAME, SKY, NEAREST, BACKCULL, SHOT_LIST = CONFIGS[CFG]
+
+
+def lit_materials():
+    """Keep the OBJ importer's Principled BSDF (albedo, alpha, normal map, emission) and multiply AO (map_Ka)."""
+    ao = {}
+    mtl = os.path.join(ROOT, "out", NAME, NAME + ".mtl"); cur = None
+    for line in open(mtl):
+        t = line.split()
+        if t and t[0] == "newmtl":
+            cur = t[1]
+        elif t and t[0] == "map_Ka":
+            ao[cur] = os.path.join(ROOT, "out", NAME, t[-1])
+    for mat in bpy.data.materials:
+        if not mat.use_nodes:
+            continue
+        nt = mat.node_tree
+        p = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if p is None:
+            continue
+        p.inputs["Roughness"].default_value = 0.75
+        p.inputs["Metallic"].default_value = 0.0
+        if "Specular IOR Level" in p.inputs:
+            p.inputs["Specular IOR Level"].default_value = 0.3
+        base = p.inputs["Base Color"]
+        name = mat.name.split(".")[0]
+        if base.is_linked and name in ao and os.path.exists(ao[name]):
+            src = base.links[0].from_socket
+            img = nt.nodes.new("ShaderNodeTexImage"); img.image = bpy.data.images.load(ao[name], check_existing=True)
+            img.image.colorspace_settings.name = "Non-Color"
+            mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"
+            mul.inputs["Factor"].default_value = 1.0
+            nt.links.new(src, mul.inputs["A"]); nt.links.new(img.outputs["Color"], mul.inputs["B"])
+            nt.links.new(mul.outputs["Result"], base)
+        if name.endswith("_a"):
+            mat.surface_render_method = "DITHERED"
+
+
+def lit_scene(sc):
+    (elev, azim), col, strength, sky, sky_s = LIT[CFG]
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = strength; sun.data.color = col; sun.data.angle = math.radians(1.5)
+    sun.rotation_euler = (math.radians(90 - elev), 0, math.radians(azim))
+    sc.collection.objects.link(sun)
+    bg = sc.world.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = (*sky, 1); bg.inputs["Strength"].default_value = sky_s
+    for attr, val in (("use_gtao", True), ("use_shadows", True), ("use_raytracing", True)):
+        if hasattr(sc.eevee, attr):
+            setattr(sc.eevee, attr, val)
+    try:
+        sc.view_settings.view_transform = "AgX"
+    except TypeError:
+        sc.view_settings.view_transform = "Filmic"
 OBJ = os.path.join(ROOT, "out", NAME, NAME + ".obj")
 SHOTS = os.path.join(ROOT, "out", NAME, "shots")
 
 
 def fix_materials():
+    has_vc = any(o.type == "MESH" and o.data.color_attributes for o in bpy.data.objects)
     for mat in bpy.data.materials:
         if not mat.use_nodes:
             continue
@@ -52,7 +124,10 @@ def fix_materials():
         vc = nt.nodes.new("ShaderNodeVertexColor")
         mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"
         mul.inputs["Factor"].default_value = 1.0
-        nt.links.new(vc.outputs["Color"], mul.inputs["B"])
+        if has_vc:                                   # OBJs without vertex colours (Overwatch): texture only
+            nt.links.new(vc.outputs["Color"], mul.inputs["B"])
+        else:
+            mul.inputs["B"].default_value = (1, 1, 1, 1)
         emit = nt.nodes.new("ShaderNodeEmission")
         nt.links.new(mul.outputs["Result"], emit.inputs["Color"])
         shader = emit.outputs["Emission"]
@@ -91,7 +166,10 @@ def main():
     for fn in sorted(os.listdir(folder)):          # main OBJ plus extras (e.g. *_structures.obj)
         if fn.endswith(".obj"):
             bpy.ops.wm.obj_import(filepath=os.path.join(folder, fn), forward_axis="NEGATIVE_Z", up_axis="Y")
-    fix_materials()
+    if CFG in LIT:
+        lit_materials(); lit_scene(sc)
+    else:
+        fix_materials()
     os.makedirs(SHOTS, exist_ok=True)
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     tris = sum(len(p.vertices) - 2 for o in meshes for p in o.data.polygons)
