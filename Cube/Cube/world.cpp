@@ -338,8 +338,11 @@ void buildLocalWorld(int cell) {
 }
 
 // 90도 회전이므로 축 정렬 상자는 회전해도 축 정렬 상자다. 충돌/중력 코드를 그대로 쓸 수 있는 이유
+unsigned worldGen = 0;
+
 void rebuildWorld() {
     gridDirty = true;
+    ++worldGen;
     boxes.clear();
     for (Box b : localBoxes) {
         b.center = ROOM_C + worldOrient * (b.center - ROOM_C);

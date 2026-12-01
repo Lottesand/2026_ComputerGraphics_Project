@@ -376,7 +376,7 @@ const int BENCH_WARM = 120, BENCH_MEAS = 240;
 
 
 // 방마다 다른 렌더 스타일. 허브는 실사, 다른 방은 각자 다른 그래픽
-enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_FLAT, STYLE_COUNT };   // FLAT: 후처리 없음 (원작 화면 그대로)
+enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE_NOIR, STYLE_NEON, STYLE_BLUEPRINT, STYLE_FLAT, STYLE_OW, STYLE_COUNT };   // FLAT: 후처리 없음 (원작 화면 그대로), OW: 오버워치 맵 (AO·블룸·톤·색 보정·FXAA)
 
 const float RIDE_ROPE = 5.5f;
 
@@ -463,7 +463,8 @@ extern int statLights;
 extern GLuint cubeProg;
 extern glm::mat4 cubeVP;
 extern glm::mat4 sceneVP;      // 이번 프레임 장면 카메라 proj * view (레벨 메쉬가 화면 밖 부분을 건너뛸 때)
-extern glm::mat4 shadowLightVP; // 이번 프레임 그림자 빛 행렬 (레벨 메쉬가 그림자 캐시를 다시 그릴지 볼 때)
+extern glm::mat4 shadowLightVP;
+extern float sceneProjY;        // 이번 프레임 proj[1][1] (= 1 / tan(시야각/2)). 합성의 화면 공간 AO 가 뷰 공간 위치를 되살릴 때 // 이번 프레임 그림자 빛 행렬 (레벨 메쉬가 그림자 캐시를 다시 그릴지 볼 때)
 extern double lastMouseX, lastMouseY;
 extern bool firstMouse;
 
@@ -655,6 +656,7 @@ extern bool roomOpen;
 // 방 반경 (방 가운데 ROOM_C 에서 세 축 모두 같은 거리). 기본은 ROOM_HALF. 원본 크기 그대로 가져온 맵이 더 넓으면 방 build 에서 키운다
 // (킹스 로우). 경계·넘어가기·적 생성·떨어짐·포털 자리가 이 값을 따른다. 세 축이 같아서 큐브가 어떻게 돌아도 맞다
 extern float roomExtent;
+extern unsigned worldGen;      // rebuildWorld 마다 하나씩 (상자 목록이 바뀐 것을 알아채는 캐시용)
 extern bool faceSolid[6];                       // 월드 면(FACE_DIRS 순서)이 막혀 있는지. 닫힌 방은 전부 true
 // 방 경계: 막힌 면은 막고, 열린 면은 반대쪽에서 다시 나온다 (위아래·옆 이어붙이기). 넘어갔으면 true
 bool wrapInRoom(glm::vec3& p, glm::vec3& v, float r, float h, int* face = nullptr);   // face: 나간 면 (FACE_DIRS 번호)
@@ -817,6 +819,12 @@ void aimAt(glm::vec3 p);
 void shotScript(int frame, int w, int h);
 void benchSetup(const BenchScene& s);
 bool benchStep(float frameMs);
+bool loadTimeStep(const std::vector<int>& cells);
+extern double lastUpdateMs, lastRenderMs, lastHudMs;
+extern bool loadTimeFinish;     // --loadtime: 들어가는 시간을 잴 때만 프레임마다 glFinish (플레이 구간은 실제 게임처럼 CPU·GPU 가 겹쳐 돈다)   // 이번 프레임 CPU 시간: update, renderFrame, renderHUD
+extern double gpuMs[4];
+extern bool gpuTiming;                             // GPU 시간: 그림자, 장면, 블룸, 합성 (render.cpp)                         // 이번 프레임 update() 시간 (--loadtime 측정)   // --loadtime: 방 들어가는 시간·첫 프레임 시간 (tests.cpp)
+extern double loadStat[6];                          // 레벨 읽기 단계별 ms: 파일+압축 해제, 텍스처 디코딩, GPU 업로드, 충돌, 전체, (예비)
 bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
 int main(int argc, char** argv);

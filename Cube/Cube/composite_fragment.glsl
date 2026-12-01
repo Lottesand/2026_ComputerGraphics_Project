@@ -13,7 +13,10 @@ uniform int style;       // 방마다 다른 렌더 스타일 (render.cpp 의 Re
 uniform vec3 fadeColor;  // 방을 넘어갈 때 화면을 덮는 색 (구멍 속 빛)
 uniform float fade;
 
-const int ST_REAL = 0, ST_MINIMAL = 1, ST_TOON = 2, ST_PIXEL = 3, ST_NOIR = 4, ST_NEON = 5, ST_BLUEPRINT = 6, ST_FLAT = 7;
+const int ST_REAL = 0, ST_MINIMAL = 1, ST_TOON = 2, ST_PIXEL = 3, ST_NOIR = 4, ST_NEON = 5, ST_BLUEPRINT = 6, ST_FLAT = 7, ST_OW = 8;
+uniform float projY;     // proj[1][1] (STYLE_OW 화면 공간 AO)
+uniform float aspect;    // 가로 / 세로
+uniform float farPlane;  // normalTex.a = 선형 깊이 / farPlane
 
 vec2 suv;           // 샘플 위치 (픽셀 스타일이면 큰 픽셀 격자에 맞춘다)
 float edgeW = 1.0;  // 외곽선 굵기
@@ -36,9 +39,84 @@ float bayer4(vec2 p)
     return float(m[i.y * 4 + i.x]) / 16.0 - 0.5;
 }
 
+// ---- STYLE_OW (오버워치 맵): 원작 후처리 흉내 ----
+const float OW_EXPOSURE = 1.05;     // 노출
+const float OW_AO = 0.75;           // 화면 공간 AO 세기
+const float OW_AO_RADIUS = 0.9;     // AO 반경 (m)
+const float OW_BLOOM = 0.35;        // 블룸 세기
+const float OW_SAT = 1.12;          // 채도
+
+vec3 owTone(vec3 c) { return aces(c * OW_EXPOSURE); }
+float owLuma(vec3 c) { return dot(owTone(c), vec3(0.299, 0.587, 0.114)); }
+
+// 선형 깊이(normalTex.a)와 화면 위치 → 뷰 공간 위치
+vec3 owViewPos(vec2 p, float d01)
+{
+    float z = d01 * farPlane;
+    vec2 ndc = p * 2.0 - 1.0;
+    return vec3(ndc.x * aspect / projY * z, ndc.y / projY * z, -z);
+}
+
+// 화면 공간 AO: 주변 12점의 뷰 공간 위치가 법선 쪽 반구 안에 얼마나 있는지 (반경 밖·너무 먼 것은 뺀다)
+float owAO(vec2 p)
+{
+    vec4 c = texture(normalTex, p);
+    if (c.a > 0.99) return 1.0;                         // 하늘
+    vec3 P = owViewPos(p, c.a);
+    vec3 N = normalize(c.rgb * 2.0 - 1.0);
+    float rpx = clamp(OW_AO_RADIUS * projY * 0.5 / max(-P.z, 0.1) / texel.y, 3.0, 64.0);   // 반경을 픽셀로
+    float rot = hash(floor(p / texel)) * 6.2832;
+    float occ = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        float a = float(i) * 2.39996 + rot;
+        float r = rpx * (float(i) + 0.5) / 12.0;
+        vec2 q = p + vec2(cos(a), sin(a)) * r * texel;
+        vec4 s = texture(normalTex, q);
+        if (s.a > 0.99) continue;
+        vec3 v = owViewPos(q, s.a) - P;
+        float L = length(v);
+        occ += max(dot(N, v / max(L, 1e-4)) - 0.15, 0.0) * (1.0 - smoothstep(OW_AO_RADIUS, OW_AO_RADIUS * 2.5, L));
+    }
+    return clamp(1.0 - OW_AO * occ / 12.0 * 1.6, 0.0, 1.0);
+}
+
+void owMain()
+{
+    // FXAA (콘솔판): 톤 매핑한 밝기로 모서리 방향을 찾아 그 방향으로 섞는다
+    vec3 cM = texture(sceneTex, uv).rgb;
+    float lNW = owLuma(texture(sceneTex, uv + vec2(-1.0, -1.0) * texel).rgb), lNE = owLuma(texture(sceneTex, uv + vec2(1.0, -1.0) * texel).rgb);
+    float lSW = owLuma(texture(sceneTex, uv + vec2(-1.0, 1.0) * texel).rgb), lSE = owLuma(texture(sceneTex, uv + vec2(1.0, 1.0) * texel).rgb);
+    float lM = owLuma(cM);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    vec3 col = cM;
+    if (lMax - lMin > 0.04) {
+        vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+        float red = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+        dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * texel;
+        vec3 A = 0.5 * (texture(sceneTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(sceneTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+        vec3 B = A * 0.5 + 0.25 * (texture(sceneTex, uv - dir * 0.5).rgb + texture(sceneTex, uv + dir * 0.5).rgb);
+        float lB = owLuma(B);
+        col = (lB < lMin || lB > lMax) ? A : B;
+    }
+    col *= owAO(uv);
+    col += texture(bloomTex, uv).rgb * OW_BLOOM;
+    col = owTone(col);
+    // 색 보정: 채도 조금 올림, 그늘은 푸르게 밝은 곳은 따뜻하게 (오버워치 화면의 부드럽고 선명한 색)
+    float l = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(l), col, OW_SAT);
+    col *= mix(vec3(0.95, 0.99, 1.06), vec3(1.04, 1.0, 0.95), smoothstep(0.15, 0.75, l));
+    col = clamp(col, 0.0, 1.0);
+    float vf = smoothstep(0.95, 0.35, length(uv - 0.5));
+    col *= mix(0.88, 1.0, vf);                          // 약한 비네트
+    col = mix(col, vec3(0.65, 0.02, 0.02), hurt * (1.0 - vf) * 0.9);
+    col = mix(col, fadeColor, clamp(fade, 0.0, 1.0));
+    FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+}
+
 void main()
 {
     suv = uv;
+    if (style == ST_OW) { owMain(); return; }
     if (style == ST_FLAT) {
         // 원작 화면 그대로: 외곽선·블룸·톤 보정·비네트·입자 없이 장면 색 그대로 (맞을 때 붉은 기, 화면 전환 색만)
         vec3 c0 = clamp(texture(sceneTex, uv).rgb, 0.0, 1.0);

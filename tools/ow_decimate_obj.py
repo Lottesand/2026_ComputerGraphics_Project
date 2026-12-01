@@ -18,7 +18,7 @@ ROOMS = os.path.join(ROOT, "Cube", "Cube", "assets", "rooms")
 PRESETS = {12: dict(name="ow_kings_row", dense=8.0, min_keep=0.12, max_keep=0.45, tiny=0.25),
            19: dict(name="ow_ilios_well", dense=12.0, min_keep=0.15, max_keep=0.5, tiny=0.25)}
 CREASE = np.cos(np.radians(45.0))
-MAX_ERR = 0.03     # 줄인 메쉬가 원본에서 벗어나도 되는 최대 거리 (m). 넘으면 덜 줄여 다시
+MAX_ERR = 0.06     # 줄인 메쉬가 원본에서 벗어나도 되는 최대 거리 (m). 넘으면 덜 줄여 다시
 RETRY_GROW = 1.6  # 다시 줄일 때 남길 비율을 이만큼 곱한다
 FALLBACK = 1e9     # 이음매를 지켜 줄인 결과가 목표의 이 배를 넘으면 2차 단순화. 꺼 둠: 줄어드는 양(10~20%)보다 UV 가 틀어지는 곳(3~8%)이 더 거슬린다
 CARD_KEEP = 0.5    # 알파 카드(잎·풀) 중 남길 비율

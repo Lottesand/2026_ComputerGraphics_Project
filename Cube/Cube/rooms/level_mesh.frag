@@ -85,7 +85,7 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
-    if (pattern < 8 || pattern > 12) { sceneMain(); return; }
+    if ((pattern < 8 || pattern > 12) && pattern != 17) { sceneMain(); return; }
     vec4 t = texture(modelColor, fUV);
     if (pattern == 9 && t.a < 0.5) discard;
     vec3 N = normalize(wNormal);
@@ -101,6 +101,8 @@ void main()
         vec3 gndC = night ? vec3(0.09, 0.08, 0.08) : vec3(0.34, 0.25, 0.17);
         vec3 tn = texture(modelNormal, fUV).xyz * 2.0 - 1.0;
         tn.y = -tn.y;           // 굽는 도구가 v 를 뒤집었다 (OpenGL 노멀은 원래 v 위쪽이 +y)
+        tn.xy *= 0.55;          // 노멀맵을 약하게: 멀리서 벽돌·돌 무늬가 점점이 반짝이는 노이즈처럼 보인다 (원작은 TAA 로 뭉갠다)
+        tn = normalize(tn);
         // 접선 틀은 화면 미분으로 (정점에 접선이 없다)
         vec3 dp1 = dFdx(wPos), dp2 = dFdy(wPos);
         vec2 du1 = dFdx(fUV), du2 = dFdy(fUV);
@@ -114,7 +116,7 @@ void main()
         float nl = max(dot(Nm, L), 0.0) * sh;
         vec3 col = base * (sunC * nl + mix(gndC, skyC, Nm.y * 0.5 + 0.5));
         vec3 V = normalize(viewPos - wPos);
-        col += sunC * pow(max(dot(Nm, normalize(L + V)), 0.0), 40.0) * 0.12 * sh;
+        col += sunC * pow(max(dot(Nm, normalize(L + V)), 0.0), 24.0) * 0.04 * sh;     // 반짝임은 약하게 (노멀맵과 겹쳐 지글거림)
         for (int i = 0; i < numLights; ++i) {
             vec3 dl = lightPos[i] - wPos;
             float dd = length(dl);
@@ -125,10 +127,17 @@ void main()
         col += pow(texture(modelOrm, fUV).rgb, vec3(2.2)) * (night ? 3.0 : 1.6);     // 발광 (창문, 등불, 간판)
         float fogT = 1.0 - exp(-length(wPos - viewPos) * (night ? 0.004 : 0.003));
         col = mix(col, night ? vec3(0.025, 0.03, 0.06) : vec3(0.75, 0.58, 0.48), fogT * 0.6);
-        col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);     // ACES 근사
+        if (style != ST_OW) col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);     // ACES 근사 (OW 스타일은 합성에서 톤 매핑)
         float a = alpha;
         if (pattern == 11) a = t.a;
         if (pattern == 10) a = 0.6;
+        if (pattern == 17) {
+            // 유리 (오버워치 셰이더 38): 비스듬히 볼수록 하늘을 더 비추고(프레넬), 해 반짝임. 나머지는 뒤가 비친다
+            float fr = 0.12 + 0.88 * pow(1.0 - abs(dot(N, V)), 4.0);
+            vec3 refl = mix(gndC, skyC, reflect(-V, N).y * 0.5 + 0.5) * 1.6 + sunC * pow(max(dot(reflect(-L, N), V), 0.0), 120.0) * 2.0 * sh;
+            col = mix(col * 0.35, refl, fr);
+            a = clamp(0.22 + 0.6 * fr, 0.0, 0.9);
+        }
         outColor = vec4(col, a);
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
@@ -141,6 +150,7 @@ void main()
     if (pattern == 10) a = 0.6;                     // 물
     if (pattern == 11) a = t.a;                     // 창 빛줄기 등: 텍스처 알파 그대로
     if (pattern == 12) { col *= 0.2; a = 0.45; }    // 물체 밑 그림자 판 (원작은 정점 알파)
+    if (pattern == 17) a = 0.3;                     // 유리
     outColor = vec4(col, a);
     outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }
