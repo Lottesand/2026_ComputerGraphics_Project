@@ -9,6 +9,10 @@
 //   땅: 브이월드 항공사진 (방 둘레 줌 19 ≈ 0.24m/px, 반경 1.3km 줌 17), 방 안 건물 지붕도 항공사진
 //   그림: levelmesh.cpp + rooms/room_24.frag (사진 그대로 + 살짝 언샤프, 눈높이 땅은 보도블록·잔디 결, 옅은 낮 공기). 후처리 STYLE_OW
 //   충돌: 땅 판 + 방 안 건물 (ortho_col.bin, vworld_col.bin). 방 밖 배경 건물(vworld_bg)은 충돌 없음
+//   벽: 학교 VR 투어 360° 사진 13곳을 벽에 투영 (tools/tuk_vr_pose.py 로 카메라 자리·방향을 풀고 tools/tuk_vr_project.py), 못 본 벽은 드론 사진
+//   실내 (tools/tuk_interiors.py, 실내 360° 사진을 상자에 투영, 바깥벽에 문을 뚫었다):
+//         체육관 (남쪽 문 → 농구 코트), 종합교육관 1층 도서관·열람실 (앞벽 문 두 개), 제2기숙사 1층 2인실·4인실 (남쪽 문)
+//   없는 건물: 제2기숙사 (2017년, 55m) 는 브이월드에 없어 OSM 외곽선으로 세웠다 (tools/tuk_interiors.py MISSING)
 //   포털: 벽 가운데는 공중 높이라 닿지 않아서, 빈 땅 위·옥상 위 공중에 띄운 고리 6개 (방 좌표, +x -x +y -y +z -z)
 #include "../cube.h"
 
@@ -18,6 +22,7 @@ const char* DIR = "assets/rooms/24/";
 LevelMesh* ortho = nullptr;
 LevelMesh* vworld = nullptr;
 LevelMesh* vworldBg = nullptr;
+LevelMesh* interior = nullptr;     // 들어갈 수 있는 실내 (체육관): 실내 360° 사진을 상자에 투영, 해·그림자 없이
 bool loaded = false;
 
 // 방 반경 (x, 높이, z). 높이는 하늘 (열린 방)
@@ -32,12 +37,14 @@ void build() {
         ortho = loadLevelMesh(DIR, "ortho");
         vworld = loadLevelMesh(DIR, "vworld");
         vworldBg = loadLevelMesh(DIR, "vworld_bg");
+        interior = loadLevelMesh(DIR, "interior");
     }
     roomOpen = true;
     roomHalfLocal = HALF;
     roomExtent = HALF.x;        // 가장 큰 축 (하늘·그림자·격자)
     addLevelCollision(ortho);
     addLevelCollision(vworld);
+    addLevelCollision(interior);
     // 방 바닥 외벽 (윗면 y -0.3, 땅 메쉬 바로 밑이라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
     Box floor{ glm::vec3(0.0f, -0.8f, 0.0f), glm::vec3(HALF.x * 2.0f + 2.0f, 1.0f, HALF.z * 2.0f + 2.0f),
                Material{ glm::vec3(0.3f), 0.0f, 1.0f, 0.0f, PAT_PLAIN }, true };
@@ -50,6 +57,7 @@ void draw() {
     drawLevelMesh(ortho, W, 0.3f, 0);       // 항공사진에 그늘이 이미 있어 해는 조금만
     drawLevelMesh(vworld, W, 0.3f, 0);
     drawLevelMesh(vworldBg, W, 0.3f, 0);
+    drawLevelMesh(interior, W, 0.0f, 0);    // 실내 사진엔 조명이 이미 있다 (지붕 그림자도 받지 않게)
 }
 
 }  // namespace r24

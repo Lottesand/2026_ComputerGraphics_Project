@@ -1,9 +1,10 @@
 """24번 방 한국공학대학교: 학교 VR 투어 360° 사진(큐브 6면)을 브이월드 건물 벽에 투영해 새 벽 텍스처를 굽는다.
 
 실행: python tools/tuk_vr_pose.py      (카메라 자리·방향 → raw/research/vr/poses.json)
+      python tools/tuk_interiors.py    (실내 + 문 구멍 → vworld_ri.obj)
       python tools/tuk_vr_project.py   (→ raw/vrwall/vr_*.jpg, raw/vworld/vworld_rv.obj + .mtl)
       python tools/bake_level_room.py --room 24
-읽음: raw/vworld/vworld_rt.obj (드론 사진을 입힌 벽, tuk_facades.py), raw/research/vr/<장면>/{f,r,b,l,u,d}.jpg
+읽음: raw/vworld/vworld_ri.obj (드론 사진을 입힌 벽 tuk_facades.py + 실내 문 구멍 tuk_interiors.py), raw/research/vr/<장면>/{f,r,b,l,u,d}.jpg
 방법: 방 안 벽 삼각형을 같은 평면끼리 묶어(벽 한 장) 벽마다 텍스처 (PPM 픽셀/m, 한 변 MAXPX 이하).
       텍셀 = 벽 위 한 점. 카메라마다 그 점이 보이면(벽 앞쪽, 가림 없음, MAX_D 안) 큐브 면에서 색을 읽어
       가중치 (정면일수록·가까울수록 큼) 로 섞는다. 아무 카메라도 못 보면 원래 텍스처(드론 사진·브이월드 사진) 색.
@@ -123,9 +124,9 @@ def junk(col, rel_h):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    src = os.path.join(RAW, "vworld", "vworld_rt.obj")
+    src = os.path.join(RAW, "vworld", "vworld_ri.obj")
     lines, V0, T, F = load_obj(src)
-    mtl = load_mtl(os.path.join(RAW, "vworld", "vworld_rt.mtl"))
+    mtl = load_mtl(os.path.join(RAW, "vworld", "vworld_ri.mtl"))
     V = V0 + OFF
     P = V[np.array([[k[0] for k in f[2]] for f in F])]
     n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); A = np.linalg.norm(n, axis=1) / 2
@@ -302,7 +303,7 @@ def main():
             body.append(l)
     head = ["mtllib vworld_rv.mtl"] + [l for l in lines if l.startswith("v ") or l.startswith("vt ")] + ["vt %.6f %.6f" % e for e in extra]
     open(os.path.join(RAW, "vworld", "vworld_rv.obj"), "w").write("\n".join(head + body) + "\n")
-    m = open(os.path.join(RAW, "vworld", "vworld_rt.mtl")).read()
+    m = open(os.path.join(RAW, "vworld", "vworld_ri.mtl")).read()
     for name in newmat.values():
         m += "newmtl %s\nmap_Kd ../vrwall/%s.jpg\n" % (name, name)
     open(os.path.join(RAW, "vworld", "vworld_rv.mtl"), "w").write(m)

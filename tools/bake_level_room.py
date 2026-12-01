@@ -85,6 +85,8 @@ PRESETS = {
              doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=2048),   # 벽은 학교 VR 360° 사진 투영 (tools/tuk_vr_project.py), 못 본 벽은 드론 사진 (tools/tuk_facades.py)
         dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=(), trees=None, tex_max=512, collide=False),
+        dict(name="interior", compact=True, chunk=0.0, obj="interior/interior.obj", off=(14.5, 0.0, -1.5), cell=0.5, hq=0.1,
+             doors=False, decals=False, no_collide=(), trees=None, tex_max=2048),   # 실내 (tools/tuk_interiors.py): 실내 360° 사진을 상자에 투영
     ],
     19: [  # 일리오스 우물 (저녁): 원본 가운데 (-215, -25) → 방 가운데, 바닥 높이 약 y 60. 가운데 우물은 바닥 없는 구덩이
         dict(name="ilios", compact=True, chunk=CHUNK, obj="ow_ilios_well/ow_ilios_well_lod.obj", off=(215.0, 60.0, 25.0), cell=0.5, hq=0.1,

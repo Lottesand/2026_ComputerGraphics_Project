@@ -3,6 +3,7 @@
 // 24번 방 한국공학대학교 (낮). room_10.frag (성수동) 와 같은 방식
 //   땅 메쉬(seongsu, levelmesh 무늬 8~12, objColor.r = 1): level_mesh.frag 조명 방식 0 과 같다 (텍스처 x 정점 음영 x 해·그림자)
 //   브이월드 건물·항공사진 땅(objColor.r < 0.5): 실제 사진 그대로 (살짝 언샤프, 해는 약하게)
+//   실내(objColor.r = 0, tools/tuk_interiors.py): 사진 그대로, 해·보도블록 없음
 //   그 밖(모델·상자): sceneMain 의 짙은 기본 안개를 걷어내고 같은 옅은 낮 공기를 씌운다
 in vec3 fVColor;
 
@@ -34,7 +35,8 @@ void main()
         } else {
             // 브이월드 건물·항공사진 땅: 실제 사진 그대로 + 살짝 언샤프 (사진에 그늘이 이미 있어 해는 약하게)
             vec3 photo = t.rgb + (t.rgb - textureLod(modelColor, fUV, 2.0).rgb) * 0.45;
-            if (oPos.y < 0.3 && N.y > 0.9) {
+            bool inside = objColor.r < 0.01;      // 실내 (drawLevelMesh 해 세기 0): 사진의 실내 조명 그대로, 보도블록 없이
+            if (!inside && oPos.y < 0.3 && N.y > 0.9) {
                 // 항공사진 땅을 눈높이에서 보면 뭉개진다 → 가까이는 보도블록(0.3 x 0.15m 엇갈림, 줄눈)을 그 자리 사진 평균색으로 칠해 보이고, 멀면 사진
                 float dist = length(viewPos - wPos);
                 vec3 avg = textureLod(modelColor, fUV, 3.0).rgb;
@@ -53,7 +55,7 @@ void main()
                 pave = mix(pave, grass, green);
                 photo = mix(photo, pave, 1.0 - smoothstep(18.0, 70.0, dist));
             }
-            vec3 col = toLin(clamp(photo, 0.0, 1.0)) * (0.82 + 0.3 * lit);
+            vec3 col = toLin(clamp(photo, 0.0, 1.0)) * (inside ? 1.0 : 0.82 + 0.3 * lit);
             outColor = vec4(airHaze(col), alpha);
         }
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
