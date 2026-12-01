@@ -1068,7 +1068,7 @@ def main():
 
     # 길: 선분마다 폭 w 판 (u = 폭 방향, v = 길이). 큰길은 조금 높게 (겹치는 곳 깜빡임 줄이기)
     lift = {"primary": 0.07, "secondary": 0.07, "tertiary": 0.06}
-    for pts, w, kind in ([] if ORTHO else roads):
+    for pts, w, kind in roads:      # 항공사진 땅이어도 방 안 길은 또렷한 아스팔트로 (눈높이에서 항공사진은 흐리다)
         mat = "road" if kind in ("primary", "secondary", "tertiary") else ("hroad" if kind == "hero" else "alley")
         y = lift.get(kind, 0.05) + (0.004 if kind == "hero" else 0.0)
         vl = 24.0 if kind == "hero" else 6.0          # 핵심 거리 노면 한 장 = 24m (맨홀이 가끔)
@@ -1081,6 +1081,8 @@ def main():
                 continue
             nx, nz = -(bz - az) / L * w / 2, (bx - ax) / L * w / 2
             inside = max(abs(ax), abs(az), abs(bx), abs(bz)) < EXT + 30
+            if ORTHO and not inside:
+                continue
             grp = "road" if inside else "road_bg"
             # 이음매가 벌어지지 않게 양 끝을 반 폭만큼 늘린다
             ex, ez = (bx - ax) / L * w * 0.35, (bz - az) / L * w * 0.35

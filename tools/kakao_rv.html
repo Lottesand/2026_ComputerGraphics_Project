@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>roadview</title>
+<!-- tools/room10_browser_tools.py 가 이 쪽을 줄 때 __KAKAO_KEY__ 를 사용자 홈 .kakao_key 로 바꾼다 (저장소에 키를 넣지 않는다).
+     window.rvGo(lat, lon) → 가장 가까운 로드뷰로, window.rvInfo() → 파노 id·위치·시점 -->
+<style>html,body{margin:0;background:#000} #rv{width:1280px;height:960px}</style>
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=__KAKAO_KEY__&autoload=false"></script>
+</head>
+<body><div id="rv"></div><pre id="log" style="color:#fff">loading</pre>
+<script>
+const log = (s) => { document.getElementById("log").textContent = s; window.__status = s; };
+kakao.maps.load(() => {
+  const rv = new kakao.maps.Roadview(document.getElementById("rv"));
+  const client = new kakao.maps.RoadviewClient();
+  window.rv = rv;
+  window.rvGo = (lat, lon, radius) => new Promise((res) => {
+    const pos = new kakao.maps.LatLng(lat, lon);
+    client.getNearestPanoId(pos, radius || 30, (id) => {
+      if (!id) { res(null); return; }
+      kakao.maps.event.addListener(rv, "init", function once() { kakao.maps.event.removeListener(rv, "init", once); res(id); });
+      rv.setPanoId(id, pos);
+    });
+  });
+  window.rvInfo = () => { const p = rv.getPosition(), v = rv.getViewpoint(); return { pano: rv.getPanoId(), lat: p.getLat(), lon: p.getLng(), pan: v.pan, tilt: v.tilt, zoom: v.zoom }; };
+  log("ready");
+});
+</script></body></html>
