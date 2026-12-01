@@ -59,8 +59,8 @@ def ortho_top():
     return img[v, u]
 
 
-def building_mask(shape):
-    """건물(지붕·벽) 자리 True, 2m 둘레 포함"""
+def building_mask(shape, margin=2.0):
+    """건물(지붕·벽) 자리 True, margin m 둘레 포함"""
     lines, V, T, F = VP.load_obj(os.path.join(RAW, "vworld", "vworld_rv.obj"))
     m = Image.new("L", (shape[1], shape[0]), 0)
     d = ImageDraw.Draw(m)
@@ -70,7 +70,7 @@ def building_mask(shape):
             continue
         d.polygon([((p[0] + HX) * PX, (p[2] + HZ) * PX) for p in P], fill=255)
     a = np.asarray(m) > 0
-    k = int(2 * PX)
+    k = int(margin * PX)
     out = a.copy()
     for dy in range(-k, k + 1, 2):
         for dx in range(-k, k + 1, 2):

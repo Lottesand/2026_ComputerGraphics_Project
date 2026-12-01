@@ -36,13 +36,13 @@ void main()
             // 브이월드 건물·항공사진 땅: 실제 사진 그대로 + 살짝 언샤프 (사진에 그늘이 이미 있어 해는 약하게)
             vec3 photo = t.rgb + (t.rgb - textureLod(modelColor, fUV, 2.0).rgb) * 0.45;
             bool inside = objColor.r < 0.01;      // 실내 (drawLevelMesh 해 세기 0): 사진의 실내 조명 그대로, 보도블록 없이
-            if (!inside && oPos.y < 0.3 && N.y > 0.9) {
+            if (!inside && oPos.y < 1.9 && N.y > 0.9) {     // oPos 는 메쉬 최저점(꺼진 광장 -1.5) 기준: 땅 0 = 1.5, 광장 바닥 = 0, 지붕(5m~)은 빠진다
                 // 항공사진 땅을 눈높이에서 보면 뭉개진다 → 가까이는 보도블록(0.3 x 0.15m 엇갈림, 줄눈)을 그 자리 사진 평균색으로 칠해 보이고, 멀면 사진
                 float dist = length(viewPos - wPos);
-                vec3 avg = textureLod(modelColor, fUV, 3.0).rgb;
+                vec3 avg = textureLod(modelColor, fUV, 5.0).rgb;     // 땅 그림(6px/m) 5단계 = 약 5m 평균: 가까운 보도블록 색이 얼룩지지 않게
                 float lum = dot(avg, vec3(0.3, 0.59, 0.11));
                 vec3 paveC = mix(vec3(lum), avg, 0.35) * 1.15 + 0.06;              // 초록·그늘 얼룩은 줄이고 밝게
-                float green = smoothstep(0.02, 0.08, avg.g - max(avg.r, avg.b));    // 캠퍼스 잔디밭이면 보도블록 대신 잔디 결
+                float green = smoothstep(0.05, 0.11, avg.g - max(avg.r, avg.b));    // 캠퍼스 잔디밭이면 보도블록 대신 잔디 결 (땅 그림의 초록빛 회색 아스팔트·보도는 빼게 문턱을 높임)
                 vec2 q = oPos.xz / vec2(0.3, 0.15);
                 q.x += mod(floor(q.y), 2.0) * 0.5;
                 vec2 f = fract(q);
