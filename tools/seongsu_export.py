@@ -19,6 +19,8 @@ ROT = math.radians(20.0)
 CY = 45.0                                    # 방 가운데 = 디올에서 돌린 북쪽 45m
 EXT = 162.0                                  # 방 반경
 REAL_R = 520.0                               # 실제 지도 배경 반경 (정사각)
+VWORLD = True                                # 건물은 브이월드 실제 3D 모델(vworld3d_*.py)로: 여기서는 땅·길·고가·소품·먼 도시 고리만
+VWORLD_R = 660.0                             # 브이월드 건물이 덮는 반경 (그 밖에서 코드 도시 고리 시작)
 FAKE_R = 1100.0                              # 코드로 만든 도시 배경 반경
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110540
 
@@ -823,16 +825,16 @@ def place_props(roads, shopwalls, fronts, prefabs, road_dist, polys, roofs, hero
             acc += L
     # 3 디올 앞 광장·공원: 팝업 부스, 벤치, 나무
     u, v = dior_frame()
-    for k, (a, b) in enumerate([(-0.5, 1.0), (0.5, 1.0), (1.0, -0.2)]):
+    for k, (a, b) in enumerate([] if VWORLD else [(-0.5, 1.0), (0.5, 1.0), (1.0, -0.2)]):     # 브이월드면 실제 디올 정원이 따로 있다
         px = DIOR_C[0] + u[0] * a * (DIOR_L / 2 + 12) + v[0] * b * (DIOR_W / 2 + 12)
         pz = DIOR_C[1] + u[1] * a * (DIOR_L / 2 + 12) + v[1] * b * (DIOR_W / 2 + 12)
         if free(px, pz, 3) and road_dist(px, pz) > 0:
             out.append(("popup", px, 0.0, pz, math.atan2(u[0], u[1]), 1))
-    for a_, b_ in ((-1, -1), (-1, 1), (1, -1), (1, 1), (0, -1.15), (-1.15, 0), (1.15, 0)):     # 디올 정원 나무
+    for a_, b_ in (() if VWORLD else ((-1, -1), (-1, 1), (1, -1), (1, 1), (0, -1.15), (-1.15, 0), (1.15, 0))):     # 디올 정원 나무
         px = DIOR_C[0] + u[0] * a_ * (DIOR_L / 2 + 2.6) + v[0] * b_ * (DIOR_W / 2 + 2.6)
         pz = DIOR_C[1] + u[1] * a_ * (DIOR_L / 2 + 2.6) + v[1] * b_ * (DIOR_W / 2 + 2.6)
         out.append(("tree", px, 0.05, pz, rr.uniform(0, 6.28), 0))
-    for _ in range(40):
+    for _ in range(0 if VWORLD else 40):
         px, pz = rr.uniform(-EXT, EXT), rr.uniform(-EXT, EXT)
         if inside(px, pz, 10) and free(px, pz, 2) and road_dist(px, pz) > 3 and not any(
                 in_poly(px, pz, P) for P in polys if abs(P[0][0] - px) < 60 and abs(P[0][1] - pz) < 60):
@@ -894,7 +896,8 @@ def main():
 
     # 디올 성수: 지도에 나란히 붙은 두 건물(디올 성수 + 옆 건물, 둘 다 약 26 x 16m, 방에서 42도 돌아감)을 합친 자리에
     #   실제처럼 모서리를 깎은 큰 흰 건물을 따로 짓는다 (build_dior). 그 자리의 지도 건물은 빼고 둘레는 정원
-    build_dior(o, DIOR_C, DIOR_ANG, DIOR_L, DIOR_W, DIOR_H)
+    if not VWORLD:
+        build_dior(o, DIOR_C, DIOR_ANG, DIOR_L, DIOR_W, DIOR_H)
 
     def road_dist(x, z):
         best = 1e9
@@ -927,7 +930,7 @@ def main():
     hmax = []
     for e in d["elements"]:
         t = e.get("tags", {})
-        if "building" not in t or t.get("building") in ("roof", "construction"):
+        if VWORLD or "building" not in t or t.get("building") in ("roof", "construction"):
             continue
         rings = [e["geometry"]] if "geometry" in e else [m["geometry"] for m in e.get("members", []) if m.get("role") == "outer" and "geometry" in m]
         for g in rings:
@@ -1206,7 +1209,7 @@ def main():
         h_ = -FAKE_R
         while h_ < FAKE_R:
             cx, cz = g + step / 2, h_ + step / 2
-            if max(abs(cx), abs(cz)) > REAL_R - 20:
+            if max(abs(cx), abs(cz)) > (VWORLD_R if VWORLD else REAL_R - 20):
                 r = random.Random(int(cx * 7 + cz * 13))
                 far = max(abs(cx), abs(cz))
                 for _ in range(r.randint(1, 3)):

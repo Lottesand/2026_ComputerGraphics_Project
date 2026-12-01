@@ -104,7 +104,7 @@ python tools/check_shaders.py
 | 7 | 0,1,-1 | 귀칼 무한성 | 완성 (Meshy 목조 모듈 8종, LOD) | Claude |
 | 8 | 1,1,-1 | 도서관 프랙탈 구조 | 완성 | |
 | 9 | -1,-1,0 | 프루티거 에어로 | 완성 | Claude |
-| 10 | 0,-1,0 | 성수동 (디올 성수 중심 실제 거리 1:1, 324m, 연무장길·2호선 고가·성수역 일부) | 완성 (지도 이식 tools/seongsu_export.py → bake_level_room.py --room 10, Meshy 소품 14종·건물 프리팹 6종 + 배경 로우폴리) | Claude |
+| 10 | 0,-1,0 | 성수동 (디올 성수 중심 실제 거리 1:1, 324m, 연무장길·2호선 고가·성수역 일부) | 완성 (건물: 브이월드 3D 실제 모델 tools/vworld3d_fetch.py → Blender vworld3d_to_obj.py → vworld_ktx_decode.py(브라우저), 땅·길·소품: seongsu_export.py, 굽기 bake_level_room.py --room 10. 키: 홈 .vworld_key) | Claude |
 | 11 | 1,-1,0 | 충칭 |  | |
 | 12 | -1,0,0 | 오버워치 킹스 로우 (원작 맵 이식, 밤, 176m 로 자름) | 이식 (tools/ow_crop_obj.py → py -3.13 tools/ow_decimate_obj.py → bake_level_room.py, --room 12) | |
 | 13 | 0,0,0 | 열차 허브 (기획 0번, `hub.cpp`) | 있음 | |

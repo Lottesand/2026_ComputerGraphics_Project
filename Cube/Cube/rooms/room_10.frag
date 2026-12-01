@@ -22,7 +22,8 @@ void main()
         vec3 N = normalize(wNormal);
         if (!gl_FrontFacing) N = -N;
         vec3 L = normalize(sunDir);
-        vec3 base = pow(t.rgb * fVColor, vec3(2.2));
+        vec3 vc = dot(fVColor, fVColor) < 1e-6 ? vec3(1.0) : fVColor;     // 작은 형식(정점색 없음, 브이월드 건물)은 0 으로 온다
+        vec3 base = pow(t.rgb * vc, vec3(2.2));
         float lit = max(dot(N, L), 0.0) * shadowFactor(N, L);
         vec3 col = base * mix(1.0, 0.66 + 0.46 * lit, objColor.r);
         outColor = vec4(airHaze(col), alpha);
