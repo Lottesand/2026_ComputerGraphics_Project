@@ -118,7 +118,7 @@ python tools/check_shaders.py
 | 21 | -1,0,1 | 진격거 거목숲 |  | |
 | 22 | 0,0,1 | 도심지 마천루 |  | |
 | 23 | 1,0,1 | 롯데월드 실내 |  | |
-| 24 | -1,1,1 | 한국공학대학교 (시흥 정왕동 본 캠퍼스 1:1, 380m, 35도 돌림) | 완성 (브이월드 LoD3 건물 + 항공사진, tools/realmap_cfg.py 24 → vworld3d_fetch → Blender vworld3d_to_obj → vworld_ktx_decode → vworld_ortho → bake --room 24) | Claude |
+| 24 | -1,1,1 | 한국공학대학교 (시흥 정왕동 본 캠퍼스 1:1, 기숙사~산학융합본부, 424m, 35도 돌림) | 완성 (브이월드 LoD3 건물 + 항공사진, tools/realmap_cfg.py 24 → vworld3d_fetch → Blender vworld3d_to_obj → vworld_ktx_decode → vworld_ortho → bake --room 24) | Claude |
 | 25 | 0,1,1 | 잼못타 |  | |
 | 26 | 1,1,1 | 도라에몽 집 | 견본 (도라에몽 집으로 교체 예정) | |
 
