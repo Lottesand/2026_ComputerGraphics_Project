@@ -53,6 +53,14 @@ void main()
                 float blade = noise(oPos.xz * 9.0) * 0.5 + noise(oPos.xz * 31.0) * 0.35 + noise(oPos.xz * 2.0) * 0.3;
                 vec3 grass = avg * (0.75 + 0.5 * blade) * vec3(0.95, 1.08, 0.9);
                 pave = mix(pave, grass, green);
+                // 땅 그림은 tools/tuk_ground.py 가 종류마다 색을 맞춰 두었다: 아스팔트 = 무채색 어두운 회색 → 차선은 그림 그대로 + 고운 골재 결,
+                // 운동장(흙·트랙·코트) = 채도 높은 사진 → 사진 그대로
+                float chroma = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
+                float asph = (1.0 - smoothstep(0.03, 0.06, chroma)) * (1.0 - smoothstep(0.44, 0.50, lum));
+                float grit = noise(oPos.xz * 23.0) * 0.6 + noise(oPos.xz * 61.0) * 0.4;
+                pave = mix(pave, t.rgb * (0.88 + 0.22 * grit), asph);
+                float keep = smoothstep(0.10, 0.16, chroma) * (1.0 - green);
+                pave = mix(pave, photo, keep);
                 photo = mix(photo, pave, 1.0 - smoothstep(18.0, 70.0, dist));
             }
             vec3 col = toLin(clamp(photo, 0.0, 1.0)) * (inside ? 1.0 : 0.82 + 0.3 * lit);
