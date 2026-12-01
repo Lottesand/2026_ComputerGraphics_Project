@@ -1,8 +1,8 @@
 // 10번 칸: 성수동 (낮). 디올 성수(연무장5길)를 가운데 두고 실제 거리를 1:1 로 옮겼다. 방 반경을 162m(한 변 324m)로 넓혔다.
 //   범위: 지도를 반시계 20도 돌려 연무장길(방 z ≈ +120, 남쪽)과 2호선 고가(방 z ≈ -115 ~ -135, 북쪽)를 x 축과 나란히 놓았다.
 //         가운데에 디올 성수와 정원, 동쪽(+x)에 에스타워(64m)·물류센터, 서쪽(-x)에 붉은 벽돌 골목, 동쪽 끝에 성수역.
-//   땅: tools/seongsu_export.py 가 OpenStreetMap 길·공원·2호선 고가로 땅 OBJ 를 만들고(텍스처도 코드로 그린다),
-//         tools/bake_level_room.py --room 10 이 굽는다.
+//   땅: 브이월드 항공사진(위성 WMTS, 방 둘레 줌 19 ≈ 0.24m/px, 반경 1.3km 줌 17) 을 tools/vworld_ortho.py 가 땅 판과 방 안 건물 지붕에 입힌다.
+//       2호선 고가·전신주·줄 전구·길가 소품 자리는 tools/seongsu_export.py (OpenStreetMap). 굽기 bake_level_room.py --room 10
 //   건물: 브이월드(국토부) 3D 건물 LoD4 실제 모델 (사진 텍스처). tools/vworld3d_fetch.py 가 방 둘레 조각(3D Tiles b3dm)을 받고
 //         Blender 배경 실행 tools/vworld3d_to_obj.py 가 Draco 를 풀어 방 좌표 OBJ 로, bake_level_room.py --room 10 이 굽는다.
 //         방 안 = 가장 자세한 단계 + 충돌, 반경 ~650m 배경 = 거친 단계. 그 밖 ~1.1km 는 코드 도시 고리
@@ -29,6 +29,7 @@ std::ifstream openAsset(const std::string& p) {
 
 const char* DIR = "assets/rooms/10/";
 LevelMesh* city = nullptr;
+LevelMesh* ortho = nullptr;        // 땅 항공사진 (브이월드 위성, tools/vworld_ortho.py)
 LevelMesh* vworld = nullptr;
 LevelMesh* vworldBg = nullptr;     // 방 밖 배경 건물 (거친 단계, 텍스처 512, 충돌 없음)
 bool loaded = false;
@@ -43,6 +44,7 @@ void build() {
     if (!loaded) {
         loaded = true;
         city = loadLevelMesh(DIR, "seongsu");
+        ortho = loadLevelMesh(DIR, "ortho");
         vworld = loadLevelMesh(DIR, "vworld");
         vworldBg = loadLevelMesh(DIR, "vworld_bg");
     }
@@ -50,6 +52,7 @@ void build() {
     roomExtent = 162.0f;        // 한 변 324m (킹스 로우와 같은 크기)
     addLevelCollision(city);
     addLevelCollision(vworld);  // 실제 건물 충돌 (방 안만)
+    addLevelCollision(ortho);   // 땅
     // 방 바닥 외벽 (윗면 y -0.3, 땅 메쉬 바로 밑이라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
     Box floor{ glm::vec3(0.0f, -0.8f, 0.0f), glm::vec3(roomExtent * 2.0f + 2.0f, 1.0f, roomExtent * 2.0f + 2.0f),
                Material{ glm::vec3(0.3f), 0.0f, 1.0f, 0.0f, PAT_PLAIN }, true };
@@ -87,7 +90,8 @@ void build() {
 
 void draw() {
     drawLevelMesh(city, roomToWorld(), 1.0f, 0);
-    drawLevelMesh(vworld, roomToWorld(), 0.3f, 0);     // 사진 텍스처에 그늘이 이미 있어 해는 조금만
+    drawLevelMesh(ortho, roomToWorld(), 0.3f, 0);      // 항공사진에 그늘이 이미 있어 해는 조금만
+    drawLevelMesh(vworld, roomToWorld(), 0.3f, 0);
     drawLevelMesh(vworldBg, roomToWorld(), 0.3f, 0);
 }
 

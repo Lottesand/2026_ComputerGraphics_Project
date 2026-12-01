@@ -21,6 +21,7 @@ EXT = 162.0                                  # 방 반경
 REAL_R = 520.0                               # 실제 지도 배경 반경 (정사각)
 VWORLD = True                                # 건물은 브이월드 실제 3D 모델(vworld3d_*.py)로: 여기서는 땅·길·고가·소품·먼 도시 고리만
 VWORLD_R = 660.0                             # 브이월드 건물이 덮는 반경 (그 밖에서 코드 도시 고리 시작)
+ORTHO = True                                 # 땅은 항공사진(tools/vworld_ortho.py): 여기서 그린 길·공원·보도 판·코드 도시 고리는 빼고 고가·전신주·줄 전구만
 FAKE_R = 1100.0                              # 코드로 만든 도시 배경 반경
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110540
 
@@ -1067,7 +1068,7 @@ def main():
 
     # 길: 선분마다 폭 w 판 (u = 폭 방향, v = 길이). 큰길은 조금 높게 (겹치는 곳 깜빡임 줄이기)
     lift = {"primary": 0.07, "secondary": 0.07, "tertiary": 0.06}
-    for pts, w, kind in roads:
+    for pts, w, kind in ([] if ORTHO else roads):
         mat = "road" if kind in ("primary", "secondary", "tertiary") else ("hroad" if kind == "hero" else "alley")
         y = lift.get(kind, 0.05) + (0.004 if kind == "hero" else 0.0)
         vl = 24.0 if kind == "hero" else 6.0          # 핵심 거리 노면 한 장 = 24m (맨홀이 가끔)
@@ -1091,7 +1092,7 @@ def main():
     # 공원·잔디
     for e in d["elements"]:
         t = e.get("tags", {})
-        if e["type"] == "way" and "geometry" in e and (t.get("leisure") in ("park", "garden", "playground") or t.get("landuse") in ("grass",)):
+        if not ORTHO and e["type"] == "way" and "geometry" in e and (t.get("leisure") in ("park", "garden", "playground") or t.get("landuse") in ("grass",)):
             P = [to_room(p["lat"], p["lon"]) for p in e["geometry"]][:-1]
             if len(P) < 3 or max(max(abs(x), abs(z)) for x, z in P) > REAL_R:
                 continue
@@ -1205,7 +1206,7 @@ def main():
     nf = 0
     step = 60.0
     g = -FAKE_R
-    while g < FAKE_R:
+    while g < FAKE_R and not ORTHO:
         h_ = -FAKE_R
         while h_ < FAKE_R:
             cx, cz = g + step / 2, h_ + step / 2
@@ -1227,10 +1228,11 @@ def main():
 
     # 땅: 방 안(충돌) + 바깥 배경 판
     R2 = FAKE_R + 200
-    o.quad("ground", "paver", [(-EXT - 20, 0, -EXT - 20), (EXT + 20, 0, -EXT - 20), (EXT + 20, 0, EXT + 20), (-EXT - 20, 0, EXT + 20)],
+    if not ORTHO:
+     o.quad("ground", "paver", [(-EXT - 20, 0, -EXT - 20), (EXT + 20, 0, -EXT - 20), (EXT + 20, 0, EXT + 20), (-EXT - 20, 0, EXT + 20)],
            [(0, 0), ((2 * EXT + 40) / 4, 0), ((2 * EXT + 40) / 4, (2 * EXT + 40) / 4), (0, (2 * EXT + 40) / 4)], (0, 1, 0))
     E2 = EXT + 20
-    for x0, z0, x1, z1 in ((-R2, -R2, R2, -E2), (-R2, E2, R2, R2), (-R2, -E2, -E2, E2), (E2, -E2, R2, E2)):
+    for x0, z0, x1, z1 in (() if ORTHO else ((-R2, -R2, R2, -E2), (-R2, E2, R2, R2), (-R2, -E2, -E2, E2), (E2, -E2, R2, E2))):
         o.quad("ground_bg", "paver", [(x0, -0.01, z0), (x1, -0.01, z0), (x1, -0.01, z1), (x0, -0.01, z1)],
                [(x0 / 4, z0 / 4), (x1 / 4, z0 / 4), (x1 / 4, z1 / 4), (x0 / 4, z1 / 4)], (0, 1, 0))
 
