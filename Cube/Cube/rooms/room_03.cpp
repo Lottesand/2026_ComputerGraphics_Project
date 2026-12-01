@@ -29,10 +29,9 @@ static bool keepClear(glm::vec3 p, float r) {
     return false;
 }
 
-// ---- 칸: 축(0 세로 y, 1 가로 x, 2 가로 z) 위의 멈춤 자리들을 오가며 자리마다 잠깐 선다 ----
+// ---- 칸: 방향 dir(세로·가로·대각선) 위의 멈춤 자리들을 오가며 자리마다 잠깐 선다. 칸은 늘 똑바로 서 있다 ----
 struct Car {
-    glm::vec3 base;             // 축 좌표가 0 인 자리 (세로면 바닥 높이, 가로면 축 성분 0)
-    int axis;
+    glm::vec3 base, dir;        // 칸 바닥 = base + dir * s
     std::vector<float> stops;   // 축 위 멈춤 자리 (칸 바닥/뒤끝 기준)
     float speed, phase, yaw;
     bool moving;
@@ -40,6 +39,8 @@ struct Car {
 static std::vector<Car> cars;
 static Model *carM = nullptr, *doorsM = nullptr, *panelM = nullptr, *pulleyM = nullptr;
 static float t3 = 0.0f;
+static std::vector<glm::mat4> beams;      // 대각선 승강로 레일 (축 정렬 상자로 못 만들어 매 프레임 돌린 상자로 그린다, 충돌 없음)
+static const Material STEEL{ glm::vec3(0.07f, 0.075f, 0.085f), 0.5f, 32.0f, 0.0f, PAT_PLAIN };     // 짙은 강철 (녹 텍스처 없이)
 static const float CABIN_W = 5.0f, CABIN_H = 6.0f, PAUSE = 2.5f;     // 구운 칸 4.35 x 6 x 6m: 바닥·지붕 충돌은 5m 정사각
 
 static float carS(const Car& c) {
@@ -62,9 +63,7 @@ static float carS(const Car& c) {
     return c.stops[back ? 0 : n - 1];
 }
 static glm::vec3 carPos(const Car& c) {     // 칸 바닥 가운데
-    glm::vec3 p = c.base;
-    p[c.axis == 0 ? 1 : (c.axis == 1 ? 0 : 2)] += carS(c);
-    return p;
+    return c.base + c.dir * carS(c);
 }
 
 // 칸 바닥·지붕: 보이지 않는 움직이는 상자 (번호표 = 칸 번호*2 + 0 바닥 / 1 지붕)
@@ -88,12 +87,13 @@ static void build() {
     panelM = loadModel(DIR, "panel");
     pulleyM = loadModel(DIR, "pulley");
     cars.clear();
+    beams.clear();
     bo::shell({ 0.5f, 0.5f, 0.5f }, { 0.42f, 0.41f, 0.40f });
     std::mt19937 r(3u * 7919u + 17u);
     std::uniform_real_distribution<float> u(0.0f, 1.0f);
     auto U = [&](float a, float b) { return a + (b - a) * u(r); };
 
-    const Material steel{ glm::vec3(0.07f, 0.075f, 0.085f), 0.5f, 32.0f, 0.0f, PAT_PLAIN };     // 짙은 강철 (녹 텍스처 없이)
+    const Material& steel = STEEL;
     const Material yellow = bo::mat({ 0.95f, 0.62f, 0.12f }, TEX_METAL, 2.0f, 0.4f, 32.0f);
     const Material conc{ glm::vec3(0.55f), 0.15f, 16.0f, 0.0f, 8 };     // 발판·다리: 벽과 같은 콘크리트 셰이더 (그림자는 드리운다)
     const Material lamp = bo::glow({ 1.0f, 0.86f, 0.62f }, 2.6f);
@@ -149,7 +149,7 @@ static void build() {
     std::shuffle(grid.begin(), grid.end(), r);
     const int TOPLV = (int)((TOP - 14.0f) / LV);     // 맨 위 층 번호 (권상기 밑)
     for (glm::vec2 g : grid) {
-        if (shafts.size() >= 22) break;
+        if (shafts.size() >= 40) break;
         float x = g.x, z = g.y;
         if (keepClear({ x, H, z }, SH * 0.5f) || keepClear({ x, 5.0f, z }, SH * 0.5f)) continue;     // 벽 포털 높이에서도 비켜 선다
         shafts.push_back({ x, z });
@@ -177,18 +177,22 @@ static void build() {
         }
         if (pulleyM) addModel(pulleyM, glm::translate(glm::mat4(1.0f), glm::vec3(x, TOP - 2.0f - 9.0f, z)), modelMaterial(), true);   // 꼭대기 권상기
 
-        // 칸: 1대, 60% 는 움직인다. 멈춤 자리 = 층 높이들 (가끔 몇 층만 오가는 칸)
-        Car c;
-        c.base = { x, 0.0f, z };
-        c.axis = 0;
-        int lo = (int)(r() % 3), hi = TOPLV - (int)(r() % 3);
-        for (int l = lo; l <= hi; ++l) if (u(r) < 0.6f || l == lo || l == hi) c.stops.push_back(l * LV);
-        c.moving = u(r) < 0.6f;
-        if (!c.moving) { float s = c.stops[r() % c.stops.size()] + (u(r) < 0.3f ? U(4.0f, 14.0f) : 0.0f); c.stops = { s }; }   // 몇 대는 층 사이에 멈춰 섰다
-        c.speed = U(5.0f, 9.0f);
-        c.phase = U(0.0f, 100.0f);
-        c.yaw = 90.0f * (float)(r() % 4);
-        cars.push_back(c);
+        // 칸: 1~2대 (2대면 아래·위 구간을 나눠 맡아 부딪히지 않는다), 85% 는 움직인다. 멈춤 자리 = 층 높이들
+        int nCars = u(r) < 0.55f ? 2 : 1, split = TOPLV / 2;
+        for (int k = 0; k < nCars; ++k) {
+            Car c;
+            c.base = { x, 0.0f, z };
+            c.dir = { 0, 1, 0 };
+            int lo = nCars == 1 ? (int)(r() % 3) : (k == 0 ? 0 : split + 1);
+            int hi = nCars == 1 ? TOPLV - (int)(r() % 3) : (k == 0 ? split - 1 : TOPLV);
+            for (int l = lo; l <= hi; ++l) if (u(r) < 0.5f || l == lo || l == hi) c.stops.push_back(l * LV);
+            c.moving = u(r) < 0.85f;
+            if (!c.moving) { float s = c.stops[r() % c.stops.size()] + (u(r) < 0.3f ? U(4.0f, 14.0f) : 0.0f); c.stops = { s }; }   // 몇 대는 층 사이에 멈춰 섰다
+            c.speed = U(6.0f, 16.0f);
+            c.phase = U(0.0f, 100.0f);
+            c.yaw = 90.0f * (float)(r() % 4);
+            cars.push_back(c);
+        }
 
         // 승강장: 층 몇 곳에 한 변으로 붙은 발판
         for (int l = 1; l <= TOPLV; ++l) {
@@ -203,6 +207,85 @@ static void build() {
         }
     }
 
+    // ===== 가로·대각선 승강로: 세로 승강로 사이 골목(좌표 ±11, ±33, ±55, ±77)을 따라 눕거나 비스듬히 선다 =====
+    // 이미 놓은 승강로 길 위 점들과 7m 안으로 겹치지 않게 (골목끼리 엇갈리는 자리)
+    std::vector<glm::vec3> used;
+    auto clearPath = [&](glm::vec3 p0, glm::vec3 p1, float rad) {
+        float L = glm::length(p1 - p0);
+        for (float t = 0.0f; t <= L; t += 3.0f) {
+            glm::vec3 p = p0 + (p1 - p0) * (t / L);
+            if (keepClear(p + glm::vec3(0, CABIN_H * 0.5f, 0), rad) || p.y < 2.0f || p.y > TOP - 14.0f) return false;
+            for (const glm::vec3& q : used) if (glm::length(p - q) < 8.0f) return false;
+        }
+        return true;
+    };
+    auto markPath = [&](glm::vec3 p0, glm::vec3 p1) {
+        float L = glm::length(p1 - p0);
+        for (float t = 0.0f; t <= L; t += 3.0f) used.push_back(p0 + (p1 - p0) * (t / L));
+    };
+    // 돌린 상자 (가운데 c, 긴 축 a 길이 len, 굵기 w) → 대각선 레일
+    auto beam = [&](glm::vec3 c, glm::vec3 a, float len, float w) {
+        glm::vec3 n1 = glm::normalize(glm::cross(a, glm::vec3(0, 1, 0))), n2 = glm::cross(n1, a);
+        glm::mat4 M(glm::vec4(a, 0), glm::vec4(n2, 0), glm::vec4(n1, 0), glm::vec4(c, 1));
+        beams.push_back(M * glm::scale(glm::mat4(1.0f), glm::vec3(len, w, w)));
+    };
+    auto addCar = [&](glm::vec3 p0, glm::vec3 p1, float yaw, float movingP) {
+        Car c;
+        c.base = p0;
+        float L = glm::length(p1 - p0);
+        c.dir = (p1 - p0) / L;
+        c.stops = { 0.0f };
+        if (L > 40.0f && u(r) < 0.5f) c.stops.push_back(L * 0.5f);
+        c.stops.push_back(L);
+        c.moving = u(r) < movingP;
+        if (!c.moving) c.stops = { c.stops[r() % c.stops.size()] };
+        c.speed = U(5.0f, 13.0f);
+        c.phase = U(0.0f, 100.0f);
+        c.yaw = yaw;
+        cars.push_back(c);
+    };
+    const float LANES[8] = { -77, -55, -33, -11, 11, 33, 55, 77 };
+    for (int n = 0, horiz = 0, diag = 0; n < 400 && (horiz < 12 || diag < 14); ++n) {
+        bool alongX = r() % 2;
+        glm::vec3 axisV = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1), side(axisV.z, 0, axisV.x);
+        float lat = LANES[r() % 8], sgn = r() % 2 ? 1.0f : -1.0f;
+        bool isDiag = diag < 14 && (horiz >= 12 || u(r) < 0.55f);
+        float a0 = U(16.0f, 30.0f), a1 = H - 5.0f;                 // 골목 위 범위 (가운데 쪽 ~ 벽)
+        float y0 = U(4.0f, TOP - 60.0f);
+        float rise = isDiag ? (a1 - a0) * (u(r) < 0.5f ? 1.0f : 0.6f) * (u(r) < 0.5f ? 1.0f : -1.0f) : 0.0f;   // 45° 또는 31°, 오르거나 내리거나
+        if (y0 + rise < 4.0f || y0 + rise > TOP - 16.0f) continue;
+        glm::vec3 p0 = axisV * (sgn * a0) + side * lat + glm::vec3(0, y0, 0);
+        glm::vec3 p1 = axisV * (sgn * a1) + side * lat + glm::vec3(0, y0 + rise, 0);
+        if (!clearPath(p0, p1, 4.0f)) continue;
+        markPath(p0, p1);
+        float hs = 4.2f, L = glm::length(p1 - p0);
+        glm::vec3 a = (p1 - p0) / L, mid = (p0 + p1) * 0.5f;
+        float yaw = alongX ? 90.0f : 0.0f;
+        if (!isDiag) {
+            ++horiz;
+            for (int sy = 0; sy <= 1; ++sy)                          // 네 모서리 긴 레일 (밟고 줄도 건다)
+                for (int ss = -1; ss <= 1; ss += 2)
+                    addBox(mid + glm::vec3(0, sy ? CABIN_H + 1.0f : -0.4f, 0) + side * (ss * hs), axisV * L + (glm::vec3(1.0f) - axisV) * 0.6f, steel);
+            for (float t = 0.0f; t <= L + 0.1f; t += 12.0f)          // 12m 마다 문틀 테
+                for (int ss = -1; ss <= 1; ss += 2)
+                    addBox(p0 + a * t + glm::vec3(0, CABIN_H * 0.5f + 0.3f, 0) + side * (ss * hs), glm::vec3(0.6f, CABIN_H + 1.4f, 0.6f), steel);
+            landing(p0 - axisV * sgn * 4.5f, alongX ? 7.0f : 9.0f, alongX ? 9.0f : 7.0f, axisV * sgn);
+            addCar(p0 + a * (CABIN_W * 0.5f), p1 - a * (CABIN_W * 0.5f), yaw, 0.85f);
+        } else {
+            ++diag;
+            for (int sy = 0; sy <= 1; ++sy)                          // 비스듬한 레일 넷 (그리기만)
+                for (int ss = -1; ss <= 1; ss += 2)
+                    beam(mid + glm::vec3(0, sy ? CABIN_H + 1.0f : -0.4f, 0) + side * (ss * hs), a, L, 0.6f);
+            for (float t = 0.0f; t <= L + 0.1f; t += 10.0f) {        // 10m 마다 침목 + 세운 기둥
+                glm::vec3 p = p0 + a * t;
+                addBox(p + glm::vec3(0, -0.4f, 0), side * (2.0f * hs + 0.6f) + glm::abs(axisV) * 0.6f + glm::vec3(0, 0.5f, 0), steel);
+                for (int ss = -1; ss <= 1; ss += 2) addBox(p + glm::vec3(0, CABIN_H * 0.5f + 0.3f, 0) + side * (ss * hs), glm::vec3(0.5f, CABIN_H + 1.4f, 0.5f), steel, false);
+            }
+            landing(p0 - axisV * sgn * 4.5f, alongX ? 7.0f : 9.0f, alongX ? 9.0f : 7.0f, axisV * sgn);
+            landing(p1 + axisV * sgn * 0.5f + glm::vec3(0, 0, 0), alongX ? 6.0f : 9.0f, alongX ? 9.0f : 6.0f, -axisV * sgn);
+            addCar(p0 + a * (CABIN_W * 0.5f), p1 - a * (CABIN_W * 0.5f), yaw, 0.95f);
+        }
+    }
     // ===== 이웃 승강로를 잇는 다리 (같은 층, 22m 이웃) =====
     for (size_t i = 0; i < shafts.size(); ++i)
         for (size_t j = i + 1; j < shafts.size(); ++j) {
@@ -212,49 +295,11 @@ static void build() {
             glm::vec2 dir = glm::normalize(b - a);
             glm::vec3 p0(a.x + dir.x * SH * 0.5f, y, a.y + dir.y * SH * 0.5f), p1(b.x - dir.x * SH * 0.5f, y, b.y - dir.y * SH * 0.5f);
             if (keepClear((p0 + p1) * 0.5f, 3.0f)) continue;
+            bool hit = false;                                // 가로·대각선 승강로 길을 막지 않게
+            for (const glm::vec3& q : used) hit |= glm::length(q - (p0 + p1) * 0.5f) < 9.0f;
+            if (hit) continue;
             bo::bridge(p0, p1, 3.0f, conc, 1.1f, &yellow);
         }
-
-    // ===== 가로 승강로: 벽에서 가운데 쪽으로 누운 승강로, 칸이 옆으로 오간다 =====
-    for (int n = 0, placed = 0; n < 60 && placed < 6; ++n) {
-        int ax = r() % 2 ? 1 : 2;                       // 1 = x 방향, 2 = z 방향
-        float sgn = r() % 2 ? 1.0f : -1.0f, y = (float)(1 + r() % (TOPLV - 1)) * LV + 8.0f, lat = U(-70.0f, 70.0f);
-        float a0 = 18.0f, a1 = H - 4.0f;                // 축 위 범위 (가운데 쪽 끝 ~ 벽)
-        auto at = [&](float s) { glm::vec3 p(0, y, 0); p[ax == 1 ? 0 : 2] = sgn * s; p[ax == 1 ? 2 : 0] = lat; return p; };
-        bool ok = true;
-        for (float s = a0; s <= a1 && ok; s += 4.0f) ok = !keepClear(at(s) + glm::vec3(0, CABIN_H * 0.5f, 0), SH * 0.5f);
-        for (const Shaft& s : shafts)                      // 세로 승강로를 뚫지 않게
-            for (float q = a0; q <= a1 && ok; q += 4.0f) {
-                glm::vec3 p = at(q);
-                ok = std::max(fabsf(p.x - s.x), fabsf(p.z - s.z)) > SH + 1.0f;
-            }
-        if (!ok) continue;
-        ++placed;
-        glm::vec3 axisV(0.0f); axisV[ax == 1 ? 0 : 2] = 1.0f;
-        glm::vec3 side(axisV.z, 0, axisV.x), mid = at((a0 + a1) * 0.5f);
-        float L = a1 - a0, hs = SH * 0.5f;
-        for (int sy = 0; sy <= 1; ++sy)                  // 네 모서리 긴 레일
-            for (int ss = -1; ss <= 1; ss += 2)
-                addBox(mid + glm::vec3(0, sy ? CABIN_H + 1.5f : -0.5f, 0) + side * (ss * (hs - 0.35f)), axisV * L + (glm::vec3(1.0f) - axisV) * 0.7f, steel);
-        for (float s = a0; s <= a1 + 0.1f; s += 12.0f) {   // 12m 마다 문틀 테
-            glm::vec3 p = at(s);
-            addBox(p + glm::vec3(0, CABIN_H * 0.5f + 0.5f, 0) + side * (hs - 0.35f), glm::vec3(0.7f, CABIN_H + 2.6f, 0.7f) * (glm::vec3(1.0f) - axisV) + axisV * 0.7f, steel);
-            addBox(p + glm::vec3(0, CABIN_H * 0.5f + 0.5f, 0) - side * (hs - 0.35f), glm::vec3(0.7f, CABIN_H + 2.6f, 0.7f) * (glm::vec3(1.0f) - axisV) + axisV * 0.7f, steel);
-        }
-        landing(at(a0) - axisV * sgn * 4.0f + glm::vec3(0, 0, 0), ax == 1 ? 7.0f : SH, ax == 1 ? SH : 7.0f, axisV * sgn);   // 가운데 쪽 끝 승강장
-        Car c;
-        c.base = at(0.0f);
-        c.base[ax == 1 ? 0 : 2] = 0.0f;
-        c.axis = ax;
-        float e0 = a0 + CABIN_W * 0.5f, e1 = a1 - CABIN_W * 0.5f;
-        c.stops = { sgn * e0, sgn * (e0 + e1) * 0.5f, sgn * e1 };
-        c.moving = u(r) < 0.8f;
-        if (!c.moving) c.stops = { c.stops[r() % 3] };
-        c.speed = U(4.0f, 7.0f);
-        c.phase = U(0.0f, 100.0f);
-        c.yaw = ax == 1 ? 90.0f : 0.0f;
-        cars.push_back(c);
-    }
 
     // ===== 벽 승강장: 엘리베이터 문 + 호출 버튼 + 난간 + 등 (그림 속 벽처럼) =====
     for (int n = 0, placed = 0; n < 200 && placed < 18; ++n) {
@@ -339,6 +384,7 @@ static void draw() {
     if (!carM) return;
     glm::mat4 W = roomToWorld();
     const Material m = modelMaterial();
+    for (const glm::mat4& b : beams) drawMesh(cubeMesh, W * b, STEEL);
     for (const Car& c : cars)
         drawModel(carM, W * glm::translate(glm::mat4(1.0f), carPos(c)) * glm::rotate(glm::mat4(1.0f), glm::radians(c.yaw), glm::vec3(0, 1, 0)), m);
 }
