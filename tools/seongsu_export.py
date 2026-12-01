@@ -158,23 +158,62 @@ def make_textures():
             stripe = ((np.arange(S) // 24) % 2)[None, :, None]
             a[int(S * 0.2):int(S * 0.27)] = np.where(stripe, (210, 205, 195), (120, 40, 36))
         save(f"shop{i}.png", a); T[f"shop{i}"] = (f"shop{i}.png", 6.0, 4.0)
-    # 7 디올 성수: 연한 회백색 판 + 높은 아치 창 + 가운데 DIOR 글자 띠 (한 장 = 가로 10m, 높이 = 건물 전체 12m)
-    a = np.ones((S, S, 3), np.float32) * np.array([226, 222, 214]) + noise_img(S, S, 32, 120, 8)[..., None]
-    for x in range(0, S, S // 16):
-        a[:, x:x + 2] *= 0.9
-    for cx in (S // 4, 3 * S // 4):
-        x0, x1, y0, y1 = cx - 46, cx + 46, int(S * 0.38), int(S * 0.97)
-        a[y0:y1, x0:x1] = np.linspace(0.75, 0.45, y1 - y0)[:, None, None] * np.array([150, 160, 168])
-        yy, xx = np.mgrid[y0 - 46:y0, x0:x1]
-        m = ((xx - cx) ** 2 + (yy - y0) ** 2) < 46 ** 2
-        sub = a[y0 - 46:y0, x0:x1]; sub[m] = (110, 118, 126)
-    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(im)
+    # 7 디올 성수 (사진: 흰 반투명 판 격자, 칸마다 위가 둥근 창이 안에서 밝게, 금빛 가는 틀, 위 둥근 지붕 띠에 둥근 창)
+    def cell_window(a, x0, y0, cw, ch, glow=(252, 242, 220)):
+        a[y0:y0 + ch, x0:x0 + cw] = (206, 202, 196)                           # 판 안쪽 오목한 그늘
+        a[y0 + 2:y0 + ch - 2, x0 + 2:x0 + 4] = (176, 150, 104)                 # 금빛 틀
+        a[y0 + 2:y0 + ch - 2, x0 + cw - 4:x0 + cw - 2] = (176, 150, 104)
+        wx0, wx1 = x0 + cw // 4, x0 + 3 * cw // 4
+        wy0, wy1 = y0 + ch // 5, y0 + ch - ch // 7
+        r = (wx1 - wx0) // 2
+        yy, xx = np.mgrid[wy0:wy1, wx0:wx1]
+        cxw = (wx0 + wx1) / 2
+        m = (yy >= wy0 + r) | (((xx - cxw) ** 2 + (yy - (wy0 + r)) ** 2) <= r * r)
+        g = np.broadcast_to(np.linspace(1.0, 0.86, wy1 - wy0)[:, None, None] * np.array(glow, np.float32), (wy1 - wy0, wx1 - wx0, 3))
+        sub = a[wy0:wy1, wx0:wx1]
+        sub[m] = g[m]
+        mid = (wx1 - wx0) // 2
+        sub[:, mid - 1:mid + 1][m[:, mid - 1:mid + 1]] = (196, 172, 128)
+    a = np.ones((S, S, 3), np.float32) * np.array([236, 233, 226]) + noise_img(S, S, 32, 120, 6)[..., None]
+    for cy_ in range(2):
+        for cx_ in range(2):
+            cell_window(a, cx_ * S // 2 + 14, cy_ * S // 2 + 14, S // 2 - 28, S // 2 - 28)
+    for x in range(0, S, S // 2):
+        a[:, x:x + 6] = (214, 210, 204); a[:, x + 6:x + 8] = (150, 128, 92)     # 세로 기둥 + 금빛 줄
+    for y in range(0, S, S // 2):
+        a[y:y + 6] = (214, 210, 204)
+    save("dior_fa.png", a); T["dior_fa"] = ("dior_fa.png", 4.6, 6.8)
+    a = np.ones((S, S, 3), np.float32) * np.array([150, 138, 120]) + noise_img(S, S, 24, 121, 18)[..., None]   # 1층 통유리 (안이 밝은 매장)
+    a[int(S * 0.2):int(S * 0.85)] += 60
+    for x in range(0, S, S // 4):
+        a[:, x:x + 8] = (190, 164, 112)
+    a[:12] = (214, 210, 204)
+    save("dior_gf.png", a); T["dior_gf"] = ("dior_gf.png", 4.6, 5.0)
+    a = np.ones((S, S, 3), np.float32) * np.array([232, 230, 224]) + noise_img(S, S, 32, 122, 6)[..., None]   # 둥근 지붕 띠: 세로 골 + 둥근 창
+    for x in range(0, S, S // 4):
+        a[:, x:x + 5] = (200, 196, 190)
+    yy, xx = np.mgrid[0:S, 0:S]
+    for cx_ in (S // 4, 3 * S // 4):
+        d2 = (xx - cx_) ** 2 + (yy - S * 0.45) ** 2
+        a[d2 < 60 ** 2] = (150, 128, 92); a[d2 < 50 ** 2] = (246, 236, 210)
+    save("dior_cr.png", a); T["dior_cr"] = ("dior_cr.png", 4.6, 3.5)
+    a = np.ones((S, S, 3), np.float32) * np.array([200, 206, 210]) + noise_img(S, S, 32, 123, 10)[..., None]  # 유리 지붕
+    a[::64] = (150, 150, 150); a[:, ::64] = (150, 150, 150)
+    save("dior_roof.png", a); T["dior_roof"] = ("dior_roof.png", 8.0, 8.0)
+    im = Image.new("RGB", (S, S // 4), (238, 234, 228)); d_ = ImageDraw.Draw(im)
     try:
-        f = ImageFont.truetype(r"C:\Windows\Fonts\georgia.ttf", 64)
+        f = ImageFont.truetype(r"C:\Windows\Fonts\georgia.ttf", 96)
     except OSError:
         f = ImageFont.load_default()
-    d.text((S // 2, int(S * 0.2)), "DIOR", font=f, fill=(40, 40, 44), anchor="mm")
-    im.save(os.path.join(OUT, "dior.png")); T["dior"] = ("dior.png", 10.0, 12.0)
+    d_.text((S // 2, S // 8), "DIOR", font=f, fill=(176, 146, 92), anchor="mm")
+    im.save(os.path.join(OUT, "dior_sign.png")); T["dior_sign"] = ("dior_sign.png", 1.0, 1.0)
+    save("dior_star.png", np.ones((16, 16, 3), np.float32) * np.array([226, 232, 242])); T["dior_star"] = ("dior_star.png", 1.0, 1.0)
+    a = np.ones((S, S, 3), np.float32) * np.array([62, 96, 46]) + noise_img(S, S, 6, 124, 26)[..., None]     # 정원: 잔디 + 꽃
+    rs2 = np.random.RandomState(125)
+    for k in range(260):
+        x, y = rs2.randint(0, S - 6), rs2.randint(0, S - 6)
+        a[y:y + 5, x:x + 5] = [(220, 90, 130), (240, 220, 240), (180, 120, 220), (250, 200, 80)][k % 4]
+    save("dior_garden.png", a); T["dior_garden"] = ("dior_garden.png", 6.0, 6.0)
     # 8 지붕 (콘크리트 + 방수 얼룩 + 실외기)
     a = np.ones((S, S, 3), np.float32) * np.array([128, 128, 124]) + noise_img(S, S, 32, 130, 14)[..., None] + noise_img(S, S, 4, 131, 8)[..., None]
     a[:, :, 1] += (noise_img(S, S, 48, 132, 1) > 0.25) * 8       # 초록 방수 페인트 (옅게)
@@ -331,6 +370,236 @@ def earclip(P):
     return out
 
 
+# 디올 성수 자리 (방 좌표): 가운데, 긴 변 방향(도), 그 방향 길이 L x 옆 길이 W, 높이 H
+DIOR_C, DIOR_ANG, DIOR_L, DIOR_W, DIOR_H = (-11.2, 39.3), 42.0, 34.0, 38.0, 22.0
+DIOR_CH = 4.5           # 모서리 깎기
+
+
+def dior_frame():
+    a = math.radians(DIOR_ANG)
+    return (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+
+
+def in_dior(x, z, margin):
+    u, v = dior_frame()
+    dx, dz = x - DIOR_C[0], z - DIOR_C[1]
+    return abs(dx * u[0] + dz * u[1]) < DIOR_L / 2 + margin and abs(dx * v[0] + dz * v[1]) < DIOR_W / 2 + margin
+
+
+def dior_octagon(L, W, c, y):
+    """모서리를 c 만큼 깎은 사각형 (방 좌표 점 8개)"""
+    u, v = dior_frame()
+    hl, hw = L / 2, W / 2
+    loc = [(hl - c, -hw), (hl, -hw + c), (hl, hw - c), (hl - c, hw), (-hl + c, hw), (-hl, hw - c), (-hl, -hw + c), (-hl + c, -hw)]
+    return [(DIOR_C[0] + p * u[0] + q * v[0], y, DIOR_C[1] + p * u[1] + q * v[1]) for p, q in loc]
+
+
+def build_dior(o, C, ang, L, W, H):
+    G = "dior"
+    GF, CR = 5.0, 3.2            # 1층 높이, 위 둥근 띠 높이
+    top = H - CR
+    cx, cz = C
+
+    def out_n(a, b, c3):
+        n = np.cross(np.subtract(b, a), np.subtract(c3, a)); n = n / np.linalg.norm(n)
+        if n[0] * ((a[0] + b[0]) / 2 - cx) + n[2] * ((a[2] + b[2]) / 2 - cz) < 0:
+            n = -n
+        return tuple(n)
+
+    ring0 = dior_octagon(L, W, DIOR_CH, 0.0)
+    s = 0.0
+    for i in range(8):
+        a, b = ring0[i], ring0[(i + 1) % 8]
+        Lr = math.hypot(b[0] - a[0], b[2] - a[2])
+        P = lambda p, y: (p[0], y, p[2])
+        n = out_n(P(a, 0), P(b, 0), P(a, 1))
+        o.quad(G, "dior_gf", [P(a, 0), P(b, 0), P(b, GF), P(a, GF)], [(s / 4.6, 0), ((s + Lr) / 4.6, 0), ((s + Lr) / 4.6, 1), (s / 4.6, 1)], n, [0.8] * 6 + [1.0] * 6)
+        o.quad(G, "dior_fa", [P(a, GF), P(b, GF), P(b, top), P(a, top)],
+               [(s / 4.6, 0), ((s + Lr) / 4.6, 0), ((s + Lr) / 4.6, (top - GF) / 6.8), (s / 4.6, (top - GF) / 6.8)], n)
+        s += Lr
+    # 위 둥근 띠: 바깥으로 살짝 부푼 뒤 안쪽으로 굽어 들어간다 (세 단)
+    steps = [(0.0, top), (0.5, top + CR * 0.35), (0.2, top + CR * 0.7), (-1.6, H)]
+    rings = [dior_octagon(L + 2 * d, W + 2 * d, DIOR_CH + d * 0.4, y) for d, y in steps]
+    for k in range(3):
+        r0, r1 = rings[k], rings[k + 1]
+        s = 0.0
+        for i in range(8):
+            a0, b0, a1, b1 = r0[i], r0[(i + 1) % 8], r1[i], r1[(i + 1) % 8]
+            Lr = math.hypot(b0[0] - a0[0], b0[2] - a0[2])
+            o.quad(G, "dior_cr", [a0, b0, b1, a1], [(s / 4.6, k / 3), ((s + Lr) / 4.6, k / 3), ((s + Lr) / 4.6, (k + 1) / 3), (s / 4.6, (k + 1) / 3)], out_n(a0, b0, a1))
+            s += Lr
+    rt = rings[-1]           # 유리 지붕
+    for i in range(1, 7):
+        pts = [rt[0], rt[i], rt[i + 1]]
+        o.tri(G, "dior_roof", pts, [(p[0] / 8, p[2] / 8) for p in pts], (0, 1, 0))
+    # DIOR 글자판: 긴 두 면의 양 끝 가까이 (사진처럼), 위에서 두 번째 줄 높이
+    u, v = dior_frame()
+    U = np.array([u[0], 0, u[1]])
+    for side in (-1, 1):
+        n = np.array([v[0] * side, 0, v[1] * side])
+        for along in (-1, 1):
+            base = np.array([cx, 0, cz]) + n * (W / 2 + 0.06) + U * along * (L / 2 - DIOR_CH - 4.0)
+            t = U * 2.6 * side          # 바깥에서 보면 글자가 바로 읽히게
+            y0, y1 = 12.4, 13.7
+            o.quad(G, "dior_sign", [tuple(base - t + [0, y0, 0]), tuple(base + t + [0, y0, 0]), tuple(base + t + [0, y1, 0]), tuple(base - t + [0, y1, 0])],
+                   [(1, 0), (0, 0), (0, 1), (1, 1)], tuple(n))
+    # 지붕 위 별 (기둥 + 다섯 꼭지 별, 짧은 변 방향을 본다)
+    o.beam(G, "dior_star", (cx, H - 0.5, cz), (cx, H + 5.0, cz), 0.3)
+    sc = np.array([cx, H + 7.5, cz]); up = np.array([0, 1.0, 0]); nrm = np.array([v[0], 0, v[1]])
+    star = [sc + (U * math.sin(k * math.pi / 5) + up * math.cos(k * math.pi / 5)) * (2.6 if k % 2 == 0 else 1.1) for k in range(10)]
+    for side in (-1, 1):
+        off = nrm * 0.35 * side
+        for k in range(10):
+            o.tri(G, "dior_star", [tuple(sc + off), tuple(star[k] + off), tuple(star[(k + 1) % 10] + off)], [(0, 0), (1, 0), (1, 1)], tuple(nrm * side))
+    for k in range(10):
+        a, b = star[k], star[(k + 1) % 10]
+        n = np.cross(b - a, nrm); n = n / np.linalg.norm(n)
+        if np.dot(n, (a + b) / 2 - sc) < 0:
+            n = -n
+        o.quad(G, "dior_star", [tuple(a - nrm * 0.35), tuple(b - nrm * 0.35), tuple(b + nrm * 0.35), tuple(a + nrm * 0.35)], [(0, 0), (1, 0), (1, 1), (0, 1)], tuple(n))
+    # 둘레 정원 (폭 5m, 땅보다 살짝 위)
+    outer = dior_octagon(L + 10, W + 10, DIOR_CH + 3, 0.05)
+    inner = dior_octagon(L, W, DIOR_CH, 0.05)
+    for i in range(8):
+        a0, b0, a1, b1 = inner[i], inner[(i + 1) % 8], outer[i], outer[(i + 1) % 8]
+        o.quad(G, "dior_garden", [a0, b0, b1, a1], [(a0[0] / 6, a0[2] / 6), (b0[0] / 6, b0[2] / 6), (b1[0] / 6, b1[2] / 6), (a1[0] / 6, a1[2] / 6)], (0, 1, 0))
+
+
+PREFAB_TYPES = ["b_brickcafe", "b_brick3", "b_warehouse", "b_white4", "b_grey5", "b_house2"]
+
+
+def min_rect(P):
+    """최소 넓이 감싼 사각형: 가운데, 축 각도, 두 변 길이"""
+    best = None
+    for i in range(len(P)):
+        (x0, z0), (x1, z1) = P[i], P[(i + 1) % len(P)]
+        L = math.hypot(x1 - x0, z1 - z0)
+        if L < 0.5:
+            continue
+        ux, uz = (x1 - x0) / L, (z1 - z0) / L
+        a = [x * ux + z * uz for x, z in P]
+        b = [-x * uz + z * ux for x, z in P]
+        area = (max(a) - min(a)) * (max(b) - min(b))
+        if best is None or area < best[0]:
+            ca, cb = (max(a) + min(a)) / 2, (max(b) + min(b)) / 2
+            best = (area, (ca * ux - cb * uz, ca * uz + cb * ux), (ux, uz), max(a) - min(a), max(b) - min(b))
+    return best
+
+
+def prefab_fit(P, A, h, kind, road_dist):
+    """네모나고(넓이가 감싼 사각형의 82% 이상) 낮은(21m 이하) 보통 크기 건물이면 프리팹 자리: 가운데, 앞(길 쪽) 방향, 폭·깊이"""
+    if h > 21.5 or len(P) < 4:
+        return None
+    m = min_rect(P)
+    if not m:
+        return None
+    area, c, (ux, uz), la, lb = m
+    if A / max(area, 1e-6) < 0.82 or min(la, lb) < 6 or max(la, lb) > 30 or max(la, lb) / min(la, lb) > 2.2:
+        return None
+    # 네 면 중 가까운 길을 보는 면을 앞으로 (모델 +z)
+    cands = [((-uz, ux), la, lb), ((uz, -ux), la, lb), ((ux, uz), lb, la), ((-ux, -uz), lb, la)]
+    best = min(cands, key=lambda q: road_dist(c[0] + q[0][0] * (q[2] / 2 + 5), c[1] + q[0][1] * (q[2] / 2 + 5)))
+    n, w, d = best
+    return {"c": c, "n": n, "phi": math.atan2(n[0], n[1]), "w": w, "d": d}
+
+
+def pick_prefab(h, area, r):
+    if h <= 8.5:
+        return "b_warehouse" if area > 260 else "b_house2"
+    if h <= 12.5:
+        return r.choice(["b_brickcafe", "b_brickcafe", "b_house2"])
+    if h <= 16:
+        return r.choice(["b_brick3", "b_brick3", "b_white4"])
+    return r.choice(["b_white4", "b_grey5"])
+
+
+def in_poly(x, z, P):
+    c = False
+    for i in range(len(P)):
+        (x0, z0), (x1, z1) = P[i], P[i - 1]
+        if (z0 > z) != (z1 > z) and x < x0 + (x1 - x0) * (z - z0) / (z1 - z0):
+            c = not c
+    return c
+
+
+def place_props(roads, shopwalls, fronts, prefabs, road_dist, polys, roofs):
+    """거리 소품 자리 (방 좌표). 반환: (종류, x, y, z, 방향, 충돌)"""
+    out = []
+    rr = random.Random(77)
+    inside = lambda x, z, m=4: abs(x) < EXT - m and abs(z) < EXT - m
+    def free(x, z, r=1.2):
+        return all(math.hypot(x - q[1], z - q[3]) > r + 0.8 for q in out) and not in_dior(x, z, 1.0)
+    # 1 가게 앞 (지도 건물의 길 쪽 벽 + 프리팹 앞면): 입간판·테이블·파라솔·화분·자전거·킥보드·배달 오토바이
+    spots = []
+    for (x0, z0), (x1, z1), n in shopwalls:
+        L = math.hypot(x1 - x0, z1 - z0)
+        for k in range(int(L // 7)):
+            t = (k + 0.5) / max(1, int(L // 7))
+            spots.append((x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, n, math.atan2(x1 - x0, z1 - z0)))
+    for c, n, w, d, ptype in fronts:
+        tx, tz = n[1], -n[0]
+        for k in (-1, 0, 1):
+            spots.append((c[0] + n[0] * d / 2 + tx * k * w / 3, c[1] + n[1] * d / 2 + tz * k * w / 3, n, math.atan2(tx, tz)))
+    kinds = ["sign", "sign", "table", "planter", "bike", "scooter", "moto", "umbrella", "bins", "planter"]
+    for x, z, n, along in spots:
+        if rr.random() < 0.45:
+            continue
+        k = rr.choice(kinds)
+        off = {"table": 1.6, "umbrella": 2.0, "sign": 0.9}.get(k, 1.0)
+        px, pz = x + n[0] * off, z + n[1] * off
+        if inside(px, pz) and free(px, pz) and road_dist(px, pz) > -2.5:
+            out.append((k, px, 0.0, pz, along + rr.uniform(-0.15, 0.15), 1 if k in ("table", "bins", "planter", "umbrella") else 0))
+    # 2 길가: 큰길·중간 길엔 가로수 12m·가로등 30m, 골목엔 가끔 주차한 차
+    for pts, w, kind in roads:
+        acc, nt, nl, nc = 0.0, rr.uniform(2, 12), rr.uniform(5, 30), rr.uniform(10, 40)
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            L = math.hypot(bx - ax, bz - az)
+            if L < 0.1:
+                continue
+            ux, uz = (bx - ax) / L, (bz - az) / L
+            ang = math.atan2(ux, uz)
+            def at(k, side, off):
+                return ax + ux * (k - acc) - uz * side * (w / 2 + off), az + uz * (k - acc) + ux * side * (w / 2 + off)
+            if kind in ("secondary", "tertiary", "primary"):
+                while nt < acc + L:
+                    for side in (-1, 1):
+                        px, pz = at(nt, side, 1.2)
+                        if inside(px, pz) and free(px, pz, 2.0) and road_dist(px, pz) > -0.5:
+                            out.append(("tree", px, 0.0, pz, rr.uniform(0, 6.28), 0))
+                    nt += 12.0
+                while nl < acc + L:
+                    px, pz = at(nl, 1, 0.6)
+                    if inside(px, pz) and free(px, pz, 0.6):
+                        out.append(("lamp", px, 0.0, pz, ang, 1))
+                    nl += 30.0
+            else:
+                while nc < acc + L:
+                    if rr.random() < 0.5:
+                        px, pz = at(nc, rr.choice([-1, 1]), -1.1)
+                        if inside(px, pz) and free(px, pz, 2.4):
+                            out.append(("car", px, 0.0, pz, ang, 1))
+                    nc += rr.uniform(18, 40)
+            acc += L
+    # 3 디올 앞 광장·공원: 팝업 부스, 벤치, 나무
+    u, v = dior_frame()
+    for k, (a, b) in enumerate([(-0.5, 1.0), (0.5, 1.0), (1.0, -0.2)]):
+        px = DIOR_C[0] + u[0] * a * (DIOR_L / 2 + 12) + v[0] * b * (DIOR_W / 2 + 12)
+        pz = DIOR_C[1] + u[1] * a * (DIOR_L / 2 + 12) + v[1] * b * (DIOR_W / 2 + 12)
+        if free(px, pz, 3) and road_dist(px, pz) > 0:
+            out.append(("popup", px, 0.0, pz, math.atan2(u[0], u[1]), 1))
+    for _ in range(40):
+        px, pz = rr.uniform(-EXT, EXT), rr.uniform(-EXT, EXT)
+        if inside(px, pz, 10) and free(px, pz, 2) and road_dist(px, pz) > 3 and not any(
+                in_poly(px, pz, P) for P in polys if abs(P[0][0] - px) < 60 and abs(P[0][1] - pz) < 60):
+            out.append((rr.choice(["bench", "tree", "tree"]), px, 0.0, pz, rr.uniform(0, 6.28), 0))
+    # 4 지붕 위 실외기 (지도 건물 지붕, 낮은 건물의 40%)
+    for (cx, cz), h, bb in roofs:
+        if h < 30 and rr.random() < 0.4 and inside(cx, cz):
+            for k in range(rr.randint(1, 3)):
+                out.append(("acunit", cx + rr.uniform(-2, 2), h, cz + rr.uniform(-2, 2), rr.choice([0, 1.5708]), 0))
+    return out
+
+
 def tag_height(t):
     for k in ("height", "building:height"):
         try:
@@ -375,11 +644,22 @@ def main():
                     return True
         return False
 
-    # 디올 가게 노드
-    dior = None
-    for e in d["elements"]:
-        if e["type"] == "node" and e.get("tags", {}).get("name") == "Dior":
-            dior = to_room(e["lat"], e["lon"])
+    # 디올 성수: 지도에 나란히 붙은 두 건물(디올 성수 + 옆 건물, 둘 다 약 26 x 16m, 방에서 42도 돌아감)을 합친 자리에
+    #   실제처럼 모서리를 깎은 큰 흰 건물을 따로 짓는다 (build_dior). 그 자리의 지도 건물은 빼고 둘레는 정원
+    build_dior(o, DIOR_C, DIOR_ANG, DIOR_L, DIOR_W, DIOR_H)
+
+    def road_dist(x, z):
+        best = 1e9
+        for pts, w, _ in roads:
+            for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+                dx, dz = bx - ax, bz - az
+                L2 = dx * dx + dz * dz or 1
+                k = max(0, min(1, ((x - ax) * dx + (z - az) * dz) / L2))
+                best = min(best, math.hypot(ax + dx * k - x, az + dz * k - z) - w / 2)
+        return best
+
+    ocol = Obj()             # 프리팹 건물의 충돌 덩어리 (그리지 않는다)
+    prefabs, fronts, shopwalls, polys, roofs = [], [], [], [], []
 
     # 건물
     nb = [0, 0]
@@ -410,6 +690,8 @@ def main():
                 (min(xs) < EXT and max(xs) > -EXT and min(zs) < EXT and max(zs) > -EXT)
             grp = "bld" if main_ else "bld_bg"
             cx, cz = sum(xs) / len(xs), sum(zs) / len(zs)
+            if in_dior(cx, cz, 4.0):
+                continue
             h = tag_height(t)
             seed = hash((round(cx, 1), round(cz, 1))) & 0xffff
             r = random.Random(seed)
@@ -422,11 +704,31 @@ def main():
                 else:
                     h = 3.5 * r.choice([2, 3, 3, 4, 4, 5]) + 0.5
             h = max(3.5, min(h, 160.0))
-            isdior = dior is not None and min(xs) - 3 <= dior[0] <= max(xs) + 3 and min(zs) - 3 <= dior[1] <= max(zs) + 3 and A < 2500
+            roads_near = road_dist
+            if main_:
+                polys.append(P)
+            pf = prefab_fit(P, A, h, kind, roads_near)
+            if pf:
+                ptype = pick_prefab(h, pf["w"] * pf["d"], r)
+                prefabs.append((ptype, pf["c"][0], pf["c"][1], pf["phi"], pf["w"], pf["d"], h, 0 if main_ else 1))
+                if main_:
+                    fronts.append((pf["c"], pf["n"], pf["w"], pf["d"], ptype))
+                    for i in range(len(P)):          # 충돌만 (그리지 않는 pfcol 메쉬): 벽 + 지붕
+                        (x0, z0), (x1, z1) = P[i], P[(i + 1) % len(P)]
+                        L = math.hypot(x1 - x0, z1 - z0)
+                        if L > 0.05:
+                            n = (-(z1 - z0) / L, 0.0, (x1 - x0) / L)
+                            ocol.quad("pf", "roof", [(x0, 0, z0), (x1, 0, z1), (x1, h, z1), (x0, h, z0)], [(0, 0), (1, 0), (1, 1), (0, 1)], n)
+                    for i0, i1, i2 in earclip(Q):
+                        pts = [(P[k][0], h, P[k][1]) for k in (i0, i1, i2)]
+                        ocol.tri("pf", "roof", pts, [(0, 0), (1, 0), (1, 1)], (0, 1, 0))
+                    hmax.append(((cx, cz), h, (min(xs), min(zs), max(xs), max(zs))))
+                nb[0 if main_ else 1] += 1
+                continue
             # 벽 재질
-            if isdior:
-                wall, shop = "dior", None
-            elif h > 40:
+            if main_:
+                roofs.append(((cx, cz), h, None))
+            if h > 40:
                 wall, shop = r.choice(["glass", "conc1", "paint1", "paint0"]), "shop1"
             elif h > 22:
                 wall, shop = r.choice(["conc0", "conc1", "paint0", "paint1", "brick1", "glass"]), "shop1"
@@ -435,6 +737,15 @@ def main():
             else:
                 wall = r.choice(["brick0", "brick0", "brick1", "brick2", "brick2", "conc0", "conc1", "paint0", "paint1", "paint2"])
                 shop = f"shop{r.randint(0, 3)}" if near_road(cx, cz, 6.0) else None
+            if shop and main_:
+                for i in range(len(P)):
+                    (x0, z0), (x1, z1) = P[i], P[(i + 1) % len(P)]
+                    L = math.hypot(x1 - x0, z1 - z0)
+                    if L > 4:
+                        n = ((-(z1 - z0)) / L, (x1 - x0) / L)
+                        mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
+                        if road_dist(mx + n[0] * 4, mz + n[1] * 4) < 3:
+                            shopwalls.append(((x0, z0), (x1, z1), n))
             _, tw, th = T[wall]
             band = 4.0 if shop and h > 6 else 0.0
             s = 0.0
@@ -453,7 +764,7 @@ def main():
                            [0.7] * 6 + [1.0] * 6)
                 y0 = band
                 c0 = 0.7 if not band else 1.0
-                vv = (lambda y: y / th) if wall != "dior" else (lambda y: y / h)
+                vv = lambda y: y / th
                 o.quad(grp, wall, [(x0, y0, z0), (x1, y0, z1), (x1, h, z1), (x0, h, z0)],
                        [(s / tw, vv(y0)), ((s + L) / tw, vv(y0)), ((s + L) / tw, vv(h)), (s / tw, vv(h))], n,
                        [c0] * 6 + [1.0] * 6)
@@ -605,6 +916,22 @@ def main():
                [(x0 / 4, z0 / 4), (x1 / 4, z0 / 4), (x1 / 4, z1 / 4), (x0 / 4, z1 / 4)], (0, 1, 0))
 
     o.write(os.path.join(OUT, "seongsu.obj"), T)
+    if not ocol.v:
+        ocol.quad("pf", "roof", [(0, -5, 0), (1, -5, 0), (1, -5, 1), (0, -5, 1)], [(0, 0), (1, 0), (1, 1), (0, 1)], (0, 1, 0))
+    ocol.write(os.path.join(OUT, "pfcol.obj"), {"roof": T["roof"]})
+    props = place_props(roads, shopwalls, fronts, prefabs, road_dist, polys, roofs)
+    ASSET = os.path.dirname(os.path.dirname(OUT))
+    with open(os.path.join(ASSET, "prefabs.txt"), "w", encoding="utf-8") as f:
+        f.write("# 종류 x z 앞방향(rad, 모델 +z 가 향함) 폭(모델 x) 깊이(모델 z) 높이 로우폴리(1 = 방 밖 배경)\n")
+        for q in prefabs:
+            f.write("%s %.2f %.2f %.4f %.2f %.2f %.2f %d\n" % q)
+    with open(os.path.join(ASSET, "props.txt"), "w", encoding="utf-8") as f:
+        f.write("# 종류 x y z 방향(rad, 모델의 긴 축이 향함) 충돌\n")
+        for q in props:
+            f.write("%s %.2f %.2f %.2f %.4f %d\n" % q)
+    from collections import Counter
+    print("prefabs", len(prefabs), Counter(q[0] + ("_lo" if q[7] else "") for q in prefabs))
+    print("props", len(props), Counter(q[0] for q in props))
     print("buildings main %d bg %d fake %d  tris %d" % (nb[0], nb[1], nf, sum(len(v) for v in o.f.values())))
     hmax.sort(key=lambda q: -q[1])
     print("tallest in room:", [(round(c[0]), round(c[1]), round(h)) for c, h, _ in hmax[:8]])

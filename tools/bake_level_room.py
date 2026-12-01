@@ -68,6 +68,9 @@ PRESETS = {
     10: [  # 성수동 (tools/seongsu_export.py 가 OpenStreetMap 으로 만든 OBJ): 지면 y 0, 방 반경 162m. _bg = 방 밖 배경 (충돌 없음). 삼각형이 4만 개뿐이라 칸으로 안 나눈다 (나누면 부분이 수천 개). 정점 음영(조명 방식 0)을 쓰므로 작은 형식(정점색 없음)은 쓰지 않는다
         dict(name="seongsu", compact=False, chunk=0.0, obj="seongsu/seongsu.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=("_bg", "wire"), trees=None, tex_max=512),
+        # 프리팹 건물(모델로 그린다)의 충돌 덩어리: 방 코드가 충돌만 쓰고 그리지 않는다
+        dict(name="pfcol", compact=False, chunk=0.0, obj="seongsu/pfcol.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=(), trees=None, tex_max=64),
     ],
     19: [  # 일리오스 우물 (저녁): 원본 가운데 (-215, -25) → 방 가운데, 바닥 높이 약 y 60. 가운데 우물은 바닥 없는 구덩이
         dict(name="ilios", compact=True, chunk=CHUNK, obj="ow_ilios_well/ow_ilios_well_lod.obj", off=(215.0, 60.0, 25.0), cell=0.5, hq=0.1,
