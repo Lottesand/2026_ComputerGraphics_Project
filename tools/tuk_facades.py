@@ -38,11 +38,14 @@ FACES = {
                 x=(0, 500), top=None, rep=(0, 1500), ppm=25.0, whole=True),
     "sanhak": dict(photo="sanhak.jpg", quad=(48.2, 35.8, 76.8, 41.5, 76.8, 69.0, 48.2, 52.5), size=(1400, 700), even=None,
                    x=(0, 1400), top=None, rep=(30, 560), ppm=36.8),
+    # 종합교육관: 학교 전경사진 "종합교육관"(정면, 1773px) 정문 오른쪽 깨끗한 벽 (좁은 창 다섯 칸). 위 띠 = 지붕 난간 + 맨 위층, 되풀이 = 아래층 한 층
+    "jg": dict(photo="../research/board/40532/000.jpg", quad=(55.84, 44.84, 67.12, 44.84, 67.12, 62.61, 55.84, 62.61), size=(600, 630), even=None,
+               x=(0, 600), top=(0, 330), rep=(330, 630), ppm=75.0),
     "orange": dict(photo="sanhak.jpg", quad=(16, 33.5, 46.5, 32.0, 46.5, 54.5, 16.5, 63.5), size=(900, 700), even=None,
                    x=(140, 900), top=None, rep=(100, 640), ppm=27.0),
 }
 # OSM 건물 이름 → 앞면
-BUILDINGS = {"공학관A동": "brick2", "공학관B동": "brick2", "공학관C동": "brick2", "공학관D동": "brick2", "종합교육관": "brick", "제1기숙사": "brick",
+BUILDINGS = {"공학관A동": "brick2", "공학관B동": "brick2", "공학관C동": "brick2", "공학관D동": "brick2", "종합교육관": "jg", "제1기숙사": "brick",
              "공학관G동": "eng_g", "공학관E동": "eng_e", "공학관P동": "eng_p", "창업보육센터": "eng_p", "체육관": "gym", "행정동": "admin",
              "시흥비즈니스센터": "biz", "산학융합본부": "sanhak", "제2기숙사 (TIP)": "orange"}
 
@@ -97,6 +100,26 @@ def brick2(h_m):
         y -= up.height
         img.paste(up, (0, y))
     return np.asarray(img, np.float32), BAY2
+
+
+def brick_detail(img, ppm, out_ppm=90.0):
+    """흐린 벽돌 사진(25~60 px/m)에 C-D 사이 VR 근거리 사진(약 146 px/m) 벽돌 줄눈 결을 곱한다 (벽돌 색인 곳만, 창은 그대로).
+    결 = 그 사진 밝기 / 9px 평균 (밝기 비). 그림을 out_ppm 으로 키운 뒤 곱한다"""
+    src = np.asarray(Image.open(os.path.join(RAW, "research", "vr", "KPU_cd_e", "r.jpg")).convert("L").crop((0, 560, 420, 680)), np.float32)
+    k = 9
+    pad = np.pad(src, k, mode="reflect"); c = pad.cumsum(0).cumsum(1); c = np.pad(c, ((1, 0), (1, 0)))
+    w = 2 * k + 1
+    blur = (c[w:, w:] - c[:-w, w:] - c[w:, :-w] + c[:-w, :-w]) / (w * w)
+    det = np.clip(src / np.maximum(blur[:src.shape[0], :src.shape[1]], 1), 0.7, 1.3)
+    s_ = out_ppm / (350 / 2.4)                                    # 그 사진 1m = 350/2.4 px
+    det = np.asarray(Image.fromarray(((det - 0.7) / 0.6 * 255).astype(np.uint8)).resize(
+        (max(8, int(det.shape[1] * s_)), max(8, int(det.shape[0] * s_))), Image.LANCZOS), np.float32) / 255 * 0.6 + 0.7
+    H, W = int(img.shape[0] * out_ppm / ppm), int(img.shape[1] * out_ppm / ppm)
+    big = np.asarray(Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), np.float32)
+    tile = np.tile(det, (H // det.shape[0] + 1, W // det.shape[1] + 1))[:H, :W]
+    r, g, b = big[..., 0], big[..., 1], big[..., 2]
+    brick = ((r > g + 25) & (r > b + 25)).astype(np.float32)[..., None]
+    return big * (1 + (tile[..., None] - 1) * 0.9 * brick)
 
 
 def stack(f, a, h_m):
@@ -218,6 +241,8 @@ def main():
             if key not in rect:
                 rect[key] = rectify(FACES[key])
             img, w_m = stack(FACES[key], rect[key], h)
+        if key in ("brick2", "jg"):
+            img = brick_detail(img, img.shape[1] / w_m)
         fn = "fac_%s_%d.jpg" % (key, int(round(h)))
         Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(os.path.join(OUT, fn), quality=90)
         tile[name] = (fn[:-4], w_m, h)

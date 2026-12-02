@@ -201,7 +201,8 @@ def main():
     newmat = {}
     for k, w in enumerate(walls):
         m0 = F[w["mem"][0]][1] or ""
-        if m0.startswith("fac_brick2") or m0 in ("white", "bridge", "pass_brick", "ceil_conc"):
+        front_jg = m0.startswith("fac_jg") and w["n"][2] > 0.9            # 종합교육관 정면(남)은 광장 VR 이 가까이서 잘 봐서 투영 그대로
+        if m0.startswith("fac_brick2") or (m0.startswith("fac_jg") and not front_jg) or m0 in ("white", "bridge", "pass_brick", "ceil_conc"):
             # 공학관 붉은 벽돌은 깨끗한 사진 칸 (tuk_facades.brick2), 덧붙인 상자(덮개·다리·통로)는 제 재질 그대로: 투영 안 함
             continue
         W, H = w["W"], w["H"]
