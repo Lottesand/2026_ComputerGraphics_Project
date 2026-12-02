@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
+BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -129,9 +129,16 @@ def textures():
     d.line((128, 128, 128 - 50 * math.sin(math.radians(60)), 128 - 50 * math.cos(math.radians(60))), fill=(30, 40, 90), width=8)    # 10시 10분
     d.line((128, 128, 128 + 78 * math.sin(math.radians(60)), 128 - 78 * math.cos(math.radians(60))), fill=(30, 40, 90), width=5)
     ck.save(os.path.join(OUT, "pj_clock.jpg"), quality=92)
+    # 공학관 G동: 맨 위층 짙은 갈색 나무 판 + 짝 창 (r_g 드론 사진을 편 fac_eng_g_18 의 한 띠 = 창 세 칸), 벽돌 층 창도 같은 짝 창
+    gs = Image.open(os.path.join(RAW, "facade", "fac_eng_g_18.jpg")).convert("RGB")
+    gs.crop((0, 10, 900, 272)).save(os.path.join(OUT, "pg_side.jpg"), quality=92)
+    gs.crop((40, 152, 265, 272)).save(os.path.join(OUT, "pg_win.jpg"), quality=92)
+    Image.new("RGB", (8, 8), (122, 66, 46)).save(os.path.join(OUT, "pg_ledge.jpg"))           # 나무 판 아래 구리빛 턱
+    gm = np.full((64, 64, 3), 196, np.float32); gm[:, ::8] = 168; gm[:, 1::8] = 178            # 골함석 지붕 (세로 줄)
+    Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s"))
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal"))
 
 
 class Mesh:
@@ -614,6 +621,89 @@ def jonghap(m):
     return [[float(x - OFF[0]), float(z - OFF[2])] for x, z in outline]
 
 
+def geng(m):
+    """공학관 G동 (평면은 위성 사진 / OSM, 벽은 드론 사진 webphotos/eng_g.jpg · r_g 와 VR KPU_eg_e):
+    ㄱ자. 서쪽 날개 3층 (1·2층 흰 띠 + 긴 유리띠 + 파란 가로 난간, 3층 짙은 갈색 나무 판), 동쪽 덩어리 4층 (붉은 벽돌 + 짝 창, 4층 나무 판),
+    남쪽 이음목에 들어간 현관과 겹친 발코니, 이음목 뒤 둥근 끝 벽돌 탑, 낮은 물매 금속 모임지붕. 돌려줌: 지울 브이월드 외곽선 (원본 좌표)"""
+    O = np.array([75.4, -55.4]); EX = np.array([40.2, 1.5]) / np.hypot(40.2, 1.5); NZ = np.array([EX[1], -EX[0]])   # 남쪽 변을 따라 a(동), b(북)
+    L = lambda a, b: O + a * EX + b * NZ
+    E3, S3 = np.array([EX[0], 0, EX[1]]), np.array([-NZ[0], 0, -NZ[1]])
+    AW, AJ, AE, BW, BE = 19.0, 25.4, 40.3, 14.1, 41.1          # 서쪽 날개 끝, 동쪽 날개 서쪽 변, 동쪽 끝, 서쪽 날개 깊이, 동쪽 날개 길이
+    HW, HE, FL = 12.6, 16.8, 4.2
+    SIDE_U = 13.5                                              # 나무 판 그림 한 장 = 창 세 칸 폭 (m)
+    WIN = lambda y: (y, y + 1.9, 3.6, 2.4, "pg_win", 0)
+    face = lambda a, b, y0, y1, mat, uv=None: wall_face(m, a, b, y0, y1, mat, uv)
+
+    def side(pts, y0, y1):
+        """나무 판 층 (창 포함 그림, 길이 따라 이어지게) + 아래 내민 구리빛 턱 + 위 금속 갓"""
+        s = 0.0
+        for a, b in zip(pts, pts[1:]):
+            n_ = np.linalg.norm(b - a)
+            face(a, b, y0, y1, "pg_side", [(s / SIDE_U, 0), ((s + n_) / SIDE_U, 0), ((s + n_) / SIDE_U, 1), (s / SIDE_U, 1)])
+            t = (b - a) / n_; t3 = np.array([t[0], 0, t[1]]); n3 = np.array([t[1], 0, -t[0]])
+            m.box(P3((a + b) / 2, y0 - 0.25), t3, n3, n_ + 0.6, 0.25, 0.3, "pg_ledge")
+            m.box(P3((a + b) / 2, y1 - 0.15), t3, n3, n_ + 0.2, 0.15, 0.1, "pg_metal")
+            s += n_
+
+    def hip(a0, a1, b0, b1, y, slope=0.27):
+        """낮은 물매 모임지붕 (긴 쪽으로 용마루). 골함석 줄은 물 흐르는 쪽으로"""
+        h = min(a1 - a0, b1 - b0) / 2; r = y + h * slope
+        if a1 - a0 >= b1 - b0:
+            R1, R2 = P3(L(a0 + h, (b0 + b1) / 2), r), P3(L(a1 - h, (b0 + b1) / 2), r)
+            faces = [((a0, b0), (a1, b0), R2, R1, -NZ), ((a1, b1), (a0, b1), R1, R2, NZ), ((a1, b0), (a1, b1), R2, R2, EX), ((a0, b1), (a0, b0), R1, R1, -EX)]
+        else:
+            R1, R2 = P3(L((a0 + a1) / 2, b0 + h), r), P3(L((a0 + a1) / 2, b1 - h), r)
+            faces = [((a1, b0), (a1, b1), R2, R1, EX), ((a0, b1), (a0, b0), R1, R2, -EX), ((a0, b0), (a1, b0), R1, R1, -NZ), ((a1, b1), (a0, b1), R2, R2, NZ)]
+        for p, q, s_, t_, d in faces:
+            pts = [P3(L(*p), y), P3(L(*q), y), s_, t_]
+            tt = np.array([d[1], -d[0]])
+            m.quad(pts, [((x[0] * tt[0] + x[2] * tt[1]) / 2.0, (x[0] * d[0] + x[2] * d[1]) / 2.0) for x in pts], "pg_metal", np.array([d[0], 1.0, d[1]]))
+
+    # 서쪽 날개: 남쪽 = 1·2층 유리띠 + 흰 띠 + 파란 난간 (남서 모서리만 벽돌 기둥), 서·북 = 벽돌, 3층 나무 판
+    s0, s1 = L(AW, 0), L(1.2, 0)
+    for y0, y1, mat in ((0.0, 0.3, "pb_white"), (0.3, 3.0, "pa_glass"), (3.0, 4.4, "pb_white"), (4.4, 6.6, "pa_glass"), (6.6, FL * 2, "pb_white")):
+        n_ = AW - 1.2
+        face(s0, s1, y0, y1, mat, None if mat != "pa_glass" else [(0, 0), (n_ / ADM["GLU"], 0), (n_ / ADM["GLU"], 1), (0, 1)])
+    for y in (1.1, 2.0, 5.1, 5.9):
+        m.box(P3(L((AW + 1.2) / 2, 0), y), -E3, S3, AW - 1.2, 0.09, 0.3, "pe_blue")
+    brick_wall(m, [L(1.2, 0), L(0, 0), L(0, BW)], 0.0, FL * 2, (), cap=None)
+    brick_wall(m, [L(0, BW), L(AW, BW)], 0.0, FL * 2, (WIN(1.0), WIN(5.2)), cap=None)
+    side([L(AW, 0), L(0, 0), L(0, BW), L(AW, BW)], FL * 2, HW)
+    hip(0, AW, 0, BW, HW - 0.5)
+    # 동쪽 덩어리 (이음목 + 동쪽 날개): 벽돌 1~3층, 4층 나무 판. 남쪽 이음목에 들어간 현관 (a 20.5~25, 깊이 2.5, 높이 11)
+    RA0, RA1, RD, RH = 20.5, 25.0, 2.5, 11.0
+    rows = (WIN(1.0), WIN(5.2), WIN(9.4))
+    brick_wall(m, [L(AE, 0), L(RA1, 0)], 0.0, FL * 3, rows, cap=None)
+    brick_wall(m, [L(RA0, 0), L(AW, 0)], 0.0, FL * 3, (), cap=None)
+    face(L(RA1, 0), L(RA0, 0), RH, FL * 3, "pb_brick")
+    brick_wall(m, [L(AW, BW), L(AJ, BW), L(AJ, BE), L(AE, BE), L(AE, 0)], 0.0, FL * 3, rows, cap=None)
+    face(L(AW, 0), L(AW, BW), FL * 2, FL * 3, "pb_brick")                   # 서쪽 날개 지붕 위로 드러난 이음목 서쪽 벽
+    side([L(AE, 0), L(AW, 0), L(AW, BW), L(AJ, BW), L(AJ, BE), L(AE, BE), L(AE, 0)], FL * 3, HE)
+    hip(AJ, AE, 0, BE, HE - 0.5)
+    flat(m, [L(AW, 0), L(AJ, 0), L(AJ, BW), L(AW, BW)], HE - 0.6)
+    # 현관 안: 벽돌 안벽, 1층 문, 2·3층 발코니 (바닥 판 + 앞 난간 아래 파랑 / 위 흰색), 천장
+    face(L(RA1, RD), L(RA0, RD), 0.0, RH, "pb_brick")
+    face(L(RA0, RD), L(RA0, 0), 0.0, RH, "pb_brick")
+    face(L(RA1, 0), L(RA1, RD), 0.0, RH, "pb_brick")
+    flat(m, [L(RA0, 0), L(RA1, 0), L(RA1, RD), L(RA0, RD)], RH, "pb_brick", down=True)
+    rm = L((RA0 + RA1) / 2, RD - 0.02)
+    m.quad([P3(rm - EX * 1.3, 0), P3(rm + EX * 1.3, 0), P3(rm + EX * 1.3, 3.0), P3(rm - EX * 1.3, 3.0)], U4, "pj_dark", S3)
+    for k, rail in ((1, "pe_blue"), (2, "pb_white")):
+        y = FL * k
+        m.quad([P3(rm - EX * 1.6, y + 0.3), P3(rm + EX * 1.6, y + 0.3), P3(rm + EX * 1.6, y + 2.9), P3(rm - EX * 1.6, y + 2.9)],
+               [(0, 0), (1.15, 0), (1.15, 1), (0, 1)], "pa_glass", S3)
+        m.box(P3(L((RA0 + RA1) / 2, RD), y - 0.2), -E3, S3, RA1 - RA0, 0.3, RD, "pb_white")
+        for dy in (0.35, 0.7, 1.05):
+            m.box(P3(L((RA0 + RA1) / 2, 0.1), y + dy), -E3, S3, RA1 - RA0, 0.07, 0.06, rail)
+    # 이음목 뒤 둥근 끝 벽돌 탑 (서쪽 끝 반원, 서쪽 날개 지붕 위로)
+    c, r = np.array([15.3, 11.3]), 2.8
+    tower = [L(22.0, c[1] - r)] + [L(c[0] + r * math.cos(th), c[1] + r * math.sin(th)) for th in np.radians(np.linspace(-90, -270, 13))] + [L(22.0, c[1] + r)]
+    brick_wall(m, tower, HW - 0.6, 15.4, ())
+    flat(m, tower, 15.4 - 0.3)
+    outline = [L(-1, -1), L(AE + 1, -1), L(AE + 1, BE + 1), L(AJ - 1, BE + 1), L(AJ - 1, BW + 1), L(-1, BW + 1)]
+    return [[float(p[0] - OFF[0]), float(p[1] - OFF[2])] for p in outline]
+
+
 def load_footprints():
     """tuk_procbld 가 쓴 다시 지은 건물 외곽선 (원본 좌표 xz)"""
     p = os.path.join(OUT, "footprints.json")
@@ -764,7 +854,7 @@ def main():
     m = Mesh()
     fps = {}
     for spec in BLDS:
-        if spec["style"] in ("admin", "jonghap"):
+        if spec["style"] in ("admin", "jonghap", "geng"):
             fps[spec["osm"]] = globals()[spec["style"]](m)
             print(spec["osm"], "admin")
             continue
