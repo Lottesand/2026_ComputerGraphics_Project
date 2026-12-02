@@ -69,6 +69,115 @@ def osm_masks(shape):
     return tuple(np.asarray(ims[k]) > 0 for k in ("asph", "grass", "pitch", "park", "track"))
 
 
+LINE_W = 0.25                      # 노면 표시 줄 폭 (m): 실제 15cm 는 땅 그림 6px/m 에서 1px 도 안 돼 조금 굵게
+DASH = (3.0, 5.0)                  # 흰 점선 (칠, 빈칸) m
+
+
+def road_marks(shape):
+    """OSM 길에서 노면 표시 (흰, 노랑) 마스크. 한국 도로 방식:
+       양방향 (tertiary·residential·unclassified) = 가운데 노란 겹선, 차로가 넷 이상이면 방향마다 흰 점선 차로 경계,
+       일방 (중앙분리대로 나뉜 tertiary) = 왼쪽 (분리대 쪽) 노란 실선, 오른쪽 흰 실선, 사이 흰 점선 차로 경계,
+       횡단보도 (footway=crossing) = 길 방향으로 4m 긴 흰 막대를 건너는 쪽으로 0.5m 칠·0.5m 빈칸.  service (캠퍼스 안 길·주차 통로) 는 표시 없음"""
+    import json
+    from PIL import ImageDraw
+    import tuk_vr_pose as TPose
+    d = json.load(open(os.path.join(RAW, "osm_roads.json"), encoding="utf-8"))
+    ims = {k: Image.new("L", (shape[1], shape[0]), 0) for k in ("white", "yellow")}
+    dr = {k: ImageDraw.Draw(v) for k, v in ims.items()}
+
+    def P(x, z):
+        return ((x + MX) * GPX, (z + MZ) * GPX)
+
+    def rect(k, a, t, n, l0, l1, w0, w1):
+        """a + t*l + n*w (l0~l1, w0~w1) 네모를 칠함"""
+        dr[k].polygon([P(*(a + t * l + n * w)) for l, w in ((l0, w0), (l1, w0), (l1, w1), (l0, w1))], fill=255)
+
+    def line(k, pts, off, dash=None):
+        """중심선 pts 에서 왼쪽으로 off m 떨어진 줄 (dash 면 점선, 위상은 마디를 넘어 이어짐)"""
+        ph = 0.0
+        for a, b in zip(pts, pts[1:]):
+            L = np.linalg.norm(b - a)
+            if L < 1e-3:
+                continue
+            t = (b - a) / L; n = np.array([-t[1], t[0]])
+            if dash is None:
+                rect(k, a, t, n, -LINE_W / 2, L + LINE_W / 2, off - LINE_W / 2, off + LINE_W / 2)
+                continue
+            l = -ph
+            while l < L:
+                l0, l1 = max(l, 0.0), min(l + dash[0], L)
+                if l1 > l0:
+                    rect(k, a, t, n, l0, l1, off - LINE_W / 2, off + LINE_W / 2)
+                l += dash[0] + dash[1]
+            ph = (L + ph) % (dash[0] + dash[1])
+    n_ = {"two": 0, "one": 0, "cross": 0}
+    for e in d["elements"]:
+        t = e.get("tags", {}); g = e.get("geometry")
+        hw = t.get("highway")
+        if not g or len(g) < 2:
+            continue
+        pts = [np.array(TPose.ll_to_room(p["lat"], p["lon"])) for p in g]
+        if hw == "footway" and t.get("footway") == "crossing":
+            n_["cross"] += 1
+            for a, b in zip(pts, pts[1:]):
+                L = np.linalg.norm(b - a)
+                if L < 1e-3:
+                    continue
+                tt = (b - a) / L; nn = np.array([-tt[1], tt[0]])
+                for l in np.arange(0.25, L, 1.0):
+                    rect("white", a, tt, nn, l, min(l + 0.5, L), -2.0, 2.0)
+            continue
+        if hw not in ("primary", "secondary", "tertiary", "residential", "unclassified"):
+            continue
+        W = ROAD_W[hw]; lanes = int(t.get("lanes", "2").split(";")[0] or 2)
+        if t.get("oneway") == "yes":
+            n_["one"] += 1
+            line("yellow", pts, -(W / 2 - 0.5))                          # n 은 진행 방향 오른쪽 (방 좌표 z = 남): 왼쪽 = 분리대
+            line("white", pts, W / 2 - 0.5)
+            lw = (W - 1.0) / max(lanes, 1)
+            for k in range(1, lanes):
+                line("white", pts, -(W / 2 - 0.5) + k * lw, DASH)
+        else:
+            n_["two"] += 1
+            for o in (-0.2, 0.2):
+                line("yellow", pts, o)
+            per = max(lanes // 2, 1)
+            if per > 1:
+                lw = (W / 2 - 0.5) / per
+                for k in range(1, per):
+                    for sg in (-1, 1):
+                        line("white", pts, sg * (0.2 + k * lw), DASH)
+    # 교차로 횡단보도: 길 둘 이상이 만나는 마디에서, 차선 있는 길 팔마다 (그리고 차선 있는 길로 드는 service 팔) 교차로 끝에서 2m 떨어져
+    # 3m 길이 흰 막대를 길 폭을 가로질러 0.5m 칠·0.5m 빈칸 (OSM 횡단보도는 방 안에 하나도 없음)
+    MAIN = ("primary", "secondary", "tertiary", "residential", "unclassified")
+    ways, at = [], {}
+    for e in d["elements"]:
+        t = e.get("tags", {}); g = e.get("geometry")
+        if g and len(g) > 1 and t.get("highway") in ROAD_W and t.get("area") != "yes":
+            k = len(ways); ways.append((t["highway"], [np.array(TPose.ll_to_room(p["lat"], p["lon"])) for p in g]))
+            for i, p in enumerate(g):
+                at.setdefault((p["lat"], p["lon"]), []).append((k, i))
+    for key, hits in at.items():
+        if len({k for k, _ in hits}) < 2 or not any(ways[k][0] in MAIN for k, _ in hits):
+            continue
+        for k, i in hits:
+            hw, pts = ways[k]
+            others = max(ROAD_W[ways[k2][0]] for k2, _ in hits if k2 != k)
+            for j in (i - 1, i + 1):
+                if not 0 <= j < len(pts):
+                    continue
+                L = np.linalg.norm(pts[j] - pts[i])
+                d0 = others / 2 + 2.0
+                if L < d0 + 6.0:
+                    continue
+                tt = (pts[j] - pts[i]) / L; nn = np.array([-tt[1], tt[0]]); W = ROAD_W[hw]
+                for w in np.arange(-W / 2 + 0.5, W / 2 - 0.4, 1.0):
+                    rect("white", pts[i], tt, nn, d0, d0 + 3.0, w, w + 0.5)
+                n_["cross"] += 1
+    print("road marks: two-way %(two)d  one-way %(one)d  crossings %(cross)d" % n_)
+    return tuple(np.asarray(ims[k]) > 0 for k in ("white", "yellow"))
+
+
 def grow(m, r):
     """r m 만큼 넓힘 (상자)"""
     return TP.box_mean(m.astype(np.float32), max(1, int(r * GPX))) > 0.02
@@ -99,14 +208,14 @@ def surface_classes(out, top, bld, tree):
     lum = out @ np.array([0.3, 0.59, 0.11], np.float32)
     det = np.clip(lum / np.maximum(TP.box_mean(lum, int(2 * GPX)), 1.0), 0.75, 1.25)
     res = out.copy()
-    loc = TP.box_mean(lum, int(2 * GPX))
-    mark = asph & (lum > loc * 1.45) & (lum > 150)                                # 차선 (뚜렷한 흰 줄만)
+    white, yellow = road_marks(out.shape[:2])                                       # 차선·횡단보도는 OSM 길에서 그린다 (사진 흰 줄은 흐리고 차 지붕과 섞여 안 씀)
     # 아스팔트: 사진 얼룩(나무 메운 자리·그늘 고친 자리)을 버리고 고른 회색에 넓은 (10m) 밝기 차만 조금 (0.95~1.05)
     wide = TP.box_mean(lum, int(10 * GPX)) / max(float(np.median(lum[asph])), 1.0)
     a = 96.0 * np.clip(wide, 0.95, 1.05) * np.clip(det, 0.96, 1.04)
     a = np.where(park, 96.0 * np.clip(det, 0.88, 1.12), a)                       # 주차장은 칸 무늬가 흐리게 남게 (흰 차 지붕이 점으로 박히지 않게 줄로 뽑진 않음)
     res[asph] = np.stack([a, a, a], -1)[asph]
-    res[mark] = 225.0
+    res[white & asph] = 228.0
+    res[yellow & asph & ~white] = np.array([224.0, 178.0, 40.0], np.float32)
     gcol = np.array([78.0, 110.0, 52.0], np.float32)
     res[grass] = (gcol[None, None, :] * det[..., None])[grass]
     gray = lum[..., None].repeat(3, -1)

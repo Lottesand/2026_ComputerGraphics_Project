@@ -62,7 +62,7 @@ void main()
                 // 땅 그림은 tools/tuk_ground.py 가 종류마다 색을 맞춰 두었다: 아스팔트 = 무채색 어두운 회색 → 차선은 그림 그대로 + 고운 골재 결,
                 // 운동장(흙·트랙·코트) = 채도 높은 사진 → 사진 그대로
                 float chroma = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
-                float asph = (1.0 - smoothstep(0.03, 0.06, chroma)) * (1.0 - smoothstep(0.44, 0.50, lum));
+                float asph = (1.0 - smoothstep(0.07, 0.10, chroma)) * (1.0 - smoothstep(0.44, 0.50, lum));   // 노란 중앙선이 5m 평균 채도를 올려도 아스팔트로
                 float grit = noise(oPos.xz * 23.0) * 0.6 + noise(oPos.xz * 61.0) * 0.4;
                 pave = mix(pave, t.rgb * (0.88 + 0.22 * grit), asph);
                 float keep = smoothstep(0.10, 0.16, chroma) * (1.0 - green);
