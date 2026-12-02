@@ -1438,6 +1438,8 @@ def biz(m):
     wall_face(m, (xb, za), (xb, PZ0), ya, yb, "pz_pod", side)
     m.quad([P3((xa, za), yb), P3((xb, za), yb), P3((xb, PZ0), yb), P3((xa, PZ0), yb)], U4, "pb_white", np.array([0, 1.0, 0]))
     m.quad([P3((xa, za), ya), P3((xb, za), ya), P3((xb, PZ0), ya), P3((xa, PZ0), ya)], U4, "pj_dark", np.array([0, -1.0, 0]))
+    for x in np.linspace(xa + 0.5, xb - 0.5, 3):                         # 상자 앞 받침 둥근 기둥 셋
+        cyl(m, (x, za + 0.5), 0.3, 0.0, ya, "pb_white")
     for a, b in ((E1, E2), (E2, E3), (NW, E0)):
         L = np.linalg.norm(b - a)
         wall_face(m, a, b, 0.0, PH, "pz_pod", [(0.6, 0), (0.6 + L / U_, 0), (0.6 + L / U_, 1), (0.6, 1)])   # 현관 (u 0.40~0.57) 은 피해서
