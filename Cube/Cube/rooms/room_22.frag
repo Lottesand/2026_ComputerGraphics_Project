@@ -125,9 +125,16 @@ vec4 roadMark(vec2 p)
         if (az > 20.5 && abs(ax - 0.25) < 0.08) return vec4(Y, 1.0);
         return vec4(0.0);
     }
-    // 바깥 길 (z = ±55, x = ±55): 노란 점선 중앙선
-    if (abs(az - 55.0) < 6.0 && abs(az - 55.0) < 0.1) return vec4(Y, step(fract(p.x / 4.0), 0.5));
-    if (abs(ax - 55.0) < 6.0 && abs(ax - 55.0) < 0.1) return vec4(Y, step(fract(p.y / 4.0), 0.5));
+    // 골목 (폭 8: x 방향 z = ±42, ±68 / z 방향 x = ±41, ±68): 노란 점선 중앙선 + 골목 입구 횡단보도
+    float dz = min(abs(az - 42.0), abs(az - 68.0)), dx = min(abs(ax - 41.0), abs(ax - 68.0));
+    if (dz < 4.0 && dx > 4.0) {
+        if (dz < 0.1) return vec4(Y, step(fract(p.x / 4.0), 0.5));
+        if (dx < 7.0) return vec4(W, step(0.5, fract(p.y / 1.0)));
+    }
+    if (dx < 4.0 && dz > 4.0) {
+        if (dx < 0.1) return vec4(Y, step(fract(p.y / 4.0), 0.5));
+        if (dz < 7.0) return vec4(W, step(0.5, fract(p.x / 1.0)));
+    }
     return vec4(0.0);
 }
 

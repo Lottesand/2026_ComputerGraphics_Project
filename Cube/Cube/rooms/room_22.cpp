@@ -1,9 +1,9 @@
 // 22번 칸: 도심지 마천루 (강남 테헤란로 + 뉴욕 5번가 느낌), 블루아워 밤.
-//   가운데 대로(x 방향, 폭 30m)와 큰길(z 방향, 폭 26m)이 만나는 스크램블 교차로가 전투 자리. 둘레 16 블록에 마천루.
-//   안쪽 네 블록은 140~172m 초고층, 바깥은 70~150m, 사이사이 벽돌 저층(뉴욕). 건물 종류:
+//   가운데 대로(x 방향, 폭 30m)와 큰길(z 방향, 폭 26m)이 만나는 스크램블 교차로가 전투 자리. 양쪽에 폭 8m 골목이 둘씩 더 있어
+//   길이 모두 10 줄, 블록 36 개에 폭 13~20m 빌딩 40 여 채 (가운데 넷은 150~172m, 바깥으로 갈수록 낮게). 건물 종류:
 //     유리 커튼월 타워(강남), 단을 두고 물러나는 석조 아르데코 + 첨탑(뉴욕), 벽돌 중층 + 물탱크·비상계단.
 //   창문·1층 가게 불빛·LED 광고판·차선·횡단보도·젖은 아스팔트는 room_22.frag 가 그린다 (상자는 색·무늬 번호·바닥 높이만).
-//   z = +55 길 위엔 뉴욕식 고가 철도(10m), 차·택시·버스(Meshy)가 길을 막아 엄폐물, 가로수·신호등·버스 정류장·지하철 입구.
+//   z = +68 골목 위엔 뉴욕식 고가 철도(10m), 차·택시·버스(Meshy)가 길을 막아 엄폐물, 가로수·신호등·버스 정류장·지하철 입구.
 //   포털: 벽 가운데(대로·큰길 끝 공중), 천장 가운데, 바닥 가운데(교차로) 모두 비워 둔다.
 #include "blockout.h"
 
@@ -49,7 +49,7 @@ void put(Model* m, glm::vec3 p, float yaw, bool solid = true) {
 void roof(float x0, float x1, float z0, float z1, float y) {
     float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f, w = x1 - x0, d = z1 - z0;
     box({ cx - w * 0.2f, y, cz - d * 0.2f }, { cx + w * 0.15f, y + 4.0f, cz + d * 0.1f }, CONCRETE);
-    if (w > 8.0f && d > 8.0f)
+    if (w > 10.0f && d > 10.0f)
         for (int k = 0; k < 2; ++k) put(acUnit, { cx - w * 0.3f + k * 3.4f, y, cz + d * 0.3f }, 0.0f);
     if (y < TOPY - 14.0f) {
         float ah = std::min(rf(8, 18), TOPY - y - 2.0f);
@@ -232,69 +232,71 @@ void build() {
                          "foodtruck", "kiosk", "watertank", "acunit", "hydrant", "bench" });
     waterTank = loadModel(DIR, "watertank");
     acUnit = loadModel(DIR, "acunit");
-    // 바깥 12 블록에 놓을 건물 차례 (섞음): Meshy 빌딩 7 (꼬인 유리·아르데코 첨탑·뾰족 초고층·원통·사선 지붕·테라스·검은 삼각기둥)
-    //   + 포디움 타워 + 쌍둥이 타워 + 벽돌 중층과 나눠 쓰는 블록 3
-    std::vector<int> deck = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9 };
-    std::shuffle(deck.begin(), deck.end(), rng);
     const char* MESHY_TOWER[7] = { "twist", "deco", "taper", "cylinder", "slant", "terrace", "prism" };
-    int next = 0;
+    int meshyNext = (int)(rng() % 7);
 
     // ---------- 땅: 아스팔트 한 장 + 블록마다 인도 턱 ----------
     // 사분면 넷으로 (한 장이면 가운데가 바닥 포털 자리라 clearPortalZones 가 지운다). texScale = 사분면 번호 → 셰이더가 방 좌표로
     for (int q = 0; q < 4; ++q)
         addBox({ (q & 1 ? 0.5f : -0.5f) * H, 0.01f, (q & 2 ? 0.5f : -0.5f) * H }, { H, 0.02f, H },
                Material{ { 0.09f, 0.09f, 0.10f }, 0.6f, 64.0f, 0.0f, 11, -1, (float)q }, false);
-    // 블록 경계 (x 는 큰길 폭 26, z 는 대로 폭 30, 바깥 길 폭 12)
-    const glm::vec2 XS[4] = { { -H, -61 }, { -49, -13 }, { 13, 49 }, { 61, H } };
-    const glm::vec2 ZS[4] = { { -H, -61 }, { -49, -15 }, { 15, 49 }, { 61, H } };
+    // 블록 6×6 = 36 개. 길은 가운데 대로(z, 폭 30)·큰길(x, 폭 26) + 양쪽에 폭 8 골목 둘씩 → 축마다 5 줄, 모두 10 줄
+    //   x 골목 중심 ±41, ±68 / z 골목 중심 ±42, ±68 (room_22.frag roadMark 와 같은 값)
+    const glm::vec2 XS[6] = { { -H, -72 }, { -64, -45 }, { -37, -13 }, { 13, 37 }, { 45, 64 }, { 72, H } };
+    const glm::vec2 ZS[6] = { { -H, -72 }, { -64, -46 }, { -38, -15 }, { 15, 38 }, { 46, 64 }, { 72, H } };
     const Material WALK{ { 0.36f, 0.35f, 0.34f }, 0.2f, 24.0f, 0.0f, 12 };
-    const float SW = 4.0f;    // 인도 폭
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j) {
+    const float SW = 3.0f;    // 인도 폭
+    // 한 땅에 건물 하나: Meshy 빌딩이 절반쯤, 나머지는 절차 건물 여러 종
+    auto tower = [&](float x0, float x1, float z0, float z1, float h) {
+        float lw = std::max(x1 - x0, z1 - z0);
+        int r = (int)(rng() % 20);
+        if (r < 9) meshyTower(loadModel(DIR, MESHY_TOWER[meshyNext++ % 7]), x0, x1, z0, z1, h);
+        else if (r < 12) glassTower(x0, x1, z0, z1, h);
+        else if (r < 14) decoTower(x0, x1, z0, z1, h);
+        else if (r < 15) podiumTower(x0, x1, z0, z1, h);
+        else if (r < 16 && lw >= 17.0f) twinTowers(x0, x1, z0, z1, h);
+        else if (r < 18) bundledTower(x0, x1, z0, z1, h);
+        else stackTower(x0, x1, z0, z1, h);
+    };
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j) {
             glm::vec2 X = XS[i], Z = ZS[j];
             addBox({ (X.x + X.y) * 0.5f, 0.1f, (Z.x + Z.y) * 0.5f }, { X.y - X.x, 0.2f, Z.y - Z.x }, WALK);
             float x0 = X.x + SW, x1 = X.y - SW, z0 = Z.x + SW, z1 = Z.y - SW;
             if (i == 0) x0 = X.x + 1.0f;
-            if (i == 3) x1 = X.y - 1.0f;
+            if (i == 5) x1 = X.y - 1.0f;
             if (j == 0) z0 = Z.x + 1.0f;
-            if (j == 3) z1 = Z.y - 1.0f;
-            bool inner = (i == 1 || i == 2) && (j == 1 || j == 2);
-            int faceX = i < 2 ? 0 : 1, faceZ = j < 2 ? 2 : 3;     // 가운데 쪽 면
+            if (j == 5) z1 = Z.y - 1.0f;
+            bool inner = (i == 2 || i == 3) && (j == 2 || j == 3);
+            int faceX = i < 3 ? 0 : 1, faceZ = j < 3 ? 2 : 3;     // 가운데 쪽 면
             if (inner) {
-                float h = rf(140, 172);
-                int kind = i * 2 + j;     // 넷 다 다르게: 유리 · 다발 튜브 · 아르데코 · 유리
-                if (kind == 3) glassTower(x0, x1, z0, z1, h);
-                else if (kind == 4) bundledTower(x0, x1, z0, z1, h);
-                else if (kind == 5) decoTower(x0, x1, z0, z1, h);
+                float h = rf(150, 172);
+                int kind = (i - 2) * 2 + (j - 2);     // 넷 다 다르게: 유리 · 다발 튜브 · 아르데코 · 유리
+                if (kind == 1) bundledTower(x0, x1, z0, z1, h);
+                else if (kind == 2) decoTower(x0, x1, z0, z1, h);
                 else glassTower(x0, x1, z0, z1, h);
                 // 교차로를 보는 두 면에 LED 광고판 (타임스스퀘어·강남역)
                 float fx = faceX == 0 ? x1 : x0, fz = faceZ == 2 ? z1 : z0;
                 billboard({ fx, rf(12, 22), (z0 + z1) * 0.5f }, (z1 - z0) * 0.7f, rf(9, 14), faceX);
                 billboard({ (x0 + x1) * 0.5f, rf(14, 26), fz }, (x1 - x0) * 0.7f, rf(9, 14), faceZ);
-                if (rng() % 2) billboard({ fx, rf(34, 50), (z0 + z1) * 0.5f }, (z1 - z0) * 0.45f, rf(14, 20), faceX);
+                if (kind != 1 && rng() % 2) billboard({ fx, rf(34, 50), (z0 + z1) * 0.5f }, (z1 - z0) * 0.45f, rf(14, 20), faceX);
                 continue;
             }
-            // 바깥 블록: 차례대로 Meshy 빌딩 / 포디움 / 쌍둥이 / 벽돌 중층 + 타워
-            int kind = deck[next++];
-            if (kind < 7) meshyTower(loadModel(DIR, MESHY_TOWER[kind]), x0, x1, z0, z1, std::min(rf(105, 172), TOPY - 2.0f));
-            else if (kind == 7) podiumTower(x0, x1, z0, z1, rf(110, 160));
-            else if (kind == 8) twinTowers(x0, x1, z0, z1, rf(120, 165));
-            else {
-                bool splitX = (x1 - x0) >= (z1 - z0);
+            // 나머지 32 블록: 가운데에서 멀수록 조금 낮게. 긴 블록은 셋 중 하나꼴로 둘로 갈라 (벽돌 중층 + 타워 / 타워 둘)
+            float ring = std::max(fabsf(i - 2.5f), fabsf(j - 2.5f));     // 1.5 또는 2.5
+            float hmin = ring < 2.0f ? 110.0f : 60.0f, hmax = ring < 2.0f ? 172.0f : 150.0f;
+            bool splitX = (x1 - x0) >= (z1 - z0);
+            float lw = splitX ? x1 - x0 : z1 - z0;
+            if (lw >= 16.0f && rng() % 3 == 0) {
                 float m = splitX ? (x0 + x1) * 0.5f : (z0 + z1) * 0.5f;
-                float hb = rf(30, 62), ht = rf(95, 155);
-                bool brickFirst = rng() % 2;
-                void (*tower)(float, float, float, float, float) = rng() % 2 ? stackTower : decoTower;
-                if (splitX) {
-                    brickBuilding(brickFirst ? x0 : m + 1, brickFirst ? m - 1 : x1, z0, z1, hb, faceZ);
-                    glm::vec2 t = brickFirst ? glm::vec2(m + 1, x1) : glm::vec2(x0, m - 1);
-                    tower(t.x, t.y, z0, z1, ht);
-                } else {
-                    brickBuilding(x0, x1, brickFirst ? z0 : m + 1, brickFirst ? m - 1 : z1, hb, faceX);
-                    glm::vec2 t = brickFirst ? glm::vec2(m + 1, z1) : glm::vec2(z0, m - 1);
-                    tower(x0, x1, t.x, t.y, ht);
+                bool brick = rng() % 2;
+                for (int half = 0; half < 2; ++half) {
+                    float a0 = half ? m + 1.0f : (splitX ? x0 : z0), a1 = half ? (splitX ? x1 : z1) : m - 1.0f;
+                    float bx0 = splitX ? a0 : x0, bx1 = splitX ? a1 : x1, bz0 = splitX ? z0 : a0, bz1 = splitX ? z1 : a1;
+                    if (brick && half == 0) brickBuilding(bx0, bx1, bz0, bz1, rf(28, 60), splitX ? faceZ : faceX);
+                    else tower(bx0, bx1, bz0, bz1, rf(hmin, hmax));
                 }
-            }
+            } else tower(x0, x1, z0, z1, rf(hmin, hmax));
         }
 
     // ---------- 길 위: 가로등, 버스 정류장, 지하철 입구, 고가 철도 ----------
@@ -317,7 +319,7 @@ void build() {
             box({ x - s * 2.5f - 0.15f, 8.8f, z - 0.15f }, { x + 0.15f, 9.0f, z + 0.15f }, STEEL);
         }
     // 버스 정류장 (대로 인도, 유리 벽 + 빛나는 광고)
-    for (float x : { -36.0f, 36.0f }) {
+    for (float x : { -52.0f, 52.0f }) {
         float z = x < 0 ? 13.0f : -13.0f, s = x < 0 ? 1.0f : -1.0f;
         box({ x - 4.0f, 2.8f, z - 1.0f }, { x + 4.0f, 3.0f, z + 1.0f }, STEEL);
         addBox({ x, 1.5f, z + s * 0.9f }, { 8.0f, 2.6f, 0.08f }, Material{ { 0.5f, 0.6f, 0.7f }, 0.8f, 96.0f, 0.15f, PAT_PLAIN }, true);
@@ -332,9 +334,9 @@ void build() {
         box({ x - 3.2f, 0.2f, z - 0.15f }, { x - 2.9f, 2.6f, z + 0.15f }, GREEN_RAIL);
         addBox({ x - 3.05f, 2.8f, z }, { 0.5f, 0.5f, 0.5f }, bo::glow({ 0.3f, 1.0f, 0.4f }, 3.0f), false);
     }
-    // 고가 철도 (z = +55 길 위 10m, 기둥 12m 마다, 철로 + 가장자리 보)
+    // 고가 철도 (z = +68 골목 위 10m, 기둥 12m 마다, 철로 + 가장자리 보)
     {
-        const float zc = 55.0f, y = 10.0f;
+        const float zc = 68.0f, y = 10.0f;
         box({ -H, y - 0.8f, zc - 4.0f }, { H, y, zc + 4.0f }, STEEL);
         for (int s = -1; s <= 1; s += 2) {
             box({ -H, y, zc + s * 3.9f - 0.2f }, { H, y + 1.6f, zc + s * 3.9f + 0.2f }, STEEL);
@@ -369,8 +371,19 @@ void build() {
             if (fabsf(z) < 24.0f || rng() % 3 == 0) continue;
             car(lx, z, false, lx > 0);
         }
-    for (float zc : { -55.0f, 55.0f })
-        for (float x = -80.0f; x <= 80.0f; x += rf(14.0f, 24.0f)) car(x, zc + (rng() % 2 ? 2.8f : -2.8f), true, rng() % 2);
+    // 골목: x 방향 (z = ±42, ±68), z 방향 (x = ±41). x = ±68 골목엔 푸드트럭
+    for (float zc : { -68.0f, -42.0f, 42.0f })     // +68 은 고가 철도 기둥 사이라 비움
+        for (float x = -84.0f; x <= 84.0f; x += rf(12.0f, 22.0f)) {
+            if (fabsf(x) < 18.0f || fabsf(fabsf(x) - 41.0f) < 6.0f || fabsf(fabsf(x) - 68.0f) < 6.0f || rng() % 2) continue;
+            bool d = rng() % 2;
+            car(x, zc + (d ? 2.0f : -2.0f), true, d);
+        }
+    for (float xc : { -41.0f, 41.0f })
+        for (float z = -84.0f; z <= 84.0f; z += rf(12.0f, 22.0f)) {
+            if (fabsf(z) < 20.0f || fabsf(fabsf(z) - 42.0f) < 6.0f || fabsf(fabsf(z) - 68.0f) < 6.0f || rng() % 2) continue;
+            bool d = rng() % 2;
+            car(xc + (d ? 2.0f : -2.0f), z, false, d);
+        }
     place(bus, -36.0f, 8.3f, true, false);
     place(bus, 36.0f, -8.3f, true, true);
     place(bus, 4.4f, -50.0f, false, false);
@@ -396,7 +409,7 @@ void build() {
     Model* kiosk = loadModel(DIR, "kiosk");
     Model* hydrant = loadModel(DIR, "hydrant");
     Model* bench = loadModel(DIR, "bench");
-    for (glm::vec2 p : { glm::vec2(-58.5f, -30), glm::vec2(58.5f, 30), glm::vec2(-58.5f, 78), glm::vec2(58.5f, -78) }) {
+    for (glm::vec2 p : { glm::vec2(-66.0f, -28), glm::vec2(66.0f, 28), glm::vec2(-66.0f, 80), glm::vec2(66.0f, -54) }) {
         put(truck, { p.x, 0.02f, p.y }, PI * 0.5f + (p.x > 0 ? PI : 0.0f));
         bo::light({ p.x + (p.x > 0 ? -3.0f : 3.0f), 3.5f, p.y }, glm::vec3(1.0f, 0.7f, 0.4f), 12.0f);
     }
@@ -404,8 +417,8 @@ void build() {
         put(kiosk, { p.x, 0.2f, p.y }, p.z > 0.5f ? PI * 0.5f : 0.0f);
     for (float x : { -60.0f, -20.0f, 20.0f, 60.0f })
         for (int s = -1; s <= 1; s += 2) put(hydrant, { x + s * 2.0f, 0.2f, s * 15.8f }, 0.0f, false);
-    for (float x : { -44.0f, 44.0f, -76.0f, 76.0f })
-        for (int s = -1; s <= 1; s += 2) put(bench, { x, 0.2f, s * 17.5f }, s > 0 ? PI : 0.0f);
+    for (float x : { -54.0f, 54.0f, -80.0f, 80.0f })
+        for (int s = -1; s <= 1; s += 2) put(bench, { x, 0.2f, s * 16.4f }, s > 0 ? PI : 0.0f);
 
     // ---------- 빛: 교차로 위, 달빛 보조 ----------
     bo::light({ 0, 14, 0 }, glm::vec3(0.9f, 0.85f, 1.0f) * 1.2f, 40.0f);
