@@ -103,7 +103,8 @@ def curb_segments(asph, side):
     한쪽이 보도·잔디일 때만 (건물·운동장 경계는 뺀다)"""
     k = int(GPX)
     H, W = asph.shape[0] // k, asph.shape[1] // k
-    A = asph[:H * k, :W * k].reshape(H, k, W, k).mean((1, 3)) > 0.5
+    Fv = TP.box_mean(asph[:H * k, :W * k].reshape(H, k, W, k).mean((1, 3)), 1)     # 3m 로 흐린 아스팔트 비율: 선이 계단지지 않게
+    A = Fv > 0.5
     S = side[:H * k, :W * k].reshape(H, k, W, k).mean((1, 3)) > 0.3
     out = []
 
@@ -117,8 +118,12 @@ def curb_segments(asph, side):
                 continue
             if not (S[i:i + 2, j:j + 2] & ~A[i:i + 2, j:j + 2]).any():
                 continue
-            # 모서리 가운데 점: 위(i, j~j+1), 오른쪽, 아래, 왼쪽
-            mids = {0: (i, j + 0.5), 1: (i + 0.5, j + 1), 2: (i + 1, j + 0.5), 3: (i + 0.5, j)}
+            # 모서리 위 0.5 등치점 (선형 보간): 위(i, j~j+1), 오른쪽, 아래, 왼쪽
+            v = (Fv[i, j], Fv[i, j + 1], Fv[i + 1, j + 1], Fv[i + 1, j])
+
+            def t(p, q):
+                return float(np.clip((0.5 - v[p]) / (v[q] - v[p]) if v[q] != v[p] else 0.5, 0.0, 1.0))
+            mids = {0: (i, j + t(0, 1)), 1: (i + t(1, 2), j + 1), 2: (i + 1, j + 1 - t(2, 3)), 3: (i + 1 - t(3, 0), j)}
             ed = [e for e, (p, q) in enumerate(((0, 1), (1, 2), (2, 3), (3, 0))) if c[p] != c[q]]
             pairs = [(ed[0], ed[1])] if len(ed) == 2 else [(ed[0], ed[1]), (ed[2], ed[3])]
             for e1, e2 in pairs:

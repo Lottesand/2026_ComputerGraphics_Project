@@ -155,7 +155,12 @@ def plain_textures(mtl_extra):
     big = Image.new("RGB", (585, 45 * 12))
     for k in range(12):
         big.paste(src, (0, 45 * k))
-    a = np.asarray(big.resize((512, 512), Image.LANCZOS), np.float32) * np.array([0.70, 0.47, 0.44])   # 담 벽돌(주황빛)을 건물 벽돌(짙은 빨강) 쪽으로
+    a = np.asarray(big.resize((512, 512), Image.LANCZOS), np.float32)
+    # 담 벽돌(주황빛)을 건물 벽돌 색으로: 채널 평균을 공학관 벽돌 드론 사진(tuk_facades 의 brick 앞면) 평균에 맞춘다
+    import glob
+    ref = sorted(glob.glob(os.path.join(fac, "fac_brick_*.jpg")))
+    want = np.asarray(Image.open(ref[0]).convert("RGB"), np.float32).reshape(-1, 3).mean(0) if ref else np.array([130.0, 70.0, 62.0])
+    a = a * (want / a.reshape(-1, 3).mean(0))
     Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(os.path.join(fac, "pass_brick.jpg"), quality=90)
     Image.new("RGB", (16, 16), (238, 238, 234)).save(os.path.join(fac, "white.jpg"))
     Image.new("RGB", (16, 16), (196, 194, 188)).save(os.path.join(fac, "ceil_conc.jpg"))
