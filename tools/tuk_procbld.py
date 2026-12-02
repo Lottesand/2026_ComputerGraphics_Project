@@ -214,6 +214,8 @@ def textures():
     cw.crop((int(11.6 * 30), top, int(17.4 * 30), cw.size[1])).save(os.path.join(OUT, "pc_beige.jpg"), quality=92)   # 베이지 판 칸 (창 하나, 5.8m)
     for n, im_ in s_fronts().items():
         im_.save(os.path.join(OUT, n + ".jpg"), quality=92)
+    st = np.array([[(146, 146, 142) if (i + j) // 16 % 2 else (98, 100, 102) for j in range(64)] for i in range(64)], np.uint8)   # 산학 광장 사선 줄무늬 (2m 마다)
+    Image.fromarray(st).save(os.path.join(OUT, "ps_stripe.jpg"), quality=92)
     bl = np.full((44, 8, 3), (68, 136, 222), np.float32); bl[:2] = (50, 108, 196)              # 계단 탑 파란 가로 판 (1.1m)
     Image.fromarray(bl.astype(np.uint8)).save(os.path.join(OUT, "pq_blue.png"))
     rf = np.zeros((470, 16, 3), np.float32); rf[:235] = (46, 122, 212); rf[235:] = (232, 234, 236); rf[::10] *= 0.86
@@ -223,7 +225,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_stripe")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n"
 
 
 class Mesh:
@@ -1206,6 +1208,58 @@ def s_fronts():
     return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in out.items()}
 
 
+def cyl(m, c2, r, y0, y1, mat, k=12, top=None):
+    """세운 둥근 기둥 (k 각). top 재질을 주면 뚜껑"""
+    ang = [2 * math.pi * i / k for i in range(k + 1)]
+    for a0, a1 in zip(ang, ang[1:]):
+        p0, p1 = c2 + r * np.array([math.cos(a0), math.sin(a0)]), c2 + r * np.array([math.cos(a1), math.sin(a1)])
+        am = (a0 + a1) / 2
+        m.quad([P3(p0, y0), P3(p1, y0), P3(p1, y1), P3(p0, y1)], [(a0 / math.pi, 0), (a1 / math.pi, 0), (a1 / math.pi, 1), (a0 / math.pi, 1)], mat,
+               np.array([math.cos(am), 0, math.sin(am)]))
+    if top:
+        flat(m, [tuple(c2 + r * np.array([math.cos(a), math.sin(a)])) for a in ang[:-1]], y1, top)
+
+
+def entrance(m, IC, NW_, WN, H):
+    """산학융합본부 ㄱ자 안쪽 입구 (드론 사진 펴서 잼): 동서 날개 아래 1층 필로티 (안쪽 모서리 서쪽 1.2~19.6m, 높이 4m, 깊이 8m, 둥근 기둥 둘 5.6·13.1m),
+    남북 날개 서쪽 면 회색 금속 캐노피 현관 (모서리 북쪽 2.8~7.2m), 모서리 앞 줄무늬 광장 (0.3m 턱), 앞 둥근 환기탑"""
+    u = lambda v: v / np.linalg.norm(v)
+    dw, dn = u(WN - IC), u(NW_ - IC)
+    nf = np.array([dw[1], -dw[0]]) * -1                 # 동서 날개 북쪽 면 바깥 (북)
+    bw = np.array([dn[1], -dn[0]])                      # 남북 날개 서쪽 면 바깥 (서)
+    Q = lambda s, e=0.0: IC + dw * s + nf * e           # 날개 면 따라 서쪽 s, 바깥 e (안쪽은 -)
+    FIN, RH, S0, S1, D = SH["FIN"], 4.0, 1.2, 19.6, 8.0
+    seg = lambda sa, sb, y0: wall_face(m, Q(sb), Q(sa), y0, H, "ps_fin", [(sb / FIN, y0 / H), (sa / FIN, y0 / H), (sa / FIN, 1), (sb / FIN, 1)])
+    seg(S1, FIN, 0.0); seg(S0, S1, RH); seg(0.0, S0, 0.0)
+    # 필로티 안: 유리 안벽 + 가운데 짙은 문, 양옆 벽돌, 짙은 천장, 둥근 기둥
+    L = S1 - S0
+    wall_face(m, Q(S1, -D), Q(S0, -D), 0.0, RH, "pa_glass", [(0, 0), (L / 3.0, 0), (L / 3.0, 1), (0, 1)])
+    sm = (S0 + S1) / 2
+    wall_face(m, Q(sm + 1.6, -D + 0.05), Q(sm - 1.6, -D + 0.05), 0.0, 2.7, "pj_dark", U4)
+    wall_face(m, Q(S0, -D), Q(S0), 0.0, RH, "pb_brick"); wall_face(m, Q(S1), Q(S1, -D), 0.0, RH, "pb_brick")
+    flat(m, [tuple(Q(S0)), tuple(Q(S1)), tuple(Q(S1, -D)), tuple(Q(S0, -D))], RH, "pj_dark", down=True)
+    for s in (5.6, 13.1):
+        cyl(m, Q(s, -0.8), 0.5, 0.0, RH, "pj_dark")
+    # 캐노피 현관: 회색 금속 지붕 판 + 양옆 기둥 판, 벽에 짙은 문
+    B = lambda s, e=0.0: IC + dn * s + bw * e
+    t3, n3 = np.array([dn[0], 0, dn[1]]), np.array([bw[0], 0, bw[1]])
+    c0, c1, CD = 2.8, 7.2, 3.0
+    m.box(P3(B((c0 + c1) / 2), 3.0), t3, n3, c1 - c0, 0.6, CD, "pb_roof")
+    for s in (c0 + 0.15, c1 - 0.15):
+        m.box(P3(B(s, 0.3), 0.0), t3, n3, 0.3, 3.0, CD - 0.3, "pb_roof")
+    wall_face(m, B(c0 + 0.5, 0.05), B(c1 - 0.5, 0.05), 0.0, 2.7, "pj_dark", U4)
+    # 줄무늬 광장 (모서리 앞, 필로티 바닥까지) 과 둘레 돌 턱
+    plaza = [Q(S0, -D), Q(S1, -D), Q(S1), Q(22.0), Q(22.0, 10.0), B(13.0, 11.0), B(13.0), IC, Q(S0)]
+    plaza = [tuple(p) for p in plaza]
+    flat(m, plaza, 0.3, "ps_stripe")
+    for a, b in zip(plaza[3:6], plaza[4:7]):
+        wall_face(m, a, b, -0.5, 0.3, "pb_stone")
+    # 둥근 환기탑 (흰 몸통 + 회색 뚜껑)
+    v = B(16.0, 9.0)
+    cyl(m, v, 1.6, 0.0, 2.2, "pb_white", 16)
+    cyl(m, v, 1.75, 2.2, 2.5, "pg_metal", 16, top="pg_metal")
+
+
 def sanhak(m):
     """산학융합본부 (평면은 OSM, 벽은 드론 사진 webphotos/sanhak.jpg · VR KPU_indu): ㄱ자 8층 (34m).
     남북 날개 서쪽 = 붉은 벽돌 + 흰 창틀 (북쪽 끝 흰 탑), 동서 날개 북쪽 = 흰·파랑 세로 날개 커튼월 (아래 두 층 벽돌), 서쪽 끝 = 흰 탑 둘 (경기도 표, 세로 글자).
@@ -1220,7 +1274,8 @@ def sanhak(m):
     face(IC, pb, "ps_brick", 1.0, 0.0); white(pb, NW_)
     # 동서 날개 북쪽 (안쪽): 서쪽 끝 10m 흰 탑, 그 동쪽 63m 흰 날개 그림 (그림 왼쪽 = 안쪽 모서리)
     pf = along(IC, WN, SH["FIN"])
-    white(WN, pf); face(pf, IC, "ps_fin", 1.0, 0.0)
+    white(WN, pf)
+    entrance(m, IC, NW_, WN, H)
     # 서쪽 끝: 남쪽 반 = 세로 글자 탑, 북쪽 반 = 경기도 표 탑 (그림 왼쪽 = 북)
     pm = along(SW, WN, SH["TEXT"])
     face(SW, pm, "ps_text", 1.0, 0.0); face(pm, WN, "ps_logo", 1.0, 0.0)
