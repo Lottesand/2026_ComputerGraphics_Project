@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
+BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -163,12 +163,18 @@ def textures():
     band = ga[y0, np.arange(900)[None, :]] * (1 - fw) + ga[y0 + 1, np.arange(900)[None, :]] * fw
     Image.fromarray(np.clip(clean_side(band), 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pg_side.jpg"), quality=92)
     Image.fromarray(np.clip(band[142:, 40:265], 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pg_win.jpg"), quality=92)     # 벽돌 층 짝 창도 편 띠에서
+    # 체육관: 흰 / 짙은 회색 가로 골판 (8px = 0.25m 골), 지붕 파랑·흰 줄 골함석 (세로 470px = 줄 한 쌍 9.4m, 10px 마다 골)
+    for n, base, ln in (("py_white", 238, 214), ("py_gray", 96, 76)):
+        t_ = np.full((64, 8, 3), base, np.float32); t_[::8] = ln; t_[1::8] = (base + ln) / 2
+        Image.fromarray(t_.astype(np.uint8)).save(os.path.join(OUT, n + ".png"))
+    rf = np.zeros((470, 16, 3), np.float32); rf[:235] = (46, 122, 212); rf[235:] = (232, 234, 236); rf[::10] *= 0.86
+    Image.fromarray(rf.astype(np.uint8)).save(os.path.join(OUT, "py_roof.png"))
     Image.new("RGB", (8, 8), (122, 66, 46)).save(os.path.join(OUT, "pg_ledge.jpg"))           # 나무 판 아래 구리빛 턱
     gm = np.full((64, 64, 3), 196, np.float32); gm[:, ::8] = 168; gm[:, 1::8] = 178            # 골함석 지붕 (세로 줄)
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal"))
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof"))
 
 
 class Mesh:
@@ -734,6 +740,106 @@ def geng(m):
     return [[float(p[0] - OFF[0]), float(p[1] - OFF[2])] for p in outline]
 
 
+def gymn(m):
+    """체육관 (평면은 위성 사진 / OSM, 모양은 드론 사진 webphotos/gym.jpg): 동서로 걸친 둥근 지붕 (파랑·흰 줄 골함석, 위성에서 띠 폭 4.7m),
+    남북 끝벽은 지붕 곡선 따라 끝나는 흰 가로 골판 (위쪽은 짙은 회색), 남쪽 끝벽에 굽은 띠 창·가운데 흰 판·유리 현관과 파란 차양,
+    긴 옆벽에는 땅에서 처마로 휘어 오르는 파란 갈비 보. 돌려줌: 지울 브이월드 외곽선 (원본 좌표)"""
+    O = np.array([-70.6, -48.0]); EX = np.array([38.3, 1.5]) / np.hypot(38.3, 1.5); NZ = np.array([EX[1], -EX[0]])   # 남쪽 변을 따라 a(동), b(북)
+    A, B = 38.3, 47.3
+    L = lambda a, b: O + a * EX + b * NZ
+    P = lambda a, b, y: P3(L(a, b), y)
+    E3, S3 = np.array([EX[0], 0, EX[1]]), np.array([-NZ[0], 0, -NZ[1]])
+    OV, OS, OB, ON = 1.5, 8.6, 2.5, 2.0            # 옆 처마 내밈, 처마 높이, 남·북 내밈
+    c = A / 2 + OV; h = 21.0 - OS; R = (c * c + h * h) / (2 * h); cy = 21.0 - R
+    yr = lambda a: cy + math.sqrt(max(R * R - (a - A / 2) ** 2, 0.0))            # 지붕 곡선 높이
+    N = 24
+
+    def end_wall(b, nrm, feats):
+        """끝벽: 아래 흰 골판 (지붕 곡선보다 5m 아래까지), 위 짙은 회색 골판. hole: 실내(tuk_interiors gym) 로 드는 문 (a0, a1, 높이)"""
+        hole = feats.get("hole")
+        cuts = sorted(set([A * i / N for i in range(N + 1)] + (list(hole[:2]) if hole else [])))
+        for a0, a1 in zip(cuts, cuts[1:]):
+            t0, t1 = yr(a0), yr(a1); w0, w1 = t0 - 5.0, t1 - 5.0
+            g0 = hole[2] if hole and hole[0] <= a0 and a1 <= hole[1] else 0.0
+            for ya, yb_, mat in (((g0, g0), (w0, w1), "py_white"), ((w0, w1), (t0, t1), "py_gray")):
+                m.quad([P(a0, b, ya[0]), P(a1, b, ya[1]), P(a1, b, yb_[1]), P(a0, b, yb_[0])],
+                       [(a0 / 2, ya[0] / 2), (a1 / 2, ya[1] / 2), (a1 / 2, yb_[1] / 2), (a0 / 2, yb_[0] / 2)], mat, nrm)
+            m.quad([P(a0, b, w0 - 0.1), P(a1, b, w1 - 0.1), P(a1, b, w1 + 0.15), P(a0, b, w0 + 0.15)], U4, "pe_blue", nrm)
+        d = nrm * 0.05
+        def pane(a0, a1, y0, y1, mat="pa_glass", dd=d):
+            m.quad([P(a0, b, y0) + dd, P(a1, b, y0) + dd, P(a1, b, y1) + dd, P(a0, b, y1) + dd], U4, mat, nrm)
+        for a0 in feats.get("gf", ()):                                     # 1층 네모 창 (흰 틀)
+            pane(a0 - 0.15, a0 + 3.15, 0.75, 3.75, "pb_white", d * 0.6)
+            pane(a0, a0 + 3.0, 0.9, 3.6)
+        if feats.get("front"):
+            # 굽은 띠 창 (오른쪽으로 갈수록 올라감, 파란 틀) 과 양옆 작은 창
+            K = 8
+            for i in range(K):
+                a0, a1 = 11.0 + 18.0 * i / K, 11.0 + 18.0 * (i + 1) / K
+                y0, y1 = 9.0 + 0.004 * (a0 - 11) ** 2 + 0.05 * (a0 - 11), 9.0 + 0.004 * (a1 - 11) ** 2 + 0.05 * (a1 - 11)
+                m.quad([P(a0, b, y0) + d, P(a1, b, y1) + d, P(a1, b, y1 + 2.3) + d, P(a0, b, y0 + 2.3) + d],
+                       [(i / 2, 0), ((i + 1) / 2, 0), ((i + 1) / 2, 1), (i / 2, 1)], "pa_glass", nrm)
+                for yy in (-0.25, 2.3):
+                    m.quad([P(a0, b, y0 + yy) + d * 2, P(a1, b, y1 + yy) + d * 2, P(a1, b, y1 + yy + 0.25) + d * 2, P(a0, b, y0 + yy + 0.25) + d * 2], U4, "pe_blue", nrm)
+            pane(6.0, 10.0, 7.2, 8.4); pane(31.0, 35.0, 10.4, 11.6)
+            for yy in (7.0, 8.4):
+                pane(6.0, 10.0, yy, yy + 0.2, "pe_blue", d * 2)
+            for yy in (10.2, 11.6):
+                pane(31.0, 35.0, yy, yy + 0.2, "pe_blue", d * 2)
+            # 가운데 위 흰 판 (위아래 파란 띠)
+            ac, wp = 22.5, 8.0
+            m.box(P(ac, b, 13.4), E3, nrm, wp, yr(ac) - 14.4, 0.4, "pb_white")
+            for yy in (13.1, yr(ac) - 1.2):
+                m.box(P(ac, b, yy), E3, nrm, wp + 0.2, 0.3, 0.45, "pe_blue")
+            # 유리 현관 (3.5m 내밈) + 파란 차양 + 디딤 판
+            a0, a1, dp, hh = 19.0, 25.0, 3.5, 3.3
+            q = lambda a, e, y: P(a, b, y) + nrm * e
+            for pts, nn in (((q(a0, dp, 0), q(20.2, dp, 0), q(20.2, dp, hh), q(a0, dp, hh)), nrm), ((q(23.8, dp, 0), q(a1, dp, 0), q(a1, dp, hh), q(23.8, dp, hh)), nrm),
+                            ((q(20.2, dp, 3.0), q(23.8, dp, 3.0), q(23.8, dp, hh), q(20.2, dp, hh)), nrm),       # 가운데 3.6m 는 문 (열림)
+                            ((q(a0, 0, 0), q(a0, dp, 0), q(a0, dp, hh), q(a0, 0, hh)), -E3),
+                            ((q(a1, dp, 0), q(a1, 0, 0), q(a1, 0, hh), q(a1, dp, hh)), E3)):
+                m.quad(list(pts), [(0, 0), (2, 0), (2, 1), (0, 1)], "pa_glass", nn)
+            m.box(P((a0 + a1) / 2, b, hh), E3, nrm, a1 - a0 + 1.6, 0.35, dp + 0.8, "pe_blue")
+            m.box(P((a0 + a1) / 2, b, 0), E3, nrm, a1 - a0 + 4.0, 0.25, dp + 2.5, "pb_stone")
+        if feats.get("door"):
+            pane(17.5, 20.8, 0.0, 3.0, "pj_dark")
+
+    end_wall(0.0, S3, dict(gf=(5.5, 10.5, 27.5, 32.5), front=True, hole=(20.2, 23.8, 3.0)))
+    end_wall(B, -S3, dict(gf=(5.5, 11.0, 24.3, 29.8), door=True))
+    # 긴 옆벽: 처마까지 흰 골판, 1층 창 줄
+    y0e = yr(0.0)
+    for a, nrm, sgn in ((0.0, -E3, 1), (A, E3, -1)):
+        pts = [P(a, 0, 0), P(a, B, 0), P(a, B, y0e), P(a, 0, y0e)]
+        m.quad(pts, [(0, 0), (B / 2, 0), (B / 2, y0e / 2), (0, y0e / 2)], "py_white", nrm)
+        for k in range(6):
+            bb = 4.0 + k * 7.5
+            m.quad([P(a, bb, 0.75) + nrm * 0.03, P(a, bb + 3.3, 0.75) + nrm * 0.03, P(a, bb + 3.3, 3.75) + nrm * 0.03, P(a, bb, 3.75) + nrm * 0.03], U4, "pb_white", nrm)
+            m.quad([P(a, bb + 0.15, 0.9) + nrm * 0.05, P(a, bb + 3.15, 0.9) + nrm * 0.05, P(a, bb + 3.15, 3.6) + nrm * 0.05, P(a, bb + 0.15, 3.6) + nrm * 0.05], U4, "pa_glass", nrm)
+        # 파란 갈비 보: 땅(벽에서 3.2m) 에서 처마로 휘어 오르는 2차 곡선
+        for k in range(8):
+            bb = 2.5 + k * (B - 5.0) / 7
+            p0, p1, p2 = np.array([-3.2, 0.0]), np.array([-3.0, 7.0]), np.array([0.3 - OV * 0.3, OS + 0.4])
+            pts = [(1 - t) ** 2 * p0 + 2 * (1 - t) * t * p1 + t * t * p2 for t in np.linspace(0, 1, 7)]
+            pts = [P(a + sgn * p_[0], bb, p_[1]) for p_ in pts]
+            for p_, q_ in zip(pts, pts[1:]):
+                bar(m, p_, q_, 0.45, "pe_blue")
+    # 지붕: 겉 (파랑·흰 줄, 골은 곡선 따라), 안 (회색), 앞뒤·옆 은빛 테두리
+    b0, b1 = -OB, B + ON
+    arc = [(-OV + (A + 2 * OV) * i / N) for i in range(N + 1)]
+    for a0, a1 in zip(arc, arc[1:]):
+        y0, y1 = yr(a0), yr(a1)
+        pts = [P(a0, b0, y0), P(a1, b0, y1), P(a1, b1, y1), P(a0, b1, y0)]
+        nn = np.cross(pts[1] - pts[0], pts[3] - pts[0]); nn = nn if nn[1] > 0 else -nn
+        m.quad(pts, [(a0 / 4, b0 / 9.4), (a1 / 4, b0 / 9.4), (a1 / 4, b1 / 9.4), (a0 / 4, b1 / 9.4)], "py_roof", nn)
+        m.quad([p - np.array([0, 0.3, 0]) for p in pts], [(0, 0), (1, 0), (1, 1), (0, 1)], "pb_roof", -nn)
+        for bb, nrm in ((b0, S3), (b1, -S3)):
+            m.quad([P(a0, bb, y0 - 0.7), P(a1, bb, y1 - 0.7), P(a1, bb, y1 + 0.05), P(a0, bb, y0 + 0.05)], U4, "pb_roof", nrm)
+    for a, nrm in ((-OV, -E3), (A + OV, E3)):
+        m.quad([P(a, b0, OS - 0.7), P(a, b1, OS - 0.7), P(a, b1, OS + 0.05), P(a, b0, OS + 0.05)], U4, "pb_roof", nrm)
+    outline = [L(-4.0, -3.0), L(A + 4.0, -3.0), L(A + 4.0, B + 2.5), L(-4.0, B + 2.5)]
+    return [[float(p[0] - OFF[0]), float(p[1] - OFF[2])] for p in outline]
+
+
 def load_footprints():
     """tuk_procbld 가 쓴 다시 지은 건물 외곽선 (원본 좌표 xz)"""
     p = os.path.join(OUT, "footprints.json")
@@ -884,7 +990,7 @@ def main():
     m = Mesh()
     fps = {}
     for spec in BLDS:
-        if spec["style"] in ("admin", "jonghap", "geng"):
+        if spec["style"] in ("admin", "jonghap", "geng", "gymn"):
             fps[spec["osm"]] = globals()[spec["style"]](m)
             print(spec["osm"], "admin")
             continue
