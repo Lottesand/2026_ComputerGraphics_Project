@@ -415,7 +415,7 @@ void drawDiamondSword(const glm::mat4& pose) {
     constexpr size_t colors = 5;
     static const auto meshes = [] {
         // 한 칸씩 두께를 준 독자적인 픽셀 실루엣. 인접 칸 사이에는 옆면을 만들지 않는다.
-        constexpr const char* pixels[] = {
+        static constexpr const char* pixels[] = {     // static: 안쪽 람다(empty)가 캡처 없이 읽게 (MSVC C2326)
             "....1....",
             "...131...",
             "..12321..",

@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ktx2 decode</title><!-- tools/vworld_ktx_decode.py 서버가 이 쪽을 준다: jobs.json 대로 KTX2 를 RGBA 로 풀어 PNG 로 돌려보낸다 --></head>
+<body><pre id="log">loading</pre>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { KTX2Loader } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/KTX2Loader.js";
+const log = (s) => { document.getElementById("log").textContent = s; window.__status = s; };
+const loader = new KTX2Loader().setTranscoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/");
+// 압축 텍스처 지원을 모두 끄면 RGBA32 로 풀어 준다
+loader.workerConfig = { astcSupported: false, etc1Supported: false, etc2Supported: false, dxtSupported: false, bptcSupported: false, pvrtcSupported: false };
+const MAX = 2048;          // 원본 크기 그대로 (배경은 굽는 쪽이 512 로 줄인다)
+const jobs = await (await fetch("/ktx/jobs.json", { cache: "no-store" })).json();
+const cache = {};
+let done = 0, fail = 0;
+async function decode(file) {
+  if (cache[file]) return cache[file];
+  const tex = await loader.loadAsync("/ktx/" + file);
+  const mip = tex.mipmaps && tex.mipmaps.length ? tex.mipmaps[0] : tex.image;
+  const w = mip.width, h = mip.height, data = mip.data;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(w, h);
+  img.data.set(data.subarray(0, w * h * 4));
+  ctx.putImageData(img, 0, 0);
+  let out = c;
+  if (w > MAX || h > MAX) {
+    const s = MAX / Math.max(w, h);
+    out = document.createElement("canvas"); out.width = Math.round(w * s); out.height = Math.round(h * s);
+    out.getContext("2d").drawImage(c, 0, 0, out.width, out.height);
+  }
+  const blob = await new Promise((r) => out.toBlob(r, "image/png"));
+  cache[file] = blob;
+  return blob;
+}
+for (const [name, file] of jobs) {
+  try {
+    const blob = await decode(file);
+    await fetch("/save/" + name + ".png", { method: "POST", body: blob });
+    done++;
+  } catch (e) { fail++; console.error(name, e); }
+  log(`done ${done} fail ${fail} / ${jobs.length}`);
+}
+log(`FINISHED done ${done} fail ${fail} / ${jobs.length}`);
+</script></body></html>

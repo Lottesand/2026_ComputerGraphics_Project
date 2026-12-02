@@ -104,7 +104,7 @@ python tools/check_shaders.py
 | 7 | 0,1,-1 | 귀칼 무한성 | 완성 (Meshy 목조 모듈 8종, LOD) | Claude |
 | 8 | 1,1,-1 | 도서관 프랙탈 구조 | 완성 | |
 | 9 | -1,-1,0 | 프루티거 에어로 | 완성 | Claude |
-| 10 | 0,-1,0 | 성수동 (디올 성수 중심 실제 거리 1:1, 324m, 연무장길·2호선 고가·성수역 일부) | 완성 (지도 이식 tools/seongsu_export.py → bake_level_room.py --room 10, Meshy 소품 14종·건물 프리팹 6종 + 배경 로우폴리) | Claude |
+| 10 | 0,-1,0 | 성수동 (디올 성수 중심 실제 거리 1:1, 324m, 연무장길·2호선 고가·성수역 일부) | 완성 (건물: 브이월드 3D 실제 모델 tools/vworld3d_fetch.py → Blender vworld3d_to_obj.py → vworld_ktx_decode.py(브라우저), 땅·길·소품: seongsu_export.py, 굽기 bake_level_room.py --room 10. 키: 홈 .vworld_key) | Claude |
 | 11 | 1,-1,0 | 충칭 |  | |
 | 12 | -1,0,0 | 오버워치 킹스 로우 (원작 맵 이식, 밤, 176m 로 자름) | 이식 (tools/ow_crop_obj.py → py -3.13 tools/ow_decimate_obj.py → bake_level_room.py, --room 12) | |
 | 13 | 0,0,0 | 열차 허브 (기획 0번, `hub.cpp`) | 있음 | |
@@ -118,7 +118,7 @@ python tools/check_shaders.py
 | 21 | -1,0,1 | 진격거 거목숲 |  | |
 | 22 | 0,0,1 | 도심지 마천루 |  | |
 | 23 | 1,0,1 | 롯데월드 실내 |  | |
-| 24 | -1,1,1 | 한국공학대학교 |  | |
+| 24 | -1,1,1 | 한국공학대학교 (시흥 정왕동 본 캠퍼스 1:1, 캠퍼스 땅에 맞춘 470x244m 직사각형 방, 35도 돌림) | 완성 (브이월드 LoD3 건물 + 항공사진, 벽은 학교 VR 투어 360° 사진 투영 + 드론 사진, 들어갈 수 있는 실내 5곳 (체육관·도서관·열람실·기숙사 2인실·4인실), 없는 제2기숙사는 OSM 으로 세움. tools/realmap_cfg.py 24 → vworld3d_fetch → Blender vworld3d_to_obj → vworld_ktx_decode → vworld_ortho → tuk_facades → tuk_vr_pose → tuk_interiors → tuk_vr_project → bake --room 24) | Claude |
 | 25 | 0,1,1 | 잼못타 |  | |
 | 26 | 1,1,1 | 도라에몽 집 | 견본 (도라에몽 집으로 교체 예정) | |
 

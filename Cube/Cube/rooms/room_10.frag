@@ -1,9 +1,9 @@
 #version 330 core
 #include "scene_lib.glsl"
-// 10번 방 성수동 (낮): 지도 메쉬(levelmesh 무늬 8~12)와 Meshy 모델(건물 프리팹·소품)이 같은 공기 속에 보이게.
-//   지도 메쉬: rooms/level_mesh.frag 조명 방식 0 과 같다 (텍스처 x 정점 음영 x 해·그림자)
-//   그 밖(모델·상자): sceneMain 의 짙은 기본 안개(324m 방에서 300m 면 70%)를 걷어내고
-//   둘 다 같은 옅은 낮 공기(먼 곳이 하늘빛으로 흐려짐)를 씌운다. 안개 색 차이로 모델만 분홍빛으로 뜨던 것을 막는다
+// 10번 방 성수동 (낮).
+//   땅 메쉬(seongsu, levelmesh 무늬 8~12, objColor.r = 1): level_mesh.frag 조명 방식 0 과 같다 (텍스처 x 정점 음영 x 해·그림자)
+//   브이월드 건물·항공사진 땅(objColor.r < 0.5): 실제 사진 그대로 (살짝 언샤프, 해는 약하게)
+//   그 밖(모델·상자): sceneMain 의 짙은 기본 안개를 걷어내고 같은 옅은 낮 공기를 씌운다
 in vec3 fVColor;
 
 const vec3 HAZE = vec3(0.58, 0.64, 0.74);
@@ -14,6 +14,8 @@ vec3 airHaze(vec3 col)
     return mix(col, HAZE, (1.0 - exp(-d * 0.0016)) * 0.85);
 }
 
+vec3 toLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
 void main()
 {
     if (pattern >= 8 && pattern <= 12) {
@@ -22,10 +24,34 @@ void main()
         vec3 N = normalize(wNormal);
         if (!gl_FrontFacing) N = -N;
         vec3 L = normalize(sunDir);
-        vec3 base = pow(t.rgb * fVColor, vec3(2.2));
+        vec3 V = normalize(viewPos - wPos);
         float lit = max(dot(N, L), 0.0) * shadowFactor(N, L);
-        vec3 col = base * mix(1.0, 0.66 + 0.46 * lit, objColor.r);
-        outColor = vec4(airHaze(col), alpha);
+        if (objColor.r > 0.5) {
+            // 땅 메쉬 (조명 방식 0)
+            vec3 vc = dot(fVColor, fVColor) < 1e-6 ? vec3(1.0) : fVColor;
+            vec3 col = toLin(t.rgb * vc) * (0.66 + 0.46 * lit);
+            outColor = vec4(airHaze(col), alpha);
+        } else {
+            // 브이월드 건물·항공사진 땅: 실제 사진 그대로 + 살짝 언샤프 (사진에 그늘이 이미 있어 해는 약하게)
+            vec3 photo = t.rgb + (t.rgb - textureLod(modelColor, fUV, 2.0).rgb) * 0.45;
+            if (oPos.y < 0.3 && N.y > 0.9) {
+                // 항공사진 땅을 눈높이에서 보면 뭉개진다 → 가까이는 보도블록(0.3 x 0.15m 엇갈림, 줄눈)을 그 자리 사진 평균색으로 칠해 보이고, 멀면 사진
+                float dist = length(viewPos - wPos);
+                vec3 avg = textureLod(modelColor, fUV, 3.0).rgb;
+                float lum = dot(avg, vec3(0.3, 0.59, 0.11));
+                vec3 paveC = mix(vec3(lum), avg, 0.35) * 1.15 + 0.06;              // 초록·그늘 얼룩은 줄이고 밝게
+                vec2 q = oPos.xz / vec2(0.3, 0.15);
+                q.x += mod(floor(q.y), 2.0) * 0.5;
+                vec2 f = fract(q);
+                float aa = max(fwidth(q.x), fwidth(q.y));
+                float joint = 1.0 - smoothstep(0.0, 0.06 + aa, min(min(f.x, 1.0 - f.x) * 2.0, min(f.y, 1.0 - f.y)));
+                float tone = 0.92 + 0.12 * hash(floor(q));
+                vec3 pave = paveC * tone * (1.0 - 0.35 * joint * clamp(1.0 - aa * 3.0, 0.0, 1.0));
+                photo = mix(photo, pave, 1.0 - smoothstep(18.0, 70.0, dist));
+            }
+            vec3 col = toLin(clamp(photo, 0.0, 1.0)) * (0.82 + 0.3 * lit);
+            outColor = vec4(airHaze(col), alpha);
+        }
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }

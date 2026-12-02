@@ -68,9 +68,27 @@ PRESETS = {
     10: [  # 성수동 (tools/seongsu_export.py 가 OpenStreetMap 으로 만든 OBJ): 지면 y 0, 방 반경 162m. _bg = 방 밖 배경 (충돌 없음). 삼각형이 4만 개뿐이라 칸으로 안 나눈다 (나누면 부분이 수천 개). 정점 음영(조명 방식 0)을 쓰므로 작은 형식(정점색 없음)은 쓰지 않는다
         dict(name="seongsu", compact=False, chunk=0.0, obj="seongsu/seongsu.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
              doors=False, decals=False, no_collide=("_bg", "wire"), trees=None, tex_max=2048),
-        # 프리팹 건물(모델로 그린다)의 충돌 덩어리: 방 코드가 충돌만 쓰고 그리지 않는다
-        dict(name="pfcol", compact=False, chunk=0.0, obj="seongsu/pfcol.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
-             doors=False, decals=False, no_collide=(), trees=None, tex_max=64),
+        # 땅: 브이월드 항공사진 (tools/vworld_ortho.py). 방 둘레 줌 19, 먼 고리 줌 17. ground_bg 는 충돌 없음
+        dict(name="ortho", compact=True, chunk=0.0, obj="ortho/ground.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=4096),
+        # 브이월드 실제 3D 건물 (지붕은 vworld_ortho.py 가 항공사진으로 바꾼 *_r.obj) (tools/vworld3d_fetch.py → Blender 배경 vworld3d_to_obj.py). 조각마다 사진 텍스처 한 장. vw_bg = 방 밖 (충돌 없음)
+        dict(name="vworld", compact=True, chunk=0.0, obj="vworld/vworld_rf.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=4096),
+        dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(0.0, 0.0, 0.0), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=(), trees=None, tex_max=512, collide=False),
+    ],
+    24: [  # 한국공학대학교 (tools/realmap_cfg.py 24): 브이월드 LoD3 건물 + 항공사진 땅·지붕. 조각마다 사진 텍스처, _bg = 방 밖 (충돌 없음).
+        #     off: 방 가운데를 캠퍼스 땅 가운데로 (realmap_cfg 원점에서 x -14.5, z +1.5. 방은 470 x 244m, room_24.cpp)
+        dict(name="ortho", compact=True, chunk=0.0, obj="ortho/ground_t.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=4096),
+        dict(name="vworld", compact=True, chunk=0.0, obj="vworld/vworld_rv.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=("_bg",), trees=None, tex_max=4096),   # 벽은 학교 VR 360° 사진 투영 (tools/tuk_vr_project.py), 못 본 벽은 드론 사진 (tools/tuk_facades.py)
+        dict(name="vworld_bg", compact=True, chunk=0.0, obj="vworld/vworld_bg_r.obj", off=(14.5, 0.0, -1.5), cell=1.0, hq=0.1,
+             doors=False, decals=False, no_collide=(), trees=None, tex_max=512, collide=False),
+        dict(name="procbld", compact=True, chunk=0.0, obj="procbld/procbld.obj", off=(14.5, 0.0, -1.5), cell=0.5, hq=0.1,
+             doors=False, decals=False, no_collide=(), trees=None, tex_max=2048),   # 실측으로 다시 지은 건물 (tools/tuk_procbld.py)
+        dict(name="interior", compact=True, chunk=0.0, obj="interior/interior.obj", off=(14.5, 0.0, -1.5), cell=0.5, hq=0.1,
+             doors=False, decals=False, no_collide=(), trees=None, tex_max=2048),   # 실내 (tools/tuk_interiors.py): 실내 360° 사진을 상자에 투영
     ],
     19: [  # 일리오스 우물 (저녁): 원본 가운데 (-215, -25) → 방 가운데, 바닥 높이 약 y 60. 가운데 우물은 바닥 없는 구덩이
         dict(name="ilios", compact=True, chunk=CHUNK, obj="ow_ilios_well/ow_ilios_well_lod.obj", off=(215.0, 60.0, 25.0), cell=0.5, hq=0.1,

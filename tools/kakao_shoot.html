@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>성수동 촬영</title>
+<!-- tools/room10_browser_tools.py 가 __KAKAO_KEY__ 를 홈 .kakao_key 로 채워 준다.
+     성수동 방(10) 건물 앞면용 사진을 사용자가 직접 캡처하도록 정해 둔 위치·각도로 하나씩 넘긴다.
+     이 페이지는 사진을 저장하지 않는다. "다음" 을 누를 때 그 순간의 카메라 위치·각도(숫자)만 raw/photos/<이름>.json 으로 보낸다 -->
+<style>
+html,body{margin:0;background:#000;font-family:"Malgun Gothic",sans-serif}
+#bar{position:fixed;left:0;right:0;top:0;height:64px;background:#1b1d22;color:#eee;display:flex;align-items:center;gap:14px;padding:0 14px;z-index:9;font-size:15px}
+#bar b{color:#ffd24a} #bar button{font-size:15px;padding:8px 16px;border-radius:6px;border:0;background:#3b82f6;color:#fff;cursor:pointer}
+#bar button.sec{background:#444} #rv{position:fixed;left:0;right:0;top:64px;bottom:0}
+#hint{color:#9aa}
+</style>
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=__KAKAO_KEY__&autoload=false"></script>
+</head><body>
+<div id="bar"><button class="sec" id="prev">← 이전</button><div id="info">불러오는 중</div><button id="next">기록하고 다음 →</button>
+<span id="hint">아래 화면만 Win+Shift+S 로 캡처 → photos 폴더에 <b>파일 이름</b>으로 저장. 한 화면에 안 들어오면 나눠 찍고 이름 끝에 _a, _b, _c (예: n03_mlb_a.png)</span></div>
+<div id="rv"></div>
+<script>
+const SHOTS = [{"name": "n01_sale_west", "side": "north", "x": -18, "lat": 37.5434311, "lon": 127.05201, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n02_sale_east", "side": "north", "x": -6, "lat": 37.5433941, "lon": 127.0521376, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n03_mlb", "side": "north", "x": 10, "lat": 37.5433448, "lon": 127.0523078, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n03b_mlb_billboard", "side": "north", "x": 10, "lat": 37.5433448, "lon": 127.0523078, "pan": 340, "tilt": 28, "zoom": -3}, {"name": "n04_navy_popup", "side": "north", "x": 24, "lat": 37.5433016, "lon": 127.0524566, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n05_first_fan", "side": "north", "x": 38, "lat": 37.5432585, "lon": 127.0526055, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n06_barnnet", "side": "north", "x": 52, "lat": 37.5432154, "lon": 127.0527544, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n07_bakery", "side": "north", "x": 73, "lat": 37.5431506, "lon": 127.0529777, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n08_brick_concrete", "side": "north", "x": 90, "lat": 37.5430983, "lon": 127.0531584, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "n09_white_red", "side": "north", "x": 107, "lat": 37.5430459, "lon": 127.0533392, "pan": 340, "tilt": 10, "zoom": -3}, {"name": "s01_grey_fins", "side": "south", "x": -13, "lat": 37.5434495, "lon": 127.0520787, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s02_black", "side": "south", "x": 3, "lat": 37.5434002, "lon": 127.0522488, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s03_grey", "side": "south", "x": 13, "lat": 37.5433694, "lon": 127.0523551, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s04_white_blue", "side": "south", "x": 24, "lat": 37.5433355, "lon": 127.0524721, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s05_stone_shoes", "side": "south", "x": 38, "lat": 37.5432924, "lon": 127.052621, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s06_green_net", "side": "south", "x": 62, "lat": 37.5432184, "lon": 127.0528762, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s07_red_brick", "side": "south", "x": 91, "lat": 37.543129, "lon": 127.0531845, "pan": 160, "tilt": 10, "zoom": -3}, {"name": "s08_tall_glass", "side": "south", "x": 108, "lat": 37.5430767, "lon": 127.0533653, "pan": 160, "tilt": 10, "zoom": -3}];
+let i = 0;
+const info = document.getElementById("info");
+kakao.maps.load(() => {
+  const rv = new kakao.maps.Roadview(document.getElementById("rv"));
+  const client = new kakao.maps.RoadviewClient();
+  function show() {
+    const s = SHOTS[i];
+    info.innerHTML = `${i + 1} / ${SHOTS.length} &nbsp; 저장 이름: <b>${s.name}.png</b>`;
+    const pos = new kakao.maps.LatLng(s.lat, s.lon);
+    client.getNearestPanoId(pos, 40, (id) => {
+      if (!id) { info.innerHTML += " (이 자리 로드뷰 없음)"; return; }
+      rv.setPanoId(id, pos);
+      setTimeout(() => rv.setViewpoint({ pan: s.pan, tilt: s.tilt, zoom: s.zoom }), 1200);
+    });
+  }
+  async function record() {
+    const s = SHOTS[i], p = rv.getPosition(), v = rv.getViewpoint();
+    const meta = { name: s.name, side: s.side, room_x: s.x, pano: rv.getPanoId(), lat: p.getLat(), lon: p.getLng(), pan: v.pan, tilt: v.tilt, zoom: v.zoom,
+                   view_w: document.getElementById("rv").clientWidth, view_h: document.getElementById("rv").clientHeight };
+    await fetch("/meta/" + s.name + ".json", { method: "POST", body: JSON.stringify(meta) });
+  }
+  document.getElementById("next").onclick = async () => { await record(); if (i < SHOTS.length - 1) { i++; show(); } else info.innerHTML = "끝! 모두 기록했어요. 캡처한 파일이 photos 폴더에 있는지 확인해 주세요."; };
+  document.getElementById("prev").onclick = () => { if (i > 0) { i--; show(); } };
+  show();
+});
+</script></body></html>
