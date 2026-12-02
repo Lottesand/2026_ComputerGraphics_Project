@@ -1586,7 +1586,7 @@ def deck(m):
 
 
 DM = dict(ANG=3.0, U0=-197.2, U1=-136.8, V0=-100.0, V1=-48.4, H=68.5, PAR=1.5, NU=-165.6, NV0=-81.0, NV1=-66.8, NH=31.5,
-          MU=3.2, MV=3.1, PPM=16, PU0=-222.3, PU1=-183.3, PV0=-99.5, PV1=-37.0, PH=12.5)
+          MU=3.2, MV=3.1, PPM=16, VOID=(-161.0, -154.0, 49.0, 57.0, 3.0), PU0=-222.3, PU1=-183.3, PV0=-99.5, PV1=-37.0, PH=12.5)
 # PU*, PV*, PH: 탑 서쪽·남쪽을 ㄱ자로 감싸는 낮은 앞 건물 (위성: 금속 차양 테두리, 옥상 정원; 사진: 주황 틀 유리 벽, 3층)
 # 제1기숙사 (브이월드 지붕 높이 지도에서 잰 3도 돈 네모: 국소 좌표 u = 동, v = 남, 높이 69.6m, 동쪽 가운데 31.5m 로 낮은 홈)
 # MU, MV: 창 한 칸 폭 · 층 높이 (사진 tip.jpg 남쪽 면 6칸 x 6층을 편 그림 한 장)
@@ -1663,9 +1663,14 @@ def dorm1(m):
     def wall(pts, y0, y1, mat="pd_win", uo=0.0):
         """점들을 바깥이 오른쪽이 되게 이어 세운 벽 (창 칸 그림을 칸 크기대로 이어 붙임)"""
         for a, b in zip(pts, pts[1:]):
-            Ln = np.linalg.norm(b - a)
-            u0, u1 = uo / (6 * B["MU"]), (uo + Ln) / (6 * B["MU"]); uo += Ln
-            wall_face(m, a, b, y0, y1, mat, [(u0, y0 / (6 * B["MV"])), (u1, y0 / (6 * B["MV"])), (u1, y1 / (6 * B["MV"])), (u0, y1 / (6 * B["MV"]))])
+            Ln = np.linalg.norm(b - a); holes = []
+            vu0, vu1, h0, h1, dep = B["VOID"]
+            if np.allclose(a, L(U1, V1)) and np.allclose(b, L(U0, V1)) and y0 <= h0 and y1 >= h1:     # 남쪽 면 (동→서) 흰 틀 빈 칸 (사진 tip.jpg 왼쪽 건물 위층)
+                holes = [(U1 - vu1, U1 - vu0, h0, h1)]
+                t = (b - a) / Ln
+                sky_void(m, a, t, np.array([t[1], -t[0]]), U1 - vu1, U1 - vu0, h0, h1, dep)
+            holed(m, a, b, y0, y1, holes, mat, lambda s_, y, o=uo: ((o + s_) / (6 * B["MU"]), y / (6 * B["MV"])))
+            uo += Ln
     lower = [L(U0, V0), L(U1, V0), L(U1, V1), L(U0, V1)]                   # 북 서→동, 동 북→남, 남 동→서, 서 남→북
     upper = [L(U0, V0), L(U1, V0), L(U1, B["NV0"]), L(B["NU"], B["NV0"]), L(B["NU"], B["NV1"]), L(U1, B["NV1"]), L(U1, V1), L(U0, V1)]
     GL = 4.6                                                               # 1층 유리 띠 높이
@@ -1732,6 +1737,23 @@ D2 = dict(H=55.0, PAR=1.2, GL=4.2, SW=(-117.4, -46.5), SE=(-81.5, -44.4), VOID=(
 # 1층 실내 방 둘 (tuk_interiors dorm2·dorm4) 의 문 자리 x
 
 
+def sky_void(m, a, t, n, sa, sb, h0, h1, dep):
+    """벽 a + t*s (바깥 n) 의 s sa~sb, 높이 h0~h1 구멍 안 빈 칸 (dep 깊이): 흰 판 뒤·옆 벽, 천장, 돌 바닥, 앞 흰 틀, 유리 난간 (기숙사 두 동 남쪽 면, 사진)"""
+    pa, pb = a + t * sa, a + t * sb
+    dn = -n * dep
+    up = np.array([0, 1.0, 0]); t3 = np.array([t[0], 0, t[1]]); n3 = np.array([n[0], 0, n[1]])
+    m.quad([P3(pa + dn, h0), P3(pb + dn, h0), P3(pb + dn, h1), P3(pa + dn, h1)], [(0, 0), (1, 0), (1, 1), (0, 1)], "ps_white", n3)
+    m.quad([P3(pa, h0), P3(pa + dn, h0), P3(pa + dn, h1), P3(pa, h1)], U4, "ps_white", t3)
+    m.quad([P3(pb, h0), P3(pb + dn, h0), P3(pb + dn, h1), P3(pb, h1)], U4, "ps_white", -t3)
+    m.quad([P3(pa, h1), P3(pb, h1), P3(pb + dn, h1), P3(pa + dn, h1)], U4, "pb_white", -up)
+    m.quad([P3(pa, h0), P3(pb, h0), P3(pb + dn, h0), P3(pa + dn, h0)], U4, "pe_step", up)
+    for lo, w_, hh in ((((pa + pb) / 2), sb - sa + 1.0, 0.5),):
+        m.box(P3(lo, h1), t3, n3, w_, hh, 0.2, "pb_white"); m.box(P3(lo, h0 - 0.5), t3, n3, w_, hh, 0.2, "pb_white")
+    for q in (pa - t * 0.25, pb + t * 0.25):
+        m.box(P3(q, h0 - 0.5), t3, n3, 0.5, h1 - h0 + 1.0, 0.2, "pb_white")
+    m.box(P3((pa + pb) / 2 + dn * 0.6, h0), t3, -n3, sb - sa, 1.1, 0.05, "pa_glass")   # 빈 칸 난간 유리
+
+
 def holed(m, a, b, y0, y1, holes, mat, uvf):
     """a→b 벽 (바깥 = 오른쪽 규칙은 wall_face 와 같음) 을 구멍 [(s0, s1, h0, h1)] 만 빼고 세운다. uvf(s, y) → uv"""
     a, b = np.asarray(a, float), np.asarray(b, float); L = np.linalg.norm(b - a); t = (b - a) / L
@@ -1771,20 +1793,8 @@ def dorm2(m):
             for x in B["DOORS"]:                                             # 문 자리 (s = 벽 따라)
                 sd = (x - a[0]) / t[0]
                 gh.append((sd - 0.55, sd + 0.55, 0.0, 2.15))
-            # 빈 칸 안: 뒤 벽, 옆 벽, 천장, 바닥 (흰 판), 앞 흰 틀
-            pa, pb = a + t * sa, a + t * sb
-            dn = -n * dep
-            up = np.array([0, 1.0, 0]); t3 = np.array([t[0], 0, t[1]]); n3 = np.array([n[0], 0, n[1]])
-            m.quad([P3(pa + dn, h0), P3(pb + dn, h0), P3(pb + dn, h1), P3(pa + dn, h1)], [(0, 0), (1, 0), (1, 1), (0, 1)], "ps_white", n3)
-            m.quad([P3(pa, h0), P3(pa + dn, h0), P3(pa + dn, h1), P3(pa, h1)], U4, "ps_white", t3)
-            m.quad([P3(pb, h0), P3(pb + dn, h0), P3(pb + dn, h1), P3(pb, h1)], U4, "ps_white", -t3)
-            m.quad([P3(pa, h1), P3(pb, h1), P3(pb + dn, h1), P3(pa + dn, h1)], U4, "pb_white", -up)
-            m.quad([P3(pa, h0), P3(pb, h0), P3(pb + dn, h0), P3(pa + dn, h0)], U4, "pe_step", up)
-            for lo, w_, hh in ((((pa + pb) / 2), sb - sa + 1.0, 0.5),):
-                m.box(P3(lo, h1), t3, n3, w_, hh, 0.2, "pb_white"); m.box(P3(lo, h0 - 0.5), t3, n3, w_, hh, 0.2, "pb_white")
-            for q in (pa - t * 0.25, pb + t * 0.25):
-                m.box(P3(q, h0 - 0.5), t3, n3, 0.5, h1 - h0 + 1.0, 0.2, "pb_white")
-            m.box(P3((pa + pb) / 2 + dn * 0.6, h0), t3, -n3, sb - sa, 1.1, 0.05, "pa_glass")   # 빈 칸 난간 유리
+            sky_void(m, a, t, n, sa, sb, h0, h1, dep)
+            t3, n3 = np.array([t[0], 0, t[1]]), np.array([n[0], 0, n[1]])
             # 동쪽 끝 유리 칸 (6m, 1m 내밂) 과 꼭대기 흰 날개 셋
             se_end = L if np.allclose(b, SE, atol=0.2) else 0.0
             sgn = -1 if se_end else 1
