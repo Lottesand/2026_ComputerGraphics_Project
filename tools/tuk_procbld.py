@@ -84,6 +84,44 @@ def clean_side(a):
     return fl * w + a * (1 - w)
 
 
+GYM = dict(A=38.3, CREST=15.6, R=47.8, FAS=0.9)       # 체육관 폭, 지붕 꼭대기, 지붕 곡선 반지름, 지붕 앞 테두리 두께 (정면 드론 사진을 편 그림에서 잼)
+
+
+def gym_yr(a):
+    """체육관 지붕 겉면 높이 (a = 서쪽 벽에서 동쪽으로 m)"""
+    return GYM["CREST"] - GYM["R"] + math.sqrt(max(GYM["R"] ** 2 - (a - GYM["A"] / 2) ** 2, 0.0))
+
+
+def gym_front():
+    """체육관 남쪽 끝벽 그림: 드론 사진 webphotos/gym.jpg 의 정면을 벽 네 귀퉁이(땅 두 점, 지붕 테두리 밑 두 점)로 원근 펴기 (40px/m, 0~16m).
+    파란 유리 차양이 벽에 비친 자리(3D 현관이 선다)는 바로 옆 깨끗한 골판 기둥(같은 줄)으로 메우고, 차양에 가린 오른쪽 둘째 창은 맨 오른쪽 창으로 채운다"""
+    im = Image.open(os.path.join(RAW, "webphotos", "gym.jpg")).convert("RGB"); s_ = im.size[0] / 2212
+    A, hc = GYM["A"], gym_yr(0.0) - GYM["FAS"]
+    src = [(0, 0), (A, 0), (A, hc), (0, hc)]
+    dst = [(765 * s_, 1300 * s_), (1822 * s_, 1030 * s_), (1958 * s_, 742 * s_), (505 * s_, 1000 * s_)]   # 사진(2212 폭 기준)에서 짚은 벽 귀퉁이
+    M = []
+    for (x, y), (u, v) in zip(src, dst):
+        M += [[x, y, 1, 0, 0, 0, -u * x, -u * y, -u], [0, 0, 0, x, y, 1, -v * x, -v * y, -v]]
+    Hm = np.linalg.svd(np.array(M, float))[2][-1].reshape(3, 3)
+    PPM, TOP = 40, 16.0
+    W, Ht = int(A * PPM), int(TOP * PPM)
+    ga, gy = np.meshgrid((np.arange(W) + 0.5) / PPM, TOP - (np.arange(Ht) + 0.5) / PPM)
+    q = np.stack([ga, gy, np.ones_like(ga)], -1) @ Hm.T
+    ph = np.asarray(im, np.float32)
+    u = np.clip(q[..., 0] / q[..., 2], 0, ph.shape[1] - 2); v = np.clip(q[..., 1] / q[..., 2], 0, ph.shape[0] - 2)
+    u0, v0 = u.astype(int), v.astype(int); fu, fv = (u - u0)[..., None], (v - v0)[..., None]
+    out = (ph[v0, u0] * (1 - fu) + ph[v0, u0 + 1] * fu) * (1 - fv) + (ph[v0 + 1, u0] * (1 - fu) + ph[v0 + 1, u0 + 1] * fu) * fv
+    yp = lambda y: int((TOP - y) * PPM)
+    r0, r1 = yp(5.5), Ht                                  # 메울 줄: 땅 ~ 5.5m
+    srcx = list(range(512, 550)); srcx = srcx + srcx[::-1]   # 문 왼쪽 깨끗한 골판 기둥 (오가며 써서 이음매 없이)
+    for i, x in enumerate(range(int(14.05 * PPM), int(30.0 * PPM))):
+        out[r0:r1, x] = out[r0:r1, srcx[i % len(srcx)]]
+    wr = slice(yp(5.3), yp(1.45))                         # 1층 창 줄 (틀 포함)
+    w4 = Image.fromarray(np.clip(out[wr, 1255:1395], 0, 255).astype(np.uint8))      # 맨 오른쪽 창
+    out[wr, 1065:1228] = np.asarray(w4.resize((1228 - 1065, w4.size[1]), Image.LANCZOS), np.float32)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
 def textures():
     os.makedirs(OUT, exist_ok=True)
     vr = Image.open(os.path.join(VP.VR, "KPU_cd_e", "r.jpg")).convert("RGB")
@@ -167,6 +205,7 @@ def textures():
     for n, base, ln in (("py_white", 238, 214), ("py_gray", 96, 76)):
         t_ = np.full((64, 8, 3), base, np.float32); t_[::8] = ln; t_[1::8] = (base + ln) / 2
         Image.fromarray(t_.astype(np.uint8)).save(os.path.join(OUT, n + ".png"))
+    gym_front().save(os.path.join(OUT, "py_front.jpg"), quality=92)
     rf = np.zeros((470, 16, 3), np.float32); rf[:235] = (46, 122, 212); rf[235:] = (232, 234, 236); rf[::10] *= 0.86
     Image.fromarray(rf.astype(np.uint8)).save(os.path.join(OUT, "py_roof.png"))
     Image.new("RGB", (8, 8), (122, 66, 46)).save(os.path.join(OUT, "pg_ledge.jpg"))           # 나무 판 아래 구리빛 턱
@@ -174,7 +213,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof"))
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "newmtl py_front\nmap_Kd py_front.jpg\n"
 
 
 class Mesh:
@@ -749,64 +788,58 @@ def gymn(m):
     L = lambda a, b: O + a * EX + b * NZ
     P = lambda a, b, y: P3(L(a, b), y)
     E3, S3 = np.array([EX[0], 0, EX[1]]), np.array([-NZ[0], 0, -NZ[1]])
-    OV, OS, OB, ON = 1.5, 8.6, 2.5, 2.0            # 옆 처마 내밈, 처마 높이, 남·북 내밈
-    c = A / 2 + OV; h = 21.0 - OS; R = (c * c + h * h) / (2 * h); cy = 21.0 - R
-    yr = lambda a: cy + math.sqrt(max(R * R - (a - A / 2) ** 2, 0.0))            # 지붕 곡선 높이
+    OV, OB, ON = 1.5, 2.5, 2.0                      # 옆 처마 내밈, 남·북 내밈
+    yr = gym_yr                                     # 지붕 겉면 (꼭대기 15.6m, 벽 끝 11.6m: 정면 드론 사진을 편 그림에서)
+    OS, FAS = yr(-OV), GYM["FAS"]                   # 처마 끝 높이, 지붕 앞 테두리 두께 (벽은 그 밑에서 끝난다)
     N = 24
 
     def end_wall(b, nrm, feats):
-        """끝벽: 아래 흰 골판, 위 짙은 회색 골판. hole: 실내(tuk_interiors gym) 로 드는 문 (a0, a1, 높이)
-        흰 판 윗선: 정면은 드론 사진처럼 왼쪽 처마 밑에서 오른쪽으로 곧게 올라가 오른쪽에서 지붕에 닿는다 (그 선 바로 밑에 띠 창), 뒷면은 지붕 곡선 5m 아래"""
+        """끝벽 (지붕 테두리 밑까지). 정면: 드론 사진을 편 그림 py_front 한 장 (0~16m). 뒷면: 흰 골판 + 위 3.5m 짙은 회색, 1층 창.
+        hole: 실내(tuk_interiors gym) 로 드는 문 (a0, a1, 높이)"""
         hole = feats.get("hole")
-        yw = (lambda a: min(10.0 + 0.11 * a, yr(a) - 0.3)) if feats.get("front") else (lambda a: yr(a) - 5.0)
+        front = feats.get("front")
         cuts = sorted(set([A * i / N for i in range(N + 1)] + (list(hole[:2]) if hole else [])))
         for a0, a1 in zip(cuts, cuts[1:]):
-            t0, t1 = yr(a0), yr(a1); w0, w1 = yw(a0), yw(a1)
+            t0, t1 = yr(a0) - FAS, yr(a1) - FAS
             g0 = hole[2] if hole and hole[0] <= a0 and a1 <= hole[1] else 0.0
+            if front:
+                m.quad([P(a0, b, g0), P(a1, b, g0), P(a1, b, t1), P(a0, b, t0)],
+                       [(a0 / A, g0 / 16), (a1 / A, g0 / 16), (a1 / A, t1 / 16), (a0 / A, t0 / 16)], "py_front", nrm)
+                continue
+            w0, w1 = t0 - 3.5, t1 - 3.5
             for ya, yb_, mat in (((g0, g0), (w0, w1), "py_white"), ((w0, w1), (t0, t1), "py_gray")):
                 m.quad([P(a0, b, ya[0]), P(a1, b, ya[1]), P(a1, b, yb_[1]), P(a0, b, yb_[0])],
                        [(a0 / 2, ya[0] / 2), (a1 / 2, ya[1] / 2), (a1 / 2, yb_[1] / 2), (a0 / 2, yb_[0] / 2)], mat, nrm)
-            m.quad([P(a0, b, w0 - 0.1), P(a1, b, w1 - 0.1), P(a1, b, w1 + 0.15), P(a0, b, w0 + 0.15)], U4, "pe_blue", nrm)
         d = nrm * 0.05
         def pane(a0, a1, y0, y1, mat="pa_glass", dd=d):
             m.quad([P(a0, b, y0) + dd, P(a1, b, y0) + dd, P(a1, b, y1) + dd, P(a0, b, y1) + dd], U4, mat, nrm)
         for a0 in feats.get("gf", ()):                                     # 1층 네모 창 (흰 틀)
-            pane(a0 - 0.15, a0 + 3.15, 0.75, 3.75, "pb_white", d * 0.6)
-            pane(a0, a0 + 3.0, 0.9, 3.6)
-        if feats.get("front"):
-            # 흰 판 윗선 바로 밑, 그 선을 따라 비스듬한 띠 창 (파란 틀, 2.25m 칸) 과 양옆 작은 창
-            def spane(a0, a1, top, hh, k=1):
-                for i in range(k):
-                    p0, p1 = a0 + (a1 - a0) * i / k, a0 + (a1 - a0) * (i + 1) / k
-                    y0, y1 = yw(p0) - top, yw(p1) - top
-                    m.quad([P(p0, b, y0 - hh) + d, P(p1, b, y1 - hh) + d, P(p1, b, y1) + d, P(p0, b, y0) + d], U4, "pa_glass", nrm)
-                    for yy in (-hh - 0.25, 0.0):
-                        m.quad([P(p0, b, y0 + yy) + d * 2, P(p1, b, y1 + yy) + d * 2, P(p1, b, y1 + yy + 0.25) + d * 2, P(p0, b, y0 + yy + 0.25) + d * 2], U4, "pe_blue", nrm)
-            spane(11.0, 29.0, 0.4, 2.3, 8)
-            spane(5.0, 9.5, 0.9, 1.1); spane(31.0, 34.5, 0.9, 1.1)
-            # 가운데 위 흰 판 (띠 창 위 회색 속에, 위아래 파란 띠)
-            ac, wp = 22.5, 8.0
-            y0p = yw(ac + wp / 2) + 0.3
-            m.box(P(ac, b, y0p), E3, nrm, wp, yr(ac) - 1.0 - y0p, 0.4, "pb_white")
-            for yy in (y0p - 0.3, yr(ac) - 1.2):
-                m.box(P(ac, b, yy), E3, nrm, wp + 0.2, 0.3, 0.45, "pe_blue")
-            # 유리 현관 (3.5m 내밈) + 파란 차양 + 디딤 판
-            a0, a1, dp, hh = 19.0, 25.0, 3.5, 3.3
+            pane(a0 - 0.15, a0 + 3.65, 1.3, 5.45, "pb_white", d * 0.6)
+            pane(a0, a0 + 3.5, 1.45, 5.3)
+        if front:
+            # 유리 현관 (사진: 폭 10.4m, 3.5m 내밈) + 파란 테 유리 차양 + 디딤 판. 가운데 3.6m 는 실내로 드는 문 (열림)
+            a0, a1, dp, hh = 18.8, 29.2, 3.5, 3.4
+            h0, h1 = hole[0], hole[1]
             q = lambda a, e, y: P(a, b, y) + nrm * e
-            for pts, nn in (((q(a0, dp, 0), q(20.2, dp, 0), q(20.2, dp, hh), q(a0, dp, hh)), nrm), ((q(23.8, dp, 0), q(a1, dp, 0), q(a1, dp, hh), q(23.8, dp, hh)), nrm),
-                            ((q(20.2, dp, 3.0), q(23.8, dp, 3.0), q(23.8, dp, hh), q(20.2, dp, hh)), nrm),       # 가운데 3.6m 는 문 (열림)
+            for pts, nn in (((q(a0, dp, 0), q(h0, dp, 0), q(h0, dp, hh), q(a0, dp, hh)), nrm), ((q(h1, dp, 0), q(a1, dp, 0), q(a1, dp, hh), q(h1, dp, hh)), nrm),
+                            ((q(h0, dp, hole[2]), q(h1, dp, hole[2]), q(h1, dp, hh), q(h0, dp, hh)), nrm),
                             ((q(a0, 0, 0), q(a0, dp, 0), q(a0, dp, hh), q(a0, 0, hh)), -E3),
                             ((q(a1, dp, 0), q(a1, 0, 0), q(a1, 0, hh), q(a1, dp, hh)), E3)):
                 m.quad(list(pts), [(0, 0), (2, 0), (2, 1), (0, 1)], "pa_glass", nn)
-            m.box(P((a0 + a1) / 2, b, hh), E3, nrm, a1 - a0 + 1.6, 0.35, dp + 0.8, "pe_blue")
-            m.box(P((a0 + a1) / 2, b, 0), E3, nrm, a1 - a0 + 4.0, 0.25, dp + 2.5, "pb_stone")
+            ac = (a0 + a1) / 2
+            m.box(P(ac, b, hh), E3, nrm, a1 - a0 + 1.4, 0.15, dp + 1.0, "pa_glass")
+            for e0, w_, dd_ in ((dp + 0.8, a1 - a0 + 1.6, 0.2),):
+                m.box(P(ac, b, hh - 0.2) + nrm * e0, E3, nrm, w_, 0.55, dd_, "pe_blue")          # 차양 앞 파란 테
+            for x_ in (a0 - 0.7, a1 + 0.7):
+                m.box(P(x_, b, hh - 0.2), nrm, E3, dp + 1.0, 0.55, 0.2, "pe_blue")                # 차양 옆 파란 테
+            m.box(P(ac, b, 0), E3, nrm, a1 - a0 + 4.0, 0.25, dp + 2.5, "pb_stone")
         if feats.get("door"):
             pane(17.5, 20.8, 0.0, 3.0, "pj_dark")
 
-    end_wall(0.0, S3, dict(gf=(5.5, 10.5, 27.5, 32.5), front=True, hole=(20.2, 23.8, 3.0)))
-    end_wall(B, -S3, dict(gf=(5.5, 11.0, 24.3, 29.8), door=True))
+    end_wall(0.0, S3, dict(front=True, hole=(22.2, 25.8, 3.0)))
+    end_wall(B, -S3, dict(gf=(4.0, 8.5, 29.5, 34.0), door=True))
     # 긴 옆벽: 처마까지 흰 골판, 1층 창 줄
-    y0e = yr(0.0)
+    y0e = yr(0.0) - FAS
     for a, nrm, sgn in ((0.0, -E3, 1), (A, E3, -1)):
         pts = [P(a, 0, 0), P(a, B, 0), P(a, B, y0e), P(a, 0, y0e)]
         m.quad(pts, [(0, 0), (B / 2, 0), (B / 2, y0e / 2), (0, y0e / 2)], "py_white", nrm)
@@ -830,11 +863,11 @@ def gymn(m):
         pts = [P(a0, b0, y0), P(a1, b0, y1), P(a1, b1, y1), P(a0, b1, y0)]
         nn = np.cross(pts[1] - pts[0], pts[3] - pts[0]); nn = nn if nn[1] > 0 else -nn
         m.quad(pts, [(a0 / 4, b0 / 9.4), (a1 / 4, b0 / 9.4), (a1 / 4, b1 / 9.4), (a0 / 4, b1 / 9.4)], "py_roof", nn)
-        m.quad([p - np.array([0, 0.3, 0]) for p in pts], [(0, 0), (1, 0), (1, 1), (0, 1)], "pb_roof", -nn)
+        m.quad([p - np.array([0, FAS, 0]) for p in pts], [(0, 0), (1, 0), (1, 1), (0, 1)], "pb_roof", -nn)
         for bb, nrm in ((b0, S3), (b1, -S3)):
-            m.quad([P(a0, bb, y0 - 0.7), P(a1, bb, y1 - 0.7), P(a1, bb, y1 + 0.05), P(a0, bb, y0 + 0.05)], U4, "pb_roof", nrm)
+            m.quad([P(a0, bb, y0 - FAS), P(a1, bb, y1 - FAS), P(a1, bb, y1 + 0.05), P(a0, bb, y0 + 0.05)], U4, "pb_roof", nrm)
     for a, nrm in ((-OV, -E3), (A + OV, E3)):
-        m.quad([P(a, b0, OS - 0.7), P(a, b1, OS - 0.7), P(a, b1, OS + 0.05), P(a, b0, OS + 0.05)], U4, "pb_roof", nrm)
+        m.quad([P(a, b0, OS - FAS), P(a, b1, OS - FAS), P(a, b1, OS + 0.05), P(a, b0, OS + 0.05)], U4, "pb_roof", nrm)
     outline = [L(-4.0, -3.0), L(A + 4.0, -3.0), L(A + 4.0, B + 2.5), L(-4.0, B + 2.5)]
     return [[float(p[0] - OFF[0]), float(p[1] - OFF[2])] for p in outline]
 
