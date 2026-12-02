@@ -184,8 +184,8 @@ def bar(m, p0, p1, w, mat):
 
 
 def e_west(m, a, b, H):
-    """공학관 E동 서쪽 끝, 큰 흰 차양(tuk_interiors EXTRA_BOXES, x 112~132) 밑 (VR KPU_eg_e 정면):
-    길 쪽 넓은 계단 6단(0.4 x 0.167m) → 단(높이 1m), 북쪽 벽을 따라 2층으로 바로 오르는 바깥 계단(파란 난간), 남쪽 노출 콘크리트 계단 핵"""
+    """공학관 E동 서쪽 끝, 큰 흰 차양(tuk_interiors EXTRA_BOXES, x 112~132) 밑 (VR KPU_eg_e 정면, 드론 사진 eng_e.jpg):
+    길 쪽 넓은 계단 6단(0.4 x 0.167m) → 단(높이 1m), 북쪽에서 벽을 따라 2층 테라스로 오르는 벽돌 담 계단, 남쪽 노출 콘크리트 계단 핵"""
     zat = lambda z: a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1])        # 서쪽 벽의 x (z 에서)
     X, Z, T = np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), lambda x, y, z: np.array([x, y, z])
     z0, z1 = min(a[1], b[1]) - 2.8, max(a[1], b[1]) + 6.7        # 차양 남북 끝 (-51 ~ -9)
@@ -194,34 +194,62 @@ def e_west(m, a, b, H):
     for k in range(1, 6):                                        # 아래 단일수록 길 쪽으로
         m.box(T(113.0, 0, (z0 + z1) / 2), Z, -X, z1 - z0, k / 6.0, (6 - k) * 0.4, "pe_step")
     yb = 0.19 * H
+    # 2층 직행 계단 (드론 사진 webphotos/eng_e.jpg): 북쪽 끝 단에서 벽을 따라 남쪽으로 두 번에 나눠 오른다 (가운데 쉼참).
+    # 바깥은 난간이 아니라 벽돌 담(파란 갓 난간)으로 막혀 있고, 다 오르면 1층 유리 출입구 상자 지붕이 2층 테라스가 된다
+    # 담·테라스 벽돌은 드론 사진에서 E동 1층(짙은 벽돌)보다 밝은 주황 = A~D동 벽돌
+    def bbox(x0, x1, y0, y1, z0, z1, mat, top="pe_step"):
+        c = [T(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]          # c[i*4 + j*2 + k]
+        uvx = lambda q: [((p[2] + p[0]) / BRICK_U, p[1] / BRICK_V) for p in q]
+        for q, nn in (((c[0], c[1], c[3], c[2]), -X), ((c[4], c[5], c[7], c[6]), X),
+                      ((c[0], c[4], c[6], c[2]), -Z), ((c[1], c[5], c[7], c[3]), Z)):
+            m.quad(q, uvx(q), mat, nn)
+        q = (c[2], c[6], c[7], c[3]); m.quad(q, [(p[0] / 2, p[2] / 2) for p in q], top, np.array([0, 1.0, 0]))
+    def slope_wall(xa, xb, za, zb_, ya0, ya1, yb1):
+        """벽돌 담 (x xa~xb, z za~zb_, 밑 ya0, 윗면은 za 에서 ya1 → zb_ 에서 yb1 로 비스듬)"""
+        for x, nn in ((xa, -X), (xb, X)):
+            q = (T(x, ya0, za), T(x, ya0, zb_), T(x, yb1, zb_), T(x, ya1, za))
+            m.quad(q, [(p[2] / BRICK_U, p[1] / BRICK_V) for p in q], "pb_brick", nn)
+        q = (T(xa, ya1, za), T(xb, ya1, za), T(xb, yb1, zb_), T(xa, yb1, zb_))
+        m.quad(q, [(0, 0), (1, 0), (1, 1), (0, 1)], "pe_step", np.array([0, 1.0, 0]))
+        bar(m, T((xa + xb) / 2, ya1 + 0.04, za), T((xa + xb) / 2, yb1 + 0.04, zb_), 0.14, "pe_blue")
     nst = int(round((yb - 1.0) / 0.1675)); rise = (yb - 1.0) / nst
-    zb, wst = -46.0, 2.2                                          # 아래 끝 (북), 계단 폭
-    xw = zat(-42.0) - wst
+    n1, TR, LZ = nst // 2, 0.3, 1.5                               # 첫 단 수, 디딤판, 쉼참 길이
+    zb, wst, PT, PH = -46.0, 2.2, 0.25, 1.0                       # 아래 끝 (북), 계단 폭, 담 두께, 담 높이 (디딤판 위)
+    xw = zat(-42.0) - wst; xs = xw - PT                           # 계단 바깥 끝, 담 바깥 면
+    zk = lambda k: zb + k * TR + (LZ if k >= n1 else 0.0)         # k 번째 단 앞 z (쉼참 뒤는 LZ 만큼 밀림)
     for k in range(nst):
-        m.box(T(xe, 1.0, zb + (k + 0.5) * 0.3), Z, -X, 0.3, (k + 1) * rise, xe - xw, "pe_step")
-    zt = zb + nst * 0.3
-    # 2층 층계참: 벽에서 계단보다 더 튀어나온 얇은 판 (밑은 비고 단에 서면 머리 위), 바깥·끝 세 변에 파란 난간
-    LW, LD, LT = 3.0, wst + 1.6, 0.35                             # 길이(z), 벽에서 깊이, 두께
-    xl = zat(zt + LW / 2) - LD
-    m.box(T(xe, yb - LT, zt + LW / 2), Z, -X, LW, LT, xe - xl, "pe_step")
-    rx = xw + 0.08
-    bar(m, T(rx, 1.0 + 0.95, zb), T(rx, yb + 0.95, zt), 0.07, "pe_blue")     # 계단 난간 (층계참 모서리까지)
-    for k in range(0, nst + 1, 3):                                # 난간 기둥
-        y = 1.0 + min(k, nst) * rise
-        bar(m, T(rx, y, zb + k * 0.3), T(rx, y + 0.95, zb + k * 0.3), 0.05, "pe_blue")
-    lx = xl + 0.08
-    ring = [T(rx, yb, zt), T(lx, yb, zt), T(lx, yb, zt + LW - 0.08), T(xe - 0.6, yb, zt + LW - 0.08)]
-    for p, q in zip(ring, ring[1:]):
-        bar(m, p + [0, 0.95, 0], q + [0, 0.95, 0], 0.07, "pe_blue")
-        for f in np.linspace(0, 1, max(2, int(np.linalg.norm(q - p) / 1.0) + 1)):
-            r = p + (q - p) * f
-            bar(m, r, r + [0, 0.95, 0], 0.05, "pe_blue")
-    xd = zat(zt + LW / 2) - 0.03                                  # 층계참 2층 유리문
-    m.quad([T(xd, yb, zt + 0.7), T(xd, yb, zt + 2.3), T(xd, yb + 2.4, zt + 2.3), T(xd, yb + 2.4, zt + 0.7)],
-           [(0, 0.1), (1.6 / GLASS_U, 0.1), (1.6 / GLASS_U, 0.9), (0, 0.9)], "pe_glass", -X)
+        z0_ = zk(k)
+        z1_ = zk(k) + TR + (LZ if k == n1 - 1 else 0.0)          # 첫 마당 끝 단은 쉼참까지 길게
+        m.box(T(xe, 1.0, (z0_ + z1_) / 2), Z, -X, z1_ - z0_, (k + 1) * rise, xe - xw, "pe_step")
+    zt = zk(nst - 1) + TR                                         # 2층 (테라스) 시작
+    ya = lambda k: 1.0 + k * rise + PH
+    m.quad([T(xs, 1.0, zb), T(xw, 1.0, zb), T(xw, ya(1), zb), T(xs, ya(1), zb)], [(0, 0), (1, 0), (1, 1), (0, 1)], "pb_brick", -Z)
+    slope_wall(xs, xw, zb, zk(n1 - 1) + TR, 1.0, ya(1), ya(n1))  # 첫 마당 (담은 디딤판 앞 모서리를 따라 비스듬)
+    slope_wall(xs, xw, zk(n1 - 1) + TR, zk(n1), 1.0, ya(n1), ya(n1))
+    slope_wall(xs, xw, zk(n1), zt, 1.0, ya(n1), ya(nst))
+    # 2층 테라스: 1층 유리 출입구 상자의 지붕 (계단 끝 ~ 남쪽 콘크리트 핵), 바깥 세 변 벽돌 담
+    zc0 = max(a[1], b[1]) - 6.5
+    xt = max(113.6, zat((zt + zc0) / 2) - 5.5)
+    bbox(xt, xe, 1.0, yb, zt - PT, zc0, "pb_brick")
+    ys = yb + PH
+    bbox(xt, xs, yb, ys, zt - PT, zt, "pb_brick")                   # 북쪽 (바깥 끝에서 계단 담까지)
+    bar(m, T(xt, ys + 0.04, zt - PT / 2), T(xs, ys + 0.04, zt - PT / 2), 0.14, "pe_blue")
+    xc = zat(zc0) - 2.0                                           # 콘크리트 핵 바깥 면
+    bbox(xt, xt + PT, yb, ys, zt - PT, zc0, "pb_brick")             # 서쪽
+    bar(m, T(xt + PT / 2, ys + 0.04, zt - PT), T(xt + PT / 2, ys + 0.04, zc0), 0.14, "pe_blue")
+    bbox(xt, xc, yb, ys, zc0 - PT, zc0, "pb_brick")                 # 남쪽 (핵까지)
+    bar(m, T(xt, ys + 0.04, zc0 - PT / 2), T(xc, ys + 0.04, zc0 - PT / 2), 0.14, "pe_blue")
+    # 테라스 밑 상자 서쪽 면 유리 출입구 (안으로 0.25 들어감, 3.6m 마다)
+    xg = xt - 0.01
+    for zc in np.arange(zt + 2.5, zc0 - 2.0, 4.6):
+        m.quad([T(xg, 1.3, zc - 1.8), T(xg, 1.3, zc + 1.8), T(xg, 3.9, zc + 1.8), T(xg, 3.9, zc - 1.8)],
+               [(0, 0.1), (3.6 / GLASS_U, 0.1), (3.6 / GLASS_U, 0.9), (0, 0.9)], "pe_glass", -X)
+    # 테라스에서 2층으로 드는 유리문 (아트리움 벽)
+    xd = zat(zt + 3.0) - 0.03
+    m.quad([T(xd, yb, zt + 1.5), T(xd, yb, zt + 4.5), T(xd, yb + 2.6, zt + 4.5), T(xd, yb + 2.6, zt + 1.5)],
+           [(0, 0.1), (3.0 / GLASS_U, 0.1), (3.0 / GLASS_U, 0.9), (0, 0.9)], "pe_glass", -X)
     # 남쪽 계단 핵: 벽 밖 2m, 높이 0.62H, 노출 콘크리트 판 (그림 한 장 = 판 3장 3.6 x 1.2m)
-    zc0, zc1 = max(a[1], b[1]) - 6.5, max(a[1], b[1]) - 0.4
-    xc = zat((zc0 + zc1) / 2) - 2.0
+    zc1 = max(a[1], b[1]) - 0.4
     yc = 0.62 * H
     for q, nn in (([T(xc, 1.0, zc0), T(xc, 1.0, zc1), T(xc, yc, zc1), T(xc, yc, zc0)], -X),
                   ([T(xc, 1.0, zc0), T(xe, 1.0, zc0), T(xe, yc, zc0), T(xc, yc, zc0)], -Z),
