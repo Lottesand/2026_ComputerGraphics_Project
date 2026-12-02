@@ -232,7 +232,7 @@ def add_shapes(lines, V, T, F, mtl_extra, rects):
     import tuk_facades as TF
     seen = set(); nsill = 0
     import tuk_procbld as PB
-    rebuilt = [P_ for nm_, P_ in TF.osm_buildings() if nm_ in {b["osm"] for b in PB.BLDS}]     # 다시 지은 건물은 제 덮개가 있다
+    rebuilt = list(PB.load_footprints().values())     # 다시 지은 건물은 제 덮개가 있다
     for li, mat, tri in list(F):
         if not (mat or "").startswith("fac_brick2"):
             continue
@@ -443,12 +443,8 @@ def main():
     print("doors", len(rects), "wall tris cut", len(repl_all))
     # 실측으로 다시 지은 건물 (tools/tuk_procbld.py BLDS): 그 외곽선 안 브이월드 삼각형을 지운다
     import tuk_facades as TF, tuk_procbld as PB
-    polys = dict(TF.osm_buildings())
     gone = 0
-    for spec in PB.BLDS:
-        P_ = polys.get(spec["osm"])
-        if P_ is None:
-            continue
+    for P_ in PB.load_footprints().values():         # 브이월드 지붕에서 딴 꺾인 외곽선 (OSM 네모보다 넓어 옛 벽이 남지 않게)
         for li, mat, tri in F:
             if li >= n_orig:
                 continue

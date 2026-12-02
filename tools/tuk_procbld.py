@@ -3,7 +3,7 @@
 실행: python tools/tuk_procbld.py   (→ raw/procbld/procbld.obj + .mtl + 재질 그림) → tuk_interiors.py (그 건물 브이월드 삼각형을 뺀다) → bake
 치수 (사진 실측, tools/tuk_facades.py brick2 와 같다): 1층 4.4m (넓은 창 2.4 x 1.85m, 4.8m 마다), 위층 3.8m (좁은 창 0.85 x 1.9m, 2.4m 마다,
      창 아래 흰 실외기 덮개), 층마다 돌 띠, 지붕 난간. 창은 벽에서 REVEAL 만큼 들어가고 안쪽 면(창틀·유리 사진)이 있다
-외곽선: OSM, 높이: 브이월드 (BLDS)
+외곽선·높이: 브이월드 지붕 (꺾인 모양, 옥탑 포함). OSM 은 그 건물 근처를 찾고 축을 잡는 데만
 재질 (모두 사진에서 자름): 벽돌 = C-D 사이 VR 근거리 (약 170px/m, 벽 전체에 같은 좌표로 깔아 이음매 없이),
      창 = 같은 사진의 빨간 창틀·청록 커튼 창 (1층은 통째, 위층은 한 칸)
 """
@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm="공학관A동", h=23.4)]
+BLDS = [dict(osm="공학관A동")]       # 외곽선·높이는 footprint() 가 브이월드 지붕에서
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -91,8 +91,9 @@ def wall(m, a, b, H):
     uw = lambda p: ((p @ t) / BRICK_U, p[1] / BRICK_V)       # 벽돌: 벽 위치 그대로 (이웃 칸과 이어진다)
     bands = [(0.0, G_H, G_P, G_W, G_Y0, G_Y1, "pb_win_g")]
     y = G_H
-    while y + F_H <= H - 0.8:
-        bands.append((y, y + F_H, U_P, U_W, y + U_Y0, y + U_Y1, "pb_win_u")); y += F_H
+    nf = max(1, round((H - 0.8 - G_H) / F_H)); fh = (H - 0.8 - G_H) / nf     # 위층 수는 실측 층 높이로, 지붕(브이월드)에 딱 맞게 늘인다
+    for _ in range(nf):
+        bands.append((y, y + fh, U_P, U_W, y + U_Y0, y + U_Y1, "pb_win_u")); y += fh
     bands.append((y, H, None, 0, 0, 0, None))                 # 맨 위 (난간까지 벽만)
     for y0, y1, P_, W_, wy0, wy1, wmat in bands:
         wins = []
@@ -133,21 +134,158 @@ def wall(m, a, b, H):
     m.box(a3 + t * (L / 2) + up * (H - 0.25), t, n, L + 0.2, 0.25, 0.12, "pb_stone")
 
 
+def load_footprints():
+    """tuk_procbld 가 쓴 다시 지은 건물 외곽선 (원본 좌표 xz)"""
+    p = os.path.join(OUT, "footprints.json")
+    return {k: np.array(v) for k, v in json.load(open(p, encoding="utf-8")).items()} if os.path.exists(p) else {}
+
+
+RES = 0.5          # 외곽선 격자 (m)
+
+
+def trace(M):
+    """격자 마스크 바깥 경계 (픽셀 모서리 꼭짓점, 가장 긴 고리, 한 줄로 이어진 점은 뺀다)"""
+    nxt = {}
+    H_, W_ = M.shape
+    f = lambda i, j: 0 <= i < H_ and 0 <= j < W_ and M[i, j]
+    for i, j in zip(*np.nonzero(M)):
+        if not f(i - 1, j): nxt[(j, i)] = (j + 1, i)
+        if not f(i, j + 1): nxt[(j + 1, i)] = (j + 1, i + 1)
+        if not f(i + 1, j): nxt[(j + 1, i + 1)] = (j, i + 1)
+        if not f(i, j - 1): nxt[(j, i + 1)] = (j, i)
+    loops, left = [], set(nxt)
+    while left:
+        s = left.pop(); L = [s]; p = nxt[s]
+        while p != s:
+            L.append(p); left.discard(p); p = nxt[p]
+        loops.append(L)
+    L = max(loops, key=len)
+    return dejog([L[k] for k in range(len(L)) if (L[k - 1][0] == L[k][0]) != (L[k][0] == L[(k + 1) % len(L)][0])])
+
+
+def dejog(L, short=3):
+    """직각 외곽선에서 짧은(short 칸 미만) 어긋남 계단을 편다: 짧은 변 양옆 변이 같은 방향이면 짧은 쪽 이웃을 긴 쪽 줄에 맞춘다"""
+    L = [np.array(p, float) for p in L]
+    while len(L) > 4:
+        n = len(L); done = True
+        for k in range(n):
+            p0, p1, p2, p3 = L[k - 1], L[k], L[(k + 1) % n], L[(k + 2) % n]
+            d0, d1, d2 = p1 - p0, p2 - p1, p3 - p2
+            if np.abs(d1).sum() < short and np.dot(d0, d2) > 0:
+                if np.abs(d2).sum() < np.abs(d0).sum():
+                    L[(k + 1) % n] = p1.copy(); L[(k + 2) % n] = p3 - d1     # 뒤 변을 앞 변 줄로
+                else:
+                    L[k] = p2.copy(); L[k - 1] = p0 + d1                        # 앞 변을 뒤 변 줄로
+                L = [L[i] for i in range(n) if not (np.allclose(L[i], L[i - 1]))]
+                n = len(L)
+                L = [L[i] for i in range(n) if abs((L[i] - L[i - 1])[0] * (L[(i + 1) % n] - L[i])[1] - (L[i] - L[i - 1])[1] * (L[(i + 1) % n] - L[i])[0]) > 1e-9]
+                done = False
+                break
+        if done:
+            break
+    return [tuple(p) for p in L]
+
+
+def footprint(osm_poly):
+    """브이월드 지붕을 건물 축에 맞춘 격자에 칠해 꺾인 외곽선을 얻는다 (OSM 은 네모 하나뿐이라).
+    돌려줌: 외곽선 (원본 좌표 xz), 본 지붕 높이, 옥탑 상자들 [(네 점, 높이)]"""
+    from PIL import ImageDraw, ImageFilter
+    import tuk_facades as TF
+    _, V, _, F = VP.load_obj(os.path.join(RAW, "vworld", "vworld_rt.obj"))
+    P = np.asarray(osm_poly, float)
+    e = max((P[(i + 1) % len(P)] - P[i] for i in range(len(P))), key=np.linalg.norm)
+    a0 = math.atan2(e[1], e[0])
+    c0 = P.mean(0)
+    roofs, hs = [], []
+    for _, _, tri in F:
+        Q = V[[k[0] for k in tri]]
+        c = Q.mean(0)
+        n = np.cross(Q[1] - Q[0], Q[2] - Q[0]); ln = np.linalg.norm(n)
+        if ln < 1e-9 or n[1] / ln < 0.9 or c[1] < 12 or TF.poly_dist(c[0], c[2], P) > 8:
+            continue
+        roofs.append((Q[:, [0, 2]] - c0, c[1])); hs += [(c[1], ln / 2)]
+    hs = np.array(hs)
+    body = hs[hs[:, 0] < hs[hs[:, 1].argmax(), 0] + 1.5]                 # 가장 넓은 지붕 높이 언저리 = 본 지붕
+    H = float((body[:, 0] * body[:, 1]).sum() / body[:, 1].sum())
+
+    def raster(ang):
+        ax = np.array([math.cos(ang), math.sin(ang)]); ay = np.array([-ax[1], ax[0]])     # 건물 긴 축, 짧은 축
+        uvs = [(np.stack([Q @ ax, Q @ ay], 1), h) for Q, h in roofs]
+        allu = np.concatenate([u for u, _ in uvs])
+        lo = allu.min(0) - 3
+        W_, H_ = (np.ptp(allu, 0) / RES + 12).astype(int)
+        px = lambda p: ((p[0] - lo[0]) / RES, (p[1] - lo[1]) / RES)
+        img, top = Image.new("L", (W_, H_)), Image.new("L", (W_, H_))
+        for uv, h in sorted(uvs, key=lambda r: r[1]):
+            ImageDraw.Draw(img).polygon([px(p) for p in uv], fill=255)
+            if h > H + 1.5:
+                ImageDraw.Draw(top).polygon([px(p) for p in uv], fill=int(min(255, h * 8)))
+        # 삼각형 틈 메우기(2m 닫기) 뒤 가는 조각 지우기(1.5m 열기)
+        img = img.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
+        M = np.asarray(img) > 127
+        L = trace(M)
+        fit = Image.new("L", img.size); ImageDraw.Draw(fit).polygon([tuple(p) for p in L], fill=255)
+        miss = int(((np.asarray(fit) > 127) != M).sum())          # 지붕과 어긋난 칸 수 + 꺾인 점마다 벌점
+        return miss + 8 * len(L), L, top, lo, ax, ay
+
+    # 브이월드 지붕은 OSM 과 몇 도 어긋나 있다: 꺾인 점이 가장 적은 축(= 벽이 격자에 딱 맞는 축)을 찾는다
+    _, L, top, lo, ax, ay = min((raster(a0 + math.radians(d)) for d in np.arange(-6, 6.01, 0.25)), key=lambda r: r[0])
+    back = lambda x, y: c0 + (lo[0] + x * RES) * ax + (lo[1] + y * RES) * ay
+    out = [back(x, y) for x, y in L]
+    pents = []
+    T_ = np.asarray(top.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3)), np.uint8)
+    seen = np.zeros(T_.shape, bool)
+    for i, j in zip(*np.nonzero(T_)):       # 옥탑: 이어진 덩어리마다 축에 맞춘 상자
+        if seen[i, j]:
+            continue
+        st, comp = [(i, j)], []
+        seen[i, j] = True
+        while st:
+            a, b = st.pop(); comp.append((a, b))
+            for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                p, q = a + da, b + db
+                if 0 <= p < T_.shape[0] and 0 <= q < T_.shape[1] and T_[p, q] and not seen[p, q]:
+                    seen[p, q] = True; st.append((p, q))
+        if len(comp) * RES * RES < 6:
+            continue
+        cc = np.array(comp)
+        y0, x0 = cc.min(0); y1, x1 = cc.max(0) + 1
+        h = float(np.median([T_[a, b] for a, b in comp])) / 8
+        pents.append(([back(x0, y0), back(x1, y0), back(x1, y1), back(x0, y1)], h))
+    return out, H, pents
+
+
+def plain_box(m, Q, y0, y1, mat_wall, mat_top):
+    """외곽선 Q (방 xz) 를 y0~y1 로 세운 창 없는 덩어리 (옥탑)"""
+    up = np.array([0.0, 1.0, 0.0])
+    for i in range(len(Q)):
+        a, b = np.array([Q[i][0], 0, Q[i][1]]), np.array([Q[(i + 1) % len(Q)][0], 0, Q[(i + 1) % len(Q)][1]])
+        t = (b - a) / np.linalg.norm(b - a); n = np.array([t[2], 0.0, -t[0]])
+        pts = [a + up * y0, b + up * y0, b + up * y1, a + up * y1]
+        m.quad(pts, [((p @ t) / BRICK_U, p[1] / BRICK_V) for p in pts], mat_wall, n)
+    pts = [np.array([q[0], y1, q[1]]) for q in Q]
+    m.quad(pts, [(p[0] / 4, p[2] / 4) for p in pts], mat_top, up)
+
+
+def ccw_fix(Q):
+    area = sum(Q[i][0] * Q[(i + 1) % len(Q)][1] - Q[(i + 1) % len(Q)][0] * Q[i][1] for i in range(len(Q)))
+    return Q[::-1] if area < 0 else Q          # 법선 (t.z, -t.x) 가 바깥을 보게 (이 좌표에서 넓이 부호가 음수인 돌기 방향)
+
+
 def main():
     mtl = textures()
-    osm = json.load(open(os.path.join(RAW, "osm.json"), encoding="utf-8"))
+    import tuk_facades as TF
+    polys = dict(TF.osm_buildings())
     m = Mesh()
+    fps = {}
     for spec in BLDS:
-        geo = next(e["geometry"] for e in osm["elements"] if e.get("tags", {}).get("name") == spec["osm"] and "geometry" in e)
-        Q = [tuple(TP.ll_to_room(p["lat"], p["lon"])) for p in geo]
-        if Q[0] == Q[-1]:
-            Q = Q[:-1]
-        area = sum(Q[i][0] * Q[(i + 1) % len(Q)][1] - Q[(i + 1) % len(Q)][0] * Q[i][1] for i in range(len(Q)))
-        if area < 0:
-            Q = Q[::-1]                      # 법선 (t.z, -t.x) 가 바깥을 보게 (이 좌표에서 넓이 부호가 음수인 돌기 방향)
-        H = spec["h"]
+        Qo, H, pents = footprint(polys[spec["osm"]])
+        fps[spec["osm"]] = [list(map(float, q)) for q in Qo]             # 원본 좌표: tuk_interiors 가 이 안 브이월드를 지운다
+        Q = ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in Qo])        # 방 좌표
         for i in range(len(Q)):
             wall(m, Q[i], Q[(i + 1) % len(Q)], H)
+        for B, h in pents:
+            plain_box(m, ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in B]), H - 0.6, h, "pb_brick", "pb_roof")
         # 지붕 (난간 안쪽 조금 아래)
         Q2 = np.array(Q)
         for tri in TI.ear_clip(Q2):
@@ -157,7 +295,8 @@ def main():
             a, b, c = pts
             order = (0, 1, 2) if np.cross(b - a, c - a)[1] > 0 else (0, 2, 1)
             m.lines += ["usemtl pb_roof", "f " + " ".join("%d/%d" % (vb + j + 1, tb + j + 1) for j in order)]
-        print(spec["osm"], "edges", len(Q), "h", H)
+        print(spec["osm"], "edges", len(Q), "h %.1f" % H, "rooftop boxes", [round(h, 1) for _, h in pents])
+    json.dump(fps, open(os.path.join(OUT, "footprints.json"), "w", encoding="utf-8"), ensure_ascii=False)
     # 굽기는 조각 좌표를 메쉬 최저점에서 잰다: 셰이더의 "땅(조각 y < 1.6) 보도블록" 이 1층 창턱 윗면에 칠해지지 않게
     # 땅 아래 10m 에 아주 작은 삼각형을 하나 둔다 (화면에 안 보인다)
     vb, tb = len(m.V), len(m.T)
