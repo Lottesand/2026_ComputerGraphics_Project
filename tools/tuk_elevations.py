@@ -21,7 +21,7 @@ import json
 
 RAW = CFG.RAW
 OFF = VP.OFF
-PPM = 40.0
+PPM = 80.0          # VR 큐브 면(2048px, 90도)을 10~25m 에서 보면 40~100 px/m: 원래 해상도를 다 살리게
 # (이름, OSM 건물, 면 방향(방 좌표 바깥 법선 xz), VR 장면, 건물 자리 (편 그림에서 가로 시작·끝, 지붕·땅 세로 비율; research/elev_raw_*.jpg 를 보고))
 ELEVS = [
     ("admin_s", "행정동", (0.0, 1.0), "kpu_admi", (0.212, 0.770, 0.17, 0.97)),
@@ -92,7 +92,9 @@ def main():
             if m.any() and (~m).sum() > 10:
                 crop[yy_, m] = crop[yy_, ~m].mean(0)
         hh = int(top * PPM); ww = int((u1 - u0) * PPM)
-        out = Image.fromarray(np.clip(crop, 0, 255).astype(np.uint8)).resize((min(ww, 2048), min(hh, 2048)), Image.LANCZOS)
+        from PIL import ImageFilter
+        out = Image.fromarray(np.clip(crop, 0, 255).astype(np.uint8)).resize((min(ww, 4096), min(hh, 4096)), Image.LANCZOS)
+        out = out.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))       # 늘인 사진을 살짝 또렷하게
         fn = "elev_" + name
         out.save(os.path.join(RAW, "facade", fn + ".jpg"), quality=92)
         mtl_add.append("newmtl %s\nmap_Kd ../facade/%s.jpg\n" % (fn, fn))

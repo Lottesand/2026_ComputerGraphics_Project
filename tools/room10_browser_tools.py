@@ -10,7 +10,7 @@ GET  /raw/<경로>          raw 폴더 파일 (읽기만)
 GET  /<이름>.html·.js     tools 폴더 페이지
 POST /save/<폴더>/<이름>.png   raw/<폴더>/ 에 저장 (폴더: vworld, vworld_hi)
 """
-import http.server, os
+import http.server, json, os
 
 import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,7 +35,12 @@ class H(http.server.SimpleHTTPRequestHandler):
         # 카카오 로드뷰 페이지: 키 자리를 사용자 홈 .kakao_key 로 채워 준다
         if self.path.split("?")[0] in ("/kakao_rv.html", "/kakao_shoot.html"):
             html = open(os.path.join(TOOLS, self.path.split("?")[0][1:]), encoding="utf-8").read()
-            html = html.replace("__KAKAO_KEY__", open(os.path.expanduser("~/.kakao_key")).read().strip()).encode("utf-8")
+            html = html.replace("__KAKAO_KEY__", open(os.path.expanduser("~/.kakao_key")).read().strip())
+            shots = os.path.join(RAW, "shots.json")          # 방마다 찍을 자리 (예: tools/tuk_shots.py 가 만든 방 24 목록)
+            if os.path.exists(shots):
+                import re
+                html = re.sub(r"const SHOTS = \[.*?\];", lambda m: "const SHOTS = " + json.dumps(json.load(open(shots, encoding="utf-8")), ensure_ascii=False) + ";", html, count=1, flags=re.S)
+            html = html.encode("utf-8")
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(html)
             return
         return super().do_GET()

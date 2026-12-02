@@ -50,13 +50,16 @@ FACES = {
     # 시흥비즈니스센터: 구글 이미지 (학교 운동장에서 본 고층, research/find_biz.json 25번) 오른쪽 면 위쪽 (나무 없는 곳), 파랑·흰 세로 줄무늬를 위로 되풀이
     "biz2": dict(photo="../research/search/img/9c6975dea0cc.jpg", quad=(26.7, 21.5, 39.1, 22.5, 39.1, 43.6, 26.7, 42.8), size=(400, 460), even=None,
                  x=(0, 400), top=None, rep=(0, 460), ppm=20.0),
+    # 산학융합본부: 산학융합본부 VR 앞 면 오른쪽 (유리 커튼월 격자, 거의 정면), 나무·간판 없는 위쪽 다섯 층을 되풀이
+    "sanhak2": dict(photo="../research/vr/KPU_indu/f.jpg", quad=(80.08, 0.0, 99.6, 0.0, 99.6, 26.37, 80.08, 26.37), size=(400, 540), even=None,
+                    x=(0, 400), top=None, rep=(0, 540), ppm=27.5),
     "orange": dict(photo="sanhak.jpg", quad=(16, 33.5, 46.5, 32.0, 46.5, 54.5, 16.5, 63.5), size=(900, 700), even=None,
                    x=(140, 900), top=None, rep=(100, 640), ppm=27.0),
 }
 # OSM 건물 이름 → 앞면
 BUILDINGS = {"공학관A동": "brick2", "공학관B동": "brick2", "공학관C동": "brick2", "공학관D동": "brick2", "종합교육관": "jg", "제1기숙사": "orange",
              "공학관G동": "eng_g", "공학관E동": "eng_e2", "공학관P동": "eng_p", "창업보육센터": "eng_p", "체육관": "gym", "행정동": "admin2",
-             "시흥비즈니스센터": "biz2", "산학융합본부": "sanhak", "제2기숙사 (TIP)": "orange"}
+             "시흥비즈니스센터": "biz2", "산학융합본부": "sanhak2", "제2기숙사 (TIP)": "orange"}
 
 
 def rectify(f):
