@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
 
 
 class Mesh:
@@ -1625,16 +1625,29 @@ def d_tex():
     for c in range(0, gw, int(1.0 * P)):
         g[:, c:c + 3] = (236, 238, 236)
     g[:4] = (236, 238, 236); g[int(0.9 * P):int(0.9 * P) + 3] = (236, 238, 236)
-    pw, phh = int(6 * P), int(B["PH"] * P)                                # 앞 건물 벽 6m 한 칸: 주황 틀 (1.5m 세로, 층 4.1m) 과 초록빛 유리
-    pd = np.empty((phh, pw, 3), np.float32); pd[:] = (64, 104, 96)
-    pd += np.linspace(36, 0, phh)[:, None, None] * 0.6 + rng.normal(0, 5, (phh, pw))[..., None]
-    for c in range(0, pw, int(1.5 * P)):
-        pd[:, c:c + 5] = (212, 124, 44)
-    for y in (0.0, 4.1, 8.2):
-        r = phh - int(y * P); pd[max(r - 8, 0):r] = (212, 124, 44)
+    # 앞 건물 벽 6m 한 칸 (사진 tip.jpg 앞 건물 확대): 어두운 초록 유리 판 (판마다 밝기 다름), 주황 틀 = 3m 마다 굵은 세로, 1m 마다 가는 세로,
+    # 층 (4.1m) 마다 굵은 가로 + 층 위 1m 난간 줄 + 2.8m 가로대. 위 흰 금속 띠, 아래 돌 턱
+    pw, phh = int(6 * P), int(B["PH"] * P)
+    row = lambda y: phh - int(y * P)
+    OR2 = np.array((206, 122, 50.))
+    pd = np.empty((phh, pw, 3), np.float32); pd[:] = (48, 80, 68)
+    for y0 in np.arange(0, B["PH"], 1.0):                                  # 유리 판마다 밝기 (하늘 비침)
+        for x0 in np.arange(0, 6, 1.0):
+            pd[row(min(y0 + 1, B["PH"])):row(y0), int(x0 * P):int((x0 + 1) * P)] *= rng.choice([0.85, 1.0, 1.0, 1.12, 1.3])
+    pd += np.linspace(18, -6, phh)[:, None, None] + rng.normal(0, 3, (phh, pw))[..., None]
+    for x in np.arange(0, 6, 1.0):                                         # 세로 틀
+        w_ = 0.2 if x % 3 == 0 else 0.07
+        pd[:, int(x * P):int(x * P) + max(2, int(w_ * P))] = OR2
+    for y in (0.0, 4.1, 8.2):                                              # 가로 틀
+        for dy, w_ in ((0.0, 0.22), (1.0, 0.07), (2.8, 0.07)):
+            r = row(y + dy); pd[max(r - max(2, int(w_ * P)), 0):r] = OR2
     pd[:int(0.9 * P)] = (206, 208, 210)                                    # 위 금속 띠
     pd[phh - int(0.4 * P):] = (150, 148, 142)
-    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_pod", pd))}
+    lv = np.empty((120, 120, 3), np.float32); lv[:] = (226, 214, 180)     # 흰 틀 상자의 베이지 세로 살 (사진 남쪽 면)
+    for c in range(0, 120, 15):
+        lv[:, c:c + 4] = (150, 140, 116)
+    lv += rng.normal(0, 3, (120, 120))[..., None]
+    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_pod", pd), ("pd_louv", lv))}
 
 
 def dorm1(m):
@@ -1691,6 +1704,10 @@ def dorm1(m):
     for a, b in ((A_, B_), (D_, E_), (E_, F_), (F_, A_)):
         Ln = np.linalg.norm(b - a)
         wall_face(m, a, b, 0.0, PH, "pd_pod", [(0, 0), (Ln / 6, 0), (Ln / 6, 1), (0, 1)])
+    # 남쪽 면 흰 틀 상자 (6m x 6.5m, 0.9m 내밀고 안은 베이지 세로 살): 사진 앞 건물 남쪽 면
+    lc = L(-203.0, B["PV1"]); sv = ev
+    m.box(P3(lc, 4.5), E3, np.array([sv[0], 0, sv[1]]), 6.4, 6.9, 0.9, "pb_white")
+    wall_face(m, lc + eu * 2.9 + sv * 0.91, lc - eu * 2.9 + sv * 0.91, 4.7, 11.2, "pd_louv", [(0, 0), (3, 0), (3, 3), (0, 3)])
     flat(m, [tuple(q) for q in (A_, B_, C_, D_, E_, F_)], PH, "pe_step")
     for (u0, u1, v0, v1) in ((-218.0, -205.0, -46.0, -40.0), (-191.0, -186.0, -46.0, -40.0), (-216.0, -208.0, -90.0, -70.0)):   # 옥상 잔디
         flat(m, [tuple(L(u, v)) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))], PH + 0.12, "pz_green")
