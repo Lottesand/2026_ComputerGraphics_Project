@@ -212,7 +212,7 @@ def textures():
     top = int((PC["TOP"] - PC["H"]) * 30)
     cw.crop((0, top, int(7.2 * 30), cw.size[1])).save(os.path.join(OUT, "pc_bay.jpg"), quality=92)          # 북쪽 회색 칸 (창 하나, 7.2m)
     cw.crop((int(11.6 * 30), top, int(17.4 * 30), cw.size[1])).save(os.path.join(OUT, "pc_beige.jpg"), quality=92)   # 베이지 판 칸 (창 하나, 5.8m)
-    for n, im_ in list(s_fronts().items()) + list(z_fronts().items()) + list(k_tex().items()) + list(d_tex().items()):
+    for n, im_ in list(s_fronts().items()) + list(z_fronts().items()) + list(k_tex().items()) + list(d_tex().items()) + [("pd_vine", vine_tex())]:
         if im_.mode == "RGBA":
             im_.save(os.path.join(OUT, n + ".png"))
         else:
@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
 
 
 class Mesh:
@@ -334,6 +334,16 @@ def e_entry(m):
             m.box(T(x, 0.0, z - 0.08), X, Z, 0.16, h, 0.16, "pb_white")
 
 
+def ball(m, c, r, mat, k=10):
+    """낮은 각 구 (위아래 6 띠 x k 조각)"""
+    th = [math.pi * i / 6 for i in range(7)]; ph = [2 * math.pi * j / k for j in range(k + 1)]
+    pt = lambda t, p: c + r * np.array([math.sin(t) * math.cos(p), math.cos(t), math.sin(t) * math.sin(p)])
+    for t0, t1 in zip(th, th[1:]):
+        for p0, p1 in zip(ph, ph[1:]):
+            q = [pt(t0, p0), pt(t0, p1), pt(t1, p1), pt(t1, p0)]
+            m.quad(q, [(p0, t0), (p1, t0), (p1, t1), (p0, t1)], mat, pt((t0 + t1) / 2, (p0 + p1) / 2) - c)
+
+
 def eg_garden(m):
     """G동 남쪽 관목 정원 블록 (항공사진, tuk_ground.EGD GARDEN x 81.5~105.5, z -38.5~-18.5): 돌 테두리 (0.3m), 가운데 다듬은 생울타리 (1.1m)"""
     X, Z, T = np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), lambda x, y, z: np.array([x, y, z])
@@ -343,7 +353,33 @@ def eg_garden(m):
     m.box(T(cx, 0.0, z1 - 0.3), X, Z, x1 - x0, 0.3, 0.3, "pe_step")
     m.box(T(x0 + 0.3, 0.0, cz), Z, -X, z1 - z0, 0.3, 0.3, "pe_step")
     m.box(T(x1, 0.0, cz), Z, -X, z1 - z0, 0.3, 0.3, "pe_step")
-    m.box(T((x0 + x1) / 2, 0.0, -29.5), X, Z, x1 - x0 - 1.6, 1.1, 4.5, "pz_green")
+    # 가운데 아치 덩굴 터널 (VR 공학관 E-G동, 항공사진의 밝은 초록 띠 z -30~-24): 동서로 21m, 폭 5m, 1m 기둥 위 반원 (높이 3.5m),
+    # 2m 마다 철골 갈비, 길이로 막대 일곱, 위·옆을 덮은 덩굴 (옆은 1.2m 까지 내려옴, 앞뒤 양면)
+    za, zb_, R_, P_ = -29.5, -24.5, 2.5, 1.0
+    zc = (za + zb_) / 2; xa_, xb_ = x0 + 1.5, x1 - 1.5
+    ang = [math.pi * i / 12 for i in range(13)]                            # 0 = 남쪽 기둥 위, pi = 북쪽
+    arc = lambda x, t, r=R_: T(x, P_ + r * math.sin(t), zc + r * math.cos(t))
+    for x in np.arange(xa_, xb_ + 0.01, 2.1):
+        for zz in (za, zb_):
+            bar(m, T(x, 0.0, zz), T(x, P_, zz), 0.1, "pg_metal")
+        for t0, t1 in zip(ang, ang[1:]):
+            bar(m, arc(x, t0), arc(x, t1), 0.08, "pg_metal")
+    for t in ang[::2]:
+        bar(m, arc(xa_, t), arc(xb_, t), 0.05, "pg_metal")
+    L_ = xb_ - xa_; rv = R_ + 0.12
+    for t0, t1 in zip(ang, ang[1:]):
+        q = [arc(xa_, t0, rv), arc(xb_, t0, rv), arc(xb_, t1, rv), arc(xa_, t1, rv)]
+        uv = [(0, t0 * 2), (L_ / 3, t0 * 2), (L_ / 3, t1 * 2), (0, t1 * 2)]
+        nn = np.array([0, math.sin((t0 + t1) / 2), math.cos((t0 + t1) / 2)])
+        m.quad(q, uv, "pd_vine", nn); m.quad(q, uv, "pd_vine", -nn)
+    for zz, s_ in ((za - 0.12, -1), (zb_ + 0.12, 1)):                     # 옆으로 늘어진 덩굴 (1.2m ~ 기둥 위)
+        q = [T(xa_, 1.2, zz), T(xb_, 1.2, zz), T(xb_, P_ + 0.02, zz), T(xa_, P_ + 0.02, zz)]
+        uv = [(0, 0), (L_ / 3, 0), (L_ / 3, 0.15), (0, 0.15)]
+        m.quad(q, uv, "pd_vine", np.array([0, 0, s_])); m.quad(q, uv, "pd_vine", np.array([0, 0, -s_]))
+    # 둥글게 다듬은 회양목 (VR: 철쭉 밭 앞 공 모양)
+    for (bx, bz, br) in ((83.2, -31.6, 0.8), (88.0, -31.8, 0.7), (96.5, -31.6, 0.8), (103.6, -31.8, 0.7),
+                         (83.4, -22.4, 0.7), (91.0, -22.2, 0.8), (99.0, -22.4, 0.7), (104.0, -20.0, 0.8)):
+        ball(m, T(bx, br * 0.8, bz), br, "pz_green")
 
 
 def e_west(m, a, b, H):
@@ -1672,6 +1708,21 @@ def d_tex():
         lv[:, c:c + 4] = (150, 140, 116)
     lv += rng.normal(0, 3, (120, 120))[..., None]
     return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_pod", pd), ("pd_louv", lv))}
+
+
+def vine_tex():
+    """아치 덩굴 터널을 덮은 잎 (VR 공학관 E-G동: 연두·초록 잎 덩어리, 사이사이 빈틈): 256 x 256 RGBA, 잎 원 1800 개"""
+    from PIL import ImageDraw
+    rng = np.random.default_rng(77)
+    im = Image.new("RGBA", (256, 256), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    for _ in range(1800):
+        x, y, r = rng.uniform(0, 256), rng.uniform(0, 256), rng.uniform(3, 9)
+        g = rng.uniform(0.6, 1.15)
+        c = tuple(int(min(255, v * g)) for v in ((112, 168, 52) if rng.random() < 0.6 else (70, 120, 40)))
+        for ox in (-256, 0, 256):                                         # 이어 붙여도 이음매가 안 보이게 가장자리 넘김
+            for oy in (-256, 0, 256):
+                d.ellipse((x + ox - r, y + oy - r * 0.7, x + ox + r, y + oy + r * 0.7), fill=c + (255,))
+    return im
 
 
 def dorm1(m):

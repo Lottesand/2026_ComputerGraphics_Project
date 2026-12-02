@@ -294,6 +294,7 @@ def eg_props():
         for x in np.arange(83.0, 104.5, 2.0):
             out.append(("azalea", float(x + random.uniform(-0.3, 0.3)), 0.0, z + random.uniform(-0.2, 0.2), random.uniform(0, 2 * math.pi), 0))
     out += [("bench", 106.6, 0.0, z, math.pi / 2, 1) for z in (-34.0, -24.0)]
+    out += [("bench", x, 0.0, z, math.pi / 2, 1) for x, z in ((87.0, -28.9), (93.0, -25.1), (99.0, -28.9))]   # 아치 터널 안 벤치 (VR)
     return out
 
 

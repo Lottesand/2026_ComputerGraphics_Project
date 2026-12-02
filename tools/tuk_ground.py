@@ -205,6 +205,7 @@ def egd_masks(shape):
     for x in np.arange(cx0 + 0.25, cx1 - 0.4, 1.0):
         R(dr[1], x, x + 0.5, cz0, cz1)
     R(dr[2], *EGD["GARDEN"])
+    dr[2].polygon([P(EGD["GARDEN"][0] + 1.4, -29.7), P(EGD["GARDEN"][1] + 0.3, -29.7), P(EGD["GARDEN"][1] + 0.3, -24.3), P(EGD["GARDEN"][0] + 1.4, -24.3)], fill=0)   # 아치 터널 밑 길 (보도, 동쪽 길로 이어짐)
     return tuple(np.asarray(i) > 0 for i in ims)
 
 
