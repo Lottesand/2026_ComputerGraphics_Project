@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn"), dict(osm="공학관P동", style="engp"), dict(osm="창업보육센터", style="incub"), dict(osm="산학융합본부", style="sanhak")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
+BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn"), dict(osm="공학관P동", style="engp"), dict(osm="창업보육센터", style="incub"), dict(osm="산학융합본부", style="sanhak"), dict(osm="시흥비즈니스센터", style="biz")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -212,7 +212,7 @@ def textures():
     top = int((PC["TOP"] - PC["H"]) * 30)
     cw.crop((0, top, int(7.2 * 30), cw.size[1])).save(os.path.join(OUT, "pc_bay.jpg"), quality=92)          # 북쪽 회색 칸 (창 하나, 7.2m)
     cw.crop((int(11.6 * 30), top, int(17.4 * 30), cw.size[1])).save(os.path.join(OUT, "pc_beige.jpg"), quality=92)   # 베이지 판 칸 (창 하나, 5.8m)
-    for n, im_ in s_fronts().items():
+    for n, im_ in list(s_fronts().items()) + list(z_fronts().items()):
         im_.save(os.path.join(OUT, n + ".jpg"), quality=92)
     cn = np.full((32, 32, 3), (118, 122, 128), np.float32); cn[:, ::16] = (90, 94, 100)          # 산학 캐노피 회색 금속 판 (줄눈)
     Image.fromarray(cn.astype(np.uint8)).save(os.path.join(OUT, "ps_canopy.jpg"), quality=92)
@@ -227,7 +227,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n"
 
 
 class Mesh:
@@ -1316,6 +1316,79 @@ def entrance(m, IC, NW_, WN, H):
     cyl(m, v, 1.75, 2.2, 2.5, "ps_canopy", 16, top="ps_canopy")
 
 
+# 시흥비즈니스센터: 드론 사진 webphotos/biz.jpg (북서 하늘) 의 카메라를 탑 꼭대기 세 귀퉁이 + 북서 모서리 밑동 + 세로 소실점으로 맞춤 (귀퉁이 오차 5px 안팎, 1400 폭 기준).
+# f, 회전 벡터 (카메라 x 오른쪽 · y 아래 · z 앞), 카메라 자리 (방 좌표). 면 그림은 이 카메라로 면 위 점을 사진에 비춰 뽑는다
+ZCAM = (1010.39681, -1.30468, 0.40537, -2.68793, -131.73983, 64.14433, 26.50098)
+ZB = dict(X0=-79.6, X1=-45.0, Z0=66.5, Z1=95.0, H=58.0, PX1=-19.6, PZ1=90.0, PH=14.0, PPM=12)   # 탑 (브이월드·위성), 낮은 날개 (OSM 동쪽 끝), 높이
+
+
+def cam_rect(ph, s_, o3, t3, A, H, PPM):
+    """방 좌표 o3 에서 t3 방향으로 A m, 위로 H m 인 면을 ZCAM 카메라로 사진에서 뽑음 (그림 왼쪽 = o3)"""
+    f, rv, C = ZCAM[0], np.array(ZCAM[1:4]), np.array(ZCAM[4:7])
+    th = np.linalg.norm(rv); k = rv / th; K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    Rm = np.eye(3) + math.sin(th) * K + (1 - math.cos(th)) * K @ K
+    W, Ht = int(A * PPM), int(H * PPM)
+    ga, gy = np.meshgrid((np.arange(W) + 0.5) / PPM, H - (np.arange(Ht) + 0.5) / PPM)
+    X = np.asarray(o3, float) + ga[..., None] * np.asarray(t3, float) + gy[..., None] * np.array([0, 1.0, 0])
+    c = (X - C) @ Rm.T
+    w_, h_ = 1400, 1400 * ph.shape[0] / ph.shape[1]
+    u = np.clip((w_ / 2 + f * c[..., 0] / c[..., 2]) * s_, 0, ph.shape[1] - 1).astype(int)
+    v = np.clip((h_ / 2 + f * c[..., 1] / c[..., 2]) * s_, 0, ph.shape[0] - 1).astype(int)
+    return ph[v, u]
+
+
+def z_fronts():
+    """시흥비즈니스센터 벽 그림: 탑 북쪽 면 (아래 14m 는 낮은 날개 앞면과 한 면), 탑 서쪽 면, 낮은 날개 북쪽 면 (탑 동쪽), 날개 옥상 풀, 옥탑 흰 판"""
+    im = Image.open(os.path.join(RAW, "webphotos", "biz.jpg")).convert("RGB"); s_ = im.size[0] / 1400
+    ph = np.asarray(im, np.float32); B = ZB; P = B["PPM"]
+    out = {"pz_n": cam_rect(ph, s_, (B["X0"], 0, B["Z0"]), (1, 0, 0), B["X1"] - B["X0"], B["H"], P),
+           "pz_w": cam_rect(ph, s_, (B["X0"], 0, B["Z0"]), (0, 0, 1), B["Z1"] - B["Z0"], B["H"], P)}
+    n_ = out["pz_n"]; w_ = n_.shape[1]
+    out["pz_pod"] = n_[int((B["H"] - B["PH"]) * P):, int(0.2 * w_):int(0.75 * w_)]   # 탑 북쪽 면 아래 14m = 낮은 날개 은빛 판 (서쪽 날개 앞) → 날개 면 (한 장 POD_U m)
+    rng = np.random.default_rng(3)
+    out["pz_green"] = np.array((92, 118, 70), np.float32) * (1 + rng.normal(0, 0.12, (64, 64, 1)))
+    tp = np.full((64, 64, 3), 226, np.float32); tp[::16] = 196; tp[:, ::16] = 204                      # 옥탑 흰 판 (줄눈)
+    out["pz_top"] = tp
+    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in out.items()}
+
+
+def biz(m):
+    """시흥비즈니스센터 (평면은 브이월드 탑 + 위성, 날개 동쪽 끝은 OSM; 벽은 드론 사진 webphotos/biz.jpg 를 맞춘 카메라로 뽑음):
+    탑 36 x 28.5m 높이 58m (흰·청록·베이지 세로 판, 북쪽 면 가운데 유리 띠, 서쪽 면 아래 접힌 회색 판과 현관),
+    탑 동쪽에 붙은 낮은 날개 (높이 14m, 북쪽 면은 탑 북쪽 면과 한 면, 옥상 풀), 탑 옥상 흰 옥탑. 사진에 없는 남·동쪽 면은 북·서쪽 그림을 씀. 돌려줌: 지울 브이월드 외곽선 (원본 좌표)"""
+    B = ZB
+    NW, NE, SE, SW = (np.array(p) for p in ((B["X0"], B["Z0"]), (B["X1"], B["Z0"]), (B["X1"], B["Z1"]), (B["X0"], B["Z1"])))
+    H, PH = B["H"], B["PH"]
+    full = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    wall_face(m, NW, NE, 0.0, H, "pz_n", full)                 # 북 (그림 왼쪽 = 서)
+    wall_face(m, SW, NW, 0.0, H, "pz_w", [(1, 0), (0, 0), (0, 1), (1, 1)])   # 서 (그림 왼쪽 = 북)
+    wall_face(m, SE, SW, 0.0, H, "pz_n", full)                 # 남 (북 그림)
+    wall_face(m, NE, SE, 0.0, H, "pz_w", full)                 # 동 (서 그림)
+    flat(m, [tuple(p) for p in (NW, NE, SE, SW)], H - 0.5)
+    # 옥탑: 가운데 흰 상자, 둘레 난간 갓
+    c = (NW + SE) / 2
+    tb = [c + np.array(d) for d in ((-14.0, -9.0), (8.0, -9.0), (8.0, 9.0), (-14.0, 9.0))]
+    for a, b in zip(tb, tb[1:] + tb[:1]):
+        wall_face(m, a, b, H - 0.5, H + 6.5, "pz_top", [(0, 0), (np.linalg.norm(b - a) / 4, 0), (np.linalg.norm(b - a) / 4, 1.75), (0, 1.75)])
+    flat(m, [tuple(p) for p in tb], H + 6.5, "pz_top")
+    for a, b in zip([NW, NE, SE, SW], [NE, SE, SW, NW]):       # 난간 갓
+        t = (b - a) / np.linalg.norm(b - a)
+        m.box(P3((a + b) / 2, H), np.array([t[0], 0, t[1]]), np.array([t[1], 0, -t[0]]), np.linalg.norm(b - a) + 0.3, 0.4, 0.3, "pb_white")
+    # 낮은 날개 (탑 동쪽)
+    E0, E1, E2 = NE, np.array([B["PX1"], B["Z0"]]), np.array([B["PX1"], B["PZ1"]])
+    E3 = np.array([B["X1"], B["PZ1"]])
+    U_ = (B["X1"] - B["X0"]) * 0.55                            # pz_pod 한 장 폭 (m)
+    for a, b in ((E0, E1), (E1, E2), (E2, E3)):
+        L = np.linalg.norm(b - a)
+        wall_face(m, a, b, 0.0, PH, "pz_pod", [(0, 0), (L / U_, 0), (L / U_, 1), (0, 1)])
+    flat(m, [tuple(p) for p in (E0, E1, E2, E3)], PH - 0.4, "pz_green")
+    for a, b in ((E0, E1), (E1, E2), (E2, E3)):
+        t = (b - a) / np.linalg.norm(b - a)
+        m.box(P3((a + b) / 2, PH - 0.4), np.array([t[0], 0, t[1]]), np.array([-t[1], 0, t[0]]), np.linalg.norm(b - a), 1.0, 0.4, "pz_top")
+    rm = [(-93.0, 61.0), (-12.0, 61.0), (-12.0, 97.0), (-93.0, 97.0)]   # 브이월드 탑·날개·둘레 덩어리
+    return [[float(x - OFF[0]), float(z - OFF[2])] for x, z in rm]
+
+
 def sanhak(m):
     """산학융합본부 (평면은 OSM, 벽은 드론 사진 webphotos/sanhak.jpg · VR KPU_indu): ㄱ자 8층 (34m).
     남북 날개 서쪽 = 붉은 벽돌 + 흰 창틀 (북쪽 끝 흰 탑), 동서 날개 북쪽 = 흰·파랑 세로 날개 커튼월 (아래 두 층 벽돌), 서쪽 끝 = 흰 탑 둘 (경기도 표, 세로 글자).
@@ -1375,7 +1448,7 @@ def main():
     m = Mesh()
     fps = {}
     for spec in BLDS:
-        if spec["style"] in ("admin", "jonghap", "geng", "gymn", "engp", "incub", "sanhak"):
+        if spec["style"] in ("admin", "jonghap", "geng", "gymn", "engp", "incub", "sanhak", "biz"):
             fps[spec["osm"]] = globals()[spec["style"]](m)
             print(spec["osm"], "admin")
             continue
