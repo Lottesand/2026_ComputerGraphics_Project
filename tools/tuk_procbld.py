@@ -1693,7 +1693,9 @@ def dorm1(m):
         m.box(P3(c, GL + 1.0), np.array([eu[0], 0, eu[1]]), np.array([nn[0], 0, nn[1]]), 6.0, H - 3.0 - GL - 1.0, 1.2, "pb_white")
         wall_face(m, c + eu * 3.0 * side + nn * 1.21, c - eu * 3.0 * side + nn * 1.21, GL + 1.1, H - 3.1, "pd_glass",
                   [(0, 0), (1, 0), (1, (H - 4.2 - GL) / 3.1), (0, (H - 4.2 - GL) / 3.1)])
-    # 옥상: 기계 상자 셋, 계단실 (위성의 헬기장 표는 뺌)
+    # 옥상: 기계 상자 셋, 계단실 (위성의 헬기장 표는 뺌), 남쪽 가운데 흰 퍼골라와 흰 굴뚝 (사진 tip.jpg 왼쪽 건물 꼭대기)
+    pergola(m, L(-182.0, V1 - 2.0), eu, -ev, 24.0, 7.0, H)
+    cyl(m, L(-155.0, V1 - 4.0), 0.7, H, H + 6.0, "pb_white", top="pj_dark")
     E3, S3 = np.array([eu[0], 0, eu[1]]), np.array([ev[0], 0, ev[1]])
     for u, v, w, h, d in ((-180.0, -97.0, 14.0, 3.5, 6.0), (-150.0, -95.0, 12.0, 4.0, 9.0), (-150.0, -62.0, 12.0, 3.0, 6.0), (-168.0, -96.0, 7.0, 5.5, 7.0)):
         m.box(P3(L(u, v), H), E3, S3, w, h, d, "pb_white" if h < 5 else "pe_conc")
@@ -1735,6 +1737,18 @@ def dorm1(m):
 D2 = dict(H=55.0, PAR=1.2, GL=4.2, SW=(-117.4, -46.5), SE=(-81.5, -44.4), VOID=(0.55, 0.70, 33.0, 45.5, 3.0), DOORS=(-108.0, -95.0))
 # 제2기숙사 (TIP): OSM ㄷ자 (서쪽이 트인 안마당), 15층 55m. 남쪽 면 (SW→SE) 에 흰 틀 빈 칸 (사진: 위층 가운데 동쪽, 3m 깊이),
 # 1층 실내 방 둘 (tuk_interiors dorm2·dorm4) 의 문 자리 x
+
+
+def pergola(m, p0, t, d, L, D, y):
+    """옥상 흰 퍼골라: p0 에서 t 쪽 L m, d 쪽 D m, 바닥 y, 3.2m 위 들보 (2m 간격 가로대, 5m 간격 기둥)"""
+    top = y + 3.2
+    for k in range(int(L // 2) + 1):
+        q = p0 + t * k * 2.0
+        bar(m, P3(q, top), P3(q + d * D, top), 0.18, "pb_white")
+    for q in (p0, p0 + d * D):
+        bar(m, P3(q, top), P3(q + t * L, top), 0.3, "pb_white")
+        for k in range(0, int(L) + 1, 5):
+            bar(m, P3(q + t * k, y), P3(q + t * k, top), 0.3, "pb_white")
 
 
 def sky_void(m, a, t, n, sa, sb, h0, h1, dep):
@@ -1804,14 +1818,7 @@ def dorm2(m):
             for k in (-2.0, 0.0, 2.0):
                 m.box(P3(c + t * k, H2), n3, t3, 1.6, 3.5, 0.3, "pb_white")
             # 옥상 흰 퍼골라 (남쪽 날개, 동쪽 끝 10m 에서 서쪽으로 20m, 들보 2m 간격)
-            p0 = a + t * (se_end + sgn * 10.0) - n * 2.0
-            for k in range(11):
-                q = p0 + t * sgn * k * 2.0
-                bar(m, P3(q, H + 3.2), P3(q - n * 7.0, H + 3.2), 0.18, "pb_white")
-            for q in (p0, p0 - n * 7.0):
-                bar(m, P3(q, H + 3.2), P3(q + t * sgn * 20.0, H + 3.2), 0.3, "pb_white")
-                for k in range(0, 21, 5):
-                    bar(m, P3(q + t * sgn * k, H), P3(q + t * sgn * k, H + 3.2), 0.3, "pb_white")
+            pergola(m, a + t * (se_end + sgn * 10.0) - n * 2.0, t * sgn, -n, 20.0, 7.0, H)
         holed(m, a, b, GL, H2, holes, "pd_win", win)
         holed(m, a, b, 0.0, GL, gh, "ps_white", white)
         m.box(P3((a + b) / 2, H2 - 0.4), np.array([t[0], 0, t[1]]), np.array([n[0], 0, n[1]]), L + 0.3, 0.45, 0.2, "pb_white")   # 갓 띠
