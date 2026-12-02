@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm="공학관A동")]       # 외곽선·높이는 footprint() 가 브이월드 지붕에서
+BLDS = [dict(osm=n) for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")]   # 같은 벽돌 공학관 넷 (tuk_facades brick2)       # 외곽선·높이는 footprint() 가 브이월드 지붕에서
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -217,9 +217,14 @@ def footprint(osm_poly):
         px = lambda p: ((p[0] - lo[0]) / RES, (p[1] - lo[1]) / RES)
         img, top = Image.new("L", (W_, H_)), Image.new("L", (W_, H_))
         for uv, h in sorted(uvs, key=lambda r: r[1]):
-            ImageDraw.Draw(img).polygon([px(p) for p in uv], fill=255)
-            if h > H + 1.5:
+            if h <= H + 1.5:
+                ImageDraw.Draw(img).polygon([px(p) for p in uv], fill=255)
+            else:
                 ImageDraw.Draw(top).polygon([px(p) for p in uv], fill=int(min(255, h * 8)))
+        # 옥탑 자리는 본 지붕이 그 줄(가로 또는 세로) 양쪽에 있을 때만 건물로 (벽 줄에 걸친 옥탑은 메우고, 벽 밖으로 삐진 혹은 버린다)
+        Bm, Pm = np.asarray(img) > 127, np.asarray(top) > 0
+        betw = lambda A, k: np.logical_and(np.logical_or.accumulate(A, k), np.flip(np.logical_or.accumulate(np.flip(A, k), k), k))
+        img = Image.fromarray(((Bm | (Pm & (betw(Bm, 0) | betw(Bm, 1)))) * 255).astype(np.uint8))
         # 삼각형 틈 메우기(2m 닫기) 뒤 가는 조각 지우기(1.5m 열기)
         img = img.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
         M = np.asarray(img) > 127
