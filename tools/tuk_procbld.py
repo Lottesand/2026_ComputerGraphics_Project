@@ -59,6 +59,31 @@ def flatten_grid(img, box, step=8):
     return out
 
 
+def box_blur(x, r, k=3):
+    """가장자리 늘림 + 누적합 상자 흐림을 k 번 (가우스 비슷, 가로는 이어 붙는 그림이라 돌려 감음)"""
+    for _ in range(k):
+        for ax in (0, 1):
+            p = np.concatenate([np.take(x, [0] * r, ax), x, np.take(x, [-1] * r, ax)], ax) if ax == 0 else np.concatenate([x[:, -r:], x, x[:, :r]], 1)
+            c = np.cumsum(p, ax, dtype=np.float64)
+            c = np.concatenate([np.zeros_like(np.take(c, [0], ax)), c], ax)
+            n = x.shape[ax]
+            x = ((np.take(c, range(2 * r + 1, 2 * r + 1 + n), ax) - np.take(c, range(0, n), ax)) / (2 * r + 1)).astype(np.float32)
+    return x
+
+
+def clean_side(a):
+    """G동 나무 판 사진의 얼룩(빗물 자국·밝은 반점)을 지운다: 갈색 판만 골라 크게 흐린 밝기로 나눠 고르게, 판 줄무늬는 남긴다 (창·회색 턱은 그대로)"""
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    wood = ((r > g + 18) & (r > b + 30)).astype(np.float32)
+    wood = box_blur(wood, 2, 1) > 0.99                                    # 창 가장자리는 빼고
+    w = wood.astype(np.float32)[..., None]
+    low = box_blur(a * w, 12) / np.maximum(box_blur(w, 12), 1e-3)
+    mean = (a * w).reshape(-1, 3).sum(0) / w.sum()
+    fl = a * mean / np.maximum(low, 1.0)
+    fl = mean + (fl - mean) * 0.8
+    return fl * w + a * (1 - w)
+
+
 def textures():
     os.makedirs(OUT, exist_ok=True)
     vr = Image.open(os.path.join(VP.VR, "KPU_cd_e", "r.jpg")).convert("RGB")
@@ -131,7 +156,7 @@ def textures():
     ck.save(os.path.join(OUT, "pj_clock.jpg"), quality=92)
     # 공학관 G동: 맨 위층 짙은 갈색 나무 판 + 짝 창 (r_g 드론 사진을 편 fac_eng_g_18 의 한 띠 = 창 세 칸), 벽돌 층 창도 같은 짝 창
     gs = Image.open(os.path.join(RAW, "facade", "fac_eng_g_18.jpg")).convert("RGB")
-    gs.crop((0, 10, 900, 272)).save(os.path.join(OUT, "pg_side.jpg"), quality=92)
+    Image.fromarray(np.clip(clean_side(np.asarray(gs.crop((0, 10, 900, 272)), np.float32)), 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pg_side.jpg"), quality=92)
     gs.crop((40, 152, 265, 272)).save(os.path.join(OUT, "pg_win.jpg"), quality=92)
     Image.new("RGB", (8, 8), (122, 66, 46)).save(os.path.join(OUT, "pg_ledge.jpg"))           # 나무 판 아래 구리빛 턱
     gm = np.full((64, 64, 3), 196, np.float32); gm[:, ::8] = 168; gm[:, 1::8] = 178            # 골함석 지붕 (세로 줄)
