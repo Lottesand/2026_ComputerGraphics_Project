@@ -104,6 +104,9 @@ def textures():
         y0 = np.floor(ys_).astype(int); w_ = (ys_ - y0)[:, None]
         ag[:, i] = el_a[y0, x] * (1 - w_) + el_a[y0 + 1, x] * w_
     assert abs(np.polyval(fits[1][0], 3000) - 237) < 6          # 칸막이 줄이 잰 자리를 지나는지
+    # 세 칸을 그대로 되풀이하면 셋째 칸의 국기 반사가 줄지어 보인다: 반사 없는 첫째·둘째 칸(세로 창살 0~228, 228~475)을 평균한 한 칸만 쓴다
+    p2 = np.asarray(Image.fromarray(ag[:, 228:475].astype(np.uint8)).resize((228, 500), Image.LANCZOS), np.float32)
+    ag = (ag[:, :228] + p2) / 2
     ag = (ag * 0.6 + ag.mean(2, keepdims=True) * 0.4) * 0.82                # 입면 사진은 채도가 높다: 드론 사진처럼 차분한 청록으로
     Image.fromarray(np.clip(ag, 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pa_glass.jpg"), quality=92)
     Image.new("RGB", (8, 8), (236, 92, 44)).save(os.path.join(OUT, "pa_rail.jpg"))             # 옥상 주황 난간
@@ -356,7 +359,7 @@ def wall(m, a, b, H):
     m.box(a3 + t * (L / 2) + up * (H - 0.25), t, n, L + 0.2, 0.25, 0.12, "pb_stone")
 
 
-ADM = dict(H2=9.8, HB=13.3, SOF=3.1, GL0=4.0, GL1=9.4, BAND=3.0, XW=18.5, XJ=40.0, XG=58.0, ZN=34.0, GLU=8.6)
+ADM = dict(H2=9.8, HB=13.3, SOF=3.1, GL0=4.0, GL1=9.4, BAND=3.0, XW=18.5, XJ=40.0, XG=58.0, ZN=34.0, GLU=2.87)     # GLU: 유리 그림 한 장(한 칸) 폭 m
 
 
 def admin(m):
