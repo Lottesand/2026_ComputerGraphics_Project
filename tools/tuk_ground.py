@@ -43,11 +43,13 @@ def osm_masks(shape):
     from PIL import ImageDraw
     import tuk_vr_pose as TPose
     d = json.load(open(os.path.join(RAW, "osm_roads.json"), encoding="utf-8"))
-    ims = {k: Image.new("L", (shape[1], shape[0]), 0) for k in ("asph", "grass", "pitch")}
+    ims = {k: Image.new("L", (shape[1], shape[0]), 0) for k in ("asph", "grass", "pitch", "park", "track")}
     dr = {k: ImageDraw.Draw(v) for k, v in ims.items()}
 
-    def px(p):
+    def px(p, fit=False):
         x, z = TPose.ll_to_room(p["lat"], p["lon"])
+        if fit:    # shortcut: 트랙 네모만 항공사진 빨간 줄에 맞춘 남북 맞춤 (OSM z 11~91 → 사진 7.3~85.3), 다른 트랙이 생기면 따로 잴 것
+            z = 7.3 + (z - 11.0) * (85.3 - 7.3) / 80.0
         return ((x + MX) * GPX, (z + MZ) * GPX)
     for e in d["elements"]:
         t = e.get("tags", {}); g = e.get("geometry")
@@ -57,40 +59,70 @@ def osm_masks(shape):
         if t.get("highway") in ROAD_W and t.get("area") != "yes":
             dr["asph"].line(pts, fill=255, width=int(ROAD_W[t["highway"]] * GPX), joint="curve")
         elif t.get("amenity") == "parking" and len(pts) > 2:
-            dr["asph"].polygon(pts, fill=255)
+            dr["asph"].polygon(pts, fill=255); dr["park"].polygon(pts, fill=255)
         elif (t.get("landuse") == "grass" or t.get("leisure") == "park") and len(pts) > 2:
             dr["grass"].polygon(pts, fill=255)
         elif t.get("leisure") in ("pitch", "track", "sports_centre") and len(pts) > 2:
             dr["pitch"].polygon(pts, fill=255)
-    return tuple(np.asarray(ims[k]) > 0 for k in ("asph", "grass", "pitch"))
+            if t.get("leisure") == "track":
+                dr["track"].polygon([px(p, True) for p in g], fill=255)
+    return tuple(np.asarray(ims[k]) > 0 for k in ("asph", "grass", "pitch", "park", "track"))
+
+
+def grow(m, r):
+    """r m 만큼 넓힘 (상자)"""
+    return TP.box_mean(m.astype(np.float32), max(1, int(r * GPX))) > 0.02
+
+
+def shrink(m, r):
+    """r m 만큼 줄임 (상자)"""
+    return TP.box_mean(m.astype(np.float32), max(1, int(r * GPX))) > 0.98
 
 
 def surface_classes(out, top, bld, tree):
     """땅 종류를 셰이더가 색으로 알아보게 맞춘다 (room_24.frag):
        아스팔트 = 무채색 어두운 회색 (차선 같은 밝은 줄은 흰색으로 남김), 잔디 = 뚜렷한 초록, 운동장 = 사진 그대로,
        나머지 = 밝은 보도블록 회색"""
-    asph, grass_o, pitch = osm_masks(out.shape[:2])
+    asph, grass_o, pitch, park, track = osm_masks(out.shape[:2])
     r, g, b = top[..., 0], top[..., 1], top[..., 2]
     lum0 = top @ np.array([0.3, 0.59, 0.11], np.float32)
     rough = np.sqrt(np.maximum(TP.box_mean(lum0 ** 2, 3) - TP.box_mean(lum0, 3) ** 2, 0))
     lawn = (g > r * 1.08) & (g > b * 1.06) & (rough <= 9.0)                       # 매끈한 초록 = 잔디 (나무는 거칠다)
     near_lawn = TP.box_mean((lawn & ~bld).astype(np.float64), int(6 * GPX)) > 0.35
-    grass = (lawn | grass_o | (tree & near_lawn)) & ~bld & ~asph & ~pitch
+    grass = (lawn | (tree & near_lawn)) & ~bld
+    # 항공사진 잔디는 나무 그늘·메운 자리로 구멍 나고 자잘한 조각이 흩어진다 → 1m 닫기 (구멍 메움) 뒤 2.5m 열기 (5m 보다 작은 조각 버림)
+    grass = shrink(grow(grass, 1.0), 1.0)
+    grass = grow(shrink(grass, 2.5), 2.5) & grass
+    grass = (grass | grass_o) & ~bld & ~asph & ~pitch
     asph = asph & ~bld & ~pitch
     pave = ~bld & ~grass & ~asph & ~pitch
     lum = out @ np.array([0.3, 0.59, 0.11], np.float32)
     det = np.clip(lum / np.maximum(TP.box_mean(lum, int(2 * GPX)), 1.0), 0.75, 1.25)
     res = out.copy()
-    mark = asph & (lum > TP.box_mean(lum, int(2 * GPX)) * 1.45) & (lum > 150)    # 차선·주차선 (뚜렷한 흰 줄만)
-    a = 98.0 * det
+    loc = TP.box_mean(lum, int(2 * GPX))
+    mark = asph & (lum > loc * 1.45) & (lum > 150)                                # 차선 (뚜렷한 흰 줄만)
+    # 아스팔트: 사진 얼룩(나무 메운 자리·그늘 고친 자리)을 버리고 고른 회색에 넓은 (10m) 밝기 차만 조금 (0.95~1.05)
+    wide = TP.box_mean(lum, int(10 * GPX)) / max(float(np.median(lum[asph])), 1.0)
+    a = 96.0 * np.clip(wide, 0.95, 1.05) * np.clip(det, 0.96, 1.04)
+    a = np.where(park, 96.0 * np.clip(det, 0.88, 1.12), a)                       # 주차장은 칸 무늬가 흐리게 남게 (흰 차 지붕이 점으로 박히지 않게 줄로 뽑진 않음)
     res[asph] = np.stack([a, a, a], -1)[asph]
     res[mark] = 225.0
     gcol = np.array([78.0, 110.0, 52.0], np.float32)
     res[grass] = (gcol[None, None, :] * det[..., None])[grass]
     gray = lum[..., None].repeat(3, -1)
-    pv = (gray * 0.6 + out * 0.4)
-    pv = pv * np.clip(150.0 / np.maximum(TP.box_mean(lum, int(4 * GPX)), 1.0), 1.0, 1.6)[..., None]
+    # 보도: 사진 색은 버리고 고른 밝은 회색 (보도블록 결은 셰이더가 그림) 에 고운 밝기 차만 (0.94~1.06): 나무 메운 자리·그늘 얼룩이 안 남게
+    pv = np.array([162.0, 160.0, 155.0], np.float32)[None, None, :] * np.clip(det, 0.97, 1.03)[..., None]
     res[pave] = pv[pave]
+    # 육상 트랙 (OSM leisure=track 네모): 가장자리에서 안으로 7.3m 빨간 우레탄 띠, 1.22m 마다 흰 레인 줄 (드론 사진 tip.jpg 오른쪽 아래)
+    rim = pitch & ~track & grow(track, 12.0)                                      # 트랙 바깥 ~ 축구장 OSM 경계 사이 얼룩진 사진 땅은 보도로
+    res[rim] = pv[rim]; pave = pave | rim
+    tm = TP.box_mean(track.astype(np.float32), int(7.3 * GPX)) > 0.999
+    band = track & ~tm
+    res[band] = np.array([168.0, 82.0, 62.0], np.float32) * np.clip(det, 0.95, 1.05)[band][:, None]
+    for k in range(7):
+        r = int((0.1 + k * 1.22) * GPX)
+        ring = (TP.box_mean(track.astype(np.float32), r) > 0.999) & ~(TP.box_mean(track.astype(np.float32), r + 1) > 0.999)
+        res[ring & band] = 232.0
     print("surface: asphalt %.1f%%  grass %.1f%%  pitch %.1f%%  paver %.1f%%" % tuple(m.mean() * 100 for m in (asph, grass, pitch, pave)))
     return res, asph, pave | grass
 
