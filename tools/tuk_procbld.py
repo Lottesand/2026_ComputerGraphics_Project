@@ -1429,6 +1429,15 @@ def biz(m):
     E0, E1, E2, E3 = np.array([B["X0"], PZ0]), np.array([B["PX1"], PZ0]), np.array([B["PX1"], B["PZ1"]]), np.array([B["X1"], B["PZ1"]])
     U_ = B["PX1"] - B["X0"]
     wall_face(m, E0, E1, 0.0, PH, "pz_pod", full)
+    # 유리 현관 상자: 그림의 현관 (u 0.40~0.57, 4~12.6m) 을 3m 앞으로 내민 입체 (옆면은 같은 유리 띠, 위 흰 판, 밑 어두운 천장)
+    xa, xb, za, ya, yb = B["X0"] + 0.40 * U_, B["X0"] + 0.57 * U_, PZ0 - 3.0, 4.0, 12.6
+    va, vb = ya / PH, yb / PH
+    wall_face(m, (xa, za), (xb, za), ya, yb, "pz_pod", [(0.40, va), (0.57, va), (0.57, vb), (0.40, vb)])
+    side = [(0.41, va), (0.46, va), (0.46, vb), (0.41, vb)]
+    wall_face(m, (xa, PZ0), (xa, za), ya, yb, "pz_pod", side)
+    wall_face(m, (xb, za), (xb, PZ0), ya, yb, "pz_pod", side)
+    m.quad([P3((xa, za), yb), P3((xb, za), yb), P3((xb, PZ0), yb), P3((xa, PZ0), yb)], U4, "pb_white", np.array([0, 1.0, 0]))
+    m.quad([P3((xa, za), ya), P3((xb, za), ya), P3((xb, PZ0), ya), P3((xa, PZ0), ya)], U4, "pj_dark", np.array([0, -1.0, 0]))
     for a, b in ((E1, E2), (E2, E3), (NW, E0)):
         L = np.linalg.norm(b - a)
         wall_face(m, a, b, 0.0, PH, "pz_pod", [(0.6, 0), (0.6 + L / U_, 0), (0.6 + L / U_, 1), (0.6, 1)])   # 현관 (u 0.40~0.57) 은 피해서
