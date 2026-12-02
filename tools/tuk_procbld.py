@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm=n) for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")]   # 같은 벽돌 공학관 넷 (tuk_facades brick2)       # 외곽선·높이는 footprint() 가 브이월드 지붕에서
+BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -48,8 +48,14 @@ def textures():
     w.crop((45, 175, 225, 380)).save(os.path.join(OUT, "pb_win_u.jpg"), quality=92)       # 창 한 칸 → 위층 좁은 창
     for n, c in (("pb_white", (236, 236, 232)), ("pb_stone", (196, 188, 176)), ("pb_sill", (150, 205, 222)), ("pb_roof", (150, 150, 146))):
         Image.new("RGB", (8, 8), c).save(os.path.join(OUT, n + ".jpg"))
+    # 공학관 E동 (커튼월): 정면 입면(tuk_elevations, 80px/m) 에서. 서쪽 끝 세로 날개 없는 유리 칸 = 유리 그림, 벽돌 색은 그 자리 평균
+    el = Image.open(os.path.join(RAW, "facade", "elev_eng_e_s.jpg")).convert("RGB")
+    el.crop((596, 268, 1041, 648)).save(os.path.join(OUT, "pe_glass.jpg"), quality=92)       # 한 층 (환기창 줄 하나): 창살 격자, 아래 나무는 빼고
+    for n, box in (("pe_base", (2894, 1813, 3180, 2003)), ("pe_par", (1908, 159, 2703, 207))):
+        c = np.asarray(el.crop(box), np.float32).reshape(-1, 3).mean(0)
+        Image.fromarray(np.clip(a * (c / a.reshape(-1, 3).mean(0)), 0, 255).astype(np.uint8)).save(os.path.join(OUT, n + ".jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
-                   ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof"))
+                   ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par"))
 
 
 class Mesh:
@@ -77,6 +83,57 @@ class Mesh:
                       ((P(-hw, 0, 0), P(hw, 0, 0), P(hw, 0, d), P(-hw, 0, d)), -up), ((P(-hw, 0, 0), P(-hw, h, 0), P(-hw, h, d), P(-hw, 0, d)), -t),
                       ((P(hw, 0, 0), P(hw, h, 0), P(hw, h, d), P(hw, 0, d)), t)):
             self.quad(q, uv, mat, nn)
+
+
+GLASS_U, GLASS_FLOOR = 5.6, 3.1    # pe_glass 한 장 폭 (m), 층 높이 (한 층에 한 장)
+FIN_P, FIN_W, FIN_D = 1.4, 0.3, 0.55
+
+
+def wall_curtain(m, a, b, H):
+    """공학관 E동: 1층 짙은 벽돌 + 들어간 유리 진열창, 위 유리 커튼월 두 덩어리(가운데 흰 판), 1.4m 마다 흰 세로 날개, 벽돌 난간 + 흰 갓돌
+    높이 비율은 E동 정면 입면에서 잼 (1층 위 0.19H, 가운데 판 0.59H, 유리 위 0.963H)"""
+    a3, b3 = np.array([a[0], 0.0, a[1]]), np.array([b[0], 0.0, b[1]])
+    e = b3 - a3; L = np.linalg.norm(e)
+    if L < 1.0:
+        return
+    t = e / L; n = np.array([t[2], 0.0, -t[0]]); up = np.array([0.0, 1.0, 0.0])
+    yb, ym, yg = 0.19 * H, 0.59 * H, 0.963 * H
+    P = lambda s, y: a3 + t * s + up * y
+    br = lambda p, mat, nn=n: m.quad(p, [((q @ t) / BRICK_U, q[1] / BRICK_V) for q in p], mat, nn)
+    # 1층: 벽돌 사이 들어간 유리 진열창 (5.6m 마다 3.6m)
+    k = int((L - 1.0) // GLASS_U)
+    s0 = (L - (k - 1) * GLASS_U) / 2 if k else 0
+    wins = [(s0 + i * GLASS_U - 1.8, s0 + i * GLASS_U + 1.8) for i in range(k)]
+    cuts = [0.0] + [x for w in wins for x in w] + [L]
+    for i in range(len(cuts) - 1):
+        s, e_ = cuts[i], cuts[i + 1]
+        if i % 2 == 0:
+            br([P(s, 0), P(e_, 0), P(e_, yb), P(s, yb)], "pe_base")
+            continue
+        br([P(s, 3.6), P(e_, 3.6), P(e_, yb), P(s, yb)], "pe_base")
+        br([P(s, 0), P(e_, 0), P(e_, 0.3), P(s, 0.3)], "pe_base")
+        dn = -n * 0.25
+        for q, nn in (((P(s, 0.3), P(s, 0.3) + dn, P(s, 3.6) + dn, P(s, 3.6)), t), ((P(e_, 0.3), P(e_, 0.3) + dn, P(e_, 3.6) + dn, P(e_, 3.6)), -t),
+                      ((P(s, 3.6), P(e_, 3.6), P(e_, 3.6) + dn, P(s, 3.6) + dn), -up)):
+            br(q, "pe_base", nn)
+        g = [P(s, 0.3) + dn, P(e_, 0.3) + dn, P(e_, 3.6) + dn, P(s, 3.6) + dn]
+        m.quad(g, [(0, 0.1), (3.6 / GLASS_U, 0.1), (3.6 / GLASS_U, 0.9), (0, 0.9)], "pe_glass", n)
+    # 유리 두 덩어리 (u 는 벽 위치 그대로, v 는 층마다 그림 한 장)
+    for y0, y1 in ((yb, ym), (ym, yg)):
+        u0 = (a3 @ t) / GLASS_U; u1 = u0 + L / GLASS_U; nv = max(1, round((y1 - y0) / GLASS_FLOOR))
+        m.quad([P(0, y0), P(L, y0), P(L, y1), P(0, y1)], [(u0, 0), (u1, 0), (u1, nv), (u0, nv)], "pe_glass", n)
+    br([P(0, yg), P(L, yg), P(L, H), P(0, H)], "pe_par")
+    # 흰 판: 1층 위, 가운데, 갓돌
+    m.box(P(L / 2, yb - 0.2), t, n, L + 0.6, 0.5, 0.65, "pb_white")
+    m.box(P(L / 2, ym - 0.2), t, n, L + 0.6, 0.4, 0.65, "pb_white")
+    m.box(P(L / 2, H - 0.3), t, n, L + 0.5, 0.35, 0.5, "pb_white")
+    # 세로 날개 (유리 덩어리마다, 벽 끝 0.7m 는 비운다)
+    kf = int((L - 1.4) // FIN_P) + 1
+    if kf >= 1:
+        f0 = (L - (kf - 1) * FIN_P) / 2
+        for i in range(kf):
+            for y0, y1 in ((yb + 0.3, ym - 0.2), (ym + 0.2, yg)):
+                m.box(P(f0 + i * FIN_P, y0), t, n, FIN_W, y1 - y0, FIN_D, "pb_white")
 
 
 def wall(m, a, b, H):
@@ -287,10 +344,11 @@ def main():
         Qo, H, pents = footprint(polys[spec["osm"]])
         fps[spec["osm"]] = [list(map(float, q)) for q in Qo]             # 원본 좌표: tuk_interiors 가 이 안 브이월드를 지운다
         Q = ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in Qo])        # 방 좌표
+        wf, pm = (wall_curtain, "pe_par") if spec["style"] == "curtain" else (wall, "pb_brick")
         for i in range(len(Q)):
-            wall(m, Q[i], Q[(i + 1) % len(Q)], H)
+            wf(m, Q[i], Q[(i + 1) % len(Q)], H)
         for B, h in pents:
-            plain_box(m, ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in B]), H - 0.6, h, "pb_brick", "pb_roof")
+            plain_box(m, ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in B]), H - 0.6, h, pm, "pb_roof")
         # 지붕 (난간 안쪽 조금 아래)
         Q2 = np.array(Q)
         for tri in TI.ear_clip(Q2):
