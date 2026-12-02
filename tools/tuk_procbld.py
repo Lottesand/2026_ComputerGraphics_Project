@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_heli")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_heli", "pd_pod")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
 
 
 class Mesh:
@@ -1586,7 +1586,8 @@ def deck(m):
 
 
 DM = dict(ANG=3.0, U0=-197.2, U1=-136.8, V0=-100.0, V1=-48.4, H=68.5, PAR=1.5, NU=-165.6, NV0=-81.0, NV1=-66.8, NH=31.5,
-          MU=3.2, MV=3.1, PPM=16)
+          MU=3.2, MV=3.1, PPM=16, PU0=-222.3, PU1=-183.3, PV0=-99.5, PV1=-37.0, PH=12.5)
+# PU*, PV*, PH: 탑 서쪽·남쪽을 ㄱ자로 감싸는 낮은 앞 건물 (위성: 금속 차양 테두리, 옥상 정원; 사진: 주황 틀 유리 벽, 3층)
 # 제1기숙사 (브이월드 지붕 높이 지도에서 잰 3도 돈 네모: 국소 좌표 u = 동, v = 남, 높이 69.6m, 동쪽 가운데 31.5m 로 낮은 홈)
 # MU, MV: 창 한 칸 폭 · 층 높이 (사진 tip.jpg 남쪽 면 6칸 x 6층을 편 그림 한 장)
 
@@ -1609,7 +1610,16 @@ def d_tex():
     hl[(np.abs(xx) < 70) & (np.abs(xx) > 46) & (np.abs(yy) < 90)] = (240, 240, 236)
     hl[(np.abs(xx) < 50) & (np.abs(yy) < 12)] = (240, 240, 236)
     hl += rng.normal(0, 5, (hs, hs))[..., None]
-    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_heli", hl))}
+    pw, phh = int(6 * P), int(B["PH"] * P)                                # 앞 건물 벽 6m 한 칸: 주황 틀 (1.5m 세로, 층 4.1m) 과 초록빛 유리
+    pd = np.empty((phh, pw, 3), np.float32); pd[:] = (64, 104, 96)
+    pd += np.linspace(36, 0, phh)[:, None, None] * 0.6 + rng.normal(0, 5, (phh, pw))[..., None]
+    for c in range(0, pw, int(1.5 * P)):
+        pd[:, c:c + 5] = (212, 124, 44)
+    for y in (0.0, 4.1, 8.2):
+        r = phh - int(y * P); pd[max(r - 8, 0):r] = (212, 124, 44)
+    pd[:int(0.9 * P)] = (206, 208, 210)                                    # 위 금속 띠
+    pd[phh - int(0.4 * P):] = (150, 148, 142)
+    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_heli", hl), ("pd_pod", pd))}
 
 
 def dorm1(m):
@@ -1657,6 +1667,33 @@ def dorm1(m):
     E3, S3 = np.array([eu[0], 0, eu[1]]), np.array([ev[0], 0, ev[1]])
     for u, v, w, h, d in ((-180.0, -97.0, 14.0, 3.5, 6.0), (-150.0, -95.0, 12.0, 4.0, 9.0), (-150.0, -62.0, 12.0, 3.0, 6.0), (-168.0, -96.0, 7.0, 5.5, 7.0)):
         m.box(P3(L(u, v), H), E3, S3, w, h, d, "pb_white" if h < 5 else "pe_conc")
+    # 서·동 면 세로 유리 줄 둘 (사진 서쪽 면의 청록 세로 띠)
+    for (a, b) in ((L(U0, V1), L(U0, V0)), (L(U1, V0), L(U1, B["NV0"]))):
+        t = (b - a) / np.linalg.norm(b - a); n = np.array([t[1], -t[0]]); Ln = np.linalg.norm(b - a)
+        for f in (0.3, 0.7):
+            c = a + t * Ln * f + n * 0.06
+            wall_face(m, c - t * 0.9, c + t * 0.9, GL, H - 1.0, "pd_glass", [(0, 0), (0.3, 0), (0.3, (H - 1 - GL) / 3.1), (0, (H - 1 - GL) / 3.1)])
+    # 앞 건물 (ㄱ자, 탑 서쪽 면과 남쪽 면에 붙음): 북 A→B, (탑 벽), 동 끝 D→E, 남 E→F, 서 F→A
+    PH = B["PH"]
+    A_, B_, C_, D_, E_, F_ = (L(*q) for q in ((B["PU0"], B["PV0"]), (U0, B["PV0"]), (U0, V1), (B["PU1"], V1), (B["PU1"], B["PV1"]), (B["PU0"], B["PV1"])))
+    for a, b in ((A_, B_), (D_, E_), (E_, F_), (F_, A_)):
+        Ln = np.linalg.norm(b - a)
+        wall_face(m, a, b, 0.0, PH, "pd_pod", [(0, 0), (Ln / 6, 0), (Ln / 6, 1), (0, 1)])
+    flat(m, [tuple(q) for q in (A_, B_, C_, D_, E_, F_)], PH, "pe_step")
+    for (u0, u1, v0, v1) in ((-218.0, -205.0, -46.0, -40.0), (-191.0, -186.0, -46.0, -40.0), (-216.0, -208.0, -90.0, -70.0)):   # 옥상 잔디
+        flat(m, [tuple(L(u, v)) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))], PH + 0.12, "pz_green")
+    m.box(P3(L(-203.0, -58.0), PH), E3, S3, 7.0, 2.6, 4.0, "pa_glass")      # 옥상 유리 채광 상자 (사진, 탑 쪽)
+    # 금속 차양 테두리: 바깥 1m 내민 끝 (PH-0.6) 에서 안으로 4.5m (PH+1.3) 까지 기운 판, 끝 띠, 안쪽 난간
+    for a, b in ((A_, B_), (E_, F_), (F_, A_)):
+        t = (b - a) / np.linalg.norm(b - a); n = np.array([t[1], -t[0]])
+        o0, o1, i0, i1 = a + n * 1.0, b + n * 1.0, a - n * 4.5, b - n * 4.5
+        m.quad([P3(o0, PH - 0.6), P3(o1, PH - 0.6), P3(i1, PH + 1.3), P3(i0, PH + 1.3)], [(0, 0), (np.linalg.norm(b - a) / 4, 0), (np.linalg.norm(b - a) / 4, 1.4), (0, 1.4)], "ps_canopy", np.array([n[0], 1.0, n[1]]))
+        m.quad([P3(o0, PH - 0.7), P3(o1, PH - 0.7), P3(i1, PH + 1.2), P3(i0, PH + 1.2)], U4, "pj_dark", np.array([-n[0], -1.0, -n[1]]))
+        wall_face(m, o0, o1, PH - 1.3, PH - 0.6, "pb_white", [(0, 0), (1, 0), (1, 1), (0, 1)])
+        bar(m, P3(i0, PH + 2.3), P3(i1, PH + 2.3), 0.05, "pb_white")
+        for k in range(int(np.linalg.norm(b - a) // 2.5) + 1):
+            q = i0 + (i1 - i0) * k / max(1, int(np.linalg.norm(b - a) // 2.5))
+            bar(m, P3(q, PH + 1.3), P3(q, PH + 2.3), 0.04, "pb_white")
     rm = [L(U0 - 1.5, V0 - 1.5), L(U1 + 1.5, V0 - 1.5), L(U1 + 1.5, V1 + 0.8), L(U0 - 1.5, V1 + 0.8)]
     return [[float(q[0] - OFF[0]), float(q[1] - OFF[2])] for q in rm]
 
