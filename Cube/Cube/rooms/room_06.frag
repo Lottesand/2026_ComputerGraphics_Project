@@ -1,11 +1,11 @@
 #version 330 core
 #include "scene_lib.glsl"
 // 6번 방: 구멍 뚫린 콘크리트 홀. 조명은 이 셰이더가 직접 한다:
-//   어두운 실내 + 구멍으로 들어오는 노을 햇빛(그림자 지도로 구멍 모양 빛 조각) + 흰 빛 틀·벽등 점광원 + 어두운 먼지 안개.
+//   어두운 실내 + 구멍으로 들어오는 공허의 차가운 빛(그림자 지도로 구멍 모양 빛 조각) + 흰 빛 틀·벽등 점광원 + 어두운 먼지 안개.
 //   HDR 그대로 내보내고 후처리 STYLE_OW (AO·블룸·ACES·FXAA·색 보정) 가 마무리한다.
-// 무늬: 5 Meshy 모델 · 8 노출 콘크리트 판 · 9 주황 바탕 흰 사선 · 10 어두운 나무 갱도 · 20 하늘 (구멍 너머)
+// 무늬: 5 Meshy 모델 · 8 노출 콘크리트 판 · 9 주황 바탕 흰 사선 · 10 어두운 나무 갱도 · 20 공허 (구멍 너머)
 
-const vec3 SUN_C = vec3(1.0, 0.66, 0.38) * 4.0;     // 낮게 깔린 노을 햇빛
+const vec3 SUN_C = vec3(0.72, 0.78, 1.0) * 3.2;      // 공허의 차가운 빛 (구멍으로만 든다)
 const vec3 AMB_C = vec3(0.15, 0.15, 0.165);          // 닫힌 홀의 주변광 (콘크리트끼리 되튄 빛)
 const vec3 FOG_C = vec3(0.045, 0.040, 0.036);
 const float FOG_D = 0.0055;
@@ -24,30 +24,39 @@ vec3 concrete(vec2 q)
     return vec3(0.50, 0.49, 0.47) * (0.85 + stain) * (1.0 - 0.45 * seam) * (1.0 - 0.5 * tie);
 }
 
-// 구멍 너머 하늘: 위는 짙은 남색과 별, 지평선은 주황 노을 띠와 구름, 해, 아래는 끝없는 어둠
-vec3 sky(vec3 d)
+// 방향 노이즈 (세 평면에 투영해 섞어 이음매가 없다)
+float dnoise(vec3 d, float f, vec2 off)
 {
-    float h = d.y;
-    vec3 sunD = normalize(sunDir);
-    float sd = max(dot(d, sunD), 0.0);
-    vec3 c = mix(vec3(0.95, 0.42, 0.16), vec3(0.025, 0.035, 0.09), smoothstep(-0.02, 0.6, h));
-    c = mix(c, vec3(0.5, 0.18, 0.22), exp(-abs(h - 0.08) * 7.0) * 0.35);
-    c += vec3(1.0, 0.55, 0.25) * pow(sd, 6.0) * 0.8 + vec3(1.0, 0.85, 0.6) * smoothstep(0.9975, 0.9988, sd) * 6.0;
-    vec3 st = floor(d * 260.0);
-    c += vec3(0.9, 0.92, 1.0) * step(0.9985, hash(st.xy + st.z * 7.13)) * smoothstep(0.15, 0.5, h) * 1.5;
-    vec2 q = d.xz / max(abs(h) + 0.12, 0.06) * vec2(1.0, 2.2);
-    float n = 0.0, amp = 0.5;
-    for (int i = 0; i < 5; ++i) { n += noise(q) * amp; q = q * 2.05 + vec2(3.1, 7.7); amp *= 0.5; }
-    float cl = smoothstep(0.5, 0.85, n) * smoothstep(-0.05, 0.25, h) * (1.0 - smoothstep(0.35, 0.7, h));
-    c = mix(c, mix(vec3(0.16, 0.07, 0.07), vec3(1.0, 0.55, 0.3), pow(sd, 3.0)), cl * 0.75);
-    c = mix(c, vec3(0.006, 0.006, 0.01), smoothstep(0.0, -0.35, h));
+    vec3 w = abs(d) / (abs(d.x) + abs(d.y) + abs(d.z));
+    return noise(d.yz * f + off) * w.x + noise(d.xz * f + off * 1.3) * w.y + noise(d.xy * f + off * 0.7) * w.z;
+}
+float dfbm(vec3 d, float f, vec2 off)
+{
+    float n = 0.0, a = 0.5;
+    for (int i = 0; i < 4; ++i) { n += dnoise(d, f, off) * a; f *= 2.1; a *= 0.5; off += vec2(5.2, 1.3); }
+    return n;
+}
+
+// 구멍 너머 공허: 거의 검은 바탕에 천천히 흐르는 검보라 안개, 드문 주황 불씨 띠, 먼지, 차가운 빛 한 점 (햇빛 자리)
+vec3 sky(vec3 d, float t)
+{
+    vec3 c = vec3(0.004, 0.003, 0.008);
+    float w = dfbm(d, 2.2, vec2(t * 0.012, -t * 0.008));
+    float w2 = dfbm(d + vec3(3.1), 4.5, vec2(-t * 0.02, t * 0.015));
+    c += vec3(0.10, 0.03, 0.16) * smoothstep(0.45, 0.85, w) * 0.9;
+    c += vec3(0.28, 0.09, 0.03) * smoothstep(0.62, 0.9, w2) * smoothstep(0.4, 0.7, w) * 0.8;
+    float sd = max(dot(d, normalize(sunDir)), 0.0);
+    c += vec3(0.45, 0.5, 0.8) * (pow(sd, 18.0) * 0.35 + pow(sd, 400.0) * 3.0);
+    vec3 st = floor(d * 220.0);
+    float mote = step(0.9975, hash(st.xy + st.z * 7.13));
+    c += vec3(0.7, 0.72, 0.9) * mote * (0.3 + 0.7 * hash(st.zx)) * 0.6;
     return c;
 }
 
 void main()
 {
     if (pattern == 20) {
-        outColor = vec4(sky(normalize(wPos - viewPos)), 1.0);
+        outColor = vec4(sky(normalize(wPos - viewPos), texScale), 1.0);
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }

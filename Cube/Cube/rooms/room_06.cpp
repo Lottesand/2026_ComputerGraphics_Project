@@ -3,6 +3,8 @@
 //   떠 있는 듯 솟은 판, 구멍 위를 건너는 꺾인 길, 흰 빛 틀, 모서리 쪽 주황 사선 판과 벽등.
 //   구멍은 마주 보는 두 면(같은 축)에 같은 자리로 뚫는다: 열린 방이라 구멍으로 빠지면 반대 면 구멍으로 다시 떨어지고,
 //   세 번 넘어가면 마지막 땅으로 돌아오며 다친다. 중력이 바뀌면(큐브 회전) 천장·벽의 구멍이 새 바닥의 함정이 된다.
+//   구멍 크기는 15~45m, 모서리 세 곳은 두 면에 걸쳐 육면체로 덜어 낸 홈. 방 한가운데엔 54m 멩거 스펀지(구멍 뚫린 정육면체),
+//   둘레에 18m 짜리 넷. 하늘 대신 공허(검보라 안개, 차가운 빛 한 점)와 방 밖에 떠도는 콘크리트 조각.
 //   가운데 30m 사각형은 어느 면이든 구멍이 없다 (시작 자리, 전투). 포털은 가운데에서 가장 가까운 구멍 앞에 뜬 고리.
 //   모델(Meshy): 엄폐물 cone·barrier·bags·drums 는 여섯 면 모두에 (천장·벽엔 거꾸로·옆으로).
 //   girder(다리 달린 짧은 빔)도 엄폐물. 웹스윙용: scaffold(비계) 를 이어 붙여 벽에서 맞은편 벽까지 세 축으로 가로지르고,
@@ -19,14 +21,34 @@ bool hole[3][N][N];
 
 float cs(int i) { return -bo::H + i * CELL; }   // 칸 경계 → 가로 좌표
 
+void mark(int k, Rect q) {
+    for (int i = q.i0; i < q.i0 + q.w; ++i)
+        for (int j = q.j0; j < q.j0 + q.h; ++j) hole[k][i][j] = true;
+    holes[k].push_back(q);
+}
+// 축 k 의 판에서 방 축 P 방향 칸 [p0, p0+pn), 나머지 가로 축 칸 [q0, q0+qn)
+void rectOn(int k, int P, int p0, int pn, int q0, int qn) {
+    if (P == (k + 1) % 3) mark(k, { p0, q0, pn, qn });
+    else mark(k, { q0, p0, qn, pn });
+}
+// 모서리 육면체 홈: 면 (kA, sA) 와 면 (kB, sB) 가 만나는 모서리에서 2 x 2 x len 칸 육면체를 덜어 낸다 (두 면에 구멍)
+void notch(int kA, int sA, int kB, int sB, int a0, int len) {
+    auto edge = [](int side) { return side > 0 ? N - 2 : 0; };
+    rectOn(kA, kB, edge(sB), 2, a0, len);
+    rectOn(kB, kA, edge(sA), 2, a0, len);
+}
+
 void makeHoles() {
+    for (int k = 0; k < 3; ++k) { holes[k].clear(); memset(hole[k], 0, sizeof(hole[k])); }
+    notch(0, +1, 1, +1, 7, 2);      // +x 벽과 천장 모서리
+    notch(1, -1, 2, -1, 3, 2);      // 바닥과 -z 벽 모서리
+    notch(2, +1, 0, -1, 2, 3);      // +z 벽과 -x 벽 모서리 (세로로 긴 홈)
     for (int k = 0; k < 3; ++k) {
         std::mt19937 r(600u + k * 31u);
-        holes[k].clear();
-        memset(hole[k], 0, sizeof(hole[k]));
         int area = 0;
-        for (int tries = 0; tries < 200 && area < 24; ++tries) {
-            Rect q{ (int)(r() % N), (int)(r() % N), 1 + (int)(r() % 2), 1 + (int)(r() % 2) };
+        for (int tries = 0; tries < 300 && area < 34; ++tries) {
+            int big = r() % 3 == 0 ? 3 : 2;                                   // 셋에 하나는 45m 까지 큰 구멍
+            Rect q{ (int)(r() % N), (int)(r() % N), 1 + (int)(r() % big), 1 + (int)(r() % big) };
             if (q.i0 + q.w > N || q.j0 + q.h > N) continue;
             bool ok = true;
             for (int i = q.i0 - 1; i <= q.i0 + q.w && ok; ++i)
@@ -36,9 +58,7 @@ void makeHoles() {
                     if (i >= 0 && i < N && j >= 0 && j < N && hole[k][i][j]) ok = false;  // 구멍끼리 한 칸 띄움
                 }
             if (!ok) continue;
-            for (int i = q.i0; i < q.i0 + q.w; ++i)
-                for (int j = q.j0; j < q.j0 + q.h; ++j) hole[k][i][j] = true;
-            holes[k].push_back(q);
+            mark(k, q);
             area += q.w * q.h;
         }
     }
@@ -288,14 +308,54 @@ void props() {
         }
 }
 
+// 구멍 뚫린 정육면체 (멩거 스펀지): 칸 번호를 3진법으로 썼을 때 같은 자리에 1 이 둘 이상이면 비운다. x 로 이어진 칸은 상자 하나로
+void menger(glm::vec3 c, float size, int level) {
+    int n = 1;
+    for (int l = 0; l < level; ++l) n *= 3;
+    float cell = size / n;
+    auto filled = [&](int i, int j, int k) {
+        for (int l = 0; l < level; ++l, i /= 3, j /= 3, k /= 3)
+            if ((i % 3 == 1) + (j % 3 == 1) + (k % 3 == 1) >= 2) return false;
+        return true;
+    };
+    glm::vec3 o = c - glm::vec3(size * 0.5f);
+    for (int j = 0; j < n; ++j)
+        for (int k = 0; k < n; ++k)
+            for (int i = 0; i < n;) {
+                if (!filled(i, j, k)) { ++i; continue; }
+                int i0 = i;
+                while (i < n && filled(i, j, k)) ++i;
+                glm::vec3 lo = o + cell * glm::vec3((float)i0, (float)j, (float)k), hi = o + cell * glm::vec3((float)i, (float)(j + 1), (float)(k + 1));
+                addBox((lo + hi) * 0.5f, hi - lo, CAP, true);
+            }
+    // 속이 빈 가운데: 주황으로 빛나는 심 + 점광원 → 터널 끝마다 주황 빛이 샌다
+    addBox(c, glm::vec3(size / 12.0f), bo::glow({ 1.0f, 0.45f, 0.1f }, 4.0f), true);
+    bo::light(c, glm::vec3(1.0f, 0.5f, 0.15f) * 2.5f, size * 0.9f);
+}
+
 void build() {
     props();
+    std::mt19937 rm(6123u);
+    menger(ROOM_C, 54.0f, 2);                                          // 방 한가운데: 가운데 기둥이 비어 시작 자리로 떨어진다
+    for (glm::vec3 p : { glm::vec3(55, 40, -50), glm::vec3(-60, -35, 45), glm::vec3(40, -45, 60), glm::vec3(-15, 50, -62) })
+        menger(ROOM_C + p, 18.0f, 1);
+    // 공허에 떠 있는 콘크리트 조각 (방 밖, 구멍으로만 보인다)
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f), u01(0.0f, 1.0f);
+    for (int n = 0, tries = 0; n < 40 && tries < 400; ++tries) {
+        glm::vec3 d(u(rm), u(rm), u(rm));
+        if (glm::length(d) < 0.2f) continue;
+        float sz = 6.0f + u01(rm) * 22.0f;
+        glm::vec3 p = glm::normalize(d) * (bo::H * 1.3f + u01(rm) * 130.0f);
+        if (std::max({ fabsf(p.x), fabsf(p.y), fabsf(p.z) }) < bo::H + 30.0f + sz) continue;
+        addBox(ROOM_C + p, glm::vec3(sz, sz * (0.5f + u01(rm)), sz * (0.5f + u01(rm))), CONC, false);
+        ++n;
+    }
     roomOpen = true;            // 판은 모두 방 밖에 둔다: 구멍으로 빠지면 반대 면으로 이어진다
     std::mt19937 r(6u * 7919u + 11u);
     for (int f = 0; f < 6; ++f) buildFace(f, r);
 }
 
-// 구멍 너머 하늘 (room_06.frag 무늬 20). 방 draw 는 구조물 다음에 불리므로 깊이 검사를 켠 채 그려 빈 곳만 채운다
+// 구멍 너머 공허 (room_06.frag 무늬 20). 방 draw 는 구조물 다음에 불리므로 깊이 검사를 켠 채 그려 빈 곳만 채운다
 void draw() {
     if (shadowPass) return;
     static Mesh sphere;
@@ -315,7 +375,7 @@ void draw() {
     }
     glDepthMask(GL_FALSE);
     drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(300.0f)),
-             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 20 });
+             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 20, -1, globalTime });   // texScale 로 시간을 넘긴다 (흐르는 공허)
     glDepthMask(GL_TRUE);
 }
 
