@@ -179,8 +179,7 @@ def interior_props():
     def put(room, k, dx, dz, yaw, col=1):
         cx, cz = C[room]["c"]
         out.append((k, cx + dx, 0.02, cz + dz, yaw, col))
-    # 체육관: 이동식 골대 둘 (코트 양 끝, 골대가 가운데를 본다)
-    put("gym", "gym_hoop", 0.0, -12.6, 0.0); put("gym", "gym_hoop", 0.0, 12.0, math.pi)
+    # 체육관: 골대는 실내 사진에 이미 있어 3D 골대는 두지 않는다 (겹쳐 둘로 보였다)
     # 도서관 (32 x 14, 긴 축 x): 북쪽 벽 따라 책장, 가운데 6인 책상 두 줄 + 의자, 빨강·초록 소파, 파란 벤치
     for x in np.arange(-13.5, 14.0, 3.4):
         put("libr", "lib_shelf", float(x), -5.6, math.pi / 2)

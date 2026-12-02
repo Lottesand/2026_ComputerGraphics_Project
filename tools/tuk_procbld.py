@@ -755,11 +755,13 @@ def gymn(m):
     N = 24
 
     def end_wall(b, nrm, feats):
-        """끝벽: 아래 흰 골판 (지붕 곡선보다 5m 아래까지), 위 짙은 회색 골판. hole: 실내(tuk_interiors gym) 로 드는 문 (a0, a1, 높이)"""
+        """끝벽: 아래 흰 골판, 위 짙은 회색 골판. hole: 실내(tuk_interiors gym) 로 드는 문 (a0, a1, 높이)
+        흰 판 윗선: 정면은 드론 사진처럼 왼쪽 처마 밑에서 오른쪽으로 곧게 올라가 오른쪽에서 지붕에 닿는다 (그 선 바로 밑에 띠 창), 뒷면은 지붕 곡선 5m 아래"""
         hole = feats.get("hole")
+        yw = (lambda a: min(10.0 + 0.11 * a, yr(a) - 0.3)) if feats.get("front") else (lambda a: yr(a) - 5.0)
         cuts = sorted(set([A * i / N for i in range(N + 1)] + (list(hole[:2]) if hole else [])))
         for a0, a1 in zip(cuts, cuts[1:]):
-            t0, t1 = yr(a0), yr(a1); w0, w1 = t0 - 5.0, t1 - 5.0
+            t0, t1 = yr(a0), yr(a1); w0, w1 = yw(a0), yw(a1)
             g0 = hole[2] if hole and hole[0] <= a0 and a1 <= hole[1] else 0.0
             for ya, yb_, mat in (((g0, g0), (w0, w1), "py_white"), ((w0, w1), (t0, t1), "py_gray")):
                 m.quad([P(a0, b, ya[0]), P(a1, b, ya[1]), P(a1, b, yb_[1]), P(a0, b, yb_[0])],
@@ -772,24 +774,21 @@ def gymn(m):
             pane(a0 - 0.15, a0 + 3.15, 0.75, 3.75, "pb_white", d * 0.6)
             pane(a0, a0 + 3.0, 0.9, 3.6)
         if feats.get("front"):
-            # 굽은 띠 창 (오른쪽으로 갈수록 올라감, 파란 틀) 과 양옆 작은 창
-            K = 8
-            for i in range(K):
-                a0, a1 = 11.0 + 18.0 * i / K, 11.0 + 18.0 * (i + 1) / K
-                y0, y1 = 9.0 + 0.004 * (a0 - 11) ** 2 + 0.05 * (a0 - 11), 9.0 + 0.004 * (a1 - 11) ** 2 + 0.05 * (a1 - 11)
-                m.quad([P(a0, b, y0) + d, P(a1, b, y1) + d, P(a1, b, y1 + 2.3) + d, P(a0, b, y0 + 2.3) + d],
-                       [(i / 2, 0), ((i + 1) / 2, 0), ((i + 1) / 2, 1), (i / 2, 1)], "pa_glass", nrm)
-                for yy in (-0.25, 2.3):
-                    m.quad([P(a0, b, y0 + yy) + d * 2, P(a1, b, y1 + yy) + d * 2, P(a1, b, y1 + yy + 0.25) + d * 2, P(a0, b, y0 + yy + 0.25) + d * 2], U4, "pe_blue", nrm)
-            pane(6.0, 10.0, 7.2, 8.4); pane(31.0, 35.0, 10.4, 11.6)
-            for yy in (7.0, 8.4):
-                pane(6.0, 10.0, yy, yy + 0.2, "pe_blue", d * 2)
-            for yy in (10.2, 11.6):
-                pane(31.0, 35.0, yy, yy + 0.2, "pe_blue", d * 2)
-            # 가운데 위 흰 판 (위아래 파란 띠)
+            # 흰 판 윗선 바로 밑, 그 선을 따라 비스듬한 띠 창 (파란 틀, 2.25m 칸) 과 양옆 작은 창
+            def spane(a0, a1, top, hh, k=1):
+                for i in range(k):
+                    p0, p1 = a0 + (a1 - a0) * i / k, a0 + (a1 - a0) * (i + 1) / k
+                    y0, y1 = yw(p0) - top, yw(p1) - top
+                    m.quad([P(p0, b, y0 - hh) + d, P(p1, b, y1 - hh) + d, P(p1, b, y1) + d, P(p0, b, y0) + d], U4, "pa_glass", nrm)
+                    for yy in (-hh - 0.25, 0.0):
+                        m.quad([P(p0, b, y0 + yy) + d * 2, P(p1, b, y1 + yy) + d * 2, P(p1, b, y1 + yy + 0.25) + d * 2, P(p0, b, y0 + yy + 0.25) + d * 2], U4, "pe_blue", nrm)
+            spane(11.0, 29.0, 0.4, 2.3, 8)
+            spane(5.0, 9.5, 0.9, 1.1); spane(31.0, 34.5, 0.9, 1.1)
+            # 가운데 위 흰 판 (띠 창 위 회색 속에, 위아래 파란 띠)
             ac, wp = 22.5, 8.0
-            m.box(P(ac, b, 13.4), E3, nrm, wp, yr(ac) - 14.4, 0.4, "pb_white")
-            for yy in (13.1, yr(ac) - 1.2):
+            y0p = yw(ac + wp / 2) + 0.3
+            m.box(P(ac, b, y0p), E3, nrm, wp, yr(ac) - 1.0 - y0p, 0.4, "pb_white")
+            for yy in (y0p - 0.3, yr(ac) - 1.2):
                 m.box(P(ac, b, yy), E3, nrm, wp + 0.2, 0.3, 0.45, "pe_blue")
             # 유리 현관 (3.5m 내밈) + 파란 차양 + 디딤 판
             a0, a1, dp, hh = 19.0, 25.0, 3.5, 3.3
