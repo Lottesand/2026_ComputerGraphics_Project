@@ -1340,13 +1340,50 @@ def cam_rect(ph, s_, o3, t3, A, H, PPM):
     return ph[v, u]
 
 
+def pod_tex(B, P=20):
+    """시흥비즈니스센터 낮은 날개 북쪽 앞면 (서쪽 끝 ~ 동쪽 끝, 높이 PH). 사진(biz.jpg) 에선 멀고 어둡게 찍혀 흐려서 그 배치만 따라 그림:
+    은빛 금속 판 (1.2m 세로 줄눈, 3m 가로 줄눈), 엇갈린 가로 띠 창, 1층 어두운 유리 띠, 가운데 앞으로 나온 유리 현관 (u 0.40~0.57)"""
+    rng = np.random.default_rng(31)
+    U, H = B["PX1"] - B["X0"], B["PH"]
+    w, h = int(U * P), int(H * P)
+    row = lambda y: h - int(y * P)
+    a = np.empty((h, w, 3), np.float32); a[:] = (196, 200, 204)
+    a += np.linspace(8, -10, h)[:, None, None]                            # 위가 하늘빛을 받아 조금 밝게
+    for x in np.arange(0, U, 1.2):
+        c = int(x * P); a[:, c:c + 1] -= 22
+    for y in np.arange(4.0, H, 3.0):
+        a[row(y):row(y) + 1] -= 26
+    for y in (6.2, 9.2, 12.2, 14.6):                                       # 가로 띠 창: 3~6m, 엇갈려
+        x = rng.uniform(0, 3)
+        while x < U:
+            L = rng.uniform(3, 6)
+            if rng.random() < 0.55 and not (0.36 * U < x + L and x < 0.61 * U):   # 현관 언저리는 비움
+                a[row(y + 0.7):row(y), int(x * P):int(min(x + L, U) * P)] = (44, 50, 60)
+                a[row(y + 0.7):row(y + 0.6), int(x * P):int(min(x + L, U) * P)] = (120, 130, 142)   # 위 턱 빛
+            x += L + rng.uniform(1.5, 4)
+    a[row(4.0):row(0.3)] = (52, 62, 72)                                    # 1층 유리 띠 + 1.5m 멀리언
+    a[row(4.0):row(0.3)] += np.linspace(30, 0, row(0.3) - row(4.0))[:, None, None]
+    for x in np.arange(0, U, 1.5):
+        c = int(x * P); a[row(4.0):row(0.3), c:c + 2] = (150, 154, 160)
+    a[row(0.3):] = (150, 148, 142)                                         # 바닥 돌 턱
+    u0, u1 = int(0.40 * w), int(0.57 * w)                                  # 유리 현관 (4~12m)
+    a[row(12.0):row(4.0), u0:u1] = (176, 196, 210)
+    a[row(12.0):row(4.0), u0:u1] -= np.linspace(0, 40, row(4.0) - row(12.0))[:, None, None]
+    for c in range(u0, u1, int(1.4 * P)):
+        a[row(12.0):row(4.0), c:c + 3] = (96, 104, 114)
+    a[row(12.6):row(12.0), u0 - 6:u1 + 6] = (92, 98, 108)
+    a[row(H):row(H - 0.5)] = (214, 216, 218)                               # 위 갓 띠
+    a += rng.normal(0, 3, a.shape[:2])[..., None]
+    return a
+
+
 def z_fronts():
     """시흥비즈니스센터 벽 그림: 탑 북쪽 면 (아래 14m 는 낮은 날개 앞면과 한 면), 탑 서쪽 면, 낮은 날개 북쪽 면 (탑 동쪽), 날개 옥상 풀, 옥탑 흰 판"""
     im = Image.open(os.path.join(RAW, "webphotos", "biz.jpg")).convert("RGB"); s_ = im.size[0] / 1400
     ph = np.asarray(im, np.float32); B = ZB; P = B["PPM"]
     out = {"pz_n": cam_rect(ph, s_, (B["X0"], 0, B["Z0"]), (1, 0, 0), B["X1"] - B["X0"], B["H"], P),
            "pz_w": cam_rect(ph, s_, (B["X0"], 0, B["Z0"]), (0, 0, 1), B["Z1"] - B["Z0"], B["H"], P)}
-    out["pz_pod"] = cam_rect(ph, s_, (B["X0"], 0, B["PZ0"]), (1, 0, 0), B["PX1"] - B["X0"], B["PH"], P)   # 날개 북쪽 앞면 (탑 앞 2m, 서쪽 끝 ~ 동쪽 끝)
+    out["pz_pod"] = pod_tex(B)
     rng = np.random.default_rng(3)
     out["pz_green"] = np.array((92, 118, 70), np.float32) * (1 + rng.normal(0, 0.12, (64, 64, 1)))
     tp = np.full((64, 64, 3), 226, np.float32); tp[::16] = 196; tp[:, ::16] = 204                      # 옥탑 흰 판 (줄눈)
@@ -1394,7 +1431,7 @@ def biz(m):
     wall_face(m, E0, E1, 0.0, PH, "pz_pod", full)
     for a, b in ((E1, E2), (E2, E3), (NW, E0)):
         L = np.linalg.norm(b - a)
-        wall_face(m, a, b, 0.0, PH, "pz_pod", [(0.5, 0), (0.5 + L / U_, 0), (0.5 + L / U_, 1), (0.5, 1)])
+        wall_face(m, a, b, 0.0, PH, "pz_pod", [(0.6, 0), (0.6 + L / U_, 0), (0.6 + L / U_, 1), (0.6, 1)])   # 현관 (u 0.40~0.57) 은 피해서
     flat(m, [tuple(p) for p in (E0, E1, E2, E3, NE, NW)], PH - 0.4, "pz_green")
     for a, b in ((E0, E1), (E1, E2), (E2, E3)):
         t = (b - a) / np.linalg.norm(b - a)
