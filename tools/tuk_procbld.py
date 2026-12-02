@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_side")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
 
 
 class Mesh:
@@ -1463,7 +1463,7 @@ def sanhak(m):
     return [[float(x - OFF[0]), float(z - OFF[2])] for x, z in rm]
 
 
-KD = dict(X0=-93.5, X1=-57.5, Z0=-22.0, Z1=55.5, H=7.6, PAR=1.0, TILE=7.5, PPM=10)   # 주차 데크 (위성 ortho 의 초록 옥상 주차장 네모, 높이 브이월드 ~8m)
+KD = dict(X0=-93.5, X1=-57.5, Z0=-22.0, Z1=55.5, H=7.6, PAR=1.0, TILE=7.5, PPM=10, D=7.0, OPEN=((0.9, 3.1), (4.4, 6.6)), FL=(0.0, 3.6))   # D: 트인 칸 안 깊이, OPEN: 트인 칸 높이, FL: 층 바닥   # 주차 데크 (위성 ortho 의 초록 옥상 주차장 네모, 높이 브이월드 ~8m)
 
 
 def k_tex():
@@ -1482,16 +1482,29 @@ def k_tex():
     a += rng.normal(0, 6, a.shape[:2])[..., None]
     t = B["TILE"]; P2 = 20; H2 = B["H"] + B["PAR"]
     w2, h2 = int(t * P2), int(H2 * P2)
-    sd = np.empty((h2, w2, 3), np.float32); sd[:] = (172, 170, 162)
+    sd = np.empty((h2, w2, 4), np.float32); sd[:] = (172, 170, 162, 255)
     row = lambda y: h2 - int(y * P2)                                    # 그림 위 = 높은 곳
-    for y0, y1 in ((0.9, 3.1), (4.4, 6.6)):                             # 트인 칸 (안은 어둡고 천장 쪽이 조금 밝게)
-        r0, r1 = row(y1), row(y0)
-        g = np.linspace(58, 26, r1 - r0)[:, None, None]
-        sd[r0:r1, int(0.6 * P2):] = g * np.array([1.0, 1.05, 1.08])
-    sd[row(H2):row(H2 - 0.12)] = (196, 194, 186)                        # 갓돌
-    sd += rng.normal(0, 5, sd.shape[:2])[..., None] + np.linspace(-10, 6, h2)[:, None, None] * (sd[..., :1] > 100)   # 아래로 갈수록 때
+    sd[row(H2):row(H2 - 0.12), :, :3] = (196, 194, 186)                 # 갓돌
+    sd[..., :3] += rng.normal(0, 5, sd.shape[:2])[..., None] + np.linspace(-10, 6, h2)[:, None, None]   # 아래로 갈수록 때
+    for y0, y1 in B["OPEN"]:                                            # 트인 칸 = 구멍 (map_d), 기둥 0.6m 만 남김
+        sd[row(y1):row(y0), int(0.6 * P2):, 3] = 0
     cl = lambda v: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8))
-    return {"pk_roof": cl(a), "pk_side": cl(sd)}
+    D = B["D"]; w3, h3 = int(t * P2), int(D * P2)                       # 안쪽 한 칸 (벽 따라 7.5m, 안으로 D): u = 벽 따라, v = 안으로
+    ce = np.empty((h3, w3, 3), np.float32); ce[:] = (118, 118, 114)
+    for v in (0.3, 0.7):                                                # 천장 형광등 두 줄 (벽 따라)
+        r = int(v * h3); ce[r:r + 4, int(0.1 * w3):int(0.9 * w3)] = (255, 252, 236)
+    ce += rng.normal(0, 4, ce.shape[:2])[..., None]
+    fl = np.empty((h3, w3, 3), np.float32); fl[:] = (74, 76, 78)
+    for k in range(3):                                                  # 주차 칸 줄 (2.5m, 벽에서 5.2m 까지)
+        c_ = int(k * 2.5 * P2); fl[int(0.4 * P2):int(5.2 * P2), c_:c_ + 3] = (222, 224, 220)
+    fl[int(5.6 * P2):int(5.75 * P2)] = (214, 178, 52)                   # 찻길 가 노란 줄
+    fl += rng.normal(0, 7, fl.shape[:2])[..., None]
+    bk = np.empty((h2, w2, 3), np.float32); bk[:] = (138, 136, 130)     # 안쪽 벽 (아래 노랑·검정 띠)
+    bk[row(0.6):row(0.0)] = (40, 40, 40)
+    for c_ in range(0, w2, 20):
+        bk[row(0.6):row(0.0), c_:c_ + 10] = (220, 182, 40)
+    bk += rng.normal(0, 5, bk.shape[:2])[..., None]
+    return {"pk_roof": cl(a), "pk_side": cl(sd), "pk_ceil": cl(ce), "pk_floor": cl(fl[::-1]), "pk_back": cl(bk)}
 
 
 def deck(m):
@@ -1510,6 +1523,13 @@ def deck(m):
             q = ai + (bi - ai) * i / k + n * 0.15
             bar(m, P3(q, H2), P3(q, H2 + 1.0), 0.06, "pb_white")
         bar(m, P3(ai + n * 0.15, H2 + 1.0), P3(bi + n * 0.15, H2 + 1.0), 0.07, "pb_white")
+        # 트인 칸 안: D 안쪽 벽, 층마다 바닥 (주차 칸) 과 천장 (형광등)
+        D = B["D"]; aD, bD = a - n * D + t * D, b - n * D - t * D
+        wall_face(m, aD, bD, 0.0, H2, "pk_back", [(0, 0), (u, 0), (u, 1), (0, 1)])
+        uv = [(0, 0), (u, 0), (u - D / B["TILE"], 1), (D / B["TILE"], 1)]
+        for (y0, y1), fy in zip(B["OPEN"], B["FL"]):
+            m.quad([P3(a, fy + 0.02), P3(b, fy + 0.02), P3(bD, fy + 0.02), P3(aD, fy + 0.02)], uv, "pk_floor", np.array([0, 1.0, 0]))
+            m.quad([P3(a, y1), P3(b, y1), P3(bD, y1), P3(aD, y1)], uv, "pk_ceil", np.array([0, -1.0, 0]))
     U, V_ = B["X1"] - B["X0"], B["Z1"] - B["Z0"]
     flat(m, [tuple(q) for q in C], H, "pk_roof", uvf=lambda p: ((p[0] - B["X0"]) / U, 1 - (p[2] - B["Z0"]) / V_))
     m.box(P3((-76.4, 35.0), H), np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), 10.0, 1.6, 16.0, "pe_step")   # 가운데 램프 지붕 (위성 황토색 네모)

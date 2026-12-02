@@ -246,6 +246,31 @@ def to_room(i, j):
     return -HX + (j + 0.5) / PX, -HZ + (i + 0.5) / PX
 
 
+def deck_props():
+    """주차 데크 (tuk_procbld.deck): 옥상 주차 칸과 트인 두 층 칸 안에 세운 차 (칸의 절반쯤)"""
+    import tuk_procbld as PB
+    B = PB.KD; out = []
+    kinds = ["car_sedan", "car_sedan", "car_suv", "car_compact", "car_van"]
+    nz = int((B["Z1"] - B["Z0"]) / 2.5)
+    for xc in (-90.25, -79.25, -73.75, -60.25):                            # 옥상 주차 칸 줄 가운데 (칸 줄은 x 방향, 차 긴 축도 x)
+        for k in range(nz):
+            z = B["Z0"] + 1.25 + 2.5 * k
+            if random.random() < 0.5 or (-82.0 < xc < -71.0 and 34.0 < z < 52.0):   # 가운데 램프 지붕 자리는 비움
+                continue
+            out.append((random.choice(kinds), xc, B["H"], z, math.pi / 2 + (math.pi if random.random() < 0.5 else 0.0), 1))
+    C = [(B["X0"], B["Z0"]), (B["X1"], B["Z0"]), (B["X1"], B["Z1"]), (B["X0"], B["Z1"])]
+    for i in range(4):                                                     # 안쪽 칸: 벽에서 2.7m, 머리를 벽으로
+        a, b = np.array(C[i]), np.array(C[(i + 1) % 4]); L = np.linalg.norm(b - a); t = (b - a) / L; n = np.array([t[1], -t[0]])
+        for fy in B["FL"]:
+            for k in range(int((L - 2 * B["D"]) / 2.5)):
+                if random.random() < 0.45:
+                    continue
+                q = a + t * (B["D"] + 1.25 + 2.5 * k) - n * 2.7
+                out.append((random.choice(kinds), float(q[0]), fy + 0.02, float(q[1]), math.atan2(n[0], -n[1]), 1))
+    return out
+
+
+
 def main():
     top = ortho_top().astype(np.float32)
     H, W = top.shape[:2]
@@ -341,6 +366,7 @@ def main():
     n0 = len(props)
     props += street_props(bld)
     props += roof_props()
+    props += deck_props()
     props += interior_props()
     print("street + roof", len(props) - n0)
     # 확인용 그림
