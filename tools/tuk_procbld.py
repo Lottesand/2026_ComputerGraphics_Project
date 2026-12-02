@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_heli", "pd_pod")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n"
 
 
 class Mesh:
@@ -1593,23 +1593,38 @@ DM = dict(ANG=3.0, U0=-197.2, U1=-136.8, V0=-100.0, V1=-48.4, H=68.5, PAR=1.5, N
 
 
 def d_tex():
-    """제1기숙사 그림: 남쪽 면 창 6칸 x 6층 (사진 tip.jpg, 창 왼쪽 위 귀퉁이 넷), 귀퉁이 유리 칸 (청록 유리, 흰 틀), 옥상 헬기장"""
+    """제1기숙사 그림: 남쪽 면 창 6칸 x 6층 (사진 tip.jpg, 창 왼쪽 위 귀퉁이 넷), 귀퉁이 유리 칸 (청록 유리, 흰 틀)"""
     B = DM; rng = np.random.default_rng(13)
-    im = Image.open(os.path.join(RAW, "webphotos", "tip.jpg")).convert("RGB"); s_ = im.size[0] / 1400
-    ph = np.asarray(im, np.float32)
-    win = photo_rect(ph, s_, [(575.4, 433), (701, 428), (700, 314.4), (570.4, 320)], 6 * B["MU"], 6 * B["MV"], B["PPM"])
+    # 창 칸 6 x 6 (한 칸 MU x MV, 64px): 사진 tip.jpg 남쪽 면에서 잰 비율·색 (주황 판, 흰 틀 청록 창 칸 폭 0.70 · 높이 0.63, 옆 갈색 판 0.24)
+    # 사진을 바로 펴서 쓰면 칸마다 원근이 어긋나고 커튼·방 안이 얼룩져, 색과 비율만 따서 그린다. 칸마다 유리 빛·커튼을 조금씩 다르게
+    C = 64; win = np.empty((6 * C, 6 * C, 3), np.float32)
+    OR, GL_, BR, WH = np.array((227, 134, 78.)), np.array((120, 182, 162.)), np.array((59, 46, 36.)), np.array((246, 249, 243.))
+    yy, xx = np.mgrid[:C, :C] / C
+    for i in range(6):
+        for j in range(6):
+            c = np.empty((C, C, 3), np.float32); c[:] = OR
+            c[(np.abs(yy - 0.5) < 0.006) | (xx < 0.012)] = OR * 0.9                     # 판 줄눈
+            wy0, wy1, wx0, wx1 = 0.06, 0.69, 0.03, 0.73
+            inw = (yy > wy0) & (yy < wy1) & (xx > wx0) & (xx < wx1)
+            c[(yy > wy0) & (yy < wy1) & (xx >= wx1) & (xx < 0.97)] = BR                   # 옆 갈색 판
+            c[inw] = WH
+            gl = (yy > wy0 + 0.04) & (yy < wy1 - 0.04) & (xx > wx0 + 0.03) & (xx < wx1 - 0.03) & (np.abs(xx - (wx0 + 0.17)) > 0.012)
+            tint = GL_ * rng.uniform(0.85, 1.1) + (yy[..., None] - wy0) * -30
+            cur = rng.random()
+            if cur < 0.35:                                                            # 커튼 (밝은 천) 반쯤
+                tint = np.where((xx[..., None] > wx0 + 0.17 + rng.uniform(0.1, 0.4)), np.array((214, 222, 206.)), tint)
+            elif cur < 0.5:                                                           # 어두운 방
+                tint = tint * 0.55
+            c[gl] = tint[gl] if tint.ndim == 3 else tint
+            c[(yy > wy1 - 0.035) & (yy < wy1) & (xx > wx0) & (xx < wx1)] = WH * 0.92      # 창턱
+            win[i * C:(i + 1) * C, j * C:(j + 1) * C] = c
+    win += rng.normal(0, 3, win.shape[:2])[..., None]
     P = 20; gw, gh = int(6 * P), int(3.1 * P)                               # 유리 칸 한 층 (6m x 3.1m)
     g = np.empty((gh, gw, 3), np.float32); g[:] = (78, 150, 146)
     g += np.linspace(40, -10, gh)[:, None, None] + rng.normal(0, 6, (gh, gw))[..., None]
     for c in range(0, gw, int(1.0 * P)):
         g[:, c:c + 3] = (236, 238, 236)
     g[:4] = (236, 238, 236); g[int(0.9 * P):int(0.9 * P) + 3] = (236, 238, 236)
-    hs = 400; yy, xx = np.mgrid[:hs, :hs] - hs / 2; r = np.hypot(xx, yy)   # 헬기장: 회녹 바닥, 흰 원, 흰 H
-    hl = np.empty((hs, hs, 3), np.float32); hl[:] = (112, 140, 120)
-    hl[(r > 150) & (r < 162)] = (240, 240, 236)
-    hl[(np.abs(xx) < 70) & (np.abs(xx) > 46) & (np.abs(yy) < 90)] = (240, 240, 236)
-    hl[(np.abs(xx) < 50) & (np.abs(yy) < 12)] = (240, 240, 236)
-    hl += rng.normal(0, 5, (hs, hs))[..., None]
     pw, phh = int(6 * P), int(B["PH"] * P)                                # 앞 건물 벽 6m 한 칸: 주황 틀 (1.5m 세로, 층 4.1m) 과 초록빛 유리
     pd = np.empty((phh, pw, 3), np.float32); pd[:] = (64, 104, 96)
     pd += np.linspace(36, 0, phh)[:, None, None] * 0.6 + rng.normal(0, 5, (phh, pw))[..., None]
@@ -1619,12 +1634,12 @@ def d_tex():
         r = phh - int(y * P); pd[max(r - 8, 0):r] = (212, 124, 44)
     pd[:int(0.9 * P)] = (206, 208, 210)                                    # 위 금속 띠
     pd[phh - int(0.4 * P):] = (150, 148, 142)
-    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_heli", hl), ("pd_pod", pd))}
+    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in (("pd_win", win), ("pd_glass", g), ("pd_pod", pd))}
 
 
 def dorm1(m):
     """제1기숙사 (높이·평면은 브이월드 지붕 높이 지도, 벽은 드론 사진 webphotos/tip.jpg 의 남쪽 면 창 칸): 69.6m 네모 탑, 동쪽 가운데 31.5m 홈.
-    네 면 = 사진 창 칸 그림 (주황 판, 청록 창, 갈색 판), 남·북 면 끝 앞으로 나온 유리 칸, 1층 유리 띠, 갓 띠·흰 난간, 옥상 기계 상자와 헬기장.
+    네 면 = 사진 창 칸 그림 (주황 판, 청록 창, 갈색 판), 남·북 면 끝 앞으로 나온 유리 칸, 1층 유리 띠, 갓 띠·흰 난간, 옥상 기계 상자.
     남쪽 낮은 앞 건물 (브이월드) 은 그대로 둔다. 돌려줌: 지울 브이월드 외곽선 (원본 좌표)"""
     B = DM; a_ = math.radians(B["ANG"])
     eu, ev = np.array([math.cos(a_), math.sin(a_)]), np.array([-math.sin(a_), math.cos(a_)])
@@ -1660,10 +1675,7 @@ def dorm1(m):
         m.box(P3(c, GL + 1.0), np.array([eu[0], 0, eu[1]]), np.array([nn[0], 0, nn[1]]), 6.0, H - 3.0 - GL - 1.0, 1.2, "pb_white")
         wall_face(m, c + eu * 3.0 * side + nn * 1.21, c - eu * 3.0 * side + nn * 1.21, GL + 1.1, H - 3.1, "pd_glass",
                   [(0, 0), (1, 0), (1, (H - 4.2 - GL) / 3.1), (0, (H - 4.2 - GL) / 3.1)])
-    # 옥상: 헬기장 (서쪽 가운데, 위성 H 표), 기계 상자 셋, 계단실
-    hc = L(U0 + 20.0, -74.0); hw = 9.0
-    flat(m, [tuple(hc + d1 * hw * eu + d2 * hw * ev) for d1, d2 in ((-1, -1), (1, -1), (1, 1), (-1, 1))], H + 0.15, "pd_heli",
-         uvf=lambda p: (((np.array([p[0], p[2]]) - hc) @ eu / hw + 1) / 2, ((np.array([p[0], p[2]]) - hc) @ ev / hw + 1) / 2))
+    # 옥상: 기계 상자 셋, 계단실 (위성의 헬기장 표는 뺌)
     E3, S3 = np.array([eu[0], 0, eu[1]]), np.array([ev[0], 0, ev[1]])
     for u, v, w, h, d in ((-180.0, -97.0, 14.0, 3.5, 6.0), (-150.0, -95.0, 12.0, 4.0, 9.0), (-150.0, -62.0, 12.0, 3.0, 6.0), (-168.0, -96.0, 7.0, 5.5, 7.0)):
         m.box(P3(L(u, v), H), E3, S3, w, h, d, "pb_white" if h < 5 else "pe_conc")
