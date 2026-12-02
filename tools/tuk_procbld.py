@@ -194,7 +194,7 @@ def e_west(m, a, b, H):
     for k in range(1, 6):                                        # 아래 단일수록 길 쪽으로
         m.box(T(113.0, 0, (z0 + z1) / 2), Z, -X, z1 - z0, k / 6.0, (6 - k) * 0.4, "pe_step")
     yb = 0.19 * H
-    # 2층 직행 계단 (드론 사진 webphotos/eng_e.jpg): 북쪽 끝 단에서 벽을 따라 남쪽으로 두 번에 나눠 오른다 (가운데 쉼참).
+    # 2층 직행 계단 (드론 사진 webphotos/eng_e.jpg, 사용자 확인): 벽 따라 북쪽으로 오르다 북쪽 끝 쉼참에서 꺾여 돌아 남쪽으로 오른다.
     # 바깥은 난간이 아니라 벽돌 담(파란 갓 난간)으로 막혀 있고, 다 오르면 1층 유리 출입구 상자 지붕이 2층 테라스가 된다
     # 담·테라스 벽돌은 드론 사진에서 E동 1층(짙은 벽돌)보다 밝은 주황 = A~D동 벽돌
     def bbox(x0, x1, y0, y1, z0, z1, mat, top="pe_step"):
@@ -212,31 +212,33 @@ def e_west(m, a, b, H):
         q = (T(xa, ya1, za), T(xb, ya1, za), T(xb, yb1, zb_), T(xa, yb1, zb_))
         m.quad(q, [(0, 0), (1, 0), (1, 1), (0, 1)], "pe_step", np.array([0, 1.0, 0]))
         bar(m, T((xa + xb) / 2, ya1 + 0.04, za), T((xa + xb) / 2, yb1 + 0.04, zb_), 0.14, "pe_blue")
-    nst = int(round((yb - 1.0) / 0.1675)); rise = (yb - 1.0) / nst
-    n1, TR, LZ = nst // 2, 0.3, 1.5                               # 첫 단 수, 디딤판, 쉼참 길이
-    zb, wst, PT, PH = -46.0, 2.2, 0.25, 1.0                       # 아래 끝 (북), 계단 폭, 담 두께, 담 높이 (디딤판 위)
-    xw = zat(-42.0) - wst; xs = xw - PT                           # 계단 바깥 끝, 담 바깥 면
-    zk = lambda k: zb + k * TR + (LZ if k >= n1 else 0.0)         # k 번째 단 앞 z (쉼참 뒤는 LZ 만큼 밀림)
-    for k in range(nst):
-        z0_ = zk(k)
-        z1_ = zk(k) + TR + (LZ if k == n1 - 1 else 0.0)          # 첫 마당 끝 단은 쉼참까지 길게
-        m.box(T(xe, 1.0, (z0_ + z1_) / 2), Z, -X, z1_ - z0_, (k + 1) * rise, xe - xw, "pe_step")
-    zt = zk(nst - 1) + TR                                         # 2층 (테라스) 시작
-    ya = lambda k: 1.0 + k * rise + PH
-    m.quad([T(xs, 1.0, zb), T(xw, 1.0, zb), T(xw, ya(1), zb), T(xs, ya(1), zb)], [(0, 0), (1, 0), (1, 1), (0, 1)], "pb_brick", -Z)
-    slope_wall(xs, xw, zb, zk(n1 - 1) + TR, 1.0, ya(1), ya(n1))  # 첫 마당 (담은 디딤판 앞 모서리를 따라 비스듬)
-    slope_wall(xs, xw, zk(n1 - 1) + TR, zk(n1), 1.0, ya(n1), ya(n1))
-    slope_wall(xs, xw, zk(n1), zt, 1.0, ya(n1), ya(nst))
+    nst = 2 * int(round((yb - 1.0) / 0.1675 / 2)); rise = (yb - 1.0) / nst; n1 = nst // 2
+    TR, LZ, wst, PT, PH = 0.3, 2.2, 2.2, 0.25, 1.0                # 디딤판, 꺾이는 쉼참 길이, 계단 폭, 담 두께, 담 높이 (디딤판 위)
+    zN = -46.0                                                    # 북쪽 끝 (쉼참 뒤)
+    zt = zN + LZ + n1 * TR                                        # 2층 테라스 시작 = 두 마당이 남쪽에서 끝나는 곳
+    xw = zat(-42.0) - wst; xdv = xw - PT; xo = xdv - wst; xs = xo - PT     # 안쪽 마당 | 가운데 담 | 바깥 마당 | 바깥 담
+    yL = 1.0 + n1 * rise                                          # 쉼참 높이
+    for j in range(n1):                                           # 첫 마당 (바깥): 테라스 옆 길에서 북쪽으로 오른다
+        bbox(xo, xdv, 1.0, 1.0 + (j + 1) * rise, zt - (j + 1) * TR, zt - j * TR, "pe_step")
+    bbox(xs, xe, 1.0, yL, zN, zN + LZ, "pe_step")                 # 꺾이는 쉼참 (두 마당 폭)
+    for k in range(n1):                                           # 둘째 마당 (안쪽, 벽 옆): 남쪽으로 돌아 올라 테라스에 닿는다
+        bbox(xw, xe, 1.0, yL + (k + 1) * rise, zN + LZ + k * TR, zN + LZ + (k + 1) * TR, "pe_step")
+    bbox(xs, xe, 1.0, yL + PH, zN - PT, zN, "pb_brick")           # 북쪽 끝 담
+    bar(m, T(xs, yL + PH + 0.04, zN - PT / 2), T(xe - 0.3, yL + PH + 0.04, zN - PT / 2), 0.14, "pe_blue")
+    zo = zt - 5 * TR                                              # 바깥 담은 아래 다섯 단을 비워 길에서 들어선다
+    slope_wall(xs, xo, zN - PT, zN + LZ, 1.0, yL + PH, yL + PH)
+    slope_wall(xs, xo, zN + LZ, zo, 1.0, yL + PH, 1.0 + 5 * rise + PH)
+    slope_wall(xdv, xw, zN + LZ, zt, 1.0, yL + PH, yb + PH)       # 가운데 담 (안쪽 마당 따라 오른다)
     # 2층 테라스: 1층 유리 출입구 상자의 지붕 (계단 끝 ~ 남쪽 콘크리트 핵), 바깥 세 변 벽돌 담
     zc0 = max(a[1], b[1]) - 6.5
     xt = max(113.6, zat((zt + zc0) / 2) - 5.5)
-    bbox(xt, xe, 1.0, yb, zt - PT, zc0, "pb_brick")
+    bbox(xt, xe, 1.0, yb, zt, zc0, "pb_brick")
     ys = yb + PH
-    bbox(xt, xs, yb, ys, zt - PT, zt, "pb_brick")                   # 북쪽 (바깥 끝에서 계단 담까지)
-    bar(m, T(xt, ys + 0.04, zt - PT / 2), T(xs, ys + 0.04, zt - PT / 2), 0.14, "pe_blue")
+    bbox(xt, xdv, yb, ys, zt, zt + PT, "pb_brick")                  # 북쪽 (바깥 끝에서 가운데 담까지, 밑은 첫 마당 아래 끝)
+    bar(m, T(xt, ys + 0.04, zt + PT / 2), T(xdv, ys + 0.04, zt + PT / 2), 0.14, "pe_blue")
     xc = zat(zc0) - 2.0                                           # 콘크리트 핵 바깥 면
-    bbox(xt, xt + PT, yb, ys, zt - PT, zc0, "pb_brick")             # 서쪽
-    bar(m, T(xt + PT / 2, ys + 0.04, zt - PT), T(xt + PT / 2, ys + 0.04, zc0), 0.14, "pe_blue")
+    bbox(xt, xt + PT, yb, ys, zt, zc0, "pb_brick")                  # 서쪽
+    bar(m, T(xt + PT / 2, ys + 0.04, zt), T(xt + PT / 2, ys + 0.04, zc0), 0.14, "pe_blue")
     bbox(xt, xc, yb, ys, zc0 - PT, zc0, "pb_brick")                 # 남쪽 (핵까지)
     bar(m, T(xt, ys + 0.04, zc0 - PT / 2), T(xc, ys + 0.04, zc0 - PT / 2), 0.14, "pe_blue")
     # 테라스 밑 상자 서쪽 면 유리 출입구 (안으로 0.25 들어감, 3.6m 마다)
