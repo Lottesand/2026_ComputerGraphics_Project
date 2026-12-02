@@ -25,7 +25,9 @@ void main()
     vec3 lit = vec3(dot(col, vec3(0.333))) / max(dot(objColor, vec3(0.333)), 0.05) * 0.5;   // 바탕색을 뺀 밝기 (닫힌 홀이라 반으로)
     if (pattern == 0 && emissive < 0.5) col = objColor * (0.1 + lit) + objColor * emissive;     // 주황 테: 색을 진하게
     vec2 q = planeUV(N);
-    if (pattern == 8) {
+    if (pattern == 5) {
+        col *= 0.6;                  // Meshy 모델: 어두운 홀에 맞춤
+    } else if (pattern == 8) {
         col = concrete(q, 0.08 + lit);
     } else if (pattern == 9) {
         float s = step(0.5, fract((q.x + q.y) * 0.35));

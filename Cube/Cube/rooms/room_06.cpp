@@ -4,6 +4,9 @@
 //   구멍은 마주 보는 두 면(같은 축)에 같은 자리로 뚫는다: 열린 방이라 구멍으로 빠지면 반대 면 구멍으로 다시 떨어지고,
 //   세 번 넘어가면 마지막 땅으로 돌아오며 다친다. 중력이 바뀌면(큐브 회전) 천장·벽의 구멍이 새 바닥의 함정이 된다.
 //   가운데 30m 사각형은 어느 면이든 구멍이 없다 (시작 자리, 전투). 포털은 가운데에서 가장 가까운 구멍 앞에 뜬 고리.
+//   모델(Meshy): 엄폐물 cone·barrier·bags·drums 는 여섯 면 모두에 (천장·벽엔 거꾸로·옆으로).
+//   girder(다리 달린 짧은 빔)도 엄폐물. 웹스윙용: scaffold(비계) 를 이어 붙여 벽에서 맞은편 벽까지 세 축으로 가로지르고,
+//   면마다 45m 타워크레인(crane) 하나 (충돌은 마스트와 지브 두 상자).
 #include "blockout.h"
 
 namespace r06 {
@@ -200,7 +203,93 @@ void buildFace(int f, std::mt19937& r) {
     }
 }
 
+const char* DIR = "assets/rooms/06/";
+
+// 면 f 위에 세우는 변환: 모델 y → 면 안쪽, 모델 바닥 가운데 → 면 위 (s, t)
+glm::mat4 onFace(int f, const Model* m, float s, float t, float yaw) {
+    int k = f / 2;
+    glm::vec3 X(0.0f), Y(0.0f);
+    X[(k + 1) % 3] = 1.0f;
+    Y[k] = f % 2 == 0 ? -1.0f : 1.0f;
+    glm::mat4 B(glm::vec4(X, 0), glm::vec4(Y, 0), glm::vec4(glm::cross(X, Y), 0), glm::vec4(fpoint(f, s, t, 0.0f), 1));
+    glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+    return B * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z));
+}
+
+// 긴 모델을 축 k 로 눕혀 면에서 맞은편 면까지 이어 붙인다 (가로 위치 s, t = 축 k 의 판 좌표)
+void span(Model* m, int k, float s, float t) {
+    if (!m) return;
+    glm::vec3 e = m->bmax - m->bmin, c = (m->bmin + m->bmax) * 0.5f;
+    int L = e.x >= e.y && e.x >= e.z ? 0 : (e.y >= e.z ? 1 : 2);
+    int sh = (k - L + 3) % 3;              // 고리 순열 (뒤집힘 없음): 모델 축 j → 방 축 (j + sh) % 3
+    glm::mat4 P(0.0f);
+    for (int j = 0; j < 3; ++j) P[j][(j + sh) % 3] = 1.0f;
+    P[3][3] = 1.0f;
+    int n = std::max(1, (int)ceilf(2.0f * bo::H / e[L]));
+    glm::vec3 sc(1.0f);
+    sc[L] = 2.0f * bo::H / (n * e[L]);
+    for (int i = 0; i < n; ++i) {
+        glm::vec3 pos = ROOM_C;
+        pos[(k + 1) % 3] += s;
+        pos[(k + 2) % 3] += t;
+        pos[k] += -bo::H + (i + 0.5f) * 2.0f * bo::H / n;
+        addModel(m, glm::translate(glm::mat4(1.0f), pos) * P * glm::scale(glm::mat4(1.0f), sc) * glm::translate(glm::mat4(1.0f), -c), modelMaterial(), true);
+    }
+}
+
+void props() {
+    preloadModels(DIR, { "cone", "barrier", "bags", "drums", "girder", "scaffold", "crane" });
+    Model* cover[5] = { loadModel(DIR, "cone"), loadModel(DIR, "barrier"), loadModel(DIR, "bags"), loadModel(DIR, "drums"), loadModel(DIR, "girder") };
+    const int count[5] = { 6, 4, 2, 2, 2 };     // 모델 하나 약 4천 삼각형: 면 여섯 개라 적게
+    std::mt19937 r(6066u);
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+    for (int f = 0; f < 6; ++f)
+        for (int kind = 0; kind < 5; ++kind) {
+            Model* m = cover[kind];
+            if (!m) continue;
+            float rad = glm::length(glm::vec2(m->bmax.x - m->bmin.x, m->bmax.z - m->bmin.z)) * 0.5f + 0.5f;
+            for (int n = 0, tries = 0; n < count[kind] && tries < 80; ++tries) {
+                float lim = n < count[kind] / 2 ? 40.0f : bo::H - 6.0f;     // 반은 전투 구역 둘레, 반은 넓게
+                float s = u(r) * lim, t = u(r) * lim;
+                if (nearCenter(s - rad, s + rad, t - rad, t + rad, 11.0f) || overlapsHole(f / 2, s - rad - 1, s + rad + 1, t - rad - 1, t + rad + 1)) continue;
+                addModel(m, onFace(f, m, s, t, u(r) * PI), modelMaterial(), kind != 0);   // 콘은 차고 지나간다
+                ++n;
+            }
+        }
+    // 비계를 세 축으로 이어 붙인다 (위아래 탑, 가로 다리): 가운데 기둥 자리(포털·시작)와 구멍은 피한다
+    Model* sc = loadModel(DIR, "scaffold");
+    for (int k = 0; k < 3; ++k)
+        for (glm::vec2 p : { glm::vec2(-38, 30), glm::vec2(44, -36), glm::vec2(-58, -52), glm::vec2(62, 56) }) {
+            if (k != 1 && p.x * p.y > 0.0f) continue;      // 가로 다리는 축마다 둘만 (비계 마디 하나 약 4천 삼각형)
+            glm::vec2 q = k == 1 ? p : (k == 0 ? glm::vec2(p.y, -p.x) : glm::vec2(-p.x, p.y) * 0.8f);   // 축마다 자리를 달리
+            if (!overlapsHole(k, q.x - 4, q.x + 4, q.y - 4, q.y + 4)) span(sc, k, q.x, q.y);
+        }
+    // 면마다 타워크레인 하나. 충돌은 마스트·지브 두 상자만 (bake 결과 메쉬 좌표, 높이 45m 기준)
+    Model* crane = loadModel(DIR, "crane");
+    if (!crane) return;
+    for (int f = 0; f < 6; ++f)
+        for (int tries = 0; tries < 60; ++tries) {
+            float s = u(r) * (bo::H - 25.0f), t = u(r) * (bo::H - 25.0f);
+            if (nearCenter(s - 22, s + 22, t - 22, t + 22, 12.0f) || overlapsHole(f / 2, s - 22, s + 22, t - 22, t + 22)) continue;
+            glm::mat4 M = onFace(f, crane, s, t, (r() % 4) * PI * 0.5f);
+            addModel(crane, M, modelMaterial(), false);
+            for (auto [lo, hi] : { std::pair{ glm::vec3(-20, 0, -4), glm::vec3(-10, 35, 4) }, std::pair{ glm::vec3(-21, 35, -1.3f), glm::vec3(21.6f, 44.5f, 1.3f) } }) {
+                glm::vec3 a(1e9f), b(-1e9f);
+                for (int i = 0; i < 8; ++i) {
+                    glm::vec3 v((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
+                    v = glm::vec3(M * glm::vec4(v, 1.0f));
+                    a = glm::min(a, v); b = glm::max(b, v);
+                }
+                Box bx{ (a + b) * 0.5f, b - a, M_DARK, true };
+                bx.hidden = true;
+                localBoxes.push_back(bx);
+            }
+            break;
+        }
+}
+
 void build() {
+    props();
     roomOpen = true;            // 판은 모두 방 밖에 둔다: 구멍으로 빠지면 반대 면으로 이어진다
     std::mt19937 r(6u * 7919u + 11u);
     for (int f = 0; f < 6; ++f) buildFace(f, r);
