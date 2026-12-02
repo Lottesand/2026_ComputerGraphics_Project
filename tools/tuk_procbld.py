@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn"), dict(osm="공학관P동", style="engp"), dict(osm="창업보육센터", style="incub")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
+BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn"), dict(osm="공학관P동", style="engp"), dict(osm="창업보육센터", style="incub"), dict(osm="산학융합본부", style="sanhak")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -212,6 +212,8 @@ def textures():
     top = int((PC["TOP"] - PC["H"]) * 30)
     cw.crop((0, top, int(7.2 * 30), cw.size[1])).save(os.path.join(OUT, "pc_bay.jpg"), quality=92)          # 북쪽 회색 칸 (창 하나, 7.2m)
     cw.crop((int(11.6 * 30), top, int(17.4 * 30), cw.size[1])).save(os.path.join(OUT, "pc_beige.jpg"), quality=92)   # 베이지 판 칸 (창 하나, 5.8m)
+    for n, im_ in s_fronts().items():
+        im_.save(os.path.join(OUT, n + ".jpg"), quality=92)
     bl = np.full((44, 8, 3), (68, 136, 222), np.float32); bl[:2] = (50, 108, 196)              # 계단 탑 파란 가로 판 (1.1m)
     Image.fromarray(bl.astype(np.uint8)).save(os.path.join(OUT, "pq_blue.png"))
     rf = np.zeros((470, 16, 3), np.float32); rf[:235] = (46, 122, 212); rf[235:] = (232, 234, 236); rf[::10] *= 0.86
@@ -221,7 +223,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n"
 
 
 class Mesh:
@@ -1168,6 +1170,93 @@ def incub(m):
     return [[float(p[0] - OFF[0]), float(p[1] - OFF[2])] for p in outline]
 
 
+
+SH = dict(H=34.0, BRICK=45.0, FIN=63.0, LOGO=9.5, TEXT=9.4, PPM=16)   # 산학융합본부: 높이, 사진으로 편 면 길이 (m)
+
+
+def photo_rect(ph, s_, dst, A, H, PPM):
+    """사진 ph (float 배열, 사진 좌표 = 기준 폭 좌표 * s_) 의 네 귀퉁이 dst (땅 왼쪽, 땅 오른쪽, 위 오른쪽, 위 왼쪽) 를 A x H m 판으로 원근 펴기"""
+    src = [(0, 0), (A, 0), (A, H), (0, H)]
+    M = []
+    for (x, y), (u, v) in zip(src, dst):
+        u, v = u * s_, v * s_
+        M += [[x, y, 1, 0, 0, 0, -u * x, -u * y, -u], [0, 0, 0, x, y, 1, -v * x, -v * y, -v]]
+    Hm = np.linalg.svd(np.array(M, float))[2][-1].reshape(3, 3)
+    W, Ht = int(A * PPM), int(H * PPM)
+    ga, gy = np.meshgrid((np.arange(W) + 0.5) / PPM, H - (np.arange(Ht) + 0.5) / PPM)
+    q = np.stack([ga, gy, np.ones_like(ga)], -1) @ Hm.T
+    u = np.clip(q[..., 0] / q[..., 2], 0, ph.shape[1] - 2); v = np.clip(q[..., 1] / q[..., 2], 0, ph.shape[0] - 2)
+    u0, v0 = u.astype(int), v.astype(int); fu, fv = (u - u0)[..., None], (v - v0)[..., None]
+    return (ph[v0, u0] * (1 - fu) + ph[v0, u0 + 1] * fu) * (1 - fv) + (ph[v0 + 1, u0] * (1 - fu) + ph[v0 + 1, u0 + 1] * fu) * fv
+
+
+def s_fronts():
+    """산학융합본부 벽 그림: 드론 사진 webphotos/sanhak.jpg (북서 하늘, 1400 폭 기준) 에서 ㄱ자 안쪽 두 면과 서쪽 끝 흰 탑 둘을 편다.
+    귀퉁이는 사진에서 짚고, 흰 날개 면 오른쪽 끝 세로 선은 세로 소실점 방향으로 맞췄다 (날개가 곧게 서도록). 흰 탑 아래 나무는 바로 위 판 줄로 덮는다"""
+    im = Image.open(os.path.join(RAW, "webphotos", "sanhak.jpg")).convert("RGB"); s_ = im.size[0] / 1400
+    ph = np.asarray(im, np.float32); H, P = SH["H"], SH["PPM"]
+    out = {"ps_brick": photo_rect(ph, s_, [(306, 686), (653.7, 566), (653, 358), (294.5, 409.5)], SH["BRICK"], H, P),   # 남북 날개 서쪽 면 (북쪽 흰 탑 ~ 안쪽 모서리)
+           "ps_fin": photo_rect(ph, s_, [(653.7, 566), (1065, 749), (1077, 467), (653, 358)], SH["FIN"], H, P),        # 동서 날개 북쪽 면 (안쪽 모서리 ~ 서쪽 흰 탑)
+           "ps_logo": photo_rect(ph, s_, [(1082, 824), (1167, 811), (1194, 429), (1115, 457)], SH["LOGO"], H, P),     # 서쪽 끝 북쪽 탑 (경기도 표)
+           "ps_text": photo_rect(ph, s_, [(1167, 751), (1247, 738), (1261, 420), (1194, 429)], 8.3, H, P)[:, :int(7.9 * P)]}          # 서쪽 끝 남쪽 탑 (세로 글자), 오른쪽 끝 너머 배경은 뺌
+    for n in ("ps_logo", "ps_text"):                                   # 아래 5m (나무) ← 바로 위 5m 판
+        a = out[n]; r0 = int((H - 5.0) * P)
+        a[r0:] = a[r0 - (a.shape[0] - r0):r0]
+    out["ps_white"] = out["ps_logo"][int(8 * P):int(28 * P), int(0.4 * P):int(9.0 * P)]   # 표 아래 흰 판 (8.6 x 20m) → 다른 흰 탑 면
+    return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in out.items()}
+
+
+def sanhak(m):
+    """산학융합본부 (평면은 OSM, 벽은 드론 사진 webphotos/sanhak.jpg · VR KPU_indu): ㄱ자 8층 (34m).
+    남북 날개 서쪽 = 붉은 벽돌 + 흰 창틀 (북쪽 끝 흰 탑), 동서 날개 북쪽 = 흰·파랑 세로 날개 커튼월 (아래 두 층 벽돌), 서쪽 끝 = 흰 탑 둘 (경기도 표, 세로 글자).
+    사진에 없는 바깥 면은 같은 날개 그림을 이어 붙임 (동 = 벽돌, 남 = 흰 날개, 북 끝 = 흰 판). 지붕 둘레 흰 보 틀, 태양광 판, 옥탑. 돌려줌: 지울 브이월드 외곽선 (원본 좌표)"""
+    H = SH["H"]
+    IC, NW_, NE_, E1, SE, SW, WN = (np.array(p) for p in ((200.9, 84.5), (204.7, 32.4), (222.4, 33.6), (219.0, 80.5), (217.2, 104.5), (126.6, 98.3), (128.0, 79.5)))
+    along = lambda a, b, d: a + (b - a) / np.linalg.norm(b - a) * d
+    face = lambda a, b, mat, u0, u1: wall_face(m, a, b, 0.0, H, mat, [(u0, 0), (u1, 0), (u1, 1), (u0, 1)])
+    white = lambda a, b: wall_face(m, a, b, 0.0, H, "ps_white", [(0, 0), (np.linalg.norm(b - a) / 8.6, 0), (np.linalg.norm(b - a) / 8.6, H / 20), (0, H / 20)])
+    # 남북 날개 서쪽 (안쪽): 안쪽 모서리에서 북으로 45m 벽돌 그림 (그림 오른쪽 = 안쪽 모서리), 나머지 북쪽 끝 흰 탑
+    pb = along(IC, NW_, SH["BRICK"])
+    face(IC, pb, "ps_brick", 1.0, 0.0); white(pb, NW_)
+    # 동서 날개 북쪽 (안쪽): 서쪽 끝 10m 흰 탑, 그 동쪽 63m 흰 날개 그림 (그림 왼쪽 = 안쪽 모서리)
+    pf = along(IC, WN, SH["FIN"])
+    white(WN, pf); face(pf, IC, "ps_fin", 1.0, 0.0)
+    # 서쪽 끝: 남쪽 반 = 세로 글자 탑, 북쪽 반 = 경기도 표 탑 (그림 왼쪽 = 북)
+    pm = along(SW, WN, SH["TEXT"])
+    face(SW, pm, "ps_text", 1.0, 0.0); face(pm, WN, "ps_logo", 1.0, 0.0)
+    # 사진에 없는 바깥 면: 북 끝 흰 판, 동 벽돌, 남 흰 날개 (안쪽 모서리 벽돌 띠 0~3m 는 빼고 이어 붙임)
+    white(NW_, NE_)
+    for a, b in ((NE_, E1), (E1, SE)):
+        face(a, b, "ps_brick", 0.0, np.linalg.norm(b - a) / SH["BRICK"])
+    u0 = 3.0 / SH["FIN"]
+    face(SE, SW, "ps_fin", u0, u0 + np.linalg.norm(SW - SE) / (SH["FIN"] - 3.0) * (1 - u0))
+    outline = [IC, NW_, NE_, E1, SE, SW, WN]
+    flat(m, [tuple(p) for p in outline], H - 0.6)
+    # 지붕: 둘레 1.2m 안쪽 흰 보 틀 (높이 3.4m, 8m 마다 기둥), 동서 날개 태양광 판 줄, 옥탑
+    ring = []
+    for i in range(len(outline)):
+        a, b, c = outline[i - 1], outline[i], outline[(i + 1) % len(outline)]
+        t1 = (b - a) / np.linalg.norm(b - a); t2 = (c - b) / np.linalg.norm(c - b)
+        n1, n2 = np.array([-t1[1], t1[0]]), np.array([-t2[1], t2[0]])        # 왼쪽 = 안 (이 점 순서는 바깥이 오른쪽)
+        k = (n1 + n2) / np.linalg.norm(n1 + n2)
+        ring.append(b + k * 1.2 / max(0.3, k @ n1))
+    TOPY = H - 0.6 + 3.4
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        bar(m, P3(a, TOPY), P3(b, TOPY), 0.5, "pb_white")
+        n_ = int(np.linalg.norm(b - a) // 8.0)
+        for k in range(n_ + 1):
+            q = a + (b - a) * k / max(n_, 1)
+            bar(m, P3(q, H - 0.6), P3(q, TOPY - 0.25), 0.4, "pb_white")
+    EXs = (SE - SW) / np.linalg.norm(SE - SW); NZs = np.array([EXs[1], -EXs[0]])
+    E3, S3 = np.array([EXs[0], 0, EXs[1]]), np.array([-NZs[0], 0, -NZs[1]])
+    for x0, x1 in ((14.0, 34.0), (52.0, 72.0)):
+        for k in range(4):
+            m.box(P3(SW + EXs * (x0 + x1) / 2 + NZs * (5.0 + k * 2.6), H - 0.6), E3, S3, x1 - x0, 0.9, 1.6, "pj_dark")
+    m.box(P3(SW + EXs * 43.0 + NZs * 12.0, H - 0.6), E3, S3, 14.0, 3.2, 7.0, "pb_white")
+    rm = [(196.0, 86.0), (198.5, 30.5), (226.5, 32.0), (223.5, 80.5), (222.5, 110.5), (119.5, 103.5), (121.0, 77.5)]   # 브이월드 벽이 OSM 보다 3~5m 서·남쪽에 있어 그것까지
+    return [[float(x - OFF[0]), float(z - OFF[2])] for x, z in rm]
+
+
 def main():
     mtl = textures()
     import tuk_facades as TF
@@ -1175,7 +1264,7 @@ def main():
     m = Mesh()
     fps = {}
     for spec in BLDS:
-        if spec["style"] in ("admin", "jonghap", "geng", "gymn", "engp", "incub"):
+        if spec["style"] in ("admin", "jonghap", "geng", "gymn", "engp", "incub", "sanhak"):
             fps[spec["osm"]] = globals()[spec["style"]](m)
             print(spec["osm"], "admin")
             continue
