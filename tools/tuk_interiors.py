@@ -193,6 +193,25 @@ def add_box(lines, V, T, F, lo, hi, mat):
         add_quad(lines, V, T, F, [c[i] for i in q], mat)
 
 
+def add_obox(lines, V, T, F, c, t, n, w, h, d, mat):
+    """벽에 붙인 상자: 아래 가운데 c (방 좌표, 벽 면 위), 벽 따라 t 로 폭 w, 위로 h, 벽에서 n 으로 d 튀어나옴"""
+    up = np.array([0.0, 1.0, 0.0])
+    P = lambda a, b, e: c + t * a + up * b + n * e
+    hw = w / 2
+    quads = [(P(-hw, 0, d), P(hw, 0, d), P(hw, h, d), P(-hw, h, d)),          # 앞
+             (P(-hw, h, 0), P(-hw, h, d), P(hw, h, d), P(hw, h, 0)),          # 위
+             (P(-hw, 0, 0), P(hw, 0, 0), P(hw, 0, d), P(-hw, 0, d)),          # 아래
+             (P(-hw, 0, 0), P(-hw, 0, d), P(-hw, h, d), P(-hw, h, 0)),        # 옆
+             (P(hw, 0, d), P(hw, 0, 0), P(hw, h, 0), P(hw, h, d))]
+    ctr = c + up * h / 2 + n * d / 2
+    for q in quads:
+        q = list(q)
+        nn = np.cross(q[1] - q[0], q[3] - q[0])
+        if nn @ ((q[0] + q[2]) / 2 - ctr) < 0:
+            q = q[::-1]
+        add_quad(lines, V, T, F, q, mat)
+
+
 def add_shapes(lines, V, T, F, mtl_extra, rects):
     """PASSAGES (앞·뒤 벽 구멍 + 통로 옆벽·천장) 와 EXTRA_BOXES 를 붙인다"""
     V, T = list(V), list(T)
@@ -209,6 +228,44 @@ def add_shapes(lines, V, T, F, mtl_extra, rects):
         add_quad(lines, V, T, F, [(x0, h, zf2), (x1, h, zf2), (x1, h, zb2), (x0, h, zb2)], "ceil_conc")    # 천장 (아래를 봄)
     for lo, hi, mat in EXTRA_BOXES:
         add_box(lines, V, T, F, lo, hi, mat)
+    # 공학관 벽돌 벽: 위층 창 아래 흰 실외기 덮개 상자 (tuk_facades.brick2 그림의 창 자리와 같은 u)
+    import tuk_facades as TF
+    seen = set(); nsill = 0
+    for li, mat, tri in list(F):
+        if not (mat or "").startswith("fac_brick2"):
+            continue
+        P = np.array([V[k[0]] for k in tri], float)           # 원본 좌표 (tuk_facades 와 같은 u)
+        n = np.cross(P[1] - P[0], P[2] - P[0]); ln = np.linalg.norm(n)
+        if ln < 1e-9 or abs(n[1] / ln) > 0.35:
+            continue
+        n /= ln
+        ang = round(math.atan2(n[2], n[0]) / math.radians(5)) * math.radians(5)
+        t = np.array([-math.sin(ang), 0.0, math.cos(ang)])
+        nh = np.array([n[0], 0.0, n[2]]); nh /= np.linalg.norm(nh)
+        top = P[:, 1].max()
+        y0 = TF.G_H
+        while y0 + TF.FLOOR_H <= top + 0.5:
+            ys = y0 + 0.43 + 0.265
+            # 그 높이에서 삼각형을 자른 가로 구간 (벽 위 u)
+            us = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                if (P[a, 1] - ys) * (P[b, 1] - ys) <= 0 and P[a, 1] != P[b, 1]:
+                    q = P[a] + (P[b] - P[a]) * (ys - P[a, 1]) / (P[b, 1] - P[a, 1])
+                    us.append((q @ t, q))
+            if len(us) >= 2:
+                (ua, qa), (ub, qb) = min(us, key=lambda z: z[0]), max(us, key=lambda z: z[0])
+                kk = math.ceil((ua + 0.6 - TF.BRICK2_WIN_U) / TF.BRICK2_WIN_P)
+                while TF.BRICK2_WIN_U + kk * TF.BRICK2_WIN_P <= ub - 0.6:
+                    uc = TF.BRICK2_WIN_U + kk * TF.BRICK2_WIN_P
+                    c = qa + (qb - qa) * (uc - ua) / max(ub - ua, 1e-6)
+                    key = tuple(np.round(c, 1))
+                    if key not in seen:
+                        seen.add(key); nsill += 1
+                        c = c.copy(); c[1] = y0 + 0.43
+                        add_obox(lines, V, T, F, c + OFF, t, nh, 0.84, 0.53, 0.3, "white")
+                    kk += 1
+            y0 += TF.FLOOR_H
+    print("brick sills", nsill)
     print("passages", len(PASSAGES), "boxes", len(EXTRA_BOXES))
     return np.array(V), np.array(T)
 

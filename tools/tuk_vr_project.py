@@ -200,6 +200,10 @@ def main():
     covered_walls = 0
     newmat = {}
     for k, w in enumerate(walls):
+        m0 = F[w["mem"][0]][1] or ""
+        if m0.startswith("fac_brick2") or m0 in ("white", "bridge", "pass_brick", "ceil_conc"):
+            # 공학관 붉은 벽돌은 깨끗한 사진 칸 (tuk_facades.brick2), 덧붙인 상자(덮개·다리·통로)는 제 재질 그대로: 투영 안 함
+            continue
         W, H = w["W"], w["H"]
         uu = w["u0"] + (np.arange(W) + 0.5) / w["ppm"]
         yy = w["y1"] - (np.arange(H) + 0.5) / w["ppm"]

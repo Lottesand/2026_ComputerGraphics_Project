@@ -42,7 +42,7 @@ FACES = {
                    x=(140, 900), top=None, rep=(100, 640), ppm=27.0),
 }
 # OSM 건물 이름 → 앞면
-BUILDINGS = {"공학관A동": "brick", "공학관B동": "brick", "공학관C동": "brick", "공학관D동": "brick", "종합교육관": "brick", "제1기숙사": "brick",
+BUILDINGS = {"공학관A동": "brick2", "공학관B동": "brick2", "공학관C동": "brick2", "공학관D동": "brick2", "종합교육관": "brick", "제1기숙사": "brick",
              "공학관G동": "eng_g", "공학관E동": "eng_e", "공학관P동": "eng_p", "창업보육센터": "eng_p", "체육관": "gym", "행정동": "admin",
              "시흥비즈니스센터": "biz", "산학융합본부": "sanhak", "제2기숙사 (TIP)": "orange"}
 
@@ -66,6 +66,37 @@ def rectify(f):
         xs = np.clip((Aa * kk + Bb) / (Cc * kk + 1), 0, W - 1.001); x0 = np.floor(xs).astype(int); fr = (xs - x0)[None, :, None]
         a = a[:, x0] * (1 - fr) + a[:, np.minimum(x0 + 1, W - 1)] * fr
     return a
+
+
+# 공학관 A~D 붉은 벽돌 앞면 (사진 짜깁기 없이 실제 사진 조각만):
+#   1층 칸 = C-D 사이 VR 근거리 사진의 넓은 창 하나 (빨간 창틀, 하늘색 창턱, 좌우 벽돌 기둥 1.2m) → 폭 BAY2 x 높이 G_H
+#   위층 칸 = 드론 사진(A동)을 편 것에서 표지판 없는 창 둘 (좁은 창 + 아래 흰 실외기 덮개, 창 간격 2.4m) → 폭 BAY2 x 층 높이 FLOOR_H
+#   tuk_interiors.py 가 위층 창 아래 흰 덮개를 3D 상자로 덧붙인다 (BRICK2_WIN_U: 벽 u 좌표에서 창 가운데 = 1.516 + 2.4k m)
+BAY2, G_H, FLOOR_H, PPM2 = 4.8, 4.4, 3.8, 100.0
+BRICK2_WIN_U, BRICK2_WIN_P = 1.516, 2.4
+
+
+def brick2(h_m):
+    a = rectify(FACES["brick"])
+    up = Image.fromarray(a[245:640, 520:805].astype(np.uint8)).resize((int(BAY2 * PPM2), int(FLOOR_H * PPM2)), Image.LANCZOS)
+    vr = Image.open(os.path.join(RAW, "research", "vr", "KPU_cd_e", "r.jpg")).convert("RGB").crop((0, 560, 420, 1205))
+    win = vr.crop((20, 0, 370, 645))                              # 창 (좌우 벽돌 기둥 빼고)
+    pier = vr.crop((370, 0, 420, 645))
+    k = 350 / 2.4                                                 # 창 폭 2.4m → 이 사진 1m 당 픽셀
+    pw = int(1.2 * k)
+    g = Image.new("RGB", (pw * 2 + 350, 645))
+    for x in range(0, pw, 50):
+        g.paste(pier, (x, 0)); g.paste(pier, (pw + 350 + x, 0))
+    g.paste(win, (pw, 0))
+    g = g.resize((int(BAY2 * PPM2), int(G_H * PPM2)), Image.LANCZOS)
+    H = int(max(h_m, G_H) * PPM2)
+    img = Image.new("RGB", (g.width, H))
+    y = H - g.height
+    img.paste(g, (0, y))                                          # 아래가 1층
+    while y > 0:
+        y -= up.height
+        img.paste(up, (0, y))
+    return np.asarray(img, np.float32), BAY2
 
 
 def stack(f, a, h_m):
@@ -181,9 +212,12 @@ def main():
     tile = {}
     for name, h in height.items():
         key = BUILDINGS[name]
-        if key not in rect:
-            rect[key] = rectify(FACES[key])
-        img, w_m = stack(FACES[key], rect[key], h)
+        if key == "brick2":
+            img, w_m = brick2(h)
+        else:
+            if key not in rect:
+                rect[key] = rectify(FACES[key])
+            img, w_m = stack(FACES[key], rect[key], h)
         fn = "fac_%s_%d.jpg" % (key, int(round(h)))
         Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(os.path.join(OUT, fn), quality=90)
         tile[name] = (fn[:-4], w_m, h)
