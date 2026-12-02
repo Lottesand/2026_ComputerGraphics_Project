@@ -178,6 +178,39 @@ def road_marks(shape):
     return tuple(np.asarray(ims[k]) > 0 for k in ("white", "yellow"))
 
 
+# 공학관 E동 앞 주차장 (OSM 주차장 x 116~200, z -16~80; 드론 사진 webphotos/eng_e.jpg): 차 소품 줄 (tuk_props 항공사진 차) 에 맞춘 칸
+ELOT = dict(BOX=(116.0, 200.0, -16.0, 80.0), ROWS=(1.0, 11.0, 19.0, 29.0, 38.0, 48.0), X0=124.75, X1=172.25,
+            COL=187.0, CZ0=-11.25, CZ1=36.25, STRIP=(130.0, 186.0, -11.0, -5.0), WALK=(124.0, 191.0, -19.5, -11.0))
+
+
+def e_lot(shape):
+    """E동 앞 주차장: (흰 칸 줄, 건물 앞 화단 띠, 건물 앞 보도, 나무 둘레 화단 원, 주차장 상자) 마스크.
+    칸 = 2.5m 폭 x 5m, 줄 가운데 z = ROWS (차 소품 z), 칸 경계 x = X0 + 2.5k (차 소품 x 126 + 2.5k 사이), 동쪽 끝 세로 한 줄 (x COL, 차 긴 축 x)"""
+    from PIL import ImageDraw
+    im = Image.new("L", (shape[1], shape[0]), 0); dr = ImageDraw.Draw(im)
+    P = lambda x, z: ((x + MX) * GPX, (z + MZ) * GPX)
+    R = lambda d, x0, x1, z0, z1: d.polygon([P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1)], fill=255)
+    w = LINE_W / 2
+    for zc in ELOT["ROWS"]:
+        for x in np.arange(ELOT["X0"], ELOT["X1"] + 0.01, 2.5):
+            R(dr, x - w, x + w, zc - 2.5, zc + 2.5)
+    for z in np.arange(ELOT["CZ0"], ELOT["CZ1"] + 0.01, 2.5):
+        R(dr, ELOT["COL"] - 2.5, ELOT["COL"] + 2.5, z - w, z + w)
+    lines = np.asarray(im) > 0
+    masks = []
+    for key in ("STRIP", "WALK"):
+        m = Image.new("L", (shape[1], shape[0]), 0); R(ImageDraw.Draw(m), *ELOT[key]); masks.append(np.asarray(m) > 0)
+    isl = Image.new("L", (shape[1], shape[0]), 0); di = ImageDraw.Draw(isl)
+    x0, x1, z0, z1 = ELOT["BOX"]
+    for l in open(os.path.join(os.path.dirname(RAW), "props.txt"), encoding="utf-8"):
+        f = l.split()
+        if len(f) > 4 and f[0].startswith("tree") and x0 < float(f[1]) < x1 and z0 < float(f[3]) < z1:
+            cx, cz = P(float(f[1]), float(f[3])); r = 1.4 * GPX
+            di.ellipse((cx - r, cz - r, cx + r, cz + r), fill=255)            # 주차장 나무 밑 화단 원 (나무가 아스팔트에 박혀 보이지 않게)
+    box = Image.new("L", (shape[1], shape[0]), 0); R(ImageDraw.Draw(box), *ELOT["BOX"])
+    return lines, masks[0], masks[1], np.asarray(isl) > 0, np.asarray(box) > 0
+
+
 def grow(m, r):
     """r m 만큼 넓힘 (상자)"""
     return TP.box_mean(m.astype(np.float32), max(1, int(r * GPX))) > 0.02
@@ -204,6 +237,9 @@ def surface_classes(out, top, bld, tree):
     grass = grow(shrink(grass, 2.5), 2.5) & grass
     grass = (grass | grass_o) & ~bld & ~asph & ~pitch
     asph = asph & ~bld & ~pitch
+    stalls, strip, walk, isl, ebox = e_lot(out.shape[:2])
+    grass = (grass & ~(ebox & asph)) | ((strip | isl) & ~bld)                     # E동 앞: 화단 띠·나무 화단만 잔디, 주차장 안 사진 잔디 조각은 아스팔트로
+    asph = asph & ~strip & ~isl & ~walk
     pave = ~bld & ~grass & ~asph & ~pitch
     lum = out @ np.array([0.3, 0.59, 0.11], np.float32)
     det = np.clip(lum / np.maximum(TP.box_mean(lum, int(2 * GPX)), 1.0), 0.75, 1.25)
@@ -212,8 +248,9 @@ def surface_classes(out, top, bld, tree):
     # 아스팔트: 사진 얼룩(나무 메운 자리·그늘 고친 자리)을 버리고 고른 회색에 넓은 (10m) 밝기 차만 조금 (0.95~1.05)
     wide = TP.box_mean(lum, int(10 * GPX)) / max(float(np.median(lum[asph])), 1.0)
     a = 96.0 * np.clip(wide, 0.95, 1.05) * np.clip(det, 0.96, 1.04)
-    a = np.where(park, 96.0 * np.clip(det, 0.88, 1.12), a)                       # 주차장은 칸 무늬가 흐리게 남게 (흰 차 지붕이 점으로 박히지 않게 줄로 뽑진 않음)
+    a = np.where(park & ~ebox, 96.0 * np.clip(det, 0.88, 1.12), a)              # 주차장은 칸 무늬가 흐리게 남게 (흰 차 지붕이 점으로 박히지 않게 줄로 뽑진 않음)
     res[asph] = np.stack([a, a, a], -1)[asph]
+    white = white | stalls                                                         # E동 앞 주차장은 칸 줄을 그려서
     res[white & asph] = 228.0
     res[yellow & asph & ~white] = np.array([224.0, 178.0, 40.0], np.float32)
     gcol = np.array([78.0, 110.0, 52.0], np.float32)

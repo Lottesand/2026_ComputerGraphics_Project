@@ -270,6 +270,22 @@ def deck_props():
     return out
 
 
+def e_props():
+    """공학관 E동 (드론 사진 webphotos/eng_e.jpg): 건물 앞 화단 띠 철쭉 (tuk_ground.ELOT STRIP), 지하 출입구 앞 볼라드, 옥상 태양광 판·실외기"""
+    out = []
+    for x in np.arange(131.5, 185.0, 2.6):
+        out.append(("azalea", float(x), 0.0, -9.6 if int(x) % 2 else -6.4, random.uniform(0, 2 * math.pi), 0))
+    for x in np.arange(118.0, 124.6, 1.6):
+        out.append(("bollard", float(x), 0.0, 1.8, 0.0, 1))
+    roof = 22.27                                                            # E동 지붕 (tuk_procbld footprint H 22.87 - 0.6)
+    for x in (169.0, 174.0, 179.0, 184.0):
+        for z in (-42.0, -36.0):
+            out.append(("solar", x, roof, z, 0.0, 1))
+    for x, z in ((131.0, -40.0), (136.0, -40.0)):
+        out.append(("solar", x, roof, z, 0.0, 1))
+    out += [("hvac_small", 130.0, roof, -24.5, math.pi / 2, 1), ("hvac_small", 134.0, roof, -24.5, math.pi / 2, 1), ("hvac_big", 140.0, roof, -25.0, 0.0, 1)]
+    return out
+
 
 def main():
     top = ortho_top().astype(np.float32)
@@ -367,6 +383,7 @@ def main():
     props += street_props(bld)
     props += roof_props()
     props += deck_props()
+    props += e_props()
     props += interior_props()
     print("street + roof", len(props) - n0)
     # 확인용 그림

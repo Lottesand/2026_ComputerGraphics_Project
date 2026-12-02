@@ -322,6 +322,18 @@ def bar(m, p0, p1, w, mat):
         m.quad([p0 + a + b, p1 + a + b, p1 + a - b, p0 + a - b], [(0, 0), (1, 0), (1, 1), (0, 1)], mat, a)
 
 
+def e_entry(m):
+    """E동 앞 주차장 서쪽 끝 지하 유리 출입구 (드론 사진 webphotos/eng_e.jpg 왼쪽 아래): 7 x 4m, 높이 2.8m 유리 상자, 흰 지붕판·기둥, 북쪽 반은 흰 판"""
+    X, Z, T = np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), lambda x, y, z: np.array([x, y, z])
+    x0, x1, z0, z1, h = 117.5, 124.5, -3.0, 1.0, 2.8
+    m.box(T((x0 + x1) / 2, 0.0, z0), X, Z, x1 - x0, h, z1 - z0, "pa_glass")
+    m.box(T((x0 + x1) / 2, 0.0, z0), X, Z, x1 - x0 + 0.02, h, 1.6, "ps_white")      # 북쪽 (건물 쪽) 흰 판
+    m.box(T((x0 + x1) / 2, h, z0 - 0.3), X, Z, x1 - x0 + 0.6, 0.3, z1 - z0 + 0.6, "pb_white")
+    for x in (x0, x1):
+        for z in (z0, z1):
+            m.box(T(x, 0.0, z - 0.08), X, Z, 0.16, h, 0.16, "pb_white")
+
+
 def e_west(m, a, b, H):
     """공학관 E동 서쪽 끝, 큰 흰 차양(tuk_interiors EXTRA_BOXES, x 112~132) 밑 (VR KPU_eg_e 정면, 드론 사진 eng_e.jpg):
     길 쪽 넓은 계단 6단(0.4 x 0.167m) → 단(높이 1m), 북쪽에서 벽을 따라 2층 테라스로 오르는 벽돌 담 계단, 남쪽 노출 콘크리트 계단 핵"""
@@ -1850,6 +1862,8 @@ def main():
             wf(m, Q[i], Q[(i + 1) % len(Q)], H, **kw)
         if spec.get("extras"):
             globals()[spec["extras"]](m, Q[west], Q[(west + 1) % len(Q)], H)
+            if spec["extras"] == "e_west":
+                e_entry(m)
         for B, h in pents:
             plain_box(m, ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in B]), H - 0.6, h, pm, "pb_roof")
         # 지붕 (난간 안쪽 조금 아래)
