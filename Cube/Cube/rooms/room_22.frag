@@ -31,7 +31,7 @@ vec3 nightSky(vec3 d)
     float a = atan(d.z, d.x) / 6.2832 + 0.5;
     float col = floor(a * 220.0);
     float bh = -0.02 + pow(hash(vec2(col, 7.0)), 2.5) * 0.16;
-    if (h < bh && h > -0.35) {
+    if (h < bh) {     // 아래 반구 전체: 끝없는 도시 불빛 (옥상에서 내려다볼 때)
         vec2 w = vec2(fract(a * 220.0 * 6.0), fract(h * 260.0));
         float lit = step(0.72, hash(vec2(floor(a * 1320.0), floor(h * 260.0)))) * step(0.3, w.x) * step(0.35, w.y);
         c = vec3(0.015, 0.016, 0.03) + vec3(1.0, 0.8, 0.5) * lit * 0.35;
@@ -159,6 +159,16 @@ void main()
         ks = mix(0.04, 0.8, orm.b) * (1.0 - 0.5 * orm.g);
         shin = mix(128.0, 10.0, orm.g);
         refl = mix(0.05, 0.6, orm.b) * (1.0 - orm.g);
+        if (texScale > 70.0 && abs(N.y) < 0.6) {     // Meshy 빌딩 (texScale 77): 유리처럼 보이는 곳(어둡거나 푸른)에 밤 창불
+            float lum = dot(base, vec3(0.3, 0.5, 0.2));
+            float glassy = max(smoothstep(0.32, 0.12, lum), smoothstep(0.02, 0.1, base.b - base.r));
+            float u = abs(N.x) > abs(N.z) ? wPos.z : wPos.x;
+            vec2 cell = vec2(floor(u / 2.0), floor(wPos.y / 3.6));
+            float fy = fract(wPos.y / 3.6), fx = fract(u / 2.0);
+            float frame = step(0.15, fy) * step(0.08, fx) * step(fx, 0.92);
+            emit = windowLight(cell, texScale * 3.7) * glassy * frame * 0.9;
+            refl = max(refl, 0.35 * glassy);
+        }
     } else if (pattern == 8 || pattern == 9) {
         float u, v; bool side;
         faceUV(u, v, side);
