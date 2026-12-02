@@ -91,7 +91,19 @@ def textures():
         c = np.asarray(el.crop(box), np.float32).reshape(-1, 3).mean(0)
         Image.fromarray(np.clip(a * (c / a.reshape(-1, 3).mean(0)), 0, 255).astype(np.uint8)).save(os.path.join(OUT, n + ".jpg"), quality=92)
     # 행정동: 정면 입면(tuk_elevations admin_s) 오른쪽 굽은 유리띠의 왼쪽 깨끗한 세 칸 (위 짧은 줄, 가운데 긴 줄, 아래 짧은 줄)
-    ag = np.asarray(Image.open(os.path.join(RAW, "facade", "elev_admin_s.jpg")).convert("RGB").crop((2295, 119, 3008, 614)), np.float32)
+    # 굽은 면이라 가로 창살이 오른쪽으로 갈수록 내려간다: 창살 네 줄(위 끝·두 칸막이·아래 끝)을 x 마다 재어 맞춘 2차식으로 수평으로 펴고,
+    # 좌우는 세로 창살 한가운데(2301, 3010)에서 잘라 이어 붙여도 창살이 한 줄로 맞게
+    el_a = np.asarray(Image.open(os.path.join(RAW, "facade", "elev_admin_s.jpg")).convert("RGB"), np.float32)
+    xs_ = np.array([2300, 2450, 2650, 2850, 3050])
+    lines_ = [([113, 115, 122, 125, 128], 0), ([213, 215, 221, 229, 241], 100), ([513, 514, 517, 523, 530], 400), ([612, 613, 617, 621, 627], 500)]
+    fits = [(np.polyfit(xs_, ys_, 2), ty) for ys_, ty in lines_]
+    ag = np.zeros((500, 3010 - 2301, 3), np.float32)
+    for i, x in enumerate(range(2301, 3010)):
+        src = np.array([np.polyval(f_, x) for f_, _ in fits]); dst = np.array([ty for _, ty in fits], float)
+        ys_ = np.interp(np.arange(500), dst, src)
+        y0 = np.floor(ys_).astype(int); w_ = (ys_ - y0)[:, None]
+        ag[:, i] = el_a[y0, x] * (1 - w_) + el_a[y0 + 1, x] * w_
+    assert abs(np.polyval(fits[1][0], 3000) - 237) < 6          # 칸막이 줄이 잰 자리를 지나는지
     ag = (ag * 0.6 + ag.mean(2, keepdims=True) * 0.4) * 0.82                # 입면 사진은 채도가 높다: 드론 사진처럼 차분한 청록으로
     Image.fromarray(np.clip(ag, 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pa_glass.jpg"), quality=92)
     Image.new("RGB", (8, 8), (236, 92, 44)).save(os.path.join(OUT, "pa_rail.jpg"))             # 옥상 주황 난간
