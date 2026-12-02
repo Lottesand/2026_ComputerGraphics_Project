@@ -212,7 +212,7 @@ def textures():
     top = int((PC["TOP"] - PC["H"]) * 30)
     cw.crop((0, top, int(7.2 * 30), cw.size[1])).save(os.path.join(OUT, "pc_bay.jpg"), quality=92)          # 북쪽 회색 칸 (창 하나, 7.2m)
     cw.crop((int(11.6 * 30), top, int(17.4 * 30), cw.size[1])).save(os.path.join(OUT, "pc_beige.jpg"), quality=92)   # 베이지 판 칸 (창 하나, 5.8m)
-    for n, im_ in list(s_fronts().items()) + list(z_fronts().items()) + list(k_tex().items()) + list(d_tex().items()) + [("pd_vine", vine_tex())]:
+    for n, im_ in list(s_fronts().items()) + list(z_fronts().items()) + list(k_tex().items()) + list(d_tex().items()) + [("pd_vine", vine_tex())] + list(eg_tex().items()):
         if im_.mode == "RGBA":
             im_.save(os.path.join(OUT, n + ".png"))
         else:
@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
 
 
 class Mesh:
@@ -361,11 +361,11 @@ def eg_garden(m):
     arc = lambda x, t, r=R_: T(x, P_ + r * math.sin(t), zc + r * math.cos(t))
     for x in np.arange(xa_, xb_ + 0.01, 2.1):
         for zz in (za, zb_):
-            bar(m, T(x, 0.0, zz), T(x, P_, zz), 0.1, "pg_metal")
+            bar(m, T(x, 0.0, zz), T(x, P_, zz), 0.1, "pd_steel")
         for t0, t1 in zip(ang, ang[1:]):
-            bar(m, arc(x, t0), arc(x, t1), 0.08, "pg_metal")
+            bar(m, arc(x, t0), arc(x, t1), 0.08, "pd_steel")
     for t in ang[::2]:
-        bar(m, arc(xa_, t), arc(xb_, t), 0.05, "pg_metal")
+        bar(m, arc(xa_, t), arc(xb_, t), 0.05, "pd_steel")
     L_ = xb_ - xa_; rv = R_ + 0.12
     for t0, t1 in zip(ang, ang[1:]):
         q = [arc(xa_, t0, rv), arc(xb_, t0, rv), arc(xb_, t1, rv), arc(xa_, t1, rv)]
@@ -377,9 +377,22 @@ def eg_garden(m):
         uv = [(0, 0), (L_ / 3, 0), (L_ / 3, 0.15), (0, 0.15)]
         m.quad(q, uv, "pd_vine", np.array([0, 0, s_])); m.quad(q, uv, "pd_vine", np.array([0, 0, -s_]))
     # 둥글게 다듬은 회양목 (VR: 철쭉 밭 앞 공 모양)
-    for (bx, bz, br) in ((83.2, -31.6, 0.8), (88.0, -31.8, 0.7), (96.5, -31.6, 0.8), (103.6, -31.8, 0.7),
+    for (bx, bz, br) in ((83.2, -31.6, 0.8), (88.0, -31.8, 0.7), (96.5, -31.6, 0.8), (101.2, -31.8, 0.7),
                          (83.4, -22.4, 0.7), (91.0, -22.2, 0.8), (99.0, -22.4, 0.7), (104.0, -20.0, 0.8)):
         ball(m, T(bx, br * 0.8, bz), br, "pz_green")
+    # 게시판 (VR 서쪽 면, 항공사진 흰 지붕 x 103.5~105, z -35~-31): 동쪽 길을 보는 4.4m 판, 위 파란 지붕 (1.2m 깊이), 북쪽 파란 옆판, 남쪽 주황 기둥
+    bx_, bz0, bz1, bw_ = 104.6, -35.2, -30.8, 1.2
+    m.box(T(bx_ - bw_, 0.0, (bz0 + bz1) / 2), Z, -X, bz1 - bz0, 2.7, 0.12, "pd_blue")              # 뒤판 (서쪽)
+    m.quad([T(bx_ - bw_ + 0.01, 0.75, bz1 - 0.55), T(bx_ - bw_ + 0.01, 0.75, bz0 + 0.1), T(bx_ - bw_ + 0.01, 2.3, bz0 + 0.1), T(bx_ - bw_ + 0.01, 2.3, bz1 - 0.55)],
+           [(0, 0), (1, 0), (1, 1), (0, 1)], "pd_board", X)                                       # 게시물 면 (남→북 = 사진 왼→오른)
+    m.box(T(bx_ + 0.05, 2.7, (bz0 + bz1) / 2), Z, -X, bz1 - bz0 + 0.1, 0.14, bw_ + 0.15, "pd_blue")   # 지붕
+    m.box(T(bx_ - bw_ / 2, 0.0, bz0), X, Z, bw_, 2.7, 0.1, "pd_blue")                               # 북쪽 옆판
+    m.box(T(bx_ - bw_ + 0.35, 0.0, bz1 - 0.4), X, Z, 0.5, 2.4, 0.4, "pd_orange")                 # 남쪽 주황 기둥
+    # 차선규제봉 (VR 북쪽 면: E동 서쪽 길 가장자리 흰 선 따라 주황 봉, 흰 띠 둘)
+    for z in (-28.0, -32.0, -36.0, -40.0):
+        cyl(m, (108.7, z), 0.06, 0.0, 0.8, "pd_orange", k=8)
+        for y in (0.55, 0.68):
+            cyl(m, (108.7, z), 0.065, y, y + 0.07, "pd_wband", k=8)
 
 
 def e_west(m, a, b, H):
@@ -1723,6 +1736,15 @@ def vine_tex():
             for oy in (-256, 0, 256):
                 d.ellipse((x + ox - r, y + oy - r * 0.7, x + ox + r, y + oy + r * 0.7), fill=c + (255,))
     return im
+
+
+def eg_tex():
+    """E·G동 거리 (VR KPU_eg_e 서쪽 면): 게시판 게시물 면 (사진 그대로), 짙은 철골, 게시판 주황 기둥·파란 테두리, 차선규제봉 주황"""
+    b = Image.open(os.path.join(VP.VR, "KPU_eg_e", "b.jpg")).convert("RGB")
+    out = {"pd_board": b.crop((356, 736, 1564, 1280)).resize((512, 230))}
+    for n, c in (("pd_steel", (62, 72, 66)), ("pd_orange", (240, 112, 24)), ("pd_blue", (52, 150, 222)), ("pd_wband", (236, 236, 232))):
+        out[n] = Image.new("RGB", (8, 8), c)
+    return out
 
 
 def dorm1(m):
