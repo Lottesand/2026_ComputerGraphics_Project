@@ -29,6 +29,36 @@ REVEAL = 0.22
 BRICK_U, BRICK_V = 900 / 170.0, 190 / 170.0          # 벽돌 그림 한 장의 실제 크기 (m)
 
 
+def flatten_grid(img, box, step=8):
+    """VR 을 편 입면에서 가로 창살이 휘어 기운다 (오른쪽으로 갈수록 12~20px 내려감, 자리마다 다름).
+    왼쪽 끝 띠에서 가로 창살(밝은 줄)을 찾아 오른쪽으로 따라가며 줄마다 높이를 재고, 그 줄들이 왼쪽 높이에 곧게 놓이게 세로로 펴서 자른다"""
+    x0, y0, x1, y1 = box
+    L = img.mean(2)
+    xs = np.arange(x0, x1, step)
+    ref = L[y0 - 30:y1 + 30, x0:x0 + 24].mean(1)
+    seeds = [y0 - 30 + i for i in range(3, len(ref) - 3) if ref[i] == ref[i - 3:i + 4].max() and ref[i] > ref.mean() + 6]
+    lines = []
+    for sy in seeds:
+        ys, y = [], sy
+        for x in xs:
+            p = L[y - 5:y + 6, x:x + step].mean(1)
+            y = y - 5 + int(np.argmax(p)); ys.append(y)
+        ys = np.array(ys, float)
+        c = np.polyfit(xs, ys, 2); fit = np.polyval(c, xs)       # 창살은 매끈하게 휜다: 이웃 줄로 튄 자리는 버리고 2차식으로
+        if np.abs(ys - fit).mean() < 1.5:
+            lines.append(fit)
+    lines.sort(key=lambda l: l[0])
+    lines = [l for i, l in enumerate(lines) if i == 0 or l[0] - lines[i - 1][0] > 4]     # 같은 줄을 두 번 잡은 것
+    out = np.zeros((y1 - y0, x1 - x0, 3), np.float32)
+    for j, x in enumerate(range(x0, x1)):
+        k = min(j // step, len(xs) - 1)
+        src = np.array([l[k] for l in lines]); dst = np.array([l[0] for l in lines])
+        yy = np.arange(y0, y1) + np.interp(np.arange(y0, y1), dst, src - dst)    # 곧은 높이 → 사진 높이 (맨 위·아래 줄 밖은 그 줄만큼 밀기)
+        i0 = np.clip(np.floor(yy).astype(int), 0, img.shape[0] - 2); f = (yy - i0)[:, None]
+        out[:, j] = img[i0, x] * (1 - f) + img[i0 + 1, x] * f
+    return out
+
+
 def textures():
     os.makedirs(OUT, exist_ok=True)
     vr = Image.open(os.path.join(VP.VR, "KPU_cd_e", "r.jpg")).convert("RGB")
@@ -50,7 +80,7 @@ def textures():
         Image.new("RGB", (8, 8), c).save(os.path.join(OUT, n + ".jpg"))
     # 공학관 E동 (커튼월): 정면 입면(tuk_elevations, 80px/m) 에서. 서쪽 끝 세로 날개 없는 유리 칸 = 유리 그림, 벽돌 색은 그 자리 평균
     el = Image.open(os.path.join(RAW, "facade", "elev_eng_e_s.jpg")).convert("RGB")
-    g = np.asarray(el.crop((596, 268, 1041, 648)), np.float32)        # 한 층 (환기창 줄 하나): 창살 격자, 아래 나무는 빼고
+    g = flatten_grid(np.asarray(el, np.float32), (596, 268, 1041, 648))   # 한 층 (환기창 줄 하나): 창살 격자, 아래 나무는 빼고. 창살 줄을 곧게
     g = (g * 0.75 + g.mean(2, keepdims=True) * 0.25) * 0.9              # 입면 사진은 늘이며 채도가 올랐다: 정면 VR 처럼 차분하게
     Image.fromarray(np.clip(g, 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pe_glass.jpg"), quality=92)
     eg = Image.open(os.path.join(VP.VR, "KPU_eg_e", "f.jpg")).convert("RGB")
@@ -170,16 +200,24 @@ def e_west(m, a, b, H):
     for k in range(nst):
         m.box(T(xe, 1.0, zb + (k + 0.5) * 0.3), Z, -X, 0.3, (k + 1) * rise, xe - xw, "pe_step")
     zt = zb + nst * 0.3
-    m.box(T(xe, 1.0, zt + 1.1), Z, -X, 2.2, yb - 1.0, xe - xw, "pe_step")      # 2층 층계참
+    # 2층 층계참: 벽에서 계단보다 더 튀어나온 얇은 판 (밑은 비고 단에 서면 머리 위), 바깥·끝 세 변에 파란 난간
+    LW, LD, LT = 3.0, wst + 1.6, 0.35                             # 길이(z), 벽에서 깊이, 두께
+    xl = zat(zt + LW / 2) - LD
+    m.box(T(xe, yb - LT, zt + LW / 2), Z, -X, LW, LT, xe - xl, "pe_step")
     rx = xw + 0.08
-    pts = [T(rx, 1.0 + 0.95, zb), T(rx, yb + 0.95, zt), T(rx, yb + 0.95, zt + 2.2)]
-    bar(m, pts[0], pts[1], 0.07, "pe_blue"); bar(m, pts[1], pts[2], 0.07, "pe_blue")
+    bar(m, T(rx, 1.0 + 0.95, zb), T(rx, yb + 0.95, zt), 0.07, "pe_blue")     # 계단 난간 (층계참 모서리까지)
     for k in range(0, nst + 1, 3):                                # 난간 기둥
         y = 1.0 + min(k, nst) * rise
         bar(m, T(rx, y, zb + k * 0.3), T(rx, y + 0.95, zb + k * 0.3), 0.05, "pe_blue")
-    bar(m, T(rx, yb, zt + 2.2), T(rx, yb + 0.95, zt + 2.2), 0.05, "pe_blue")
-    xd = zat(zt + 1.1) - 0.03                                     # 층계참 2층 유리문
-    m.quad([T(xd, yb, zt + 0.3), T(xd, yb, zt + 1.9), T(xd, yb + 2.4, zt + 1.9), T(xd, yb + 2.4, zt + 0.3)],
+    lx = xl + 0.08
+    ring = [T(rx, yb, zt), T(lx, yb, zt), T(lx, yb, zt + LW - 0.08), T(xe - 0.6, yb, zt + LW - 0.08)]
+    for p, q in zip(ring, ring[1:]):
+        bar(m, p + [0, 0.95, 0], q + [0, 0.95, 0], 0.07, "pe_blue")
+        for f in np.linspace(0, 1, max(2, int(np.linalg.norm(q - p) / 1.0) + 1)):
+            r = p + (q - p) * f
+            bar(m, r, r + [0, 0.95, 0], 0.05, "pe_blue")
+    xd = zat(zt + LW / 2) - 0.03                                  # 층계참 2층 유리문
+    m.quad([T(xd, yb, zt + 0.7), T(xd, yb, zt + 2.3), T(xd, yb + 2.4, zt + 2.3), T(xd, yb + 2.4, zt + 0.7)],
            [(0, 0.1), (1.6 / GLASS_U, 0.1), (1.6 / GLASS_U, 0.9), (0, 0.9)], "pe_glass", -X)
     # 남쪽 계단 핵: 벽 밖 2m, 높이 0.62H, 노출 콘크리트 판 (그림 한 장 = 판 3장 3.6 x 1.2m)
     zc0, zc1 = max(a[1], b[1]) - 6.5, max(a[1], b[1]) - 0.4
