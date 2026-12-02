@@ -67,7 +67,7 @@ glm::vec3 fpoint(int f, float s, float t, float h) {
 // 무늬 번호는 room_06.frag: 8 콘크리트 판, 9 주황·흰 사선, 10 어두운 나무 갱도
 const Material CONC{ { 0.60f, 0.59f, 0.56f }, 0.12f, 16.0f, 0.0f, 8 };
 const Material CAP{ { 0.66f, 0.65f, 0.62f }, 0.15f, 16.0f, 0.0f, 8 };
-const Material ORANGE{ { 0.95f, 0.38f, 0.04f }, 0.25f, 24.0f, 0.06f, PAT_PLAIN };
+const Material ORANGE{ { 0.95f, 0.38f, 0.04f }, 0.25f, 24.0f, 0.22f, PAT_PLAIN };
 const Material YELLOW{ { 1.0f, 0.62f, 0.05f }, 0.25f, 24.0f, 0.15f, PAT_PLAIN };
 const Material STRIPE{ { 0.96f, 0.42f, 0.06f }, 0.2f, 16.0f, 0.0f, 9 };
 const Material WOOD{ { 0.16f, 0.12f, 0.09f }, 0.05f, 8.0f, 0.0f, 10 };
@@ -172,7 +172,7 @@ void buildFace(int f, std::mt19937& r) {
         fbox(f, s0, s1, t1 - B, t1, 0.0f, 0.15f, LAMP, false);
         fbox(f, s0, s0 + B, t0 + B, t1 - B, 0.0f, 0.15f, LAMP, false);
         fbox(f, s1 - B, s1, t0 + B, t1 - B, 0.0f, 0.15f, LAMP, false);
-        bo::light(fpoint(f, s, t, 8.0f), WARM * 1.8f, 45.0f);
+        bo::light(fpoint(f, s, t, 10.0f), WARM * 1.6f, 70.0f);
         break;
     }
 
@@ -198,7 +198,7 @@ void buildFace(int f, std::mt19937& r) {
         for (float c : { -42.0f, 0.0f, 42.0f }) {
             if (!clear(c - 2.0f, c + 2.0f, 5.0f)) continue;
             rect(c - 1.6f, c + 1.6f, 4.0f, 4.6f, 0.25f, LAMP, false);
-            if (c != 0.0f && e % 2 == 0) bo::light(edgeS ? fpoint(f, sg * (H - 6.0f), c, 2.0f) : fpoint(f, c, sg * (H - 6.0f), 2.0f), WARM * 1.2f, 30.0f);
+            if (c != 0.0f && e % 2 == 0) bo::light(edgeS ? fpoint(f, sg * (H - 8.0f), c, 4.0f) : fpoint(f, c, sg * (H - 8.0f), 4.0f), WARM * 0.7f, 45.0f);
         }
     }
 }
@@ -295,6 +295,30 @@ void build() {
     for (int f = 0; f < 6; ++f) buildFace(f, r);
 }
 
+// 구멍 너머 하늘 (room_06.frag 무늬 20). 방 draw 는 구조물 다음에 불리므로 깊이 검사를 켠 채 그려 빈 곳만 채운다
+void draw() {
+    if (shadowPass) return;
+    static Mesh sphere;
+    if (!sphere.vao) {
+        std::vector<float> d;
+        const int RINGS = 16, SEGS = 24;
+        auto P = [&](int i, int j) {
+            float th = PI * i / RINGS, ph = 2.0f * PI * j / SEGS;
+            return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
+        };
+        for (int i = 0; i < RINGS; ++i)
+            for (int j = 0; j < SEGS; ++j) {
+                glm::vec3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), e = P(i, j + 1);
+                for (glm::vec3 p : { a, b, c, a, c, e }) d.insert(d.end(), { p.x, p.y, p.z, p.x, p.y, p.z, p.x, p.y, p.z });
+            }
+        sphere = uploadMesh(d);
+    }
+    glDepthMask(GL_FALSE);
+    drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(300.0f)),
+             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 20 });
+    glDepthMask(GL_TRUE);
+}
+
 }  // namespace r06
 
-REGISTER_ROOM(RoomDef{ 6, "HOLES", "rooms/room_06.frag", r06::build, nullptr, nullptr, STYLE_REAL, r06::PORTALS });
+REGISTER_ROOM(RoomDef{ 6, "HOLES", "rooms/room_06.frag", r06::build, nullptr, r06::draw, STYLE_OW, r06::PORTALS });   // 후처리: AO·블룸·ACES·FXAA·색 보정
