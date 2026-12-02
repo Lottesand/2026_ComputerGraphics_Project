@@ -1050,6 +1050,7 @@ def p_front():
     out = (ph[v0, u0] * (1 - fu) + ph[v0, u0 + 1] * fu) * (1 - fv) + (ph[v0 + 1, u0] * (1 - fu) + ph[v0 + 1, u0 + 1] * fu) * fv
     for r in range(505, Ht):
         out[r, 405:] = out[r - PQ["FLR"], 405:]
+    out[:, :15] = out[:, 16:17]                         # 맨 왼쪽 0.4m 는 사진의 건물 옆 바닥·틈: 흰 모서리 틀로
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 

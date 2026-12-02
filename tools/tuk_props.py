@@ -208,8 +208,13 @@ def interior_props():
 def roof_props():
     """평지붕 (위를 보는 넓은 삼각형, 5m 위) 위에 실외기·환기 상자. 지붕 가장자리 3m 안쪽만. 산학융합본부 지붕엔 태양광"""
     lines, V, T, F = VP.load_obj(os.path.join(RAW, "vworld", "vworld_rv.obj"))
+    import tuk_facades as TF, tuk_procbld as PB
+    rebuilt = list(PB.load_footprints().values())       # 다시 지은 건물 지붕은 높이가 달라 (브이월드 지붕에 놓으면 뜬다) 건너뛴다. 실외기는 tuk_procbld 가 직접 놓는다
     out = []
     for li, mat, tri in F:
+        c0 = V[[k[0] for k in tri]].mean(0)
+        if any(TF.inside(c0[0], c0[2], fp, margin=2.5) for fp in rebuilt):
+            continue
         P = V[[k[0] for k in tri]] + OFF
         n = np.cross(P[1] - P[0], P[2] - P[0]); A = np.linalg.norm(n) / 2
         if A < 120 or n[1] / (2 * A) < 0.97 or P[:, 1].min() < 5 or np.abs(P[:, [0, 2]]).max(0)[0] > HX or np.abs(P[:, 2]).max() > HZ:
