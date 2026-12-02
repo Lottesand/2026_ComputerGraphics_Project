@@ -202,7 +202,7 @@ def main():
     for k, w in enumerate(walls):
         m0 = F[w["mem"][0]][1] or ""
         front = m0.startswith(("fac_jg", "fac_admin2")) and w["n"][2] > 0.9   # 종합교육관·행정동 정면(남)은 VR 이 가까이서 잘 봐서 투영 그대로
-        if m0.startswith(("fac_brick2", "fac_eng_e2", "fac_eng_p")) or (m0.startswith(("fac_jg", "fac_admin2")) and not front) or m0 in ("white", "bridge", "pass_brick", "ceil_conc"):
+        if m0.startswith(("fac_brick2", "fac_eng_e2", "fac_eng_p", "elev_")) or (m0.startswith(("fac_jg", "fac_admin2")) and not front) or m0 in ("white", "bridge", "pass_brick", "ceil_conc"):
             # 공학관 붉은 벽돌은 깨끗한 사진 칸 (tuk_facades.brick2), 덧붙인 상자(덮개·다리·통로)는 제 재질 그대로: 투영 안 함
             continue
         W, H = w["W"], w["H"]
