@@ -21,7 +21,7 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OUT = os.path.join(RAW, "procbld")
 OFF = VP.OFF
-BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn"), dict(osm="공학관P동", style="engp"), dict(osm="창업보육센터", style="incub"), dict(osm="산학융합본부", style="sanhak"), dict(osm="시흥비즈니스센터", style="biz"), dict(osm="주차 데크", style="deck"), dict(osm="제1기숙사", style="dorm1")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
+BLDS = [dict(osm=n, style="brick") for n in ("공학관A동", "공학관B동", "공학관C동", "공학관D동")] +        [dict(osm="공학관E동", style="curtain", extras="e_west"), dict(osm="행정동", style="admin"), dict(osm="종합교육관", style="jonghap"), dict(osm="공학관G동", style="geng"), dict(osm="체육관", style="gymn"), dict(osm="공학관P동", style="engp"), dict(osm="창업보육센터", style="incub"), dict(osm="산학융합본부", style="sanhak"), dict(osm="시흥비즈니스센터", style="biz"), dict(osm="주차 데크", style="deck"), dict(osm="제1기숙사", style="dorm1"), dict(osm="제2기숙사 (TIP)", style="dorm2")]       # 벽돌 공학관 넷 (tuk_facades brick2) + E동 커튼월 (덧붙임은 함수 이름)
 G_H, F_H = 4.4, 3.8
 G_P, G_W, G_Y0, G_Y1 = 4.8, 2.4, 1.2, 3.05          # 1층 창: 간격, 폭, 아래·위 높이
 U_P, U_W, U_Y0, U_Y1 = 2.4, 0.85, 0.96, 2.86        # 위층 창 (층 바닥 기준)
@@ -1727,6 +1727,91 @@ def dorm1(m):
     return [[float(q[0] - OFF[0]), float(q[1] - OFF[2])] for q in rm]
 
 
+D2 = dict(H=55.0, PAR=1.2, GL=4.2, SW=(-117.4, -46.5), SE=(-81.5, -44.4), VOID=(0.55, 0.70, 33.0, 45.5, 3.0), DOORS=(-108.0, -95.0))
+# 제2기숙사 (TIP): OSM ㄷ자 (서쪽이 트인 안마당), 15층 55m. 남쪽 면 (SW→SE) 에 흰 틀 빈 칸 (사진: 위층 가운데 동쪽, 3m 깊이),
+# 1층 실내 방 둘 (tuk_interiors dorm2·dorm4) 의 문 자리 x
+
+
+def holed(m, a, b, y0, y1, holes, mat, uvf):
+    """a→b 벽 (바깥 = 오른쪽 규칙은 wall_face 와 같음) 을 구멍 [(s0, s1, h0, h1)] 만 빼고 세운다. uvf(s, y) → uv"""
+    a, b = np.asarray(a, float), np.asarray(b, float); L = np.linalg.norm(b - a); t = (b - a) / L
+    cuts = sorted({0.0, L} | {min(max(v, 0.0), L) for h in holes for v in h[:2]})
+    for c0, c1 in zip(cuts, cuts[1:]):
+        if c1 - c0 < 1e-4:
+            continue
+        hs = [h for h in holes if h[0] <= c0 + 1e-6 and h[1] >= c1 - 1e-6]
+        ys = sorted({y0, y1} | {min(max(v, y0), y1) for h in hs for v in h[2:]})
+        for ya, yb in zip(ys, ys[1:]):
+            if yb - ya < 1e-4 or any(h[2] <= ya + 1e-6 and h[3] >= yb - 1e-6 for h in hs):
+                continue
+            wall_face(m, a + t * c0, a + t * c1, ya, yb, mat, [uvf(c0, ya), uvf(c1, ya), uvf(c1, yb), uvf(c0, yb)])
+
+
+def dorm2(m):
+    """제2기숙사 (TIP): 평면 OSM (ㄷ자), 높이 55m (15층), 벽은 제1기숙사와 같은 창 칸 그림 (드론 사진 tip.jpg 의 오른쪽 건물도 같은 주황 판·창).
+    사진에서 보이는 남쪽 면: 위층 흰 틀 빈 칸 (3m 깊이), 동쪽 끝 유리 칸 (꼭대기 흰 세로 날개 셋), 1층 흰 판 띠 (실내 방 문 둘), 옥상 흰 퍼골라.
+    돌려줌: OSM 외곽선 (원본 좌표, 바깥 기둥 건물이 따로 없어 그대로)"""
+    import tuk_facades as TF
+    B, DM_ = D2, DM
+    H, H2, GL = B["H"], B["H"] + B["PAR"], B["GL"]
+    Q = [(q[0] + OFF[0], q[1] + OFF[2]) for q in dict(TF.osm_buildings())["제2기숙사 (TIP)"]]
+    Q = ccw_fix(Q[:-1] if np.allclose(Q[0], Q[-1]) else Q)
+    Q = [np.array(q) for q in Q]
+    SW, SE = np.array(B["SW"]), np.array(B["SE"])
+    win = lambda s, y: (s / (6 * DM_["MU"]), y / (6 * DM_["MV"]))
+    white = lambda s, y: (s / 8.6, y / 20.0)
+    for a, b in zip(Q, Q[1:] + Q[:1]):
+        south = {tuple(np.round(a, 1)), tuple(np.round(b, 1))} == {tuple(SW), tuple(SE)}
+        L = np.linalg.norm(b - a); t = (b - a) / L; n = np.array([t[1], -t[0]])
+        holes, gh = [], []
+        if south:
+            v0, v1, h0, h1, dep = B["VOID"]
+            sa, sb = sorted((v0 * L if np.allclose(a, SW, atol=0.2) else (1 - v1) * L, v1 * L if np.allclose(a, SW, atol=0.2) else (1 - v0) * L))
+            holes = [(sa, sb, h0, h1)]
+            for x in B["DOORS"]:                                             # 문 자리 (s = 벽 따라)
+                sd = (x - a[0]) / t[0]
+                gh.append((sd - 0.55, sd + 0.55, 0.0, 2.15))
+            # 빈 칸 안: 뒤 벽, 옆 벽, 천장, 바닥 (흰 판), 앞 흰 틀
+            pa, pb = a + t * sa, a + t * sb
+            dn = -n * dep
+            up = np.array([0, 1.0, 0]); t3 = np.array([t[0], 0, t[1]]); n3 = np.array([n[0], 0, n[1]])
+            m.quad([P3(pa + dn, h0), P3(pb + dn, h0), P3(pb + dn, h1), P3(pa + dn, h1)], [(0, 0), (1, 0), (1, 1), (0, 1)], "ps_white", n3)
+            m.quad([P3(pa, h0), P3(pa + dn, h0), P3(pa + dn, h1), P3(pa, h1)], U4, "ps_white", t3)
+            m.quad([P3(pb, h0), P3(pb + dn, h0), P3(pb + dn, h1), P3(pb, h1)], U4, "ps_white", -t3)
+            m.quad([P3(pa, h1), P3(pb, h1), P3(pb + dn, h1), P3(pa + dn, h1)], U4, "pb_white", -up)
+            m.quad([P3(pa, h0), P3(pb, h0), P3(pb + dn, h0), P3(pa + dn, h0)], U4, "pe_step", up)
+            for lo, w_, hh in ((((pa + pb) / 2), sb - sa + 1.0, 0.5),):
+                m.box(P3(lo, h1), t3, n3, w_, hh, 0.2, "pb_white"); m.box(P3(lo, h0 - 0.5), t3, n3, w_, hh, 0.2, "pb_white")
+            for q in (pa - t * 0.25, pb + t * 0.25):
+                m.box(P3(q, h0 - 0.5), t3, n3, 0.5, h1 - h0 + 1.0, 0.2, "pb_white")
+            m.box(P3((pa + pb) / 2 + dn * 0.6, h0), t3, -n3, sb - sa, 1.1, 0.05, "pa_glass")   # 빈 칸 난간 유리
+            # 동쪽 끝 유리 칸 (6m, 1m 내밂) 과 꼭대기 흰 날개 셋
+            se_end = L if np.allclose(b, SE, atol=0.2) else 0.0
+            sgn = -1 if se_end else 1
+            c = a + t * (se_end + sgn * 4.0)
+            m.box(P3(c, GL + 0.5), t3, n3, 6.0, H - 2.0 - GL - 0.5, 1.0, "pb_white")
+            wall_face(m, c - t * 2.9 + n * 1.01, c + t * 2.9 + n * 1.01, GL + 0.6, H - 2.1, "pd_glass", [(0, 0), (1, 0), (1, (H - 2.7 - GL) / 3.1), (0, (H - 2.7 - GL) / 3.1)])
+            for k in (-2.0, 0.0, 2.0):
+                m.box(P3(c + t * k, H2), n3, t3, 1.6, 3.5, 0.3, "pb_white")
+            # 옥상 흰 퍼골라 (남쪽 날개, 동쪽 끝 10m 에서 서쪽으로 20m, 들보 2m 간격)
+            p0 = a + t * (se_end + sgn * 10.0) - n * 2.0
+            for k in range(11):
+                q = p0 + t * sgn * k * 2.0
+                bar(m, P3(q, H + 3.2), P3(q - n * 7.0, H + 3.2), 0.18, "pb_white")
+            for q in (p0, p0 - n * 7.0):
+                bar(m, P3(q, H + 3.2), P3(q + t * sgn * 20.0, H + 3.2), 0.3, "pb_white")
+                for k in range(0, 21, 5):
+                    bar(m, P3(q + t * sgn * k, H), P3(q + t * sgn * k, H + 3.2), 0.3, "pb_white")
+        holed(m, a, b, GL, H2, holes, "pd_win", win)
+        holed(m, a, b, 0.0, GL, gh, "ps_white", white)
+        m.box(P3((a + b) / 2, H2 - 0.4), np.array([t[0], 0, t[1]]), np.array([n[0], 0, n[1]]), L + 0.3, 0.45, 0.2, "pb_white")   # 갓 띠
+        wall_face(m, b - n * 0.3, a - n * 0.3, H, H2, "pe_conc", [(0, 0), (1, 0), (1, 0.3), (0, 0.3)])                          # 난간 안쪽
+    flat(m, [tuple(q) for q in Q], H, "pb_roof")
+    for (x, z, w, h, d) in ((-98.0, -92.0, 10.0, 3.5, 5.0), (-84.0, -70.0, 5.0, 4.5, 8.0), (-110.0, -95.0, 6.0, 3.0, 4.0)):   # 옥상 기계 상자·계단실
+        m.box(P3((x, z), H), np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), w, h, d, "pb_white" if h < 4 else "pe_conc")
+    return [[float(q[0] - OFF[0]), float(q[1] - OFF[2])] for q in Q]
+
+
 def main():
     mtl = textures()
     import tuk_facades as TF
@@ -1734,7 +1819,7 @@ def main():
     m = Mesh()
     fps = {}
     for spec in BLDS:
-        if spec["style"] in ("admin", "jonghap", "geng", "gymn", "engp", "incub", "sanhak", "biz", "deck", "dorm1"):
+        if spec["style"] in ("admin", "jonghap", "geng", "gymn", "engp", "incub", "sanhak", "biz", "deck", "dorm1", "dorm2"):
             fps[spec["osm"]] = globals()[spec["style"]](m)
             print(spec["osm"], "admin")
             continue
