@@ -1240,7 +1240,11 @@ def s_fronts():
         a = out[n]; r0 = int((H - 5.0) * P)
         a[r0:] = a[r0 - (a.shape[0] - r0):r0]
     out["ps_white"] = out["ps_logo"][int(8 * P):int(28 * P), int(0.4 * P):int(9.0 * P)]   # 표 아래 흰 판 (8.6 x 20m) → 다른 흰 탑 면
-    out["ps_pbrick"] = out["ps_fin"][int((H - 6.2) * P):int((H - 4.2) * P), int(2 * P):int(18 * P)]   # 필로티 위 벽돌 띠 (16 x 2m) → 필로티 옆벽
+    out["ps_pbrick"] = out["ps_fin"][int((H - 5.4) * P):int((H - 4.1) * P), int(2 * P):int(18 * P)]   # 필로티 위 벽돌 띠의 맨 벽돌 줄 (16 x 1.3m, 회색 줄 뺌) → 필로티 벽
+    c_ = out["ps_pbrick"].reshape(-1, 3).mean(0) * 1.6                 # 사진 벽돌 띠 평균 색 (그늘이라 밝게). 띠가 비스듬해 그대로 이어 붙이면 사선 무늬 → 색만 씀
+    rng_ = np.random.default_rng(7); br = c_ * (1 + rng_.normal(0, 0.06, (21, 64, 1)))
+    br[::3] *= 0.8                                                     # 줄눈 (0.19m)
+    out["ps_pbrick"] = np.repeat(br, 4, 1)
     out["ps_plaza"] = s_plaza(ph, s_)
     return {k: Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)) for k, v in out.items()}
 
@@ -1258,38 +1262,45 @@ def cyl(m, c2, r, y0, y1, mat, k=12, top=None):
 
 
 def entrance(m, IC, NW_, WN, H):
-    """산학융합본부 ㄱ자 안쪽 입구 (드론 사진 펴서 잼): 동서 날개 아래 1층 필로티 (안쪽 모서리 서쪽 1.2~19.6m, 높이 4m, 깊이 8m, 둥근 기둥 둘 5.6·13.1m),
-    남북 날개 서쪽 면 회색 금속 캐노피 현관 (모서리 북쪽 2.8~7.2m), 모서리 앞 줄무늬 광장 (0.3m 턱), 앞 둥근 환기탑"""
+    """산학융합본부 ㄱ자 안쪽 입구. 자리·높이는 사진을 땅 평면으로 편 변환 (s_plaza 와 같은 G, 서쪽 s · 북쪽 t, 안쪽 모서리 기준 m) 에서 기둥 밑동·꼭대기로 잼:
+    동서 날개 앞 두 층 높이 필로티 (둥근 기둥 둘 (11.6, 4.9)·(18.6, 5.0), 높이 7.8m, 위 벽돌 띠 7.8~10m 가 t 5.6 까지 나옴, s 6.5~25),
+    필로티 동쪽 끝 벽돌 덩어리, 남북 날개 서쪽 회색 캐노피 현관 (t 5.6~10.4, 5.8m 내밈), 광장 (0.15m 턱), 둥근 환기탑"""
     u = lambda v: v / np.linalg.norm(v)
     dw, dn = u(WN - IC), u(NW_ - IC)
-    nf = np.array([dw[1], -dw[0]]) * -1                 # 동서 날개 북쪽 면 바깥 (북)
-    bw = np.array([dn[1], -dn[0]])                      # 남북 날개 서쪽 면 바깥 (서)
-    Q = lambda s, e=0.0: IC + dw * s + nf * e           # 날개 면 따라 서쪽 s, 바깥 e (안쪽은 -)
-    FIN, RH, S0, S1, D = SH["FIN"], 4.0, 1.2, 19.6, 8.0
-    seg = lambda sa, sb, y0: wall_face(m, Q(sb), Q(sa), y0, H, "ps_fin", [(sb / FIN, y0 / H), (sa / FIN, y0 / H), (sa / FIN, 1), (sb / FIN, 1)])
-    seg(S1, FIN, 0.0); seg(S0, S1, RH); seg(0.0, S0, 0.0)
-    # 필로티 안: 유리 안벽 + 가운데 짙은 문, 양옆 벽돌, 짙은 천장, 둥근 기둥
-    L = S1 - S0
-    wall_face(m, Q(S1, -D), Q(S0, -D), 0.0, RH, "pa_glass", [(0, 0), (L / 3.0, 0), (L / 3.0, 1), (0, 1)])
-    sm = (S0 + S1) / 2
-    wall_face(m, Q(sm + 1.6, -D + 0.05), Q(sm - 1.6, -D + 0.05), 0.0, 2.7, "pj_dark", U4)
-    bu = [(0, 0), (D / 16, 0), (D / 16, RH / 2), (0, RH / 2)]                       # 필로티 위 벽돌 띠 그림 (16 x 2m)
-    wall_face(m, Q(S0, -D), Q(S0), 0.0, RH, "ps_pbrick", bu); wall_face(m, Q(S1), Q(S1, -D), 0.0, RH, "ps_pbrick", bu)
-    flat(m, [tuple(Q(S0)), tuple(Q(S1)), tuple(Q(S1, -D)), tuple(Q(S0, -D))], RH, "pj_dark", down=True)
-    for s in (5.6, 13.1):
-        cyl(m, Q(s, -0.8), 0.5, 0.0, RH, "pj_dark")
-    # 캐노피 현관: 회색 금속 지붕 판 + 양옆 기둥 판, 벽에 짙은 문
-    B = lambda s, e=0.0: IC + dn * s + bw * e
-    t3, n3 = np.array([dn[0], 0, dn[1]]), np.array([bw[0], 0, bw[1]])
-    c0, c1, CD = 2.8, 7.2, 3.0
-    m.box(P3(B((c0 + c1) / 2), 3.0), t3, n3, c1 - c0, 0.6, CD, "ps_canopy")
-    for s in (c0 + 0.15, c1 - 0.15):
-        m.box(P3(B(s, 0.3), 0.0), t3, n3, 0.3, 3.0, CD - 0.3, "ps_canopy")
-    wall_face(m, B(c0 + 0.5, 0.05), B(c1 - 0.5, 0.05), 0.0, 2.7, "pj_dark", U4)
-    # 줄무늬 광장 (모서리 앞, 필로티 바닥까지) 과 둘레 돌 턱
-    # 바닥 그림은 사진을 땅 평면으로 편 것 (s 서, t 북 → uv). 줄무늬 길은 북쪽 주차장까지 (s 7~14.5)
     ST = lambda s, t: IC + dw * s + dn * t
-    plaza = [ST(*p) for p in ((0, 0), (S0, 0), (S0, -D), (S1, -D), (S1, 0), (23.0, 0), (23.0, 13.5), (14.5, 13.5), (14.5, 24.0), (7.0, 24.0), (7.0, 10.5), (0, 10.5))]   # s<7, t>10.5 는 나무 화단
+    W3, N3 = np.array([dw[0], 0, dw[1]]), np.array([dn[0], 0, dn[1]])
+    FIN, S0, S1, TP, HC, HT = SH["FIN"], 6.5, 25.0, 5.6, 7.8, 10.25      # 필로티 동·서 끝, 앞 끝 t, 천장, 띠 위
+    seg = lambda sa, sb, y0: wall_face(m, ST(sb, 0), ST(sa, 0), y0, H, "ps_fin", [(sb / FIN, y0 / H), (sa / FIN, y0 / H), (sa / FIN, 1), (sb / FIN, 1)])
+    seg(S1, FIN, 0.0); seg(0.0, S1, HT)                                   # 필로티·동쪽 덩어리 자리는 띠 위부터
+    bb = lambda a, b, y0, y1, L: wall_face(m, a, b, y0, y1, "ps_pbrick", [(0, 0), (L / 16, 0), (L / 16, (y1 - y0) / 1.3), (0, (y1 - y0) / 1.3)])
+    # 필로티 안벽 (t=0): 1층 유리 + 짙은 문, 위 벽돌
+    L = S1 - S0
+    wall_face(m, ST(S1, 0), ST(S0, 0), 0.0, 3.8, "pa_glass", [(0, 0), (L / 3.0, 0), (L / 3.0, 1), (0, 1)])
+    bb(ST(S1, 0), ST(S0, 0), 3.8, HC, L)
+    sm = (S0 + S1) / 2
+    wall_face(m, ST(sm + 1.6, 0.05), ST(sm - 1.6, 0.05), 0.0, 2.7, "pj_dark", U4)
+    # 천장·띠: 짙은 밑면, 앞 벽돌 띠 (사진 띠 그림), 위 회색 갓과 윗면
+    flat(m, [tuple(ST(S0, 0)), tuple(ST(S1, 0)), tuple(ST(S1, TP)), tuple(ST(S0, TP))], HC, "pj_dark", down=True)
+    SE_ = S1 + 1.0                                                          # 서쪽 끝 벽돌 기둥 벽 (s 25~26) 까지 띠가 얹힘
+    bb(ST(SE_, TP), ST(S0, TP), HC, HT, SE_ - S0)
+    m.box(P3(ST((S0 + SE_) / 2, TP - 0.3), HT - 0.05), W3, N3, SE_ - S0 + 0.3, 0.3, 0.6, "ps_canopy")
+    flat(m, [tuple(ST(0, 0)), tuple(ST(SE_, 0)), tuple(ST(SE_, TP)), tuple(ST(0, TP))], HT, "ps_canopy")
+    bb(ST(SE_, 0), ST(SE_, TP), 0.0, HT, TP)                               # 서쪽 끝 바깥 (서쪽 향함)
+    bb(ST(SE_, TP), ST(S1, TP), 0.0, HC, 1.0); bb(ST(S1, TP), ST(S1, 0), 0.0, HC, TP)   # 기둥 벽 앞·안쪽
+    # 동쪽 끝 벽돌 덩어리 (s 0~6.5, t 0~5.6)
+    bb(ST(S0, 0), ST(S0, TP), 0.0, HC, TP)                                 # 필로티 쪽 (서쪽 향함)
+    bb(ST(S0, TP), ST(0, TP), 0.0, HT, S0)                                 # 북쪽 향함 (캐노피 옆)
+    for s_, t_ in ((11.6, 4.9), (18.6, 5.0)):
+        cyl(m, ST(s_, t_), 0.45, 0.0, HC, "pj_dark")
+    # 캐노피 현관 (남북 날개 서쪽 벽, t 5.6~10.4, 서쪽으로 5.8m): 회색 지붕 판, 앞 두 기둥, 옆 판, 벽에 짙은 문
+    c0, c1, CD = TP, 10.4, 5.8
+    m.box(P3(ST(0, (c0 + c1) / 2), 3.3), N3, W3, c1 - c0, 0.6, CD, "ps_canopy")
+    for t_ in (c0 + 0.2, c1 - 0.2):
+        m.box(P3(ST(CD - 0.25, t_), 0.0), N3, W3, 0.3, 3.3, 0.25, "ps_canopy")
+    m.box(P3(ST(0, c1 - 0.1), 0.0), N3, W3, 0.15, 3.3, CD - 0.3, "pa_glass")
+    wall_face(m, ST(0.05, c0 + 1.0), ST(0.05, c1 - 1.0), 0.0, 2.7, "pj_dark", U4)
+    # 줄무늬 광장 (모서리 앞, 필로티·캐노피 바닥까지) 과 둘레 돌 턱. 바닥 그림은 사진을 땅 평면으로 편 것 (s 서, t 북 → uv). 줄무늬 길은 북쪽 주차장까지 (s 7~14.5)
+    plaza = [ST(*p) for p in ((0, TP), (S0, TP), (S0, 0), (S1, 0), (S1, 13.5), (14.5, 13.5), (14.5, 24.0), (7.0, 24.0), (7.0, 10.5), (0, 10.5))]   # s<7, t>10.5 는 나무 화단
     Mi = np.linalg.inv(np.stack([dw, dn], 1))
     s0, s1, t0, t1, _ = SQ_PLAZA
     def puv(p):
@@ -1297,7 +1308,7 @@ def entrance(m, IC, NW_, WN, H):
         return ((s1 - s) / (s1 - s0), (t - t0) / (t1 - t0))
     YP = 0.15
     flat(m, [tuple(p) for p in plaza], YP, "ps_plaza", uvf=puv)
-    for a, b in zip(plaza[5:11], plaza[6:12]):
+    for a, b in zip(plaza[3:9], plaza[4:10]):
         wall_face(m, a, b, -0.5, YP, "pb_stone")
     # 둥근 환기탑 (흰 몸통 + 회색 뚜껑)
     v = ST(11.0, 26.5)                                  # 사진 땅 평면에서 잰 자리
