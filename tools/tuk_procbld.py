@@ -334,6 +334,18 @@ def e_entry(m):
             m.box(T(x, 0.0, z - 0.08), X, Z, 0.16, h, 0.16, "pb_white")
 
 
+def eg_garden(m):
+    """G동 남쪽 관목 정원 블록 (항공사진, tuk_ground.EGD GARDEN x 81.5~105.5, z -38.5~-18.5): 돌 테두리 (0.3m), 가운데 다듬은 생울타리 (1.1m)"""
+    X, Z, T = np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), lambda x, y, z: np.array([x, y, z])
+    x0, x1, z0, z1 = 81.5, 105.5, -38.5, -18.5
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    m.box(T(cx, 0.0, z0), X, Z, x1 - x0, 0.3, 0.3, "pe_step")
+    m.box(T(cx, 0.0, z1 - 0.3), X, Z, x1 - x0, 0.3, 0.3, "pe_step")
+    m.box(T(x0 + 0.3, 0.0, cz), Z, -X, z1 - z0, 0.3, 0.3, "pe_step")
+    m.box(T(x1, 0.0, cz), Z, -X, z1 - z0, 0.3, 0.3, "pe_step")
+    m.box(T((x0 + x1) / 2, 0.0, -29.5), X, Z, x1 - x0 - 1.6, 1.1, 4.5, "pz_green")
+
+
 def e_west(m, a, b, H):
     """공학관 E동 서쪽 끝, 큰 흰 차양(tuk_interiors EXTRA_BOXES, x 112~132) 밑 (VR KPU_eg_e 정면, 드론 사진 eng_e.jpg):
     길 쪽 넓은 계단 6단(0.4 x 0.167m) → 단(높이 1m), 북쪽에서 벽을 따라 2층 테라스로 오르는 벽돌 담 계단, 남쪽 노출 콘크리트 계단 핵"""
@@ -1864,6 +1876,7 @@ def main():
             globals()[spec["extras"]](m, Q[west], Q[(west + 1) % len(Q)], H)
             if spec["extras"] == "e_west":
                 e_entry(m)
+                eg_garden(m)
         for B, h in pents:
             plain_box(m, ccw_fix([(q[0] + OFF[0], q[1] + OFF[2]) for q in B]), H - 0.6, h, pm, "pb_roof")
         # 지붕 (난간 안쪽 조금 아래)

@@ -287,6 +287,16 @@ def e_props():
     return out
 
 
+def eg_props():
+    """G동 남쪽 관목 정원 (tuk_procbld.eg_garden): 생울타리 앞뒤 관목 밭 (철쭉 2m 격자), 정원 동쪽 길가 벤치 둘"""
+    out = []
+    for z in (-37.0, -35.0, -33.0, -31.2, -23.3, -21.5, -19.7):
+        for x in np.arange(83.0, 104.5, 2.0):
+            out.append(("azalea", float(x + random.uniform(-0.3, 0.3)), 0.0, z + random.uniform(-0.2, 0.2), random.uniform(0, 2 * math.pi), 0))
+    out += [("bench", 106.6, 0.0, z, math.pi / 2, 1) for z in (-34.0, -24.0)]
+    return out
+
+
 def main():
     top = ortho_top().astype(np.float32)
     H, W = top.shape[:2]
@@ -384,6 +394,7 @@ def main():
     props += roof_props()
     props += deck_props()
     props += e_props()
+    props += eg_props()
     props += interior_props()
     print("street + roof", len(props) - n0)
     # 확인용 그림

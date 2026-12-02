@@ -183,6 +183,31 @@ ELOT = dict(BOX=(116.0, 200.0, -16.0, 80.0), ROWS=(1.0, 11.0, 19.0, 29.0, 38.0, 
             COL=187.0, CZ0=-11.25, CZ1=36.25, STRIP=(130.0, 186.0, -11.0, -5.0), WALK=(124.0, 191.0, -19.5, -11.0))
 
 
+# G동·D동·E동 사이 거리 (항공사진): G동 남쪽 길 옆 수직 주차 한 줄, 그 남쪽 관목 정원 블록 (가운데 다듬은 생울타리, tuk_procbld.eg_garden),
+# E동 서쪽 남북 길을 건너는 횡단보도
+EGD = dict(STALL=(82.0, 106.0, -44.5, -39.2), GARDEN=(81.5, 105.5, -38.5, -18.5), CROSS=(108.0, 117.0, -6.5, -2.5))
+
+
+def egd_masks(shape):
+    """(주차 칸 아스팔트, 흰 줄 (칸 경계·횡단보도), 정원 잔디) 마스크"""
+    from PIL import ImageDraw
+    P = lambda x, z: ((x + MX) * GPX, (z + MZ) * GPX)
+    ims = [Image.new("L", (shape[1], shape[0]), 0) for _ in range(3)]
+    dr = [ImageDraw.Draw(i) for i in ims]
+    R = lambda d, x0, x1, z0, z1: d.polygon([P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1)], fill=255)
+    x0, x1, z0, z1 = EGD["STALL"]
+    R(dr[0], x0, x1, z0, z1)
+    w = LINE_W / 2
+    for x in np.arange(x0, x1 + 0.01, 2.5):
+        R(dr[1], x - w, x + w, z0, z1)
+    R(dr[1], x0, x1, z1 - LINE_W, z1)                                     # 칸 뒤 줄 (정원 쪽)
+    cx0, cx1, cz0, cz1 = EGD["CROSS"]
+    for x in np.arange(cx0 + 0.25, cx1 - 0.4, 1.0):
+        R(dr[1], x, x + 0.5, cz0, cz1)
+    R(dr[2], *EGD["GARDEN"])
+    return tuple(np.asarray(i) > 0 for i in ims)
+
+
 def e_lot(shape):
     """E동 앞 주차장: (흰 칸 줄, 건물 앞 화단 띠, 건물 앞 보도, 나무 둘레 화단 원, 주차장 상자) 마스크.
     칸 = 2.5m 폭 x 5m, 줄 가운데 z = ROWS (차 소품 z), 칸 경계 x = X0 + 2.5k (차 소품 x 126 + 2.5k 사이), 동쪽 끝 세로 한 줄 (x COL, 차 긴 축 x)"""
@@ -240,6 +265,9 @@ def surface_classes(out, top, bld, tree):
     stalls, strip, walk, isl, ebox = e_lot(out.shape[:2])
     grass = (grass & ~(ebox & asph)) | ((strip | isl) & ~bld)                     # E동 앞: 화단 띠·나무 화단만 잔디, 주차장 안 사진 잔디 조각은 아스팔트로
     asph = asph & ~strip & ~isl & ~walk
+    g_st, g_line, g_gar = egd_masks(out.shape[:2])
+    grass = (grass & ~g_st) | (g_gar & ~bld)
+    asph = (asph | (g_st & ~bld)) & ~g_gar
     pave = ~bld & ~grass & ~asph & ~pitch
     lum = out @ np.array([0.3, 0.59, 0.11], np.float32)
     det = np.clip(lum / np.maximum(TP.box_mean(lum, int(2 * GPX)), 1.0), 0.75, 1.25)
@@ -250,7 +278,7 @@ def surface_classes(out, top, bld, tree):
     a = 96.0 * np.clip(wide, 0.95, 1.05) * np.clip(det, 0.96, 1.04)
     a = np.where(park & ~ebox, 96.0 * np.clip(det, 0.88, 1.12), a)              # 주차장은 칸 무늬가 흐리게 남게 (흰 차 지붕이 점으로 박히지 않게 줄로 뽑진 않음)
     res[asph] = np.stack([a, a, a], -1)[asph]
-    white = white | stalls                                                         # E동 앞 주차장은 칸 줄을 그려서
+    white = white | stalls | g_line                                                # E동 앞·G동 남쪽 주차 칸 줄, E동 서쪽 횡단보도
     res[white & asph] = 228.0
     res[yellow & asph & ~white] = np.array([224.0, 178.0, 40.0], np.float32)
     gcol = np.array([78.0, 110.0, 52.0], np.float32)
