@@ -194,7 +194,7 @@ def e_west(m, a, b, H):
     for k in range(1, 6):                                        # 아래 단일수록 길 쪽으로
         m.box(T(113.0, 0, (z0 + z1) / 2), Z, -X, z1 - z0, k / 6.0, (6 - k) * 0.4, "pe_step")
     yb = 0.19 * H
-    # 2층 직행 계단 (드론 사진 webphotos/eng_e.jpg, 사용자 확인): 벽 따라 북쪽으로 오르다 북쪽 끝 쉼참에서 꺾여 돌아 남쪽으로 오른다.
+    # 2층 직행 계단 (드론 사진 webphotos/eng_e.jpg, 사용자 확인): 벽 따라 남쪽으로 곧게 오르고 아래 끝만 살짝 굽는다.
     # 바깥은 난간이 아니라 벽돌 담(파란 갓 난간)으로 막혀 있고, 다 오르면 1층 유리 출입구 상자 지붕이 2층 테라스가 된다
     # 담·테라스 벽돌은 드론 사진에서 E동 1층(짙은 벽돌)보다 밝은 주황 = A~D동 벽돌
     def bbox(x0, x1, y0, y1, z0, z1, mat, top="pe_step"):
@@ -204,41 +204,64 @@ def e_west(m, a, b, H):
                       ((c[0], c[4], c[6], c[2]), -Z), ((c[1], c[5], c[7], c[3]), Z)):
             m.quad(q, uvx(q), mat, nn)
         q = (c[2], c[6], c[7], c[3]); m.quad(q, [(p[0] / 2, p[2] / 2) for p in q], top, np.array([0, 1.0, 0]))
-    def slope_wall(xa, xb, za, zb_, ya0, ya1, yb1):
-        """벽돌 담 (x xa~xb, z za~zb_, 밑 ya0, 윗면은 za 에서 ya1 → zb_ 에서 yb1 로 비스듬)"""
-        for x, nn in ((xa, -X), (xb, X)):
-            q = (T(x, ya0, za), T(x, ya0, zb_), T(x, yb1, zb_), T(x, ya1, za))
-            m.quad(q, [(p[2] / BRICK_U, p[1] / BRICK_V) for p in q], "pb_brick", nn)
-        q = (T(xa, ya1, za), T(xb, ya1, za), T(xb, yb1, zb_), T(xa, yb1, zb_))
+    def seg_wall(ai, ao, bi, bo, y0, ya1, yb1):
+        """벽돌 담 한 토막: 평면 네 점 (a 끝 안·바깥, b 끝 안·바깥, (x, z)), 밑 y0, 윗면은 a 에서 ya1 → b 에서 yb1"""
+        P3 = lambda p, y: T(p[0], y, p[1])
+        for u, v in ((ai, bi), (ao, bo)):
+            d = np.array([v[0] - u[0], v[1] - u[1]]); nn = np.array([-d[1], 0, d[0]])
+            q = (P3(u, y0), P3(v, y0), P3(v, yb1), P3(u, ya1))
+            m.quad(q, [((p[0] + p[2]) / BRICK_U, p[1] / BRICK_V) for p in q], "pb_brick", nn)
+            m.quad(q, [((p[0] + p[2]) / BRICK_U, p[1] / BRICK_V) for p in q], "pb_brick", -nn)
+        q = (P3(ai, ya1), P3(ao, ya1), P3(bo, yb1), P3(bi, yb1))
         m.quad(q, [(0, 0), (1, 0), (1, 1), (0, 1)], "pe_step", np.array([0, 1.0, 0]))
-        bar(m, T((xa + xb) / 2, ya1 + 0.04, za), T((xa + xb) / 2, yb1 + 0.04, zb_), 0.14, "pe_blue")
-    nst = 2 * int(round((yb - 1.0) / 0.1675 / 2)); rise = (yb - 1.0) / nst; n1 = nst // 2
-    TR, LZ, wst, PT, PH = 0.3, 2.2, 2.2, 0.25, 1.0                # 디딤판, 꺾이는 쉼참 길이, 계단 폭, 담 두께, 담 높이 (디딤판 위)
-    zN = -46.0                                                    # 북쪽 끝 (쉼참 뒤)
-    zt = zN + LZ + n1 * TR                                        # 2층 테라스 시작 = 두 마당이 남쪽에서 끝나는 곳
-    xw = zat(-42.0) - wst; xdv = xw - PT; xo = xdv - wst; xs = xo - PT     # 안쪽 마당 | 가운데 담 | 바깥 마당 | 바깥 담
-    yL = 1.0 + n1 * rise                                          # 쉼참 높이
-    for j in range(n1):                                           # 첫 마당 (바깥): 테라스 옆 길에서 북쪽으로 오른다
-        bbox(xo, xdv, 1.0, 1.0 + (j + 1) * rise, zt - (j + 1) * TR, zt - j * TR, "pe_step")
-    bbox(xs, xe, 1.0, yL, zN, zN + LZ, "pe_step")                 # 꺾이는 쉼참 (두 마당 폭)
-    for k in range(n1):                                           # 둘째 마당 (안쪽, 벽 옆): 남쪽으로 돌아 올라 테라스에 닿는다
-        bbox(xw, xe, 1.0, yL + (k + 1) * rise, zN + LZ + k * TR, zN + LZ + (k + 1) * TR, "pe_step")
-    bbox(xs, xe, 1.0, yL + PH, zN - PT, zN, "pb_brick")           # 북쪽 끝 담
-    bar(m, T(xs, yL + PH + 0.04, zN - PT / 2), T(xe - 0.3, yL + PH + 0.04, zN - PT / 2), 0.14, "pe_blue")
-    zo = zt - 5 * TR                                              # 바깥 담은 아래 다섯 단을 비워 길에서 들어선다
-    slope_wall(xs, xo, zN - PT, zN + LZ, 1.0, yL + PH, yL + PH)
-    slope_wall(xs, xo, zN + LZ, zo, 1.0, yL + PH, 1.0 + 5 * rise + PH)
-    slope_wall(xdv, xw, zN + LZ, zt, 1.0, yL + PH, yb + PH)       # 가운데 담 (안쪽 마당 따라 오른다)
+        mid = lambda u, v: ((u[0] + v[0]) / 2, (u[1] + v[1]) / 2)
+        bar(m, P3(mid(ai, ao), ya1 + 0.04), P3(mid(bi, bo), yb1 + 0.04), 0.14, "pe_blue")
+    def prism(pts, y0, y1, mat):
+        """평면 네 점 (x, z) 을 y0~y1 로 세운 덩어리 (굽은 계단 한 단)"""
+        P3 = lambda p, y: T(p[0], y, p[1])
+        cx, cz = np.mean([p[0] for p in pts]), np.mean([p[1] for p in pts])
+        for i in range(4):
+            u, v = pts[i], pts[(i + 1) % 4]
+            nn = np.array([(u[0] + v[0]) / 2 - cx, 0, (u[1] + v[1]) / 2 - cz])
+            m.quad((P3(u, y0), P3(v, y0), P3(v, y1), P3(u, y1)), [(0, 0), (1, 0), (1, 1), (0, 1)], mat, nn)
+        m.quad([P3(p, y1) for p in pts], [(p[0] / 2, p[1] / 2) for p in pts], mat, np.array([0, 1.0, 0]))
+    # 계단: 벽 따라 북쪽에서 남쪽 테라스로 곧게 오르고 (가운데 쉼참), 아래 끝 몇 단만 벽에서 떨어지며 길 쪽(북서)으로 살짝 굽는다
+    nst = int(round((yb - 1.0) / 0.1675)); rise = (yb - 1.0) / nst
+    NC, PHI, R0 = 5, math.radians(40), 3.0                        # 굽은 단 수, 굽는 각, 굽은 중심에서 계단 바깥(서쪽) 끝까지
+    TR, LZ, wst, PT, PH = 0.3, 1.5, 2.2, 0.25, 1.0                # 디딤판, 쉼참 길이, 계단 폭, 담 두께, 담 높이 (디딤판 위)
+    n1 = (nst + NC) // 2                                          # 쉼참 앞 단
+    zb = -46.0                                                    # 곧은 부분 시작 (북)
+    xw = zat(-42.0) - wst; xs = xw - PT
+    ytop = lambda k: 1.0 + (k + 1) * rise
+    zk = lambda k: zb + (k - NC) * TR + (LZ if k >= n1 else 0.0)
+    for k in range(NC, nst):                                      # 곧은 단 (쉼참 앞 단은 쉼참까지 길게)
+        z1_ = zk(k) + TR + (LZ if k == n1 - 1 else 0.0)
+        m.box(T(xe, 1.0, (zk(k) + z1_) / 2), Z, -X, z1_ - zk(k), ytop(k) - 1.0, xe - xw, "pe_step")
+    zt = zk(nst - 1) + TR                                         # 2층 테라스 시작
+    C = (xw - R0, zb)                                             # 굽은 중심 (계단 서쪽)
+    pol = lambda r, th: (C[0] + r * math.cos(th), C[1] + r * math.sin(th))
+    rin, rout = R0 + wst + (xe - zat(-42.0)), R0                  # 동쪽 끝은 벽 안까지
+    for k in range(NC):                                           # 굽은 단: 아래(k=0)가 가장 많이 돈다
+        ta, tb = -PHI * (NC - k) / NC, -PHI * (NC - k - 1) / NC
+        prism([pol(rout, ta), pol(rout, tb), pol(rin, tb), pol(rin, ta)], 1.0, ytop(k), "pe_step")
+    ya = lambda k: ytop(k) + PH - 0.5 * rise                      # 담 윗면: 디딤판 가운데 위 PH
+    for k in range(NC):                                           # 굽은 바깥 담 (아래 끝은 낮게 시작)
+        ta, tb = -PHI * (NC - k) / NC, -PHI * (NC - k - 1) / NC
+        seg_wall(pol(rout, ta), pol(rout - PT, ta), pol(rout, tb), pol(rout - PT, tb), 1.0,
+                 max(1.0 + 0.6, ya(k) - 0.5 * rise), ya(k) + 0.5 * rise)
+    seg_wall((xw, zb), (xs, zb), (xw, zk(n1 - 1) + TR), (xs, zk(n1 - 1) + TR), 1.0, ya(NC) - 0.5 * rise, ya(n1 - 1) + 0.5 * rise)
+    seg_wall((xw, zk(n1 - 1) + TR), (xs, zk(n1 - 1) + TR), (xw, zk(n1)), (xs, zk(n1)), 1.0, ya(n1 - 1) + 0.5 * rise, ya(n1 - 1) + 0.5 * rise)
+    seg_wall((xw, zk(n1)), (xs, zk(n1)), (xw, zt), (xs, zt), 1.0, ya(n1 - 1) + 0.5 * rise, yb + PH)
     # 2층 테라스: 1층 유리 출입구 상자의 지붕 (계단 끝 ~ 남쪽 콘크리트 핵), 바깥 세 변 벽돌 담
     zc0 = max(a[1], b[1]) - 6.5
     xt = max(113.6, zat((zt + zc0) / 2) - 5.5)
-    bbox(xt, xe, 1.0, yb, zt, zc0, "pb_brick")
+    bbox(xt, xe, 1.0, yb, zt - PT, zc0, "pb_brick")
     ys = yb + PH
-    bbox(xt, xdv, yb, ys, zt, zt + PT, "pb_brick")                  # 북쪽 (바깥 끝에서 가운데 담까지, 밑은 첫 마당 아래 끝)
-    bar(m, T(xt, ys + 0.04, zt + PT / 2), T(xdv, ys + 0.04, zt + PT / 2), 0.14, "pe_blue")
+    bbox(xt, xs, yb, ys, zt - PT, zt, "pb_brick")                   # 북쪽 (바깥 끝에서 계단 담까지)
+    bar(m, T(xt, ys + 0.04, zt - PT / 2), T(xs, ys + 0.04, zt - PT / 2), 0.14, "pe_blue")
     xc = zat(zc0) - 2.0                                           # 콘크리트 핵 바깥 면
-    bbox(xt, xt + PT, yb, ys, zt, zc0, "pb_brick")                  # 서쪽
-    bar(m, T(xt + PT / 2, ys + 0.04, zt), T(xt + PT / 2, ys + 0.04, zc0), 0.14, "pe_blue")
+    bbox(xt, xt + PT, yb, ys, zt - PT, zc0, "pb_brick")             # 서쪽
+    bar(m, T(xt + PT / 2, ys + 0.04, zt - PT), T(xt + PT / 2, ys + 0.04, zc0), 0.14, "pe_blue")
     bbox(xt, xc, yb, ys, zc0 - PT, zc0, "pb_brick")                 # 남쪽 (핵까지)
     bar(m, T(xt, ys + 0.04, zc0 - PT / 2), T(xc, ys + 0.04, zc0 - PT / 2), 0.14, "pe_blue")
     # 테라스 밑 상자 서쪽 면 유리 출입구 (안으로 0.25 들어감, 3.6m 마다)
