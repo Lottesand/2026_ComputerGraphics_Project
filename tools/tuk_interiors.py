@@ -231,10 +231,15 @@ def add_shapes(lines, V, T, F, mtl_extra, rects):
     # 공학관 벽돌 벽: 위층 창 아래 흰 실외기 덮개 상자 (tuk_facades.brick2 그림의 창 자리와 같은 u)
     import tuk_facades as TF
     seen = set(); nsill = 0
+    import tuk_procbld as PB
+    rebuilt = [P_ for nm_, P_ in TF.osm_buildings() if nm_ in {b["osm"] for b in PB.BLDS}]     # 다시 지은 건물은 제 덮개가 있다
     for li, mat, tri in list(F):
         if not (mat or "").startswith("fac_brick2"):
             continue
         P = np.array([V[k[0]] for k in tri], float)           # 원본 좌표 (tuk_facades 와 같은 u)
+        cc = P.mean(0)
+        if any(TF.inside(cc[0], cc[2], P_, margin=2.5) for P_ in rebuilt):
+            continue
         n = np.cross(P[1] - P[0], P[2] - P[0]); ln = np.linalg.norm(n)
         if ln < 1e-9 or abs(n[1] / ln) > 0.35:
             continue
@@ -294,7 +299,7 @@ def add_missing(lines, V, T, F, mtl_extra):
         if Q[0] == Q[-1]:
             Q = Q[:-1]
         area = sum(Q[i][0] * Q[(i + 1) % len(Q)][1] - Q[(i + 1) % len(Q)][0] * Q[i][1] for i in range(len(Q)))
-        if area > 0:          # 위에서 볼 때(x 오른쪽, z 아래) 시계 방향으로 맞추면 바깥 법선이 (dz, -dx) 쪽
+        if area < 0:          # 법선 (dz, -dx) 가 바깥을 보게 (넓이 부호가 음수가 되는 돌기 방향으로 맞춘다)
             Q = Q[::-1]
         f = TF.FACES[spec["face"]]
         img, w_m = TF.stack(f, TF.rectify(f), spec["h"])
@@ -353,6 +358,7 @@ def project_face(cam, origin, ax_u, ax_v, w_m, h_m, name):
 def main():
     os.makedirs(OUT, exist_ok=True)
     lines, V, T, F = VP.load_obj(os.path.join(RAW, "vworld", "vworld_rt.obj"))
+    n_orig = len(lines)                  # 이 뒤에 붙이는 줄(없는 건물·다리·덮개)은 아래 "다시 지은 건물" 지우기에서 뺀다
     mtl_extra = []
     V, T = add_missing(lines, V, T, F, mtl_extra)
     rects = []
@@ -435,6 +441,21 @@ def main():
         print(nm, "interior box", 2 * hx, "x", 2 * hz, "x", H)
     repl_all, addv, addt = cut_door(lines, V, T, F, rects)
     print("doors", len(rects), "wall tris cut", len(repl_all))
+    # 실측으로 다시 지은 건물 (tools/tuk_procbld.py BLDS): 그 외곽선 안 브이월드 삼각형을 지운다
+    import tuk_facades as TF, tuk_procbld as PB
+    polys = dict(TF.osm_buildings())
+    gone = 0
+    for spec in PB.BLDS:
+        P_ = polys.get(spec["osm"])
+        if P_ is None:
+            continue
+        for li, mat, tri in F:
+            if li >= n_orig:
+                continue
+            c = np.mean([V[k[0]] for k in tri], axis=0)
+            if TF.inside(c[0], c[2], P_, margin=2.5):
+                repl_all[li] = []; gone += 1
+    print("replaced buildings", len(PB.BLDS), "vworld tris removed", gone)
     # 실내 OBJ
     with open(os.path.join(OUT, "interior.obj"), "w") as f:
         f.write("mtllib interior.mtl\ng interior\n")

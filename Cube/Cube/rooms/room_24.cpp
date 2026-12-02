@@ -36,6 +36,7 @@ const char* DIR = "assets/rooms/24/";
 LevelMesh* ortho = nullptr;
 LevelMesh* vworld = nullptr;
 LevelMesh* vworldBg = nullptr;
+LevelMesh* procbld = nullptr;      // 실측으로 다시 지은 건물 (공학관 A동부터, tools/tuk_procbld.py)
 LevelMesh* interior = nullptr;     // 들어갈 수 있는 실내 (체육관): 실내 360° 사진을 상자에 투영, 해·그림자 없이
 bool loaded = false;
 // 소품 (Meshy 로 만든 모델, tools/tuk_meshy_gen.py → tools/tuk_bake_models.py). 자리는 assets/rooms/24/props.txt (tools/tuk_props.py:
@@ -59,6 +60,7 @@ void build() {
         vworld = loadLevelMesh(DIR, "vworld");
         vworldBg = loadLevelMesh(DIR, "vworld_bg");
         interior = loadLevelMesh(DIR, "interior");
+        procbld = loadLevelMesh(DIR, "procbld");
     }
     roomOpen = true;
     roomHalfLocal = HALF;
@@ -66,6 +68,7 @@ void build() {
     addLevelCollision(ortho);
     addLevelCollision(vworld);
     addLevelCollision(interior);
+    addLevelCollision(procbld);
     // 방 바닥 외벽 (윗면 y -2.6, 꺼진 중앙광장(-1.5) 보다도 아래라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
     Box floor{ glm::vec3(0.0f, -3.1f, 0.0f), glm::vec3(HALF.x * 2.0f + 2.0f, 1.0f, HALF.z * 2.0f + 2.0f),
                Material{ glm::vec3(0.3f), 0.0f, 1.0f, 0.0f, PAT_PLAIN }, true };
@@ -103,6 +106,7 @@ void draw() {
     drawLevelMesh(ortho, W, 0.3f, 0);       // 항공사진에 그늘이 이미 있어 해는 조금만
     drawLevelMesh(vworld, W, 0.3f, 0);
     drawLevelMesh(vworldBg, W, 0.3f, 0);
+    drawLevelMesh(procbld, W, 0.3f, 0);
     drawLevelMesh(interior, W, 0.0f, 0);    // 실내 사진엔 조명이 이미 있다 (지붕 그림자도 받지 않게)
 }
 
