@@ -156,8 +156,13 @@ def textures():
     ck.save(os.path.join(OUT, "pj_clock.jpg"), quality=92)
     # 공학관 G동: 맨 위층 짙은 갈색 나무 판 + 짝 창 (r_g 드론 사진을 편 fac_eng_g_18 의 한 띠 = 창 세 칸), 벽돌 층 창도 같은 짝 창
     gs = Image.open(os.path.join(RAW, "facade", "fac_eng_g_18.jpg")).convert("RGB")
-    Image.fromarray(np.clip(clean_side(np.asarray(gs.crop((0, 10, 900, 272)), np.float32)), 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pg_side.jpg"), quality=92)
-    gs.crop((40, 152, 265, 272)).save(os.path.join(OUT, "pg_win.jpg"), quality=92)
+    # 사진 띠가 기울어 있다 (창 위 끝이 오른쪽으로 갈수록 0.0168 px/px 올라감): 세로로 밀어 수평으로 펴고 자른다
+    ga = np.asarray(gs, np.float32)
+    ys = np.arange(10, 272)[:, None] - 0.0168 * (np.arange(900)[None, :] - 450)
+    y0 = np.floor(ys).astype(int); fw = (ys - y0)[..., None]
+    band = ga[y0, np.arange(900)[None, :]] * (1 - fw) + ga[y0 + 1, np.arange(900)[None, :]] * fw
+    Image.fromarray(np.clip(clean_side(band), 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pg_side.jpg"), quality=92)
+    Image.fromarray(np.clip(band[142:, 40:265], 0, 255).astype(np.uint8)).save(os.path.join(OUT, "pg_win.jpg"), quality=92)     # 벽돌 층 짝 창도 편 띠에서
     Image.new("RGB", (8, 8), (122, 66, 46)).save(os.path.join(OUT, "pg_ledge.jpg"))           # 나무 판 아래 구리빛 턱
     gm = np.full((64, 64, 3), 196, np.float32); gm[:, ::8] = 168; gm[:, 1::8] = 178            # 골함석 지붕 (세로 줄)
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
