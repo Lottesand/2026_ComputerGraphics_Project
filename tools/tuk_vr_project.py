@@ -28,7 +28,7 @@ OUT = os.path.join(RAW, "vrwall")
 OFF = np.array([14.5, 0.0, -1.5])
 ROOM = (240.0, 127.0)          # 방 반경 (x, z) + 조금
 PPM, MAXPX = 20.0, 2048
-MAX_D = 110.0                  # 이보다 먼 카메라는 안 쓴다 (m)
+MAX_D = 70.0                  # 이보다 먼 카메라는 안 쓴다 (m)
 CAM_H = 1.7                    # VR 삼각대 높이
 MIN_COVER = 0.25               # 벽 한 장에서 카메라가 덮은 비율이 이보다 작으면 원래 텍스처 그대로
 # 큐브 면: 앞(F), 오른쪽(R), 위(U) — 카메라 기준 (x 오른쪽, y 위, z 앞)
@@ -257,7 +257,7 @@ def main():
             cosi = np.abs(dv @ w["n"]) / dd
             res = (cam.N / 2) / dd                             # 1m 당 픽셀 (대략)
             wt = (cosi ** 2) * np.minimum(res / w["ppm"], 1.0) ** 2 / (1.0 + (dd / 40.0) ** 2)
-            wt = np.where(cosi > 0.3, wt, 0.0) ** 3            # 비스듬히 본 것은 버리고, 가장 좋은 카메라를 크게 믿는다
+            wt = np.where(cosi > 0.55, wt, 0.0) ** 3            # 비스듬히 본 것은 버리고, 가장 좋은 카메라를 크게 믿는다
             colr = cam.sample(pts)
             # 나무·하늘로 보이는 색은 거의 안 믿는다 (다른 카메라가 벽을 봤으면 그쪽, 아무도 못 봤으면 아래에서 원래 텍스처)
             wt = wt * np.where(junk(colr, (pts[:, 1] - w["y0"]) / max(w["y1"] - w["y0"], 0.1)), 0.01, 1.0)

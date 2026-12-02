@@ -45,7 +45,7 @@ FACES = {
                    x=(140, 900), top=None, rep=(100, 640), ppm=27.0),
 }
 # OSM 건물 이름 → 앞면
-BUILDINGS = {"공학관A동": "brick2", "공학관B동": "brick2", "공학관C동": "brick2", "공학관D동": "brick2", "종합교육관": "jg", "제1기숙사": "brick",
+BUILDINGS = {"공학관A동": "brick2", "공학관B동": "brick2", "공학관C동": "brick2", "공학관D동": "brick2", "종합교육관": "jg", "제1기숙사": "orange",
              "공학관G동": "eng_g", "공학관E동": "eng_e", "공학관P동": "eng_p", "창업보육센터": "eng_p", "체육관": "gym", "행정동": "admin",
              "시흥비즈니스센터": "biz", "산학융합본부": "sanhak", "제2기숙사 (TIP)": "orange"}
 
