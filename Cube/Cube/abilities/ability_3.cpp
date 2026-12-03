@@ -1,5 +1,7 @@
 // 능력 3: 표창, 용검, 튕겨내기, 질풍참
 #include "../cube.h"
+#include <cstring>
+#include <iterator>
 
 namespace {
 
@@ -11,8 +13,6 @@ constexpr float SHURIKEN_LIFE = 1.2f;
 constexpr float SHURIKEN_DAMAGE = 0.5f;
 constexpr float SHURIKEN_DRAW_DISTANCE = 1.2f;
 constexpr float SLASH_RANGE = 3.8f;
-constexpr float SLASH_ANIMATION = 0.24f;
-constexpr float THROW_ANIMATION = 0.16f;
 constexpr float PARRY_ANIMATION = 0.18f;
 constexpr float DASH_RANGE = 14.0f;
 constexpr float DASH_SPEED = 55.0f;
@@ -22,8 +22,20 @@ const Material glow{ glm::vec3(0.3f, 1.0f, 0.35f), 0.15f, 16.0f, 1.1f, PAT_PLAIN
 // 모델의 발광 부위 (_e 마스크가 색 텍스처): 마스크 × 초록 + 초록 발광
 const Material glowSkin{ glm::vec3(0.35f, 1.0f, 0.45f), 0.1f, 8.0f, 1.0f, PAT_MODEL };
 const glm::vec3 VIEW_OFFSET(0.0f, 0.0f, 0.0f);          // 1인칭 손 전체를 옮겨 맞출 때
-const glm::vec3 throwAnchor(-0.12f, -0.15f, -0.46f);    // 손에 든 수리검 자리 (idle 자세)
-const glm::vec3 deflectContact(-0.10f, -0.30f, -0.64f); // 가로로 든 칼 가운데 (deflect 자세)
+const glm::vec3 throwAnchor(-0.12f, -0.15f, -0.46f);    // 손에 든 수리검 가운데 (idle 클립, bake_genji.py 가 찍어 준다)
+const glm::vec3 deflectContact(-0.11f, -0.26f, -0.58f); // 가로로 든 와키자시 가운데 (deflect 클립)
+
+// 1인칭 손 클립 (순서 = tools/bake_genji.py 의 CLIPS)
+enum Clip { CLIP_IDLE, CLIP_THROW, CLIP_FAN, CLIP_DEFLECT_IN, CLIP_DEFLECT, CLIP_DEFLECT_OUT,
+            CLIP_ULT_DRAW, CLIP_ULT_IDLE, CLIP_SWING_A, CLIP_SWING_B, CLIP_DASH, CLIP_COUNT };
+struct Bone { glm::vec4 row[3]; };      // 바인드 정점 → 카메라 공간 (3×4, 행 우선)
+Clip clipNow = CLIP_IDLE;
+float clipTime = 0.0f, fadeTime = 1.0f;
+std::vector<Bone> palette, fadeFrom;     // 지금 그린 뼈 행렬, 클립을 바꾸기 직전 뼈 행렬
+bool nextSwingB = false;
+void playClip(Clip clip);
+void playSwing();
+void advanceAnimation(float dt);
 
 struct Shuriken {
     glm::vec3 pos, dir;
@@ -34,7 +46,7 @@ std::vector<Shuriken> shuriken;
 glm::vec3 burstDir{}, dashDir{}, dashOrigin{};
 int burstLeft = 0;
 float burstWait = 0.0f, bladeTime = 0.0f, deflectTime = 0.0f;
-float slashTime = 0.0f, throwTime = 0.0f, parryTime = 0.0f;
+float parryTime = 0.0f;
 float dashLeft = 0.0f, dashSlashTime = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
 
@@ -58,14 +70,13 @@ glm::vec3 clearRelease(glm::vec3 point) {
 }
 
 void throwShuriken(glm::vec3 dir) {
-    throwTime = THROW_ANIMATION;
     const glm::vec3 origin = clearRelease(fromView(throwAnchor));
     const glm::vec3 aim = eyePosition() + dir * 25.0f;
     shuriken.push_back({ origin, glm::normalize(aim - origin) });
 }
 
 void slash() {
-    slashTime = SLASH_ANIMATION;
+    playSwing();
     const glm::vec3 forward = flatForward();
     const glm::vec3 eye = eyePosition();
     spawnSparks(eye + forward * 1.2f, glow.color, 8, 4.0f);
@@ -91,6 +102,7 @@ void primary() {
     }
     if (burstLeft != 0) return; // 한 번 시작한 세 발을 순서대로 끝낸다
     burstDir = forwardDir();
+    playClip(CLIP_THROW);       // 원작 클립 하나(0.27초)가 세 발 연사 길이와 같다
     throwShuriken(burstDir);
     burstLeft = 2;
     burstWait = BURST_INTERVAL;
@@ -101,6 +113,7 @@ void secondary() {
     const glm::vec3 forward = forwardDir();
     const glm::vec3 right = glm::cross(flatForward(), glm::vec3(0.0f, 1.0f, 0.0f));
     constexpr float spread = 0.14f;
+    playClip(CLIP_FAN);
     throwShuriken(glm::normalize(forward - right * spread));
     throwShuriken(forward);
     throwShuriken(glm::normalize(forward + right * spread));
@@ -109,11 +122,13 @@ void secondary() {
 void activateBlade() {
     bladeTime = BLADE_TIME;
     burstLeft = 0;
+    playClip(CLIP_ULT_DRAW);
 }
 
 void startDeflect() {
     deflectTime = DEFLECT_TIME;
     burstLeft = 0;
+    playClip(CLIP_DEFLECT_IN);
 }
 
 bool reflect(glm::vec3 incoming, Bullet* bullet) {
@@ -134,6 +149,7 @@ void startDash() {
     dashOrigin = player.pos;
     dashLeft = DASH_RANGE;
     dashSlashTime = DASH_SLASH_ANIMATION;
+    playClip(CLIP_DASH);
     grap.active = false;
     player.vel = glm::vec3(0.0f);
 }
@@ -229,11 +245,17 @@ void updateShuriken(float dt) {
 void reset() {
     shuriken.clear();
     burstLeft = 0;
-    burstWait = bladeTime = deflectTime = slashTime = throwTime = parryTime = dashLeft = 0.0f;
+    burstWait = bladeTime = deflectTime = parryTime = dashLeft = 0.0f;
     dashSlashTime = 0.0f;
     jumpWasDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     wasGrounded = player.onGround;
     airJumpAvailable = false;
+    clipNow = CLIP_IDLE;
+    clipTime = 0.0f;
+    fadeTime = 1.0f;
+    palette.clear();
+    fadeFrom.clear();
+    nextSwingB = false;
 }
 
 void updateDoubleJump() {
@@ -257,8 +279,6 @@ void tick(float dt) {
     }
     bladeTime = std::max(0.0f, bladeTime - dt);
     deflectTime = std::max(0.0f, deflectTime - dt);
-    slashTime = std::max(0.0f, slashTime - dt);
-    throwTime = std::max(0.0f, throwTime - dt);
     parryTime = std::max(0.0f, parryTime - dt);
     dashSlashTime = std::max(0.0f, dashSlashTime - dt);
     updateDoubleJump();
@@ -271,46 +291,69 @@ void tick(float dt) {
         --burstLeft;
         burstWait += BURST_INTERVAL;
     }
+    advanceAnimation(dt);
 }
 
 // ---- 그리기: tools/bake_genji.py 가 굽은 겐지 모델 (assets/characters/genji, 만드는 법은 ABILITIES.md) ----
-// 엔진에 뼈대 애니메이션이 없어 원작 1인칭 클립에서 굳힌 자세 몇 개를 바꿔 가며 그리고, 움직임은 변환으로 붙인다.
+// 1인칭 손은 원작 뼈대 클립을 그대로 튼다: 엔진에 스키닝이 없어 여기서 CPU 로 정점을 섞어 매 프레임 올린다.
+// 클립 사이는 뼈 행렬을 CLIP_FADE 초 동안 섞어 끊김 없이 넘어간다.
 
 const char* const ASSET_DIR = "assets/characters/genji/";
-enum Part { PART_ARMS, PART_BLADE, PART_STAR, PART_COUNT };
-enum Pose { POSE_IDLE, POSE_DEFLECT, POSE_ULT, POSE_SWING_A, POSE_SWING_B, POSE_COUNT };
-const char* const PART_NAMES[PART_COUNT] = { "arms", "blade", "star" };
-const char* const POSE_NAMES[POSE_COUNT] = { "idle", "deflect", "ult", "swing_a", "swing_b" };
+enum Part { PART_ARMS, PART_BLADE, PART_TRIM, PART_WAKI, PART_STAR, PART_COUNT };
+const char* const PART_NAMES[PART_COUNT] = { "arms", "blade", "trim", "waki", "star" };
+const char* const CLIP_NAMES[CLIP_COUNT] = { "idle", "throw", "fan", "deflect_in", "deflect", "deflect_out",
+    "ult_draw", "ult_idle", "swing_a", "swing_b", "dash" };
+constexpr bool CLIP_LOOPS[CLIP_COUNT] = { true, false, false, false, true, false, false, true, false, false, false };
+constexpr float CLIP_FADE = 0.12f;
 
-struct Piece { Model look; bool ok = false; };   // 텍스처는 <부위> 모델에서 빌리고 메쉬만 자세마다
-struct GenjiModels {
-    Piece pose[POSE_COUNT][PART_COUNT][2];     // [자세][부위][0 몸, 1 발광]
+struct ClipData { float fps = 30.0f; int frames = 0; std::vector<Bone> bones; };   // frames × boneCount
+
+struct SkinPart {                       // 부위 하나 (몸 또는 발광): 바인드 정점 + 뼈 가중치, 텍스처는 <부위> 모델에서 빌린다
+    std::vector<float> bind, posed;     // 위치3 법선3 UV2
+    std::vector<uint16_t> joints;       // 정점마다 4개
+    std::vector<uint8_t> weights;       // 정점마다 4개, 합 255
+    Model look;
+    bool ok = false;
+};
+
+struct Piece { Model look; bool ok = false; };
+
+struct GenjiAssets {
+    SkinPart part[PART_COUNT][2];       // [부위][0 몸, 1 발광]
+    ClipData clip[CLIP_COUNT];
+    int boneCount = 0;
+    bool animOk = false;
     Piece shot[2];
 };
 
-// .mesh ('CUBM', 정점 수, 인덱스 수, 정점(위치3 법선3 UV2), 인덱스 u32) 를 model.cpp 와 같은 정점 배치로 올린다
-Mesh readMesh(const std::string& name) {
-    Mesh mesh;
-    std::ifstream file;
+bool readAsset(const std::string& name, std::vector<char>& data) {
     for (const char* base : { "", "Cube/" }) {
-        file.open(std::string(base) + ASSET_DIR + name + ".mesh", std::ios::binary);
-        if (file.is_open()) break;
+        std::ifstream file(std::string(base) + ASSET_DIR + name, std::ios::binary);
+        if (!file.is_open()) continue;
+        data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        return true;
     }
-    char magic[4] = {};
-    uint32_t vertexCount = 0, indexCount = 0;
-    if (!file.read(magic, 4) || std::string(magic, 4) != "CUBM" || !file.read((char*)&vertexCount, 4) ||
-        !file.read((char*)&indexCount, 4) || vertexCount == 0 || indexCount == 0) return mesh;
-    std::vector<float> vertices((size_t)vertexCount * 8);
-    std::vector<uint32_t> indices(indexCount);
-    file.read((char*)vertices.data(), vertices.size() * sizeof(float));
-    file.read((char*)indices.data(), indices.size() * sizeof(uint32_t));
-    if (!file || std::any_of(indices.begin(), indices.end(), [&](uint32_t i) { return i >= vertexCount; })) return mesh;
+    std::cerr << "[genji] 읽지 못함: " << ASSET_DIR << name << "\n";
+    return false;
+}
+
+template <typename T> bool take(const std::vector<char>& data, size_t& at, T* out, size_t count) {
+    const size_t bytes = sizeof(T) * count;
+    if (at + bytes > data.size()) return false;
+    memcpy(out, data.data() + at, bytes);
+    at += bytes;
+    return true;
+}
+
+// 정점 버퍼는 매 프레임 바꾸고 인덱스는 그대로 (model.cpp 와 같은 정점 배치: 0 위치, 1 법선, 10 UV)
+Mesh uploadSkinMesh(const std::vector<float>& vertices, const std::vector<uint32_t>& indices, GLenum usage) {
+    Mesh mesh;
     glGenVertexArrays(1, &mesh.vao);
     glGenBuffers(1, &mesh.vbo);
     glGenBuffers(1, &mesh.ebo);
     glBindVertexArray(mesh.vao);
     glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), usage);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
     const GLsizei stride = 8 * sizeof(float);
@@ -319,80 +362,229 @@ Mesh readMesh(const std::string& name) {
     glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
     for (const int attribute : { 0, 1, 10 }) glEnableVertexAttribArray(attribute);
     glBindVertexArray(0);
-    mesh.count = (GLsizei)indexCount;
+    mesh.count = (GLsizei)indices.size();
     return mesh;
 }
 
-Piece makePiece(const std::string& part, bool lit, const std::string& meshName) {
-    Piece piece;
+// 'CUBK' (skin_<부위>.bin) 또는 'CUBM' (.mesh) 를 읽는다
+bool readGeometry(const std::string& name, const char* magic, std::vector<float>& vertices,
+                  std::vector<uint32_t>& indices, SkinPart* skin) {
+    std::vector<char> data;
+    if (!readAsset(name, data)) return false;
+    size_t at = 4;
+    uint32_t vertexCount = 0, indexCount = 0;
+    if (data.size() < 12 || memcmp(data.data(), magic, 4) != 0 || !take(data, at, &vertexCount, 1) ||
+        !take(data, at, &indexCount, 1) || vertexCount == 0 || indexCount == 0) return false;
+    vertices.resize((size_t)vertexCount * 8);
+    indices.resize(indexCount);
+    if (!take(data, at, vertices.data(), vertices.size())) return false;
+    if (skin) {
+        skin->joints.resize((size_t)vertexCount * 4);
+        skin->weights.resize((size_t)vertexCount * 4);
+        if (!take(data, at, skin->joints.data(), skin->joints.size()) ||
+            !take(data, at, skin->weights.data(), skin->weights.size())) return false;
+    }
+    return take(data, at, indices.data(), indices.size()) &&
+        std::all_of(indices.begin(), indices.end(), [&](uint32_t i) { return i < vertexCount; });
+}
+
+void loadSkinPart(SkinPart& part, const std::string& name, bool lit) {
     // 텍스처 묶음은 방을 옮겨도 내리지 않는다 (pinned)
-    const Model* textures = loadModel(ASSET_DIR, part + (lit ? "_glow" : ""), true);
-    if (!textures) return piece;
-    piece.look = *textures;
-    piece.look.mesh = readMesh(meshName + (lit ? "_glow" : ""));
-    piece.ok = piece.look.mesh.vao != 0;
+    const Model* textures = loadModel(ASSET_DIR, name + (lit ? "_glow" : ""), true);
+    std::vector<uint32_t> indices;
+    if (!textures || !readGeometry("skin_" + name + (lit ? "_glow" : "") + ".bin", "CUBK", part.bind, indices, &part)) return;
+    part.posed = part.bind;
+    part.look = *textures;
+    part.look.mesh = uploadSkinMesh(part.posed, indices, GL_DYNAMIC_DRAW);
+    part.ok = true;
+}
+
+bool loadClips(GenjiAssets& a) {
+    std::vector<char> data;
+    if (!readAsset("genji_anim.bin", data) || data.size() < 12 || memcmp(data.data(), "CUBA", 4) != 0) return false;
+    size_t at = 4;
+    uint32_t bones = 0, clips = 0;
+    if (!take(data, at, &bones, 1) || !take(data, at, &clips, 1) || clips != CLIP_COUNT) return false;
+    a.boneCount = (int)bones;
+    for (int c = 0; c < CLIP_COUNT; ++c) {
+        char name[16];
+        uint32_t frames = 0;
+        ClipData& clip = a.clip[c];
+        if (!take(data, at, name, 16) || !take(data, at, &clip.fps, 1) || !take(data, at, &frames, 1) || frames == 0) return false;
+        if (strncmp(name, CLIP_NAMES[c], 16) != 0) return false;   // 굽기 순서와 enum Clip 이 어긋남
+        clip.frames = (int)frames;
+        clip.bones.resize((size_t)frames * bones);
+        if (!take(data, at, clip.bones.data(), clip.bones.size())) return false;
+    }
+    return at == data.size();
+}
+
+Piece loadPiece(const std::string& textures, const std::string& meshName) {
+    Piece piece;
+    const Model* look = loadModel(ASSET_DIR, textures, true);
+    std::vector<float> vertices;
+    std::vector<uint32_t> indices;
+    if (!look || !readGeometry(meshName + ".mesh", "CUBM", vertices, indices, nullptr)) return piece;
+    piece.look = *look;
+    piece.look.mesh = uploadSkinMesh(vertices, indices, GL_STATIC_DRAW);
+    piece.ok = true;
     return piece;
 }
 
 // 첫 그리기 때 한 번 (그때는 OpenGL 컨텍스트가 준비돼 있다)
-const GenjiModels& models() {
-    static const GenjiModels loaded = [] {
-        GenjiModels m;
-        for (int pose = 0; pose < POSE_COUNT; ++pose)
-            for (int part = 0; part < PART_COUNT; ++part) {
-                // 자세마다 실린 부위만 파일이 있다 (수리검 대기에만 손의 수리검, 칼 자세에만 칼)
-                const bool used = part == PART_ARMS || (part == PART_STAR) == (pose == POSE_IDLE);
-                if (!used) continue;
-                for (int lit = 0; lit < 2; ++lit)
-                    m.pose[pose][part][lit] = makePiece(PART_NAMES[part], lit == 1,
-                        std::string(POSE_NAMES[pose]) + "_" + PART_NAMES[part]);
-            }
-        for (int lit = 0; lit < 2; ++lit) m.shot[lit] = makePiece("star", lit == 1, "shot_star");
-        return m;
+GenjiAssets& assets() {
+    static GenjiAssets loaded = [] {
+        GenjiAssets a;
+        for (int part = 0; part < PART_COUNT; ++part) {
+            loadSkinPart(a.part[part][0], PART_NAMES[part], false);
+            if (part != PART_TRIM) loadSkinPart(a.part[part][1], PART_NAMES[part], true);
+        }
+        a.animOk = loadClips(a);
+        if (!a.animOk) std::cerr << "[genji] genji_anim.bin 이 굽기 결과와 맞지 않음 (tools/bake_genji.py)\n";
+        a.shot[0] = loadPiece("star", "shot_star");
+        a.shot[1] = loadPiece("star_glow", "shot_star_glow");
+        return a;
     }();
     return loaded;
 }
 
-void drawPiece(const Piece& piece, const glm::mat4& model, bool lit) {
-    if (!piece.ok || (lit && shadowPass)) return;    // 발광 부위는 그림자를 만들지 않는다
-    drawModel(&piece.look, model, lit ? glowSkin : modelMaterial());
+void playClip(Clip clip) {
+    fadeFrom = palette;
+    fadeTime = palette.empty() ? CLIP_FADE : 0.0f;
+    clipNow = clip;
+    clipTime = 0.0f;
 }
 
-void drawPose(Pose pose, const glm::mat4& model) {
-    for (int part = 0; part < PART_COUNT; ++part)
-        for (int lit = 0; lit < 2; ++lit)
-            drawPiece(models().pose[pose][part][lit], model, lit == 1);
+void playSwing() {
+    playClip(nextSwingB ? CLIP_SWING_B : CLIP_SWING_A);
+    nextSwingB = !nextSwingB;
 }
 
-void drawWorld() {
-    const glm::vec3 eye = eyePosition();
-    for (const auto& shot : shuriken) {
-        if (!shadowPass && glm::distance(eye, shot.pos) < SHURIKEN_DRAW_DISTANCE) continue;
-        // 수리검 판은 날아가는 방향을 품고 눕는다 (얇은 축 = y). 판 수직 축으로 돈다
-        glm::mat4 model = glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir);
-        model = glm::rotate(model, shot.life * 36.0f, glm::vec3(0, 1, 0));
-        for (int lit = 0; lit < 2; ++lit) drawPiece(models().shot[lit], model, lit == 1);
+float clipLength(Clip clip) {
+    const ClipData& data = assets().clip[clip];
+    return data.frames > 1 ? (data.frames - 1) / data.fps : 0.0f;
+}
+
+// 게임 상태에 맞는 쉬는 클립 (한 번 도는 클립이 끝나거나 상태가 바뀌면 여기로)
+Clip restingClip() {
+    if (deflectTime > 0.0f) return CLIP_DEFLECT;
+    if (bladeTime > 0.0f) return CLIP_ULT_IDLE;
+    return CLIP_IDLE;
+}
+
+void advanceAnimation(float dt) {
+    clipTime += dt;
+    fadeTime += dt;
+    const Clip rest = restingClip();
+    const bool deflecting = clipNow == CLIP_DEFLECT_IN || clipNow == CLIP_DEFLECT;
+    if (CLIP_LOOPS[clipNow]) {
+        if (clipNow == rest) return;
+        playClip(deflecting && rest == CLIP_IDLE ? CLIP_DEFLECT_OUT : rest);
+    } else if (clipTime >= clipLength(clipNow)) {
+        playClip(deflecting && rest == CLIP_IDLE ? CLIP_DEFLECT_OUT : rest);
     }
 }
 
-// 베기 한 번: 앞 1/3 은 왼쪽 위에서 든 칼, 가운데는 내려 긋는 칼, 끝은 대기 자세. 자세 사이는 회전으로 잇는다
-glm::mat4 swingPose(const glm::mat4& view, float phase, Pose& pose) {
-    pose = phase < 0.3f ? POSE_SWING_A : (phase < 0.7f ? POSE_SWING_B : POSE_ULT);
-    const float settle = 1.0f - glm::smoothstep(0.7f, 1.0f, phase);
-    glm::mat4 model = glm::translate(view, glm::vec3(0.0f, 0.0f, -0.08f * sinf(PI * phase)));
-    return glm::rotate(model, 0.18f * (0.5f - phase) * settle, glm::vec3(0, 1, 0));
+// 그 클립에서 손에 든 무기 (원작은 상태마다 무기 표시를 켜고 끈다)
+bool partVisible(int part) {
+    switch (part) {
+    case PART_ARMS: return true;
+    case PART_STAR: return clipNow == CLIP_IDLE || clipNow == CLIP_THROW || clipNow == CLIP_FAN;
+    case PART_WAKI: return clipNow == CLIP_DEFLECT_IN || clipNow == CLIP_DEFLECT || clipNow == CLIP_DEFLECT_OUT ||
+                           (clipNow == CLIP_DASH && bladeTime <= 0.0f);
+    default:        return clipNow == CLIP_ULT_DRAW || clipNow == CLIP_ULT_IDLE || clipNow == CLIP_SWING_A ||
+                           clipNow == CLIP_SWING_B || (clipNow == CLIP_DASH && bladeTime > 0.0f);
+    }
+}
+
+Bone mixBone(const Bone& a, const Bone& b, float t) {
+    Bone out;
+    for (int r = 0; r < 3; ++r) out.row[r] = glm::mix(a.row[r], b.row[r], t);
+    return out;
+}
+
+void samplePalette() {
+    const GenjiAssets& a = assets();
+    const ClipData& clip = a.clip[clipNow];
+    const float length = clipLength(clipNow);
+    float t = clipTime;
+    if (CLIP_LOOPS[clipNow] && length > 0.0f) t = fmodf(t, length);
+    const float frame = glm::clamp(t * clip.fps, 0.0f, (float)(clip.frames - 1));
+    const int f0 = (int)frame, f1 = std::min(f0 + 1, clip.frames - 1);
+    const float u = frame - (float)f0;
+    palette.resize(a.boneCount);
+    const float fade = glm::smoothstep(0.0f, CLIP_FADE, fadeTime);
+    const bool fading = fade < 1.0f && fadeFrom.size() == palette.size();
+    for (int b = 0; b < a.boneCount; ++b) {
+        Bone bone = mixBone(clip.bones[(size_t)f0 * a.boneCount + b], clip.bones[(size_t)f1 * a.boneCount + b], u);
+        palette[b] = fading ? mixBone(fadeFrom[b], bone, fade) : bone;
+    }
+}
+
+void skin(SkinPart& part) {
+    const size_t count = part.bind.size() / 8;
+    for (size_t v = 0; v < count; ++v) {
+        const float* in = &part.bind[v * 8];
+        Bone m{};
+        for (int k = 0; k < 4; ++k) {
+            const float w = part.weights[v * 4 + k] * (1.0f / 255.0f);
+            if (w <= 0.0f) continue;
+            const Bone& b = palette[part.joints[v * 4 + k]];
+            for (int r = 0; r < 3; ++r) m.row[r] += b.row[r] * w;
+        }
+        const glm::vec4 p(in[0], in[1], in[2], 1.0f), n(in[3], in[4], in[5], 0.0f);
+        glm::vec3 normal(glm::dot(m.row[0], n), glm::dot(m.row[1], n), glm::dot(m.row[2], n));
+        normal /= std::max(glm::length(normal), 1e-6f);
+        float* out = &part.posed[v * 8];
+        out[0] = glm::dot(m.row[0], p);
+        out[1] = glm::dot(m.row[1], p);
+        out[2] = glm::dot(m.row[2], p);
+        out[3] = normal.x;
+        out[4] = normal.y;
+        out[5] = normal.z;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, part.look.mesh.vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, part.posed.size() * sizeof(float), part.posed.data());
+}
+
+void drawPiece(const Model& look, const glm::mat4& model, bool lit) {
+    if (lit && shadowPass) return;    // 발광 부위는 그림자를 만들지 않는다
+    drawModel(&look, model, lit ? glowSkin : modelMaterial());
+}
+
+void drawWorld() {
+    const GenjiAssets& a = assets();
+    const glm::vec3 eye = eyePosition();
+    for (const auto& shot : shuriken) {
+        if (!shadowPass && glm::distance(eye, shot.pos) < SHURIKEN_DRAW_DISTANCE) continue;
+        // 수리검 판은 날아가는 방향을 마주 본다 (판 법선 = z = 방향) 그래서 뒤에서 보는 눈에 원반으로 보인다. 그 축으로 돈다
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir);
+        model = glm::rotate(model, shot.life * 36.0f, glm::vec3(0, 0, 1));
+        for (int lit = 0; lit < 2; ++lit)
+            if (a.shot[lit].ok) drawPiece(a.shot[lit].look, model, lit == 1);
+    }
 }
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
-    const glm::mat4 handView = glm::translate(invView, glm::vec3(bx, -by, 0.0f) + VIEW_OFFSET);
+    GenjiAssets& a = assets();
+    if (!a.animOk) return;
+    glm::mat4 handView = glm::translate(invView, glm::vec3(bx, -by, 0.0f) + VIEW_OFFSET);
+    // 튕겨낼 때 칼을 앞으로 짧게 민다 (원작 클립에 튕김 반응이 따로 없어 변환으로)
+    if (parryTime > 0.0f) handView = glm::translate(handView, glm::vec3(0.0f, 0.0f, -0.06f * sinf(PI * parryTime / PARRY_ANIMATION)));
+    samplePalette();
+    for (int part = 0; part < PART_COUNT; ++part) {
+        if (!partVisible(part)) continue;
+        for (int lit = 0; lit < 2; ++lit) {
+            SkinPart& piece = a.part[part][lit];
+            if (!piece.ok) continue;
+            skin(piece);
+            drawPiece(piece.look, handView, lit == 1);
+        }
+    }
 
+    // 질풍참 궤적 (이 능력의 기존 연출. 원작 이펙트는 원본에 없다: ABILITIES.md)
     if (dashSlashTime > 0.0f) {
         const float phase = 1.0f - dashSlashTime / DASH_SLASH_ANIMATION;
-        Pose pose;
-        const glm::mat4 model = swingPose(handView, phase, pose);
-        drawPose(pose, model);
-
-        // 질풍참 궤적: 화면을 가로지르는 초록 띠
         const float trailEnd = glm::smoothstep(0.10f, 0.66f, phase);
         const float trailStart = glm::smoothstep(0.32f, 0.85f, phase);
         if (trailEnd - trailStart > 0.02f) {
@@ -404,10 +596,10 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
                     return glm::vec3(u, side * thickness, 0.0f);
                 };
                 for (int i = 0; i < segments; ++i) {
-                    const float a = (float)i / segments, b = (float)(i + 1) / segments;
-                    if (i == 0) pushTri(vertices, edge(a, 0), edge(b, -1), edge(b, 1));
-                    else if (i == segments - 1) pushTri(vertices, edge(a, -1), edge(b, 0), edge(a, 1));
-                    else pushQuad(vertices, edge(a, -1), edge(b, -1), edge(b, 1), edge(a, 1));
+                    const float a0 = (float)i / segments, a1 = (float)(i + 1) / segments;
+                    if (i == 0) pushTri(vertices, edge(a0, 0), edge(a1, -1), edge(a1, 1));
+                    else if (i == segments - 1) pushTri(vertices, edge(a0, -1), edge(a1, 0), edge(a0, 1));
+                    else pushQuad(vertices, edge(a0, -1), edge(a1, -1), edge(a1, 1), edge(a0, 1));
                 }
                 return uploadMesh(vertices);
             }();
@@ -418,32 +610,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
                 glm::scale(glm::mat4(1.0f), glm::vec3(width * (trailEnd - trailStart), 1.0f, 1.0f));
             drawMesh(ribbon, trail, glow);
         }
-        return;
     }
-
-    if (deflectTime > 0.0f) {
-        // 튕겨낼 때 칼을 앞으로 짧게 민다
-        const float parry = sinf(PI * parryTime / PARRY_ANIMATION);
-        drawPose(POSE_DEFLECT, glm::translate(handView, glm::vec3(0.0f, 0.02f * parry, -0.10f * parry)));
-        return;
-    }
-
-    if (bladeTime > 0.0f) {
-        if (slashTime > 0.0f) {
-            Pose pose;
-            const glm::mat4 model = swingPose(handView, 1.0f - slashTime / SLASH_ANIMATION, pose);
-            drawPose(pose, model);
-        } else {
-            drawPose(POSE_ULT, handView);
-        }
-        return;
-    }
-
-    // 수리검: 던질 때 손을 앞으로 내밀고 손목을 아래로 꺾는다
-    const float flick = sinf(PI * throwTime / THROW_ANIMATION);
-    glm::mat4 model = glm::translate(handView, glm::vec3(0.02f * flick, 0.015f * flick, -0.07f * flick));
-    model = glm::rotate(model, -0.12f * flick, glm::vec3(1, 0, 0));
-    drawPose(POSE_IDLE, model);
 }
 
 void drawHud(Batch2D& batch, int width, int height) {
