@@ -82,15 +82,16 @@ static void window(glm::vec3 p, glm::vec3 n, float s, const Material& frame, con
 static float levelY(int j) { return j == 0 ? 0.0f : 10.0f + 12.0f * (j - 1); }   // 층 바닥 (0 = 홀 바닥)
 
 static void build() {
-    bo::shell({ 0.86f, 0.36f, 0.62f }, { 0.17f, 0.16f, 0.25f });
+    addRoomShell({ 0.86f, 0.40f, 0.62f }, { 0.17f, 0.16f, 0.25f });   // 닫힌 방: 가벽 다섯 면 + 바닥 (room_14.frag 가 다시 칠함)
     rng.seed(1414u);
-    PINK = bo::mat({ 0.88f, 0.40f, 0.64f }, -1, 6.0f, 0.06f, 8.0f);
-    PINK2 = bo::mat({ 0.78f, 0.24f, 0.50f }, -1, 6.0f, 0.06f, 8.0f);
-    YEL = bo::mat({ 0.92f, 0.84f, 0.55f }, -1, 6.0f, 0.06f, 8.0f);
-    CYAN = bo::mat({ 0.36f, 0.76f, 0.86f }, -1, 6.0f, 0.06f, 8.0f);
-    NAVY = bo::mat({ 0.17f, 0.16f, 0.27f }, -1, 6.0f, 0.10f, 12.0f);
+    // 무늬 8 = 무광 석고, 9 = 남색 고무 디딤판 (room_14.frag)
+    PINK = Material{ { 0.88f, 0.40f, 0.64f }, 0.05f, 8.0f, 0.0f, 8 };
+    PINK2 = Material{ { 0.78f, 0.24f, 0.50f }, 0.05f, 8.0f, 0.0f, 8 };
+    YEL = Material{ { 0.92f, 0.84f, 0.55f }, 0.05f, 8.0f, 0.0f, 8 };
+    CYAN = Material{ { 0.36f, 0.76f, 0.86f }, 0.05f, 8.0f, 0.0f, 8 };
+    NAVY = Material{ { 0.17f, 0.16f, 0.27f }, 0.10f, 12.0f, 0.0f, 9 };
     DARK = bo::mat({ 0.08f, 0.06f, 0.10f }, -1);
-    RED = bo::mat({ 0.75f, 0.10f, 0.25f }, -1);
+    RED = Material{ { 0.75f, 0.10f, 0.25f }, 0.05f, 8.0f, 0.0f, 8 };
     LAMP = bo::glow({ 1.0f, 0.86f, 0.66f }, 3.0f);
     const Material* trims[3] = { &YEL, &CYAN, &PINK };
 
@@ -113,7 +114,13 @@ static void build() {
             segTop[s][g] = h;
             bool apt = mid && s >= 2;   // 남·북 가운데: 기둥 + 발코니 벽
             const Material& wall = apt ? CYAN : (U(0, 1) < 0.62f ? PINK : (U(0, 1) < 0.6f ? YEL : CYAN));
-            fbox(s, u0, u1, -(H - D), 0.0f, 0.0f, h, wall);
+            if (mid) {
+                // 가운데 토막 바닥: 기차가 내려 주는 벽 가운데에서 홀로 나가는 대문 (폭 20m, 높이 14m)
+                fbox(s, u0, -10.0f, -(H - D), 0.0f, 0.0f, h, wall);
+                fbox(s, 10.0f, u1, -(H - D), 0.0f, 0.0f, h, wall);
+                fbox(s, -10.0f, 10.0f, -(H - D), 0.0f, 14.0f, h, wall);
+                fbox(s, -11.0f, 11.0f, -0.6f, 0.6f, 13.0f, 15.0f, PINK2);   // 문틀
+            } else fbox(s, u0, u1, -(H - D), 0.0f, 0.0f, h, wall);
             // 계단 줄 자리: 가운데 토막은 가운데, 양옆 토막은 바깥쪽 (안쪽 끝 6m 는 공중 계단 자리)
             float uS = mid ? -9.6f : (g == 0 ? u0 + 1.0f : u1 - 20.2f);
             float uE = uS + 19.2f;
@@ -122,7 +129,7 @@ static void build() {
             const Material& trim = *trims[(s + g) % 3];
             const Material& lane = *trims[(s + g + 1) % 3];
             if (apt)
-                for (float u = u0 + 2.0f; u < u1 - 1.0f; u += 5.0f) fbox(s, u - 0.8f, u + 0.8f, 0.0f, 1.2f, 0.0f, h, PINK);
+                for (float u = u0 + 2.0f; u < u1 - 1.0f; u += 5.0f) fbox(s, u - 0.8f, u + 0.8f, 0.0f, 1.2f, fabsf(u) < 11.0f ? 15.0f : 0.0f, h, PINK);
             for (int j = 0; j < top; ++j) {
                 // 계단 j: 층 j → j+1, 짝수 줄은 벽에서 4~7m(+u), 홀수 줄은 7~10m(-u)
                 bool even = j % 2 == 0;
@@ -147,8 +154,13 @@ static void build() {
                     ++nLights;
                 }
             }
-            // 지붕: 낮은 난간 테
-            fbox(s, u0, u1, -1.0f, 0.0f, h, h + 1.2f, wall);
+            // 위: 양옆 토막은 벽면이 천장까지 이어진다 (아트리움 우물). 가운데 토막은 위가 트여 가벽의 포털이 보인다
+            if (mid) fbox(s, u0, u1, -1.0f, 0.0f, h, h + 1.2f, wall);
+            else {
+                fbox(s, u0, u1, -2.0f, 0.0f, h, bo::TOP - 1.5f, wall);
+                for (float y = h + 8.0f; y < bo::TOP - 8.0f; y += 12.0f)
+                    for (float u = u0 + 5.0f; u < u1 - 3.0f; u += 9.0f) window(P(s, u, 0.0f, y), SIDES[s].n, 2.0f, *trims[(s + g + (int)(y / 12.0f)) % 3], PINK2);
+            }
         }
 
     // ---- 홀 안 바람개비 기둥 넷 + 허공을 가로지르는 계단 ----
@@ -178,6 +190,21 @@ static void build() {
         bo::light(pc + glm::vec3(0, py + 4.0f, 0), glm::vec3(1.0f, 0.85f, 0.75f) * 1.4f, 30.0f);
     }
 
+    // ---- 지붕: 천장 바로 아래 판 (가운데 16m 는 천장 포털 자리로 비움) + 천장등 ----
+    {
+        const float y0 = bo::TOP - 1.5f, y1 = bo::TOP;
+        const Material ceil{ { 0.90f, 0.62f, 0.74f }, 0.03f, 8.0f, 0.0f, 8 };
+        bo::span({ -H, y0, -H }, { -8, y1, H }, ceil);
+        bo::span({ 8, y0, -H }, { H, y1, H }, ceil);
+        bo::span({ -8, y0, -H }, { 8, y1, -8 }, ceil);
+        bo::span({ -8, y0, 8 }, { 8, y1, H }, ceil);
+        for (float x : { -24.0f, 24.0f })
+            for (float z : { -24.0f, 24.0f }) {
+                bo::box({ x, y0 - 0.2f, z }, { 6, 0.4f, 6 }, bo::glow({ 1.0f, 0.95f, 0.92f }, 2.0f), false);
+                bo::light({ x, y0 - 6.0f, z }, glm::vec3(1.0f, 0.93f, 0.95f) * 1.0f, 90.0f);
+            }
+    }
+
     // ---- 홀 바닥: 분홍 줄 + 신원 확인 키오스크 줄 ----
     bo::box({ 0.0f, 0.02f, -27.0f }, { 56.0f, 0.04f, 0.4f }, bo::glow({ 0.95f, 0.35f, 0.6f }, 1.2f), false);
     for (float x = -24.0f; x <= 24.1f; x += 8.0f) {
@@ -192,4 +219,4 @@ static void build() {
 
 }  // namespace r14
 
-REGISTER_ROOM(RoomDef{ 14, "SQUID", nullptr, r14::build, nullptr, nullptr, STYLE_REAL });   // 후처리 없이 사실적으로 (툰 외곽선 없음)
+REGISTER_ROOM(RoomDef{ 14, "SQUID", "rooms/room_14.frag", r14::build, nullptr, nullptr, STYLE_REAL });   // 툰 외곽선 없이, 석고·고무 질감은 room_14.frag
