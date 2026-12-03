@@ -518,4 +518,4 @@ static void update(float worldDt) {
     player.vel.y = std::max(player.vel.y, -LOW_G_FALL);
 }
 
-REGISTER_ROOM(RoomDef{ 1, "STAR HANGAR", "rooms/room_01.frag", build, update, nullptr, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 1, "STAR HANGAR", "rooms/room_01.frag", build, update, nullptr, STYLE_REAL, nullptr, "rooms/room_01_post.glsl" });
