@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_ban1", "pd_ban2", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_ban1", "pd_ban2", "pd_vban", "pd_bump", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
 
 
 class Mesh:
@@ -401,6 +401,14 @@ def eg_garden(m):
         q = [T(113.25, 0.9, za_), T(113.25, 0.9, zb2), T(113.25, 2.0, zb2), T(113.25, 2.0, za_)]
         m.quad(q, [(1, 0), (0, 0), (0, 1), (1, 1)], mat, -X)                    # 길에서 보면 북쪽이 왼쪽
         m.quad([p_ + 0.04 * X for p_ in q], [(0, 0), (1, 0), (1, 1), (0, 1)], "pd_wband", X)   # 뒷면 흰 천: 같은 면이면 앞 그림과 겹쳐 깜박이니 4cm 뒤로
+    # 가로등 세로 현수막 (VR 남쪽 면): 기둥 옆 0.6 x 1.8m, 2.2~4.0m, 길 쪽을 본다 (가로등 소품 tuk_props 와 같은 자리)
+    for lx, lz in ((113.3, -43.75), (113.3, -24.25), (105.11, -17.36)):
+        x_ = lx - 0.12
+        q = [T(x_, 2.2, lz + 0.05), T(x_, 2.2, lz - 0.55), T(x_, 4.0, lz - 0.55), T(x_, 4.0, lz + 0.05)]
+        m.quad(q, [(0, 0), (1, 0), (1, 1), (0, 1)], "pd_vban", -X)
+        m.quad([p_ + 0.03 * X for p_ in q], [(1, 0), (0, 0), (0, 1), (1, 1)], "pd_vban", X)
+    # 과속방지턱 (VR 남쪽 면: 횡단보도 바로 남쪽, E동 서쪽 길 가로질러): 노랑·검정, 폭 0.5m, 높이 7cm
+    m.box(T(110.0, 0.0, -1.6), X, Z, 4.2, 0.07, 0.5, "pd_bump")
 
 
 def e_west(m, a, b, H):
@@ -1755,6 +1763,12 @@ def eg_tex():
     f = Image.open(os.path.join(VP.VR, "KPU_eg_e", "f.jpg")).convert("RGB")      # E동 앞 가로수 사이 현수막 둘
     out["pd_ban1"] = f.crop((586, 1014, 1172, 1124)).resize((512, 96))
     out["pd_ban2"] = f.crop((0, 880, 530, 994)).resize((512, 110))
+    r = Image.open(os.path.join(VP.VR, "KPU_eg_e", "r.jpg")).convert("RGB")      # 남쪽 면 가로등에 매단 세로 현수막
+    out["pd_vban"] = r.crop((1272, 790, 1344, 1010)).resize((64, 196))
+    bump = np.zeros((16, 64, 3), np.uint8); bump[:] = (232, 186, 30)            # 과속방지턱: 노랑·검정 칸 (VR 남쪽 면)
+    for c in range(0, 64, 16):
+        bump[:, c:c + 8] = (34, 34, 34)
+    out["pd_bump"] = Image.fromarray(bump)
     for n, c in (("pd_steel", (62, 72, 66)), ("pd_orange", (240, 112, 24)), ("pd_blue", (52, 150, 222)), ("pd_wband", (236, 236, 232))):
         out[n] = Image.new("RGB", (8, 8), c)
     return out
