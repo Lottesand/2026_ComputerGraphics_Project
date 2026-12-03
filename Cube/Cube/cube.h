@@ -469,10 +469,10 @@ extern double lastMouseX, lastMouseY;
 extern bool firstMouse;
 
 // ===================================================================
-// 능력(변신) 8칸: abilities/ability_N.cpp 파일 하나 = 능력 하나 (ABILITIES.md)
-// 랜덤 인카운터로 얻고 C 휠로 장착, Z 로 해제. 능력 번호 N(1~8) = 아이템 번호 N-1 = 휠 칸
+// 능력(변신): abilities/ability_N.cpp 파일 하나 = 능력 하나 (ABILITIES.md)
+// C 휠 8칸에서 장착, Z 로 해제. 능력 번호 N = 아이템 번호 N-1
 // ===================================================================
-const int ITEM_COUNT = 8;               // = 능력 수
+const int ITEM_COUNT = 13;              // 등록 가능한 능력 수
 enum ItemId { ITEM_CAPTAIN = 0 };       // 능력 1
 enum AbilityKey { AK_LMB = 0, AK_RMB, AK_Q, AK_E, AK_SHIFT, AK_COUNT };
 
@@ -483,7 +483,7 @@ struct AbilityDecoy {
 };
 
 struct AbilityDef {
-    int id = 0;                         // 1~8 (파일 이름 ability_N 과 같게)
+    int id = 0;                         // 1~ITEM_COUNT (파일 이름 ability_N 과 같게)
     const char* name = "";              // 대문자 영문 (HUD 글꼴은 대문자만)
     const char* help = "";              // 장착 직후 뜨는 조작 설명. '\n' 으로 두 줄까지
     bool ready = false;                 // true 여야 랜덤 인카운터에 나온다 (F1~F8 디버그 지급은 늘 됨)
@@ -516,10 +516,12 @@ struct AbilityDef {
     void (*drawHand)(const glm::mat4& invView, float bobX, float bobY) = nullptr;   // 1인칭 손 (기본 총 대신)
     void (*drawHud)(Batch2D& b, int w, int h) = nullptr;   // HUD (Shift 를 가져가면 불릿타임 게이지 자리를 써도 된다)
     const AbilityDecoy* (*enemyDecoy)() = nullptr; // 적이 플레이어보다 우선 공격하는 대상
+    glm::vec3 (*motionVelocity)(float dt, glm::vec3 velocity) = nullptr; // 일반 이동 충돌을 적용하기 전
+    void (*test)() = nullptr;           // --shot 에서 모듈의 입력과 효과를 검사
 };
 bool registerAbility(const AbilityDef& d);
 #define REGISTER_ABILITY(...) static const bool abilityRegistered_ = registerAbility(__VA_ARGS__)
-const AbilityDef* findAbility(int item);    // item = 0~7
+const AbilityDef* findAbility(int item);    // item = 0..ITEM_COUNT-1
 const AbilityDef* curAbility();             // 지금 장착한 능력 (없거나 죽었으면 nullptr)
 const char* abilityName(int item);
 bool abilityOwns(AbilityKey k);             // 지금 능력이 이 키를 가져갔는지 (기본 동작을 막을지)

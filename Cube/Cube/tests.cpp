@@ -1093,6 +1093,9 @@ void shotScript(int frame, int w, int h) {
             intercepted = bullets.empty() && player.hp == 2;
         }
         steveCheck(intercepted, "golem intercepts enemy shot");
+        for (int item = 8; item < ITEM_COUNT; ++item) {
+            if (const AbilityDef* ability = findAbility(item); ability && ability->test) ability->test();
+        }
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }
