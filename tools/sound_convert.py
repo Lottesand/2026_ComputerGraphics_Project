@@ -26,7 +26,13 @@ import numpy as np
 # ---- 변환 표 ----------------------------------------------------------------
 # (그룹, 이름, 원본, 옵션). 그룹 = 능력 이름 소문자. 이름 = 엔진에서 부르는 이름
 VO = dict(rate=22050, max=2.5, n=1)      # 대사: 한 줄, 22kHz
-TR = "ow_tracer_raw/Heroes/Tracer/Skin/Overwatch/Overwatch/"
+TR = "ow_unlock_ko_tracer/Heroes/트레이서/Skin/오버워치/오버워치/"     # 트레이서 효과음 (한국어판 추출본, 영어판과 같은 파일)
+TRG = TR + "Entities/Gameplay3P/Effects/"
+TRM = TR + "Models/00000000D868.00C/AnimationEffects/"     # 1인칭 손 모델 클립에 붙은 소리
+def tr_files(folder, *ids):
+    """폴더 안에서 고른 파일만 (이름 앞 16자리). 한 폴더에 성격이 다른 소리가 섞여 있어 골라 쓴다"""
+    return "|".join(f"{folder}/0000002{i}.03F.ogg" for i in ids)
+TR_SHOT = TRG + "000000000633.00D/Sounds/000000005D75.02C"   # 사격: 한 발 = 저음 쿵 + 중음 몸통 + 고음 딱 세 겹
 TRV = "ow_voice_ko_tracer/HeroVoice/트레이서/"      # 한국어 대사 (파일 이름 = 대사)
 # 트레이서 대사: (엔진 이름, 원본 glob, 개수). 이름 끝 숫자가 변형 번호 → playSound("tracer/vo_blink") 가 그중 하나
 TRACER_VO = [(f"{k}{i + 1}", f"{d}/*-{line}.ogg", 1) for k, d, lines in [
@@ -43,15 +49,20 @@ GVO = "ow_voice_ko_genji/HeroVoice/겐지/"
 GFX = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Models/00000000DBA6.00C/AnimationEffects/"
 SOUNDS = [
     # 능력 2 트레이서 (오버워치). 효과음 고른 근거는 ABILITIES.md "트레이서 소리" 표, 대사는 한국어판 (TRACER_VO 아래)
-    ("tracer", "fire",       TR + "Entities/Gameplay3P/Effects/000000000079.00D/Sounds/000000000FDC.02C/*.ogg", dict(n=4, max=0.3)),
-    ("tracer", "reload_a",   TR + "Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/000000000FE7.02C/*.ogg", dict(n=2, max=0.5)),
-    ("tracer", "reload_b",   TR + "Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/000000000FE8.02C/*.ogg", dict(n=2, max=0.9)),
-    ("tracer", "reload_c",   TR + "Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/000000000FE9.02C/*.ogg", dict(n=2, max=0.5)),
-    ("tracer", "blink",      TR + "Entities/Gameplay3P/Effects/000000000088.00D/Sounds/000000000FE1.02C/*.ogg", dict(n=2, max=0.8)),
-    ("tracer", "recall",     TR + "Entities/Gameplay3P/Effects/000000000094.00D/Sounds/000000000FF3.02C/*.ogg", dict(max=1.6)),
-    ("tracer", "throw",      TR + "Models/00000000D868.00C/AnimationEffects/0000000001BC/Sounds/0000000010A6.02C/*.ogg", dict(n=3, max=0.7)),
+    ("tracer", "fire",       tr_files(TR_SHOT, "B27D1", "B27E9", "B27ED", "B27F7", "B28AA", "B2891"), dict(n=6, max=0.25)),
+    ("tracer", "fire_hi",    tr_files(TR_SHOT, "B27CC", "B27D2", "B27DD", "B27E3"), dict(max=0.2)),
+    ("tracer", "fire_lo",    tr_files(TR_SHOT, "B27CD", "B27CE", "B27DB", "B27F6"), dict(max=0.25)),
+    ("tracer", "reload_a",   TRM + "000000000065/Sounds/000000000FE7.02C/*.ogg", dict(n=2, max=0.5)),
+    ("tracer", "reload_b",   TRM + "000000000065/Sounds/000000000FE8.02C/*.ogg", dict(n=2, max=0.9)),
+    ("tracer", "reload_c",   TRM + "000000000065/Sounds/000000000FE9.02C/*.ogg", dict(n=2, max=0.5)),
+    # 점멸 세 칸(0088/0089/008A)마다 바로 터지는 쉭 하나씩. 셋이 같이 가진 AA823 은 0.36초 뒤에 부풀어 오르는 소리라 뺀다
+    ("tracer", "blink",      tr_files(TRG + "000000000088.00D/Sounds/000000000FE1.02C", "AAD49") + "|" +
+                             tr_files(TRG + "000000000089.00D/Sounds/000000000FDF.02C", "AADA2") + "|" +
+                             tr_files(TRG + "00000000008A.00D/Sounds/000000000FE0.02C", "AAD41"), dict(n=3, max=0.7)),
+    ("tracer", "recall",     TRG + "000000000094.00D/Sounds/000000000FF3.02C/*.ogg", dict(max=1.6)),
+    ("tracer", "throw",      TRM + "0000000001BC/Sounds/0000000010A6.02C/*.ogg", dict(n=3, max=0.7)),
     ("tracer", "bomb_fuse",  TR + "Entities/000000000045.003/Effects/00000000016E.00D/Sounds/0000000018AF.02C/*.ogg", dict(n=3, max=1.2)),
-    ("tracer", "boom",       TR + "Entities/000000000045.003/Effects/000000000153.00D/Sounds/000000006040.02C/*.ogg", dict(n=2, max=2.5, rate=22050)),
+    ("tracer", "boom",       TR + "Entities/000000000045.003/Effects/000000006F29.00D/Sounds/00000000DCB4.02C/*.ogg", dict(max=3.0, rate=22050)),
 ] + [("tracer", name, TRV + pat, dict(VO, n=n)) for name, pat, n in TRACER_VO] + [
     # 능력 3 겐지 (오버워치 한국어판). 대사는 파일 이름이 대사 (HeroVoice/겐지/<상황>), 효과음은 1인칭 클립에 붙은 소리
     ("genji",  "ult",        GVO + "Ultimate/00000001FEDD*.ogg", dict(VO, max=3.0)),        # 龍神の剣をくらえ！(용신의 검을 받아라!)
@@ -207,7 +218,7 @@ def sources(spec):
             return []
         files = json.load(open(table)).get(name, [])
         return [os.path.join(os.path.dirname(table), f) for f in files if os.path.exists(os.path.join(os.path.dirname(table), f))]
-    return sorted(glob.glob(os.path.join(SRC, spec)))
+    return [p for g in spec.split("|") for p in sorted(glob.glob(os.path.join(SRC, g)))]     # "a|b" = 여러 glob 차례로
 
 
 def decode(path):

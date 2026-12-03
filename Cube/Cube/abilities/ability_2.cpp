@@ -75,8 +75,13 @@ std::vector<Snapshot> recallPath;
 // 소리 (assets/sounds/tracer/, tools/sound_convert.py 가 만든다). 이름 뒤 숫자 변형은 audio.cpp 가 무작위로 고른다.
 // 보이스는 한 번에 한 대사: 말하는 동안(VOICE_LOCK) 다음 대사는 버린다. 죽을 때만 끊고 들어간다.
 constexpr float VOICE_LOCK = 2.6f;
-constexpr float VOICE_VOLUME = 0.9f;
-constexpr float SFX_VOLUME = 0.55f;
+// 크기: 변환된 WAV 는 최고점만 맞춰져 있어 소리마다 실제 크기가 다르다. 대사(300ms 최대 RMS 약 -17dB)를 기준으로
+// 한 번 나는 효과음은 약 6dB 아래, 연사 세 겹은 겹당 약 -30dB 로 맞춘 값. 대사 중에는 효과음을 VOICE_DUCK 만큼 줄인다.
+constexpr float VOICE_VOLUME = 1.0f;
+constexpr float VOICE_DUCK = 0.6f;
+constexpr float VOL_FIRE = 0.18f, VOL_FIRE_HI = 0.30f, VOL_FIRE_LO = 0.065f;   // 중음 몸통 -15dB, 고음 -21dB, 저음 -8dB 원본
+constexpr float VOL_RELOAD = 0.4f, VOL_BLINK = 0.5f, VOL_THROW = 0.48f, VOL_RECALL = 0.7f;
+constexpr float VOL_FUSE = 0.2f, VOL_BOOM = 0.4f;
 float voiceFreeAt = 0.0f, painReadyAt = 0.0f;
 int lastKills = 0, lastHp = 0;
 bool wasDead = false;
@@ -89,8 +94,10 @@ bool say(const char* line, float chance = 1.0f, bool force = false) {
     return true;
 }
 
-void sfx(const char* name, float volume = SFX_VOLUME, float pitchSpread = 0.04f) {
-    playSound(std::string("tracer/") + name, volume, 1.0f + frand(-pitchSpread, pitchSpread));
+float duck() { return globalTime < voiceFreeAt ? VOICE_DUCK : 1.0f; }
+
+void sfx(const char* name, float volume, float pitchSpread = 0.04f) {
+    playSound(std::string("tracer/") + name, volume * duck(), 1.0f + frand(-pitchSpread, pitchSpread));
 }
 
 int totalHp() { return player.hp + player.bonusHp; }
@@ -163,10 +170,12 @@ void fire() {
     shotWait = VOLLEY_INTERVAL;
     if (ammo == 0) {
         reloadWait = RELOAD_TIME;
-        sfx("reload_a");
+        sfx("reload_a", VOL_RELOAD);
     }
     kick[0] = kick[1] = 0.095f;
-    sfx("fire", 0.35f, 0.06f);
+    sfx("fire", VOL_FIRE, 0.06f);         // 한 발 = 원작처럼 세 겹
+    sfx("fire_hi", VOL_FIRE_HI, 0.06f);
+    sfx("fire_lo", VOL_FIRE_LO, 0.04f);
 
     const glm::vec3 eye = eyePosition(), forward = forwardDir();
     const glm::vec3 far = eye + forward * 40.0f;
@@ -212,7 +221,7 @@ void blink() {
     player.pos = start + travel * stop;
     blinkFx = BLINK_FX;
     player.camFov += 16.0f;      // 시야가 순간 넓어졌다가 game.cpp 가 원래대로 되돌린다
-    sfx("blink", 0.7f);
+    sfx("blink", VOL_BLINK);
     say("vo_blink", 0.35f);
     const glm::vec3 height(0.0f, 1.0f, 0.0f);
     for (int i = 0; i < 5; ++i)
@@ -225,7 +234,7 @@ void throwBomb() {
     const glm::vec3 forward = forwardDir();
     const glm::vec3 toss = forward * 10.0f + glm::vec3(0.0f, 0.85f, 0.0f);
     bombs.push_back({safeRelease(fromView({0.18f, -0.19f, -0.65f})), toss});
-    sfx("throw", 0.7f);
+    sfx("throw", VOL_THROW);
     say("ult", 1.0f, true);      // 궁극기 대사는 다른 대사를 끊고 들어간다
 }
 
@@ -253,7 +262,7 @@ glm::vec3 surfaceNormal(glm::vec3 contact, glm::vec3 travel) {
 
 void blowUp(const Bomb& bomb) {
     const int killsBefore = kills;
-    playSoundAt("tracer/boom", bomb.pos, 1.0f, 1.0f, 180.0f);
+    playSoundAt("tracer/boom", bomb.pos, VOL_BOOM, 1.0f, 180.0f);
     blasts.push_back({bomb.pos});
     spawnSparks(bomb.pos, pulse.color, 42, 10.0f);
     spawnSparks(bomb.pos, amber.color, 22, 7.0f);
@@ -289,13 +298,13 @@ void updateBombs(float dt) {
                 bomb.enemySpawnT = enemy->spawnT;
                 bomb.enemyRusher = enemy->rusher;
                 bomb.state = BombState::Enemy;
-                playSoundAt("tracer/bomb_fuse", bomb.pos, 0.9f);
+                playSoundAt("tracer/bomb_fuse", bomb.pos, VOL_FUSE * duck());
                 say("vo_stuck", 0.8f);
             } else if (wall) {
                 bomb.normal = surfaceNormal(end, travel);
                 bomb.pos = end + bomb.normal * 0.025f;
                 bomb.state = BombState::Surface;
-                playSoundAt("tracer/bomb_fuse", bomb.pos, 0.9f);
+                playSoundAt("tracer/bomb_fuse", bomb.pos, VOL_FUSE * duck());
             } else {
                 bomb.pos = end;
                 bomb.vel.y -= 18.0f * dt;
@@ -354,7 +363,7 @@ void recall() {
     spawnSparks(player.pos + glm::vec3(0, 1, 0), pulse.color, 15, 4.0f);
     releaseGrapple();
     slideT = 0.0f;
-    sfx("recall", 0.8f, 0.0f);
+    sfx("recall", VOL_RECALL, 0.0f);
     say("vo_recall", 0.7f, true);
 }
 
@@ -430,7 +439,7 @@ void equip() {
     wasDead = player.dead;
     killTimes.clear();
     voiceFreeAt = 0.0f;
-    for (const char* name : {"fire", "reload_a", "reload_b", "reload_c", "blink", "recall", "throw", "bomb_fuse", "boom"})
+    for (const char* name : {"fire", "fire_hi", "fire_lo", "reload_a", "reload_b", "reload_c", "blink", "recall", "throw", "bomb_fuse", "boom"})
         preloadSound(std::string("tracer/") + name);
     say("vo_hello");
 }
@@ -451,8 +460,8 @@ void tick(float dt) {
         reloadWait = std::max(0.0f, reloadWait - dt);
         // 재장전 소리 세 토막: 탄창 빼기(fire 에서), 넣기, 장전 손잡이
         const auto crossed = [&](float left) { return before > left && reloadWait <= left; };
-        if (crossed(RELOAD_TIME * 0.6f)) sfx("reload_b");
-        if (crossed(RELOAD_TIME * 0.25f)) sfx("reload_c");
+        if (crossed(RELOAD_TIME * 0.6f)) sfx("reload_b", VOL_RELOAD);
+        if (crossed(RELOAD_TIME * 0.25f)) sfx("reload_c", VOL_RELOAD);
         if (reloadWait <= 0.0f) ammo = MAGAZINE;
     }
     for (float& timer : kick) timer = std::max(0.0f, timer - dt);
