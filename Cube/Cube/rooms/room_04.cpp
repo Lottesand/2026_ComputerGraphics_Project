@@ -285,16 +285,45 @@ void districtB() {     // +z: 접혀 세워진 파리 지붕 (낮은 오스만 �
 }
 
 void limboTower(const Face& f, float u0, float u1, float v0, float v1) {
-    // 빙하처럼 밑이 깎인 판상 건물: 아래 단일수록 좁고, 층 띠(어두운 줄)
+    // 림보 판상 건물: 빙하처럼 밑으로 갈수록 깎여 좁아지는 네 단. 단마다 제 둘레에 맞춘 층 슬래브(살짝 나온 테)와
+    //   그 사이 짙은 띠창, 세로 멀리온. 단이 바뀌는 곳은 밑면이 드러난 깎인 턱. 꼭대기는 옥상 난간 + 기계실
     float h = rf(22, 44), g = 2.0f;
     const float tiers[4] = { 0.62f, 0.78f, 0.9f, 1.0f };
+    // 네 벽 바깥에만 붙는 얇은 띠 (통째 상자면 밑에서 볼 때 단 밑면이 띠 재질로 덮인다)
+    static const Material MULL = bo::mat({ 0.70f, 0.71f, 0.70f }, -1);     // 멀리온: 무늬 없는 회백 (얇은 상자에 무늬 14 를 쓰면 화면이 검게 번진다)
+    auto ring = [&](float a0, float a1, float b0, float b1, float y0, float y1, float o, const Material& m) {
+        fspan(f, { a0 - o, y0, b0 - o }, { a1 + o, y1, b0 + 0.05f }, m, false);
+        fspan(f, { a0 - o, y0, b1 - 0.05f }, { a1 + o, y1, b1 + o }, m, false);
+        fspan(f, { a0 - o, y0, b0 }, { a0 + 0.05f, y1, b1 }, m, false);
+        fspan(f, { a1 - 0.05f, y0, b0 }, { a1 + o, y1, b1 }, m, false);
+    };
     float y = g;
     for (int t = 0; t < 4; ++t) {
         float in = (3 - t) * 1.6f, y1 = g + h * tiers[t];
-        fspan(f, { u0 + in, y, v0 + in * 0.5f }, { u1 - in, y1, v1 - in * 0.5f }, onFace(t % 2 ? CONC : CONC2, f));
+        float a0 = u0 + in, a1 = u1 - in, b0 = v0 + in * 0.5f, b1 = v1 - in * 0.5f;
+        fspan(f, { a0, y, b0 }, { a1, y1, b1 }, onFace(t % 2 ? CONC : CONC2, f));
+        if (t > 0) fspan(f, { a0 - 0.05f, y - 0.3f, b0 - 0.05f }, { a1 + 0.05f, y, b1 + 0.05f }, DARKSTONE, false);   // 깎인 턱 밑면
+        float yy = y + 0.6f;
+        for (; yy + 3.2f < y1 - 0.4f; yy += 3.6f) {
+            ring(a0, a1, b0, b1, yy + 0.5f, yy + 2.9f, 0.08f, GLASS);         // 띠창
+            ring(a0, a1, b0, b1, yy + 2.9f, yy + 3.3f, 0.18f, CONC);          // 층 슬래브 테
+        }
+        if (yy - y > 1.2f) {     // 창 줄이 하나도 안 들어가는 단은 건너뛴다 (높이 0 상자는 법선 행렬이 NaN → 화면이 검게 번진다)
+        for (float u = a0 + 1.5f; u < a1 - 0.5f; u += 3.0f)          // 세로 멀리온 (v 쪽 두 면)
+            for (float v : { b0 - 0.12f, b1 + 0.12f }) fspan(f, { u - 0.1f, y + 0.6f, v - 0.06f }, { u + 0.1f, yy, v + 0.06f }, MULL, false);
+        for (float v = b0 + 1.5f; v < b1 - 0.5f; v += 3.0f)          // (u 쪽 두 면)
+            for (float u : { a0 - 0.12f, a1 + 0.12f }) fspan(f, { u - 0.06f, y + 0.6f, v - 0.1f }, { u + 0.06f, yy, v + 0.1f }, MULL, false);
+        }
         y = y1;
     }
-    for (float yy = g + 4; yy < g + h - 2; yy += 4) fspan(f, { u0 - 0.2f, yy, v0 - 0.2f }, { u1 + 0.2f, yy + 0.5f, v1 + 0.2f }, ASPH, false);
+    // 옥상: 낮은 난간 + 기계실
+    float ty = g + h;
+    for (int s = -1; s <= 1; s += 2) {
+        fspan(f, { u0, ty, s > 0 ? v1 - 0.3f : v0 }, { u1, ty + 1.0f, s > 0 ? v1 : v0 + 0.3f }, CONC2, false);
+        fspan(f, { s > 0 ? u1 - 0.3f : u0, ty, v0 }, { s > 0 ? u1 : u0 + 0.3f, ty + 1.0f, v1 }, CONC2, false);
+    }
+    float cu = (u0 + u1) * 0.5f, cv = (v0 + v1) * 0.5f;
+    fspan(f, { cu - 3.0f, ty, cv - 2.2f }, { cu + 2.0f, ty + 3.2f, cv + 2.2f }, CONC2);
 }
 int topIdx = -1;
 glm::mat4 topFrame(1.0f);
@@ -744,19 +773,20 @@ void build() {
 }
 
 // ---------- 자동 중력 전환: 2초 흔들림 경고 → 7초 동안 천천히 90° 기울기 (대각선 중력) → 끝에서 방을 실제로 돌린다 ----------
+//   큐브 칸(cubies orient)은 건드리지 않는다: 도는 건 이 방 안의 구조물뿐이다 (spinRoom). 도는 중에 플레이어가 큐브 칸을
+//   돌리면 칸은 돌아간 채로 두고, 방 회전은 그 뒤에 마저 끝난다 (회전 축을 방 좌표로 기억하므로).
 //   기우는 동안 방은 아직 옛 방향 그대로다. 화면만 기존 회전 연출 시점(rotAnimFrom)으로 방 가운데 둘레 θ 만큼 돌려 보여 주고,
 //   중력도 같은 θ 만큼 다음 바닥 쪽으로 돌린다 (옆 힘 + 위로 덜어 주는 힘). θ = 90° 가 되면 applyCubeToWorld 로 방을 실제로
 //   돌린다. 그때 화면은 이미 새 방향이라 이음매 없이 이어진다. 엔진은 rotAnimActive 면 update 를 멈추므로, 매 프레임
 //   그리기(draw)에서 끄고 update 끝에서 다시 켠다
 const float WARN_T = 2.0f, TURN_T = 7.0f, GRAV = 18.0f;
 float flipT = -1.0f, turnT = -1.0f;     // turnT: 기울기 진행 (0~1, 음수면 안 도는 중)
-glm::vec3 turnAxis(1, 0, 0);
+glm::vec3 turnAxisL(1, 0, 0);     // 회전 축 (방 좌표)
+bool ownAnim = false;             // rotAnimActive 를 이 방이 켰는지 (큐브 칸 회전 연출은 끄지 않게)
 int lastCell = -1;
-// 다음 회전 축 (월드 기준): 방 x 축 (A→B→C→D). x 축이 세로면 z 축
-glm::vec3 nextAxis() {
-    glm::vec3 axis = worldOrient * glm::vec3(1, 0, 0);
-    if (fabsf(axis.y) > 0.5f) axis = worldOrient * glm::vec3(0, 0, 1);
-    return glm::round(axis);
+// 다음 회전 축 (방 좌표): 방 x 축 (A→B→C→D). 지금 x 축이 세로면 z 축
+glm::vec3 nextAxisL() {
+    return fabsf((worldOrient * glm::vec3(1, 0, 0)).y) > 0.5f ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
 }
 glm::mat3 axisRotation(glm::vec3 axis) {
     glm::mat3 R(glm::rotate(glm::mat4(1.0f), PI * 0.5f, axis));
@@ -764,6 +794,43 @@ glm::mat3 axisRotation(glm::vec3 axis) {
         for (int r = 0; r < 3; ++r) R[c][r] = roundf(R[c][r]);     // 원소를 0, ±1 로 (회전 비교가 정확히 맞게)
     return R;
 }
+// 이 방 안의 구조물만 방 가운데 둘레로 Rl (방 좌표) 만큼 돌린다. 큐브 칸 방향(worldOrient)은 그대로
+void spinRoom(const glm::mat3& Rl) {
+    glm::mat4 R4 = glm::translate(glm::mat4(1.0f), ROOM_C) * glm::mat4(Rl) * glm::translate(glm::mat4(1.0f), -ROOM_C);
+    auto remapFace = [&](Material& m) {     // 무늬 8·14·19 는 texScale 에 '선 면' 번호 → 돈 뒤의 면으로
+        if (m.pattern != 8 && m.pattern != 14 && m.pattern != 19) return;
+        int k = (int)m.texScale;
+        if (k < 0 || k > 5) return;
+        glm::vec3 up = Rl * FACE[k].up;
+        for (int j = 0; j < 6; ++j)
+            if (glm::dot(FACE[j].up, up) > 0.5f) { m.texScale = float(j); break; }
+    };
+    for (Box& b : localBoxes) {
+        b.center = ROOM_C + Rl * (b.center - ROOM_C);
+        b.size = glm::abs(Rl * b.size);
+        b.shellDir = Rl * b.shellDir;
+        remapFace(b.mat);
+    }
+    for (Decor& d : localDecor) { d.model = R4 * d.model; remapFace(d.mat); }
+    for (ModelInst& mi : localModels) mi.local = R4 * mi.local;
+    for (LightSrc& l : localLights) l.pos = ROOM_C + Rl * (l.pos - ROOM_C);
+    topFrame = R4 * topFrame;
+    rebuildWorld();
+    // 사람·적·탄도 방과 함께 돈다 (월드 기준 회전)
+    glm::mat3 Rw = worldOrient * Rl * glm::transpose(worldOrient);
+    auto rot = [&](glm::vec3 p) { return ROOM_C + Rw * (p - ROOM_C); };
+    player.pos = rot(eyePosition()) - glm::vec3(0, EYE_H, 0);
+    player.pos.y = glm::clamp(player.pos.y, 0.0f, ROOM_HALF * 2.0f - 2.5f);
+    player.vel = Rw * player.vel;     // 떨어지던 속도를 새 방향으로 이어 준다
+    player.onGround = false;
+    for (auto& e : enemies) { e.pos = rot(e.pos); e.vy = 0.0f; }
+    for (auto& b : bullets) { b.pos = rot(b.pos); b.vel = Rw * b.vel; }
+    for (auto& sh : shards) { sh.pos = rot(sh.pos); sh.vel = Rw * sh.vel; sh.axis = Rw * sh.axis; }
+    for (auto& sp : sparks) { sp.pos = rot(sp.pos); sp.vel = Rw * sp.vel; }
+    placeAugmentPickup();
+    placeEncounter();
+}
+
 void update(float dt) {
     if (lastCell != currentCell) { lastCell = currentCell; flipT = -1.0f; turnT = -1.0f; }
     bool warning = flipT > 0.0f && flipT < WARN_T;
@@ -778,17 +845,14 @@ void update(float dt) {
         turnT += dt / TURN_T;
         if (turnT >= 1.0f) {          // 90°: 방을 실제로 돌린다. 화면은 이미 새 방향이므로 기존 1.1초 연출은 끈다
             turnT = -1.0f;
-            glm::vec3 v = player.vel;
-            cubies[currentCell].orient = axisRotation(turnAxis) * cubies[currentCell].orient;
-            applyCubeToWorld();
-            rotAnimActive = false;
-            player.vel = axisRotation(turnAxis) * v;     // 떨어지던 속도를 새 방향으로 이어 준다
+            spinRoom(axisRotation(turnAxisL));
             player.camRoll = 0.0f;
             return;
         }
         float th = glm::smoothstep(0.0f, 1.0f, turnT) * PI * 0.5f;
+        glm::vec3 turnAxis = glm::round(worldOrient * turnAxisL);     // 큐브 칸이 돌았으면 축도 따라 돈다
         glm::quat q = glm::angleAxis(th, turnAxis);
-        rotAnimFrom = q; rotAnimT = 0.0f; rotAnimActive = true;     // 화면: 방 가운데 둘레로 θ 돌려 보여 준다
+        rotAnimFrom = q; rotAnimT = 0.0f; rotAnimActive = true; ownAnim = true;     // 화면: 방 가운데 둘레로 θ 돌려 보여 준다
         // 중력: 화면의 '아래'를 옛 방 좌표로 = q⁻¹ (0,-1,0). 엔진 중력(아래 18)과의 차이만 더한다
         glm::vec3 down(0, -1, 0), g = glm::inverse(q) * down, n = glm::normalize(glm::inverse(glm::angleAxis(PI * 0.5f, turnAxis)) * down);
         if (player.onGround) player.vel += n * 126.0f * sinf(th) * dt;     // 땅: 걷기 마찰(14/s)을 이겨 미끄러진다
@@ -811,14 +875,14 @@ void update(float dt) {
     if (flipT > 0.0f) return;
     flipT = 20.0f;
     player.camRoll = 0.0f;
-    turnAxis = nextAxis();
+    turnAxisL = nextAxisL();
     turnT = 0.0f;
 }
 
 // 하늘 돔 (room_04.frag 무늬 13: 해 질 녘 + 머리 위로 뒤집혀 걸린 먼 파리). 구조물 다음이라 깊이 검사를 켠 채 빈 곳만 채운다
 void draw() {
     if (shadowPass) return;
-    if (turnT >= 0.0f) rotAnimActive = false;     // 이번 화면의 시점은 이미 계산됨 → 다음 update 가 멈추지 않게 끈다 (update 끝에서 다시 켠다)
+    if (ownAnim) { rotAnimActive = false; ownAnim = false; }     // 이번 화면의 시점은 이미 계산됨 → 다음 update 가 멈추지 않게 끈다 (update 끝에서 다시 켠다)
     static Mesh sphere;
     if (!sphere.vao) {
         std::vector<float> d;
