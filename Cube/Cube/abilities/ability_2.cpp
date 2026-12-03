@@ -12,6 +12,8 @@ constexpr float BLINK_COOLDOWN = 1.0f;
 constexpr float BLINK_DISTANCE = 8.0f;
 constexpr float RECALL_AGE = 3.0f;
 constexpr float RECALL_COOLDOWN = 12.0f;
+constexpr float RECALL_TIME = 1.25f;     // 원작 시간 역행 길이
+constexpr float BLINK_FX = 0.3f;         // 점멸 화면 연출 길이
 constexpr float THROW_MOTION = 0.34f;
 constexpr float BOMB_FUSE = 1.0f;
 constexpr float BLAST_RADIUS = 9.0f;
@@ -30,6 +32,9 @@ const char* const HAND_PART_NAME[HAND_PARTS] = { "arm", "gun", "gun_glow", "lens
 // 굽기가 찍은 기준점 (오른쪽, 왼쪽은 x 부호만 반대): 총구 끝, 손목 (반동·재장전 회전축)
 const glm::vec3 MUZZLE(0.1508f, -0.0640f, -0.6439f);
 const glm::vec3 WRIST(0.2000f, -0.1408f, -0.3234f);
+// 펄스 폭탄: 원작 투사체 모델 0000000160BB (같은 폴더 tracer_bomb_body, 발광 부분 _body_glow). 평평한 축이 +Y, 발광 면이 +Y 쪽
+constexpr float BOMB_REAL_SCALE = 1.6f;      // 원작 크기(지름 0.34m)는 우리 방에서 잘 안 보여 키운다
+constexpr float BOMB_HALF_THICK = 0.06f;
 
 struct Snapshot {
     float time;
@@ -63,6 +68,9 @@ int ammo = MAGAZINE;
 float shotWait = 0.0f, reloadWait = 0.0f;
 float blinkReadyAt = 0.0f, recallReadyAt = 0.0f;
 float kick[2]{}, throwMotion = 0.0f, recallMotion = 0.0f;
+bool recalling = false;
+float recallT = 0.0f, blinkFx = 0.0f;
+std::vector<Snapshot> recallPath;
 
 glm::vec3 flatForward() {
     return {sinf(player.yaw), 0.0f, -cosf(player.yaw)};
@@ -143,7 +151,7 @@ void fire() {
 }
 
 void blink() {
-    if (globalTime < blinkReadyAt) return;
+    if (recalling || globalTime < blinkReadyAt) return;
     const auto down = [](int movementKey, int arrowKey) {
         return glfwGetKey(gWindow, movementKey) == GLFW_PRESS || glfwGetKey(gWindow, arrowKey) == GLFW_PRESS;
     };
@@ -175,12 +183,15 @@ void blink() {
     releaseGrapple();
     slideT = 0.0f;
     player.pos = start + travel * stop;
+    blinkFx = BLINK_FX;
+    player.camFov += 16.0f;      // 시야가 순간 넓어졌다가 game.cpp 가 원래대로 되돌린다
     const glm::vec3 height(0.0f, 1.0f, 0.0f);
     for (int i = 0; i < 5; ++i)
         spawnSparks(glm::mix(start, player.pos, i / 4.0f) + height, pulse.color, 4, 2.0f);
 }
 
 void throwBomb() {
+    if (recalling) return;
     throwMotion = THROW_MOTION;
     const glm::vec3 forward = forwardDir();
     const glm::vec3 toss = forward * 10.0f + glm::vec3(0.0f, 0.85f, 0.0f);
@@ -291,18 +302,27 @@ void remember() {
     while (history.size() >= 2 && history[1].time <= target) history.pop_front();
 }
 
+// 시간 역행 (원작처럼): 누르면 RECALL_TIME 동안 지난 경로를 거꾸로 되짚어 가고(무적), 끝에 그때의 체력·탄약으로 돌아간다.
+// 기록이 3초가 안 돼도 있는 만큼 되감는다
+bool historyUsable() {
+    return history.size() >= 2 && historyOrientation == worldOrient && globalTime - history.front().time >= 0.25f;
+}
+
 void recall() {
-    if (globalTime < recallReadyAt || history.empty() || historyOrientation != worldOrient ||
-        history.front().time > globalTime - RECALL_AGE) return;
-    const Snapshot past = history.front();
+    if (recalling || globalTime < recallReadyAt || !historyUsable()) return;
+    recallPath.assign(history.begin(), history.end());
+    recalling = true;
+    recallT = 0.0f;
+    recallReadyAt = globalTime + RECALL_COOLDOWN;
     spawnSparks(player.pos + glm::vec3(0, 1, 0), pulse.color, 15, 4.0f);
     releaseGrapple();
     slideT = 0.0f;
+}
+
+void finishRecall(const Snapshot& past) {
     player.pos = past.pos;
     player.vel = past.vel;
-    player.yaw = past.yaw;
-    player.pitch = past.pitch;
-    player.hp = std::min(stats.maxHp, past.hp);
+    player.hp = std::min(stats.maxHp, std::max(player.hp, past.hp));
     player.onGround = past.onGround;
     player.landDip = 0.0f;
     player.hurtT = 0.0f;
@@ -315,11 +335,26 @@ void recall() {
     clearHistory();
 }
 
+void rewind(float dt) {
+    if (historyOrientation != worldOrient) { recalling = false; return; }     // 방이 돌면 기록 좌표가 안 맞는다
+    recallT += dt;
+    const float u = std::min(1.0f, recallT / RECALL_TIME);
+    const float at = (1.0f - u * u * (3.0f - 2.0f * u)) * (recallPath.size() - 1);   // 끝 → 처음, 양 끝은 천천히
+    const size_t i = std::min((size_t)at, recallPath.size() - 2);
+    player.pos = glm::mix(recallPath[i].pos, recallPath[i + 1].pos, at - (float)i);
+    player.vel = glm::vec3(0.0f);
+    player.camFov = -10.0f * sinf(PI * u);       // 되감는 동안 시야가 조였다가 풀린다
+    if (u < 1.0f) return;
+    recalling = false;
+    finishRecall(recallPath.front());
+}
+
 void clearRoom() {
     clearHistory();
     bombs.clear();
     blasts.clear();
-    kick[0] = kick[1] = throwMotion = recallMotion = 0.0f;
+    kick[0] = kick[1] = throwMotion = recallMotion = blinkFx = 0.0f;
+    recalling = false;
 }
 
 void reset() {
@@ -337,12 +372,34 @@ void tick(float dt) {
     for (float& timer : kick) timer = std::max(0.0f, timer - dt);
     throwMotion = std::max(0.0f, throwMotion - dt);
     recallMotion = std::max(0.0f, recallMotion - dt);
-    if (abilityHeld(AK_LMB)) fire();
-    remember();
+    blinkFx = std::max(0.0f, blinkFx - dt);
+    if (recalling) {
+        rewind(dt);
+    } else {
+        if (abilityHeld(AK_LMB)) fire();
+        remember();
+    }
     for (auto& blast : blasts) blast.age += dt;
     blasts.erase(std::remove_if(blasts.begin(), blasts.end(),
         [](const Blast& blast) { return blast.age >= BLAST_ANIMATION; }), blasts.end());
     updateBombs(dt);
+}
+
+// 폭탄 모델 둘 (몸통, 발광). 없으면 nullptr → 상자 모양
+const Model* bombModel(bool glow) {
+    static const Model* parts[2] = { loadModel(HAND_DIR, "tracer_bomb_body", true), loadModel(HAND_DIR, "tracer_bomb_body_glow", true) };
+    return parts[glow ? 1 : 0] && parts[0] ? parts[glow ? 1 : 0] : nullptr;
+}
+
+// 원작 폭탄: model 은 +Y 가 붙은 면 바깥. charge 0~1 (터지기 직전 깜박임은 상자 모양과 같은 식)
+void drawRealBomb(const glm::mat4& model, float charge) {
+    const float phase = charge * (1.0f + 4.0f * charge);
+    const float flicker = 0.5f + 0.5f * cosf(2.0f * PI * phase);
+    const float buildup = charge * charge;
+    Material glow = modelMaterial(glm::mix(pulse.color, glm::vec3(0.85f, 0.97f, 1.0f), buildup * flicker));
+    glow.emissive = 1.0f + buildup * (0.7f + 5.0f * flicker);
+    drawModel(bombModel(false), model, modelMaterial());
+    drawModel(bombModel(true), model, glow);
 }
 
 void drawBomb(const glm::mat4& model, float charge) {
@@ -386,6 +443,15 @@ void drawWorld() {
         const float modelScale = BOMB_MODEL_SCALE * (1.0f + 0.13f * glm::smoothstep(0.72f, 1.0f, charge));
         const glm::vec3 modelOffset = bomb.state == BombState::Flying ? glm::vec3(0.0f) :
             bomb.normal * (0.04f * (modelScale - 1.0f));
+        if (bombModel(false)) {
+            const float grow = BOMB_REAL_SCALE * (1.0f + 0.13f * glm::smoothstep(0.72f, 1.0f, charge));
+            const glm::vec3 lift = bomb.state == BombState::Flying ? glm::vec3(0.0f) : bomb.normal * (BOMB_HALF_THICK * grow);
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), bomb.pos + lift) * orientTo(axis);
+            model = glm::rotate(model, 0.5f * PI, glm::vec3(1, 0, 0));       // 모델 +Y → axis
+            if (bomb.state == BombState::Flying) model = glm::rotate(model, globalTime * 14.0f, glm::vec3(0, 1, 0));
+            drawRealBomb(glm::scale(model, glm::vec3(grow)), charge);
+            continue;
+        }
         const glm::mat4 model = glm::translate(glm::mat4(1.0f), bomb.pos + modelOffset) * orientTo(axis);
         drawBomb(glm::scale(model, glm::vec3(modelScale)), charge);
     }
@@ -529,6 +595,11 @@ void drawModelHand(const glm::mat4& invView, const Model* const (&part)[HAND_PAR
     glow.emissive = 0.9f + 2.5f * recoil * recoil;     // 쏠 때 청록 띠가 번쩍
     for (int p : { ARM, GUN, LENS, TRIM }) drawModel(part[p], hand, skin);
     for (int p : { GUN_GLOW, TRIM_GLOW }) drawModel(part[p], hand, glow);
+    if (gun == 1 && throwMotion > 0.5f * THROW_MOTION && bombModel(false)) {     // 던지기 전반: 손등 위에 폭탄
+        glm::mat4 held = glm::translate(hand, wrist + glm::vec3(-0.035f, 0.075f, -0.05f));
+        held = glm::rotate(held, 0.4f * PI, glm::vec3(1, 0, 0));
+        drawRealBomb(glm::scale(held, glm::vec3(0.45f)), 0.0f);
+    }
     if (kick[gun] > 0.055f) {        // 총구 불꽃: 짧은 청록 섬광 두 겹
         Material flash = pulse;
         flash.emissive = 4.0f;
@@ -568,7 +639,10 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     }
 }
 
+void drawScreenFx(Batch2D& batch, int width, int height);
+
 void drawHud(Batch2D& batch, int width, int height) {
+    drawScreenFx(batch, width, height);
     const float scale = height / 360.0f;
     const auto print = [&](const std::string& text, int y, const glm::vec4& color) {
         drawText(batch, width - textWidth(text, scale) - 12.0f * scale, y * scale, scale, text, color);
@@ -577,9 +651,38 @@ void drawHud(Batch2D& batch, int width, int height) {
     const float recallWait = std::max(0.0f, recallReadyAt - globalTime);
     print(reloadWait > 0.0f ? "RELOADING" : "AMMO " + std::to_string(ammo) + "/40", 16, glm::vec4(pulse.color, 1));
     print(blinkWait > 0.0f ? "BLINK WAIT" : "BLINK READY", 30, glm::vec4(0.9f));
-    const bool historyReady = !history.empty() && history.front().time <= globalTime - RECALL_AGE;
-    print(recallWait > 0.0f ? "[E] " + std::to_string((int)ceilf(recallWait)) :
-        (historyReady ? "[E] RECALL" : "[E] RECORDING"), 44, glm::vec4(0.9f));
+    print(recalling ? "[E] REWINDING" : recallWait > 0.0f ? "[E] " + std::to_string((int)ceilf(recallWait)) :
+        (historyUsable() ? "[E] RECALL" : "[E] RECORDING"), 44, glm::vec4(0.9f));
+}
+
+// 되감는 동안은 맞지 않는다
+bool shielded(glm::vec3, Bullet*) { return recalling; }
+
+// 화면 연출 (원작에서는 화면 셰이더라 뽑을 에셋이 없다): 점멸 = 시야 넓힘 + 짧은 청록 번쩍임, 역행 = 파란 색조 + 가장자리 어둡게
+void drawScreenFx(Batch2D& batch, int width, int height) {
+    const float w = (float)width, h = (float)height;
+    const auto edges = [&](float thick, glm::vec4 c) {
+        for (int i = 0; i < 4; ++i) {
+            const float k = thick * (1.0f - i / 4.0f);
+            glm::vec4 band = c;
+            band.a *= 0.35f;
+            batch.rect(0, 0, w, k * h, band);
+            batch.rect(0, h - k * h, w, k * h, band);
+            batch.rect(0, 0, k * w, h, band);
+            batch.rect(w - k * w, 0, k * w, h, band);
+        }
+    };
+    if (blinkFx > 0.0f) {
+        const float f = blinkFx / BLINK_FX;
+        batch.rect(0, 0, w, h, glm::vec4(pulse.color, 0.18f * f * f));
+        edges(0.10f * f, glm::vec4(pulse.color, f));
+    }
+    if (recalling) {
+        const float u = std::min(1.0f, recallT / RECALL_TIME);
+        const float a = sinf(PI * std::min(1.0f, u * 1.4f));
+        batch.rect(0, 0, w, h, glm::vec4(0.10f, 0.35f, 0.85f, 0.30f * a));
+        edges(0.16f, glm::vec4(0.02f, 0.06f, 0.20f, a));
+    }
 }
 
 AbilityDef definition() {
@@ -600,6 +703,7 @@ AbilityDef definition() {
     ability.drawWorld = drawWorld;
     ability.drawHand = drawHand;
     ability.drawHud = drawHud;
+    ability.onHit = shielded;
     return ability;
 }
 
