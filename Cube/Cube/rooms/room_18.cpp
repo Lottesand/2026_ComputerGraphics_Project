@@ -99,8 +99,19 @@ struct Group { std::vector<float> d; Mesh mesh; Material mat; };
 const int NG = 15;      // 13 흰 차선·횡단보도, 14 노란 중앙선
 Group groups[NG];
 bool loaded = false;
-struct Car { int kind; glm::vec3 p; float yaw; };
+struct Car { int kind; glm::vec3 p; float yaw; };   // kind 0 택시, 1 승용차, 2 버스, 3 불탄 택시, 4 순찰차
 std::vector<Car> cars;           // 버려진 차 (city.txt V 줄)
+// Meshy 소품 (assets/rooms/18/raw/ASSETS.md). 자리는 build 에서 건물 바닥 모양·횡단보도로 한 번 정한다
+enum { M_LEVI, M_CHARIOT, M_RUBBLE, M_GLORY, M_WATER, M_LAMP, M_SIGNAL, M_SUBWAY, M_HYDRANT, M_N };
+const char* PROP_NAMES[M_N] = { "leviathan_wreck", "chariot_wreck", "rubble_pile", "gc_glory", "water_tower", "street_lamp", "traffic_signal", "subway_entrance", "hydrant" };
+struct Prop { int m; glm::vec3 p; float yaw; };
+std::vector<Prop> props;
+struct Foot { std::vector<glm::vec2> p; glm::vec2 lo, hi; float h, mh; int kind; };
+bool inAnyFoot(const std::vector<Foot>& fs, glm::vec2 q, float pad) {
+    for (const Foot& f : fs)
+        if (q.x > f.lo.x - pad && q.x < f.hi.x + pad && q.y > f.lo.y - pad && q.y < f.hi.y + pad && inside2(f.p, q)) return true;
+    return false;
+}
 // 땅 위 평평한 띠 (y 높이, a→b 방향 길이, 폭 w)
 void flatStrip(std::vector<float>& d, glm::vec2 a, glm::vec2 b, float w, float y) {
     glm::vec2 e = b - a;
@@ -175,6 +186,101 @@ void buildStark() {
     loft(gl, rectP(c.x + 14.0f, c.y + 20.0f, c.x + 24.0f, c.y + 24.0f), 70.0f, rectP(c.x + 2.0f, c.y + 20.0f, c.x + 14.0f, c.y + 31.0f), SLAB_TOP - 5.0f, 20.0f);
 }
 
+// 소품 자리. 인도 후보 = 땅에 닿은 방 안 건물 벽에서 바깥으로 d 만큼 (6m 간격), 다른 건물 안이면 버린다
+void placeProps(const std::vector<Foot>& foots, const std::vector<glm::vec4>& crossings) {
+    struct Cand { glm::vec2 q, n; int kind; };
+    auto cands = [&](float d) {
+        std::vector<Cand> out;
+        for (const Foot& f : foots) {
+            if (f.kind < 0 || f.mh > 0.5f) continue;
+            size_t n = f.p.size();
+            for (size_t i = 0; i < n; ++i) {
+                glm::vec2 a = f.p[i], b = f.p[(i + 1) % n], e = b - a;
+                float L = glm::length(e);
+                if (L < 8.0f) continue;
+                glm::vec2 nn = glm::vec2(e.y, -e.x) / L;
+                if (inside2(f.p, (a + b) * 0.5f + nn * 0.3f)) nn = -nn;
+                for (float t = 3.0f; t < L - 3.0f; t += 6.0f) {
+                    glm::vec2 q = a + e * (t / L) + nn * d;
+                    if (fabsf(q.x) > HALF.x - 4.0f || fabsf(q.y) > HALF.z - 4.0f || inAnyFoot(foots, q, 1.0f) || inAnyFoot(foots, q + nn * 1.5f, 0.0f)) continue;
+                    out.push_back({ q, nn, f.kind });
+                }
+            }
+        }
+        return out;
+    };
+    auto farFrom = [&](glm::vec2 q, int m, float gap) {
+        for (const Prop& p : props)
+            if (p.m == m && glm::distance(glm::vec2(p.p.x, p.p.z), q) < gap) return false;
+        return true;
+    };
+    auto count = [&](int m) { int c = 0; for (const Prop& p : props) c += p.m == m; return c; };
+    // 신호등: 횡단보도마다 가장 가까운 인도 모서리 (팔은 길 쪽)
+    std::vector<Cand> c3 = cands(3.0f);
+    for (const glm::vec4& z : crossings) {
+        const Cand* best = nullptr;
+        float bd = 16.0f;
+        for (const Cand& c : c3) {
+            float dd = glm::distance(c.q, glm::vec2(z.x, z.y));
+            if (dd < bd) { bd = dd; best = &c; }
+        }
+        if (best && count(M_SIGNAL) < 16 && farFrom(best->q, M_SIGNAL, 12.0f))
+            props.push_back({ M_SIGNAL, { best->q.x, 0.0f, best->q.y }, atan2f(best->n.y, -best->n.x) });
+    }
+    // 가로등 (모델 팔이 -x, 기둥이 +x 1.5m 쪽): 28m 간격, 팔을 길 쪽으로
+    for (const Cand& c : c3)
+        if (count(M_LAMP) < 30 && farFrom(c.q, M_LAMP, 28.0f) && farFrom(c.q, M_SIGNAL, 8.0f))
+            props.push_back({ M_LAMP, { c.q.x, 0.0f, c.q.y }, atan2f(c.n.y, -c.n.x) });
+    // 소화전: 벽에서 2.4m, 45m 간격 (뒤에서부터 골라 가로등과 겹치지 않게)
+    std::vector<Cand> c2 = cands(2.4f);
+    for (auto it = c2.rbegin(); it != c2.rend(); ++it)
+        if (count(M_HYDRANT) < 12 && farFrom(it->q, M_HYDRANT, 45.0f) && farFrom(it->q, M_LAMP, 4.0f))
+            props.push_back({ M_HYDRANT, { it->q.x, 0.0f, it->q.y }, atan2f(it->n.y, -it->n.x) });
+    // 지하철 입구: 그랜드 센트럴 남쪽(42번가) 인도, 긴 축(z)을 벽과 나란히
+    std::vector<Cand> c1 = cands(1.9f);
+    for (const Cand& c : c1)
+        if (c.kind == 1 && c.n.y > 0.7f && count(M_SUBWAY) < 4 && farFrom(c.q, M_SUBWAY, 22.0f))
+            props.push_back({ M_SUBWAY, { c.q.x, 0.0f, c.q.y }, atan2f(-c.n.y, c.n.x) });
+    // 지붕 물탱크: 20~90m 높이 방 안 건물 지붕 가운데 (그랜드 센트럴·크라이슬러 빼고), 10개
+    for (const Foot& f : foots) {
+        if (f.kind < 0 || f.kind == 1 || f.kind == 2 || f.h < 20.0f || f.h > 90.0f) continue;
+        glm::vec2 cen(0.0f);
+        for (auto& v : f.p) cen += v;
+        cen /= (float)f.p.size();
+        glm::vec2 sz = f.hi - f.lo;
+        if (sz.x < 14.0f || sz.y < 14.0f || !inside2(f.p, cen) || !inside2(f.p, cen + glm::vec2(3, 3)) || !inside2(f.p, cen - glm::vec2(3, 3))) continue;
+        if (count(M_WATER) < 10 && farFrom(cen, M_WATER, 30.0f)) props.push_back({ M_WATER, { cen.x, f.h, cen.y }, f.h * 0.37f });
+    }
+    // 전투 흔적: 리바이어던 (42번가 파크 애비뉴 서쪽, 길 따라), 잔해 무더기, 전차
+    props.push_back({ M_LEVI, { 40.0f, 0.0f, 87.0f }, PI * 0.5f + 0.12f });
+    const glm::vec3 sites[] = { { -40, 0, 84 }, { 10, 0, 92 }, { 92, 0, 60 }, { 92, 0, -40 }, { -150, 0, 84 }, { 60, 0, 118 } };
+    for (int i = 0; i < 6; ++i) props.push_back({ M_RUBBLE, sites[i], i * 1.1f });
+    props.push_back({ M_CHARIOT, { -150, 0, 88 }, 0.6f });
+    props.push_back({ M_CHARIOT, { 66, 0, 121 }, 2.2f });
+    props.push_back({ M_CHARIOT, { 95, 0, -35 }, -0.9f });
+    props.push_back({ M_CHARIOT, { -80, 45.8f, 30 }, 1.3f });     // 그랜드 센트럴 지붕
+    // 그랜드 센트럴 남쪽 정면 꼭대기: 시계와 머큐리 (정면 가운데, 앞면 +z)
+    props.push_back({ M_GLORY, { -63.0f, 45.8f, 71.5f }, 0.0f });
+    // 차: 리바이어던 밑은 치우고, 잔해 곁 택시는 불탄 택시로, 바리케이드 두 곳 승용차는 순찰차로
+    cars.erase(std::remove_if(cars.begin(), cars.end(), [](const Car& c) { return fabsf(c.p.x - 40.0f) < 23.0f && fabsf(c.p.z - 87.0f) < 12.0f; }), cars.end());
+    // 삼각형 예산 (방 하나 30만): 멀쩡한 택시·승용차를 셋에 하나 뺀다
+    for (size_t i = cars.size(); i-- > 0;)
+        if (i % 3 == 2 && cars[i].kind < 2) cars.erase(cars.begin() + i);
+    int wrecks = 0;
+    for (Car& c : cars)
+        for (glm::vec3 st : sites)
+            if (c.kind == 0 && wrecks < 8 && glm::distance(c.p, st) < 30.0f) { c.kind = 3; ++wrecks; break; }
+    for (glm::vec2 bar : { glm::vec2(-135.0f, 86.0f), glm::vec2(140.0f, 86.0f) }) {
+        for (int k = 0; k < 3; ++k) {
+            Car* best = nullptr;
+            float bd = 40.0f;
+            for (Car& c : cars)
+                if (c.kind == 1 && glm::distance(glm::vec2(c.p.x, c.p.z), bar) < bd) { bd = glm::distance(glm::vec2(c.p.x, c.p.z), bar); best = &c; }
+            if (best) { best->kind = 4; best->yaw += 0.7f; }
+        }
+    }
+}
+
 void build() {
     if (!loaded) {
         loaded = true;
@@ -190,6 +296,8 @@ void build() {
         std::ifstream f = openAsset("assets/rooms/18/city.txt");
         std::string line;
         int nb = 0;
+        std::vector<Foot> foots;
+        std::vector<glm::vec4> crossings;    // 횡단보도 가운데 xz + 방향 xz
         while (std::getline(f, line)) {
             std::istringstream q(line);
             std::string tag;
@@ -210,6 +318,11 @@ void build() {
                 int g = inroom ? std::min(kind, 4) : 5;
                 if (kind == 2) g = 2;                      // 크라이슬러는 방 밖 부분도 같은 재질
                 prism(groups[g].d, p, tris, mh, h, seed);
+                if (glm::length(cen) < 300.0f) {
+                    Foot ft{ p, p[0], p[0], h, mh, inroom ? kind : -1 };
+                    for (auto& v : p) { ft.lo = glm::min(ft.lo, v); ft.hi = glm::max(ft.hi, v); }
+                    foots.push_back(ft);
+                }
                 // 인도: 땅에 닿는 건물 둘레 3.5m (방 안과 가까운 배경만)
                 if (mh < 0.5f && glm::length(cen) < 300.0f) {
                     std::vector<glm::vec2> w(n);
@@ -243,6 +356,7 @@ void build() {
                 glm::vec2 c, dir;
                 float w;
                 q >> c.x >> c.y >> dir.x >> dir.y >> w;
+                crossings.push_back({ c.x, c.y, dir.x, dir.y });
                 glm::vec2 n(-dir.y, dir.x);
                 for (float o = -w * 0.5f + 0.6f; o < w * 0.5f; o += 1.2f)
                     flatStrip(groups[13].d, c + n * o - dir * 1.5f, c + n * o + dir * 1.5f, 0.6f, 0.035f);
@@ -282,7 +396,7 @@ void build() {
             auto U = [&rr](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rr); };
             const glm::vec3 sites[] = { { -40, 0, 84 }, { 10, 0, 92 }, { 92, 0, 60 }, { 92, 0, -40 }, { -150, 0, 84 }, { 60, 0, 118 } };
             for (glm::vec3 c : sites)
-                for (int i = 0; i < 22; ++i) {
+                for (int i = 0; i < 10; ++i) {
                     float a = U(0, 2 * PI), r = U(0, 7) * U(0.3f, 1.0f), w = U(0.6f, 2.6f), dd = U(0.5f, 1.8f), h = U(0.3f, 1.6f), yaw = U(0, PI);
                     glm::vec2 cc(c.x + cosf(a) * r, c.z + sinf(a) * r), ax(cosf(yaw), sinf(yaw)), az(-ax.y, ax.x);
                     std::vector<glm::vec2> q = { cc - ax * w - az * dd, cc + ax * w - az * dd, cc + ax * w + az * dd, cc - ax * w + az * dd };
@@ -290,6 +404,7 @@ void build() {
                     if (w > 1.4f) hidden({ cc.x, h * 0.5f, cc.y }, { w * 1.4f, h, w * 1.4f });
                 }
         }
+        placeProps(foots, crossings);
         // 길 (땅 한 장, 방보다 넓게)
         prism(groups[6].d, rectP(-420.0f, -420.0f, 420.0f, 420.0f), {}, -0.5f, 0.0f, 0.0f);
         buildStark();
@@ -298,7 +413,11 @@ void build() {
             g.d.clear();
             g.d.shrink_to_fit();
         }
-        printf("[room18] buildings %d, boxes %d\n", nb, (int)cityBoxes.size());
+        int pc[M_N] = {};
+        for (const Prop& pr : props) ++pc[pr.m];
+        printf("[room18] buildings %d, boxes %d, props", nb, (int)cityBoxes.size());
+        for (int i = 0; i < M_N; ++i) printf(" %s %d", PROP_NAMES[i], pc[i]);
+        printf("\n");
     }
     roomOpen = true;
     roomHalfLocal = HALF;
@@ -312,8 +431,10 @@ void build() {
     localBoxes.push_back(floor);
 
     // 버려진 차 (Meshy 택시·승용차·버스, 방 22 에서 복사). 모델 긴 축을 길 방향으로
-    preloadModels("assets/rooms/18/", { "taxi", "sedan", "bus" });
-    Model* carM[3] = { loadModel("assets/rooms/18/", "taxi"), loadModel("assets/rooms/18/", "sedan"), loadModel("assets/rooms/18/", "bus") };
+    preloadModels("assets/rooms/18/", { "taxi", "sedan", "bus", "taxi_wreck", "police_car", "leviathan_wreck", "chariot_wreck", "rubble_pile", "gc_glory",
+                                        "water_tower", "street_lamp", "traffic_signal", "subway_entrance", "hydrant" });
+    Model* carM[5] = { loadModel("assets/rooms/18/", "taxi"), loadModel("assets/rooms/18/", "sedan"), loadModel("assets/rooms/18/", "bus"),
+                       loadModel("assets/rooms/18/", "taxi_wreck"), loadModel("assets/rooms/18/", "police_car") };
     const glm::vec3 TINT[5] = { { 1, 1, 1 }, { 0.25f, 0.25f, 0.28f }, { 0.7f, 0.15f, 0.12f }, { 0.2f, 0.3f, 0.6f }, { 0.55f, 0.55f, 0.6f } };
     int ci = 0;
     for (const Car& cv : cars) {
@@ -324,6 +445,19 @@ void build() {
         glm::mat4 L = glm::translate(glm::mat4(1.0f), cv.p + glm::vec3(0, 0.02f, 0)) * glm::rotate(glm::mat4(1.0f), cv.yaw + pre, glm::vec3(0, 1, 0)) *
                       glm::translate(glm::mat4(1.0f), -glm::vec3(mc.x, m->bmin.y, mc.z));
         addModel(m, L, modelMaterial(cv.kind == 1 ? TINT[ci++ % 5] : glm::vec3(1.0f)), true);
+    }
+    Model* pm[M_N];
+    for (int i = 0; i < M_N; ++i) pm[i] = loadModel("assets/rooms/18/", PROP_NAMES[i]);
+    for (const Prop& pr : props) {
+        Model* m = pm[pr.m];
+        if (!m) continue;
+        glm::vec3 mc = (m->bmin + m->bmax) * 0.5f;
+        glm::vec3 pivot(mc.x, m->bmin.y, mc.z);
+        if (pr.m == M_LAMP) pivot.x = m->bmax.x - 0.37f;          // 기둥을 자리에 (팔은 -x)
+        glm::mat4 L = glm::translate(glm::mat4(1.0f), pr.p + glm::vec3(0, 0.01f, 0)) * glm::rotate(glm::mat4(1.0f), pr.yaw, glm::vec3(0, 1, 0)) *
+                      glm::translate(glm::mat4(1.0f), -pivot);
+        bool small = pr.m == M_HYDRANT;
+        addModel(m, L, modelMaterial(glm::vec3(1.0f)), !small);
     }
     // 빛: 아크 리액터, STARK 띠, 거리 불 (전투 흔적)
     bo::light(TOWER + glm::vec3(-16.0f, CROWN_TOP + 2.0f, -5.0f), glm::vec3(0.5f, 0.85f, 1.0f) * 3.0f, 60.0f);
