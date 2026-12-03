@@ -48,6 +48,7 @@ TRACER_VO = [(f"{k}{i + 1}", f"{d}/*-{line}.ogg", 1) for k, d, lines in [
 GVO = "ow_voice_ko_genji/HeroVoice/겐지/"
 GFX = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Models/00000000DBA6.00C/AnimationEffects/"
 GEF = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Effects/"
+G3P = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Models/00000000DB92.00C/AnimationEffects/"   # 3인칭 클립에 붙은 소리
 SOUNDS = [
     # 능력 2 트레이서 (오버워치). 효과음 고른 근거는 ABILITIES.md "트레이서 소리" 표, 대사는 한국어판 (TRACER_VO 아래)
     ("tracer", "fire",       tr_files(TR_SHOT, "B27D1", "B27E9", "B27ED", "B27F7", "B28AA", "B2891"), dict(n=6, max=0.25)),
@@ -82,7 +83,11 @@ SOUNDS = [
     ("genji",  "draw",       GEF + "000000005417.00D/Sounds/000000002D18.02C/*.ogg", dict(max=1.0, n=1)),             # 칼 금속 울림 3.7kHz, 천천히 차오름
     ("genji",  "swing_a",    GFX + "000000001257/Sounds/000000005DA7.02C/*.ogg", dict(max=0.9, n=4)),   # 용검 베기 왼쪽 클립
     ("genji",  "swing_b",    GFX + "00000000125A/Sounds/000000005DA6.02C/*.ogg", dict(max=0.9, n=4)),   # 용검 베기 오른쪽 클립
-    ("genji",  "dash",       GFX + "00000000249F/Sounds/000000002D90.02C/*.ogg", dict(max=1.0, n=3)),   # 질풍참 클립
+    ("genji",  "dash",       G3P + "00000000350F/Sounds/000000002D3[6A].02C/0000002AA6A[45].03F.ogg", dict(max=1.0, n=2)),   # 3인칭 질풍참: 4.4kHz 칼 울림 휘익이 0.3초에 차올랐다 잦아듦
+    ("genji",  "deflect",    G3P + "0000000035CC/Sounds/000000002D98.02C/*.ogg", dict(max=0.8, n=3)),   # 튕겨내기 시작: 와키자시 꺼내는 쇳소리 (3kHz)
+    ("genji",  "jump",       GFX + "0000000033F4/Sounds/0000000016D2.02C/*.ogg", dict(max=0.6, n=4, gain=0.8)),   # 2단 점프 클립
+    ("genji",  "jump_voice", GVO + "Jumping/*.ogg", dict(VO, n=3)),                                      # (신음)
+    ("genji",  "climb",      GFX + "0000000033F1/Sounds/0000000016DC.02C/*.ogg", dict(max=0.4, n=6, gain=0.8)),   # 벽 타기 클립: 손 짚는 소리
     ("genji",  "deflect_hit", GFX + "0000000024A2/Sounds/000000002D10.02C/*.ogg", dict(max=0.7, n=3)),  # 튕겨내기 맞음 클립 (쇳소리 3.5kHz)
     ("genji",  "sheathe",    GFX + "000000003555/Sounds/00000000FF84.02C/*.ogg", dict(max=1.0, n=3)),   # 튕겨내기 끝 클립
     # 능력 4 스티브 (마인크래프트, 이름이 그대로 있음)

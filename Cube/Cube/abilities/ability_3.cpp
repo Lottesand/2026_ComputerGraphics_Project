@@ -17,26 +17,37 @@ constexpr float PARRY_ANIMATION = 0.18f;
 constexpr float DASH_RANGE = 14.0f;
 constexpr float DASH_SPEED = 55.0f;
 constexpr float DASH_SLASH_ANIMATION = 0.28f;
-constexpr float THROW_KICK = 0.12f;      // 던질 때 손을 앞으로 미는 시간 (원작 클립의 손목 튕김이 3cm 라 화면에서 잘 안 보여 더한다)
-constexpr float THROW_KICK_FORWARD = 0.045f, THROW_KICK_DOWN = 0.015f, THROW_KICK_PITCH = 0.08f;   // 미터, 라디안
+// 던지기 손짓: 원작 클립의 손목 튕김이 3cm 라 화면에서 안 보여서, 그 위에 손을 앞으로 내던지는 변환을 더한다 (원작에 없는 우리 것)
+constexpr float THROW_RISE = 0.035f;     // 손이 앞으로 튀어 나가는 시간
+constexpr float THROW_FALL = 0.16f;      // 제자리로 돌아오는 시간 (연사 중에는 다시 튀어 나가 앞에 머문다)
+constexpr float THROW_KICK_FORWARD = 0.10f, THROW_KICK_UP = 0.025f, THROW_KICK_IN = 0.035f;   // 미터 (앞, 위, 화면 가운데 쪽)
+constexpr float THROW_KICK_PITCH = 0.0f, THROW_KICK_ROLL = 0.12f;   // 라디안, 손(수리검) 둘레로. 크게 꺾으면 카메라 뒤 위팔이 화면에 들어온다
+constexpr float VIEW_SCALE = 1.15f;      // 1인칭 손을 화면에서 이만큼 크게 (x, y 만 늘림 = 손만 좁은 화각으로 그리는 것과 같다)
 constexpr float CLIP_FADE = 0.12f;       // 1인칭 클립을 바꿀 때 뼈 행렬을 섞는 시간
 constexpr float THROW_FADE = 0.03f;      // 연사 중 던지기 클립을 처음부터 다시 틀 때 섞는 시간 (발 간격 0.09초보다 짧게)
-constexpr float DRAW_LOCK = 0.55f;       // 용검을 뽑는 동안 이 시간까지는 베기를 받지 않는다 (칼이 아직 어깨 뒤)
+constexpr float DRAW_LOCK = 0.55f;
+// 벽 타기 (원작 겐지 패시브): 공중에서 벽을 보고 W 를 누르고 있으면 위로 오른다. 땅에 닿으면 다시 탈 수 있다
+constexpr float CLIMB_SPEED = 7.0f;      // 미터/초
+constexpr float CLIMB_TIME = 1.6f;       // 한 번에 오를 수 있는 시간
+constexpr float CLIMB_REACH = 0.35f;     // 몸 둘레에서 이만큼 앞에 벽이 있으면 붙는다
+constexpr float CLIMB_TOP_POP = 4.5f;    // 벽 꼭대기를 넘을 때 위로 튀는 속도 (앞으로는 그 절반)
+constexpr float CLIMB_STEP = 0.17f;      // 손 짚는 소리 간격 (벽 타기 클립에서 손이 벽을 짚는 간격)       // 용검을 뽑는 동안 이 시간까지는 베기를 받지 않는다 (칼이 아직 어깨 뒤)
 
 const Material glow{ glm::vec3(0.3f, 1.0f, 0.35f), 0.15f, 16.0f, 1.1f, PAT_PLAIN };
 // 모델의 발광 부위 (_e 마스크가 색 텍스처): 마스크 × 초록 + 초록 발광
 const Material glowSkin{ glm::vec3(0.35f, 1.0f, 0.45f), 0.1f, 8.0f, 1.0f, PAT_MODEL };
-const glm::vec3 VIEW_OFFSET(0.0f, 0.0f, 0.0f);          // 1인칭 손 전체를 옮겨 맞출 때
+const glm::vec3 VIEW_OFFSET(0.0f, 0.02f, 0.0f);         // 1인칭 손 전체를 옮겨 맞출 때 (조금 올림)
 const glm::vec3 throwAnchor(-0.12f, -0.15f, -0.46f);    // 손에 든 수리검 가운데 (idle 클립, bake_genji.py 가 찍어 준다)
 const glm::vec3 deflectContact(-0.11f, -0.26f, -0.58f); // 가로로 든 와키자시 가운데 (deflect 클립)
 
 // 1인칭 손 클립 (순서 = tools/bake_genji.py 의 CLIPS)
 enum Clip { CLIP_IDLE, CLIP_THROW, CLIP_FAN, CLIP_DEFLECT_IN, CLIP_DEFLECT, CLIP_DEFLECT_OUT,
             CLIP_ULT_DRAW, CLIP_ULT_IDLE, CLIP_SWING_A, CLIP_SWING_B, CLIP_DASH, CLIP_DASH_BLADE, CLIP_ULT_END,
-            CLIP_COUNT };
+            CLIP_CLIMB_IN, CLIP_CLIMB, CLIP_CLIMB_OUT, CLIP_CLIMB_OUT_BLADE, CLIP_JUMP2, CLIP_COUNT };
 struct Bone { glm::vec4 row[3]; };      // 바인드 정점 → 카메라 공간 (3×4, 행 우선)
 Clip clipNow = CLIP_IDLE;
-float clipTime = 0.0f, fadeTime = 1.0f, fadeLength = CLIP_FADE, throwKick = 0.0f;
+float clipTime = 0.0f, fadeTime = 1.0f, fadeLength = CLIP_FADE;
+float throwKick = 0.0f, throwRise = 0.0f;   // 던지기 손짓 세기 0~1, 튀어 나가는 남은 시간
 std::vector<Bone> palette, fadeFrom;     // 지금 그린 뼈 행렬, 클립을 바꾸기 직전 뼈 행렬
 bool nextSwingB = false;
 void playClip(Clip clip, float fade = CLIP_FADE);
@@ -103,6 +114,8 @@ float burstWait = 0.0f, bladeTime = 0.0f, deflectTime = 0.0f;
 float parryTime = 0.0f;
 float dashLeft = 0.0f, dashSlashTime = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
+bool climbing = false;
+float climbLeft = CLIMB_TIME, climbStep = 0.0f;
 
 glm::vec3 flatForward() {
     return { sinf(player.yaw), 0.0f, -cosf(player.yaw) };
@@ -126,12 +139,12 @@ glm::vec3 clearRelease(glm::vec3 point) {
 // 한 발 던질 때마다 원작 던지기 클립을 처음부터 다시 틀고, 손을 짧게 앞으로 민다
 void throwMotion(Clip clip, const char* sound) {
     playClip(clip, THROW_FADE);
-    throwKick = THROW_KICK;
+    throwRise = THROW_RISE;
     playSound(sound);
 }
 
 void throwShuriken(glm::vec3 dir) {
-    const glm::vec3 origin = clearRelease(fromView(throwAnchor));
+    const glm::vec3 origin = clearRelease(fromView(throwAnchor * glm::vec3(VIEW_SCALE, VIEW_SCALE, 1.0f)));
     const glm::vec3 aim = eyePosition() + dir * 25.0f;
     shuriken.push_back({ origin, glm::normalize(aim - origin) });
 }
@@ -187,21 +200,30 @@ void activateBlade() {
     burstLeft = 0;
     playClip(CLIP_ULT_DRAW);
     playSound("genji/draw");            // 칼 금속 울림 (효과 5417, ABILITIES.md 겐지 소리 표)
-    sayWhenFree("genji/ult", 2.4f);     // 龍神の剣をくらえ！(용신의 검을 받아라!)
+    // 궁극기 외침은 칼을 뽑는 순간 바로 (하던 대사를 끊는다): 龍神の剣をくらえ！(용신의 검을 받아라!)
+    pendingVoice = nullptr;
+    voiceUntil = 0.0f;
+    say("genji/ult", 2.4f);
 }
 
 void startDeflect() {
     deflectTime = DEFLECT_TIME;
     burstLeft = 0;
     playClip(CLIP_DEFLECT_IN);
+    playSound("genji/deflect");         // 와키자시를 꺼내 드는 소리 (3인칭 튕겨내기 계열 클립의 2D98)
 }
 
 bool reflect(glm::vec3 incoming, Bullet* bullet) {
-    if (deflectTime <= 0.0f || !bullet || glm::dot(-incoming, forwardDir()) <= 0.3f) return false;
+    if (deflectTime <= 0.0f || glm::dot(-incoming, forwardDir()) <= 0.3f) return false;
+    if (!bullet) {                       // 근접·폭발: 되쏠 것이 없으니 막기만 한다
+        parryTime = PARRY_ANIMATION;
+        playSound("genji/deflect_hit");
+        return true;
+    }
     const glm::vec3 forward = forwardDir();
     parryTime = PARRY_ANIMATION;
     bullet->fromPlayer = true;
-    bullet->pos = clearRelease(fromView(deflectContact));
+    bullet->pos = clearRelease(fromView(deflectContact * glm::vec3(VIEW_SCALE, VIEW_SCALE, 1.0f)));
     bullet->vel = glm::normalize(eyePosition() + forward * 25.0f - bullet->pos) * 45.0f;
     bullet->life = 3.0f;
     spawnSparks(bullet->pos, glow.color, 8, 3.0f);
@@ -216,7 +238,7 @@ void startDash() {
     dashLeft = DASH_RANGE;
     dashSlashTime = DASH_SLASH_ANIMATION;
     playClip(bladeTime > 0.0f ? CLIP_DASH_BLADE : CLIP_DASH);
-    playSound("genji/dash");
+    playSound("genji/dash");            // 칼을 휘두르며 돌진: 3인칭 질풍참 클립(350F)의 칼 울림 휘익
     grap.active = false;
     player.vel = glm::vec3(0.0f);
 }
@@ -317,10 +339,13 @@ void reset() {
     jumpWasDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     wasGrounded = player.onGround;
     airJumpAvailable = false;
+    climbing = false;
+    climbLeft = CLIMB_TIME;
+    climbStep = 0.0f;
     clipNow = CLIP_IDLE;
     clipTime = 0.0f;
     fadeTime = 1.0f;
-    throwKick = 0.0f;
+    throwKick = throwRise = 0.0f;
     palette.clear();
     fadeFrom.clear();
     nextSwingB = false;
@@ -333,11 +358,45 @@ void updateDoubleJump() {
     } else if (wasGrounded) {
         // 기본 이동에서 지상 점프가 이미 처리된 프레임이다.
         airJumpAvailable = jumpDown && player.vel.y > 0.0f && dashLeft <= 0.0f;
-    } else if (jumpDown && !jumpWasDown && airJumpAvailable && dashLeft <= 0.0f) {
+    } else if (jumpDown && !jumpWasDown && airJumpAvailable && dashLeft <= 0.0f && !climbing) {
         player.vel.y = stats.jump;
         airJumpAvailable = false;
+        // 원작 2단 점프 클립(33F4: 두 손이 함께 올라갔다 내려옴)과 거기 붙은 소리 16D2. 용검·튕겨내기 중에는 손을 그대로 둔다
+        if (bladeTime <= 0.0f && deflectTime <= 0.0f) playClip(CLIP_JUMP2);
+        playSound("genji/jump");
+        say("genji/jump_voice", 0.6f, 0.3f);     // (신음) HeroVoice/Jumping
     }
     jumpWasDown = jumpDown;
+}
+
+// 앞(수평)에 붙을 벽이 있나: 가슴 높이에서 몸 둘레 + CLIMB_REACH 까지 막히거나 방 경계에 닿으면
+bool wallAhead() {
+    const glm::vec3 chest = player.pos + glm::vec3(0.0f, PLAYER_H * 0.5f, 0.0f);
+    const glm::vec3 probe = chest + flatForward() * (PLAYER_R + CLIMB_REACH);
+    const glm::vec3 RH = roomHalf();
+    if (fabsf(probe.x) > RH.x || fabsf(probe.z) > RH.z) return true;
+    return segmentBlocked(chest, probe);
+}
+
+void updateWallClimb(float dt) {
+    if (player.onGround) climbLeft = CLIMB_TIME;
+    const bool forward = glfwGetKey(gWindow, GLFW_KEY_W) == GLFW_PRESS;
+    const bool canClimb = !player.onGround && forward && dashLeft <= 0.0f && climbLeft > 0.0f;
+    const bool wall = canClimb && wallAhead();
+    if (climbing && canClimb && !wall) {
+        // 벽 꼭대기를 넘었다: 위·앞으로 살짝 튀어 올라선다
+        player.vel = flatForward() * (CLIMB_TOP_POP * 0.5f) + glm::vec3(0.0f, CLIMB_TOP_POP, 0.0f);
+    }
+    climbing = wall;
+    if (!climbing) return;
+    climbLeft -= dt;
+    player.vel = glm::vec3(0.0f, CLIMB_SPEED, 0.0f);
+    airJumpAvailable = false;
+    climbStep -= dt;
+    if (climbStep <= 0.0f) {
+        playSound("genji/climb");      // 원작 벽 타기 클립(33F1)에 붙은 손 짚는 소리 16DC
+        climbStep += CLIMB_STEP;
+    }
 }
 
 void tick(float dt) {
@@ -349,9 +408,15 @@ void tick(float dt) {
     bladeTime = std::max(0.0f, bladeTime - dt);
     deflectTime = std::max(0.0f, deflectTime - dt);
     parryTime = std::max(0.0f, parryTime - dt);
-    throwKick = std::max(0.0f, throwKick - dt);
+    if (throwRise > 0.0f) {
+        throwRise -= dt;
+        throwKick = std::min(1.0f, throwKick + dt / THROW_RISE);
+    } else {
+        throwKick = std::max(0.0f, throwKick - dt / THROW_FALL);
+    }
     dashSlashTime = std::max(0.0f, dashSlashTime - dt);
     updateDoubleJump();
+    updateWallClimb(dt);
     updateDash(dt);
     wasGrounded = player.onGround;
     updateShuriken(dt);
@@ -373,8 +438,10 @@ const char* const ASSET_DIR = "assets/characters/genji/";
 enum Part { PART_ARMS, PART_BLADE, PART_TRIM, PART_WAKI, PART_STAR, PART_COUNT };
 const char* const PART_NAMES[PART_COUNT] = { "arms", "blade", "trim", "waki", "star" };
 const char* const CLIP_NAMES[CLIP_COUNT] = { "idle", "throw", "fan", "deflect_in", "deflect", "deflect_out",
-    "ult_draw", "ult_idle", "swing_a", "swing_b", "dash", "dash_blade", "ult_end" };
-constexpr bool CLIP_LOOPS[CLIP_COUNT] = { true, false, false, false, true, false, false, true, false, false, false, false, false };
+    "ult_draw", "ult_idle", "swing_a", "swing_b", "dash", "dash_blade", "ult_end",
+    "climb_in", "climb", "climb_out", "climb_out_b", "jump2" };
+constexpr bool CLIP_LOOPS[CLIP_COUNT] = { true, false, false, false, true, false, false, true, false, false, false, false, false,
+    false, true, false, false, false };
 
 struct ClipData { float fps = 30.0f; int frames = 0; std::vector<Bone> bones; };   // frames × boneCount
 
@@ -539,6 +606,7 @@ float clipLength(Clip clip) {
 
 // 게임 상태에 맞는 쉬는 클립 (한 번 도는 클립이 끝나거나 상태가 바뀌면 여기로)
 Clip restingClip() {
+    if (climbing) return CLIP_CLIMB;
     if (deflectTime > 0.0f) return CLIP_DEFLECT;
     if (bladeTime > 0.0f) return CLIP_ULT_IDLE;
     return CLIP_IDLE;
@@ -551,6 +619,15 @@ void advanceAnimation(float dt) {
     const bool deflecting = clipNow == CLIP_DEFLECT_IN || clipNow == CLIP_DEFLECT;
     const bool holdingBlade = clipNow == CLIP_ULT_DRAW || clipNow == CLIP_ULT_IDLE || clipNow == CLIP_SWING_A ||
                               clipNow == CLIP_SWING_B || clipNow == CLIP_DASH_BLADE;
+    const bool onWall = clipNow == CLIP_CLIMB_IN || clipNow == CLIP_CLIMB;
+    if (climbing && !onWall) {               // 벽에 붙는 순간 바로 벽 타기 시작 클립
+        playClip(CLIP_CLIMB_IN);
+        return;
+    }
+    if (!climbing && onWall) {               // 벽에서 떨어지면 바로 내려놓는 클립
+        playClip(bladeTime > 0.0f ? CLIP_CLIMB_OUT_BLADE : CLIP_CLIMB_OUT);
+        return;
+    }
     if (CLIP_LOOPS[clipNow] ? clipNow == rest : clipTime < clipLength(clipNow)) return;
     if (deflecting && rest == CLIP_IDLE) {
         playClip(CLIP_DEFLECT_OUT);
@@ -567,11 +644,13 @@ void advanceAnimation(float dt) {
 bool partVisible(int part) {
     switch (part) {
     case PART_ARMS: return true;
-    case PART_STAR: return clipNow == CLIP_IDLE || clipNow == CLIP_THROW || clipNow == CLIP_FAN;
+    case PART_STAR: return clipNow == CLIP_IDLE || clipNow == CLIP_THROW || clipNow == CLIP_FAN ||
+                           clipNow == CLIP_CLIMB_OUT || clipNow == CLIP_JUMP2;
     case PART_WAKI: return clipNow == CLIP_DEFLECT_IN || clipNow == CLIP_DEFLECT || clipNow == CLIP_DEFLECT_OUT ||
                            clipNow == CLIP_DASH;
     default:        return clipNow == CLIP_ULT_DRAW || clipNow == CLIP_ULT_IDLE || clipNow == CLIP_SWING_A ||
-                           clipNow == CLIP_SWING_B || clipNow == CLIP_DASH_BLADE || clipNow == CLIP_ULT_END;
+                           clipNow == CLIP_SWING_B || clipNow == CLIP_DASH_BLADE || clipNow == CLIP_ULT_END ||
+                           clipNow == CLIP_CLIMB_OUT_BLADE;
     }
 }
 
@@ -646,14 +725,19 @@ void drawWorld() {
 void drawHand(const glm::mat4& invView, float bx, float by) {
     GenjiAssets& a = assets();
     if (!a.animOk) return;
-    glm::mat4 handView = glm::translate(invView, glm::vec3(bx, -by, 0.0f) + VIEW_OFFSET);
+    glm::mat4 handView = glm::translate(invView, glm::vec3(bx, -by, 0.0f) + VIEW_OFFSET) *
+                         glm::scale(glm::mat4(1.0f), glm::vec3(VIEW_SCALE, VIEW_SCALE, 1.0f));
     // 튕겨낼 때 칼을 앞으로 짧게 민다 (원작 클립에 튕김 반응이 따로 없어 변환으로)
     if (parryTime > 0.0f) handView = glm::translate(handView, glm::vec3(0.0f, 0.0f, -0.06f * sinf(PI * parryTime / PARRY_ANIMATION)));
-    // 던질 때 손을 앞·아래로 짧게 민다 (원작 손목 튕김 클립 위에 더하는 변환)
+    // 던질 때 손을 앞으로 내던지고 수리검 둘레로 손목을 꺾는다 (원작 손목 튕김 클립 위에 더하는 변환)
     if (throwKick > 0.0f) {
-        const float k = sinf(PI * throwKick / THROW_KICK);
-        handView = glm::translate(handView, glm::vec3(0.0f, -THROW_KICK_DOWN * k, -THROW_KICK_FORWARD * k));
+        const float k = glm::smoothstep(0.0f, 1.0f, throwKick);
+        const glm::vec3 pivot = throwAnchor;       // 손에 든 수리검 둘레로 손목을 꺾는다
+        handView = glm::translate(handView, glm::vec3(THROW_KICK_IN * k, THROW_KICK_UP * k, -THROW_KICK_FORWARD * k));
+        handView = glm::translate(handView, pivot);
         handView = glm::rotate(handView, -THROW_KICK_PITCH * k, glm::vec3(1, 0, 0));
+        handView = glm::rotate(handView, THROW_KICK_ROLL * k, glm::vec3(0, 0, 1));
+        handView = glm::translate(handView, -pivot);
     }
     samplePalette();
     for (int part = 0; part < PART_COUNT; ++part) {
@@ -727,7 +811,8 @@ AbilityDef definition() {
         wasDead = player.dead;
         lastHurtT = player.hurtT;
         for (const char* name : { "genji/ult", "genji/draw", "genji/dash", "genji/sheathe", "genji/throw",
-                                 "genji/swing_a", "genji/swing_b", "genji/deflect_hit" }) preloadSound(name);
+                                 "genji/swing_a", "genji/swing_b", "genji/deflect_hit", "genji/deflect",
+                                 "genji/jump", "genji/jump_voice", "genji/climb" }) preloadSound(name);
         say("genji/equip", 1.4f);       // 겐지가 함께한다.
     };
     ability.unequip = reset;
