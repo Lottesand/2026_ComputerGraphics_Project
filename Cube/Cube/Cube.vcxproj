@@ -192,6 +192,7 @@
     <ClCompile Include="abilities\*.cpp" />
     <ClCompile Include="hud.cpp" />
     <ClCompile Include="settings.cpp" />
+    <ClCompile Include="audio.cpp" />
     <ClCompile Include="tests.cpp" />
   </ItemGroup>
   <ItemGroup>

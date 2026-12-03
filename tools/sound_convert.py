@@ -1,0 +1,310 @@
+"""원본 게임 소리 → 엔진용 WAV (모노 PCM 16bit). 결과: Cube/Cube/assets/sounds/<그룹>/<이름>.wav
+
+엔진 쪽: playSound("그룹/이름") (Cube/Cube/audio.cpp, 사용법은 ABILITIES.md "소리" 절).
+원본 하나가 여러 파일(무작위 변형)이면 <이름>1.wav, <이름>2.wav ... 로 쓰고, 엔진이 그중 하나를 고른다.
+
+디코더: 저장소 메인 체크아웃의 ext/vgmstream/vgmstream-cli.exe (마인크래프트 .ogg, 오버워치 .ogg, 롤 Wwise .wem 모두).
+원본 위치: 메인 체크아웃의 out/ (사용자가 자기 PC 게임에서 뽑아 둔 것, 저장소에 없음).
+
+쓰는 법 (저장소 루트에서):
+  python -E tools/sound_convert.py                  표 전체 변환
+  python -E tools/sound_convert.py tracer genji     그 그룹만
+  python -E tools/sound_convert.py --list           표와 원본 파일 수만 보기 (변환 안 함)
+  python -E tools/sound_convert.py --scan out/ow_tracer_raw      폴더별 .ogg/.wem 개수·길이 (이름이 해시인 OW 효과음 고르기)
+  python -E tools/sound_convert.py --audition <폴더> <출력폴더>   폴더 안 소리를 전부 WAV 로 (들어 보고 고르기, 저장소 밖에 둘 것)
+  python -E tools/sound_convert.py --lol-events out/lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk   롤 이벤트 이름 → .wem 목록
+
+원본 경로 적는 법 (SOUNDS 표의 세 번째 칸):
+  "mc_assets/steve/sounds/entity/player/attack/sweep*.ogg"   out/ 기준 glob. 여러 개 맞으면 변형 1..N
+  "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQW_OnCast"   롤 이벤트 이름 (.wem 은 같은 폴더 sfx/)
+옵션 (네 번째 칸, dict): max = 최대 초 (뒤를 잘라 페이드), n = 변형 최대 개수, rate = 22050/44100, gain = 정규화 뒤 배율, norm = False 면 원래 크기
+"""
+import glob, os, struct, subprocess, sys, tempfile, wave
+import numpy as np
+
+# ---- 변환 표 ----------------------------------------------------------------
+# (그룹, 이름, 원본, 옵션). 그룹 = 능력 이름 소문자. 이름 = 엔진에서 부르는 이름
+VO = dict(rate=22050, max=2.5, n=1)      # 대사: 한 줄, 22kHz
+SOUNDS = [
+    # 능력 2 트레이서 (오버워치). 효과음 파일 이름은 해시라 --scan / --audition 으로 골라 아래에 추가할 것
+    ("tracer", "blink",      "ow_tracer_raw/HeroVoice/Tracer/Blink/*Whee!*.ogg", VO),
+    ("tracer", "recall",     "ow_tracer_raw/HeroVoice/Tracer/Recall/*.ogg", dict(VO, n=1)),
+    ("tracer", "ult",        "ow_tracer_raw/HeroVoice/Tracer/Ultimate/*Bomb's away!*.ogg", VO),
+    ("tracer", "boom",       "ow_tracer_raw/HeroVoice/Tracer/Ultimate/*-Boom!.ogg", VO),
+    # 능력 3 겐지 (오버워치)
+    ("genji",  "ult",        "ow_genji_raw/HeroVoice/Genji/Ultimate/*The dragon becomes me*.ogg", VO),
+    ("genji",  "ult_jp",     "ow_genji_raw/HeroVoice/Genji/Ultimate/*Take the blade of the dragon god*.ogg", dict(VO, max=3.0)),
+    ("genji",  "sword",      "ow_genji_raw/HeroVoice/Genji/Ultimate/*(sword noises)*.ogg", dict(max=1.5, n=2)),
+    # 능력 4 스티브 (마인크래프트, 이름이 그대로 있음)
+    ("steve",  "sweep",      "mc_assets/steve/sounds/entity/player/attack/sweep*.ogg", dict(n=4, max=1.0)),
+    ("steve",  "crit",       "mc_assets/steve/sounds/entity/player/attack/crit*.ogg", dict(n=3, max=1.0)),
+    ("steve",  "strong",     "mc_assets/steve/sounds/entity/player/attack/strong*.ogg", dict(n=3, max=1.0)),
+    ("steve",  "hurt",       "mc_assets/steve/sounds/damage/hit*.ogg", dict(n=3, max=1.0)),
+    ("steve",  "explode",    "mc_assets/tnt/sounds/random/explode*.ogg", dict(n=2, max=2.0)),
+    ("steve",  "fuse",       "mc_assets/tnt/sounds/random/fuse.ogg", dict(max=2.0)),
+    ("steve",  "bow",        "mc_assets/bow/sounds/random/bow.ogg", dict(max=1.0)),
+    ("steve",  "bowhit",     "mc_assets/bow/sounds/random/bowhit*.ogg", dict(n=2, max=1.0)),
+    # 능력 6 야스오 (롤 Wwise 이벤트 이름)
+    ("yasuo",  "attack",     "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoBasicAttack_OnCast", dict(n=3, max=1.0)),
+    ("yasuo",  "attack_hit", "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoBasicAttack_OnHit", dict(n=3, max=1.0)),
+    ("yasuo",  "q",          "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQW_OnCast", dict(n=3, max=1.2)),
+    ("yasuo",  "q_hit",      "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQ_hit", dict(n=2, max=1.2)),
+    ("yasuo",  "q3_ready",   "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQ3W_OnBuffActivate", dict(n=1, max=2.0)),
+    ("yasuo",  "q3_hit",     "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQ3W_hit", dict(n=2, max=1.5)),
+    ("yasuo",  "e",          "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoDashWrapper_cast", dict(n=2, max=1.2)),
+    ("yasuo",  "w",          "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoWMovingWall_OnCast", dict(n=1, max=2.0)),
+    ("yasuo",  "crit",       "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoCritAttack_OnHit", dict(n=2, max=1.2)),
+]
+RATE = 44100          # 효과음 기본. 대사는 VO 에서 22050
+MAX_SEC = 3.0         # 옵션에 max 가 없을 때
+MAX_VARIANTS = 4
+PEAK = 0.89           # 정규화 목표 (-1 dBFS)
+SILENCE_DB = -50.0    # 앞쪽 무음 자르기 기준
+FADE_MS = 30
+# -----------------------------------------------------------------------------
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+OUT_DIR = os.path.join(REPO, "Cube", "Cube", "assets", "sounds")
+
+
+def main_checkout():
+    """worktree 에서도 메인 체크아웃(ext/, out/ 이 있는 곳)을 찾는다"""
+    try:
+        common = subprocess.check_output(["git", "-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True).strip()
+        return os.path.dirname(common)
+    except Exception:
+        return REPO
+
+
+MAIN = main_checkout()
+SRC = os.path.join(MAIN, "out")
+VGM = os.path.join(MAIN, "ext", "vgmstream", "vgmstream-cli.exe")
+
+
+def fnv1(s):
+    h = 2166136261
+    for b in s.lower().encode():
+        h = (h * 16777619) & 0xFFFFFFFF
+        h ^= b
+    return h
+
+
+def bnk_events(path):
+    """Wwise 이벤트 bnk → {이벤트 id: [wem id ...]}. 사운드(2)의 부모 랜덤/스위치 컨테이너(5, 6)는 본문 안 id 로 찾는다"""
+    d = open(path, "rb").read()
+    objs, p = {}, 0
+    while p + 8 <= len(d):
+        tag, sz = d[p:p + 4], struct.unpack_from("<I", d, p + 4)[0]
+        if tag == b"HIRC":
+            q = p + 12
+            for _ in range(struct.unpack_from("<I", d, p + 8)[0]):
+                t, s, oid = d[q], struct.unpack_from("<I", d, q + 1)[0], struct.unpack_from("<I", d, q + 5)[0]
+                objs[oid] = (t, d[q + 9:q + 5 + s])
+                q += 5 + s
+        p += 8 + sz
+    children = {}
+    for oid, (t, b) in objs.items():
+        if t in (2, 5, 6):
+            for k in range(len(b) - 3):
+                v = struct.unpack_from("<I", b, k)[0]
+                if v != oid and v in objs and objs[v][0] in (5, 6):
+                    children.setdefault(v, set()).add(oid)
+
+    def wems(oid, depth=0):
+        t, b = objs[oid]
+        if t == 2:
+            return {struct.unpack_from("<I", b, 5)[0]}
+        r = set()
+        if depth < 6:
+            for c in children.get(oid, ()):
+                r |= wems(c, depth + 1)
+        return r
+
+    ev = {}
+    for oid, (t, b) in objs.items():
+        if t != 4:
+            continue
+        w = set()
+        for a in struct.unpack_from("<%dI" % b[0], b, 1):
+            if a in objs and objs[a][0] == 3:
+                at, tgt = struct.unpack_from("<HI", objs[a][1], 0)
+                if (at >> 8) == 4 and tgt in objs:       # Play
+                    w |= wems(tgt)
+        ev[oid] = sorted(w)
+    return ev
+
+
+def sources(spec):
+    if spec.startswith("lol:"):
+        _, bnk, name = spec.split(":", 2)
+        bnk = os.path.join(SRC, bnk)
+        ids = bnk_events(bnk).get(fnv1(name), [])
+        sfx = os.path.join(os.path.dirname(bnk), "sfx")
+        return [os.path.join(sfx, "%d.wem" % i) for i in ids if os.path.exists(os.path.join(sfx, "%d.wem" % i))]
+    return sorted(glob.glob(os.path.join(SRC, spec)))
+
+
+def decode(path):
+    """vgmstream → (float32 모노 배열, 샘플레이트)"""
+    fd, tmp = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        subprocess.run([VGM, "-o", tmp, path], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with wave.open(tmp) as w:
+            ch, sr, sw, n = w.getnchannels(), w.getframerate(), w.getsampwidth(), w.getnframes()
+            raw = w.readframes(n)
+    finally:
+        os.remove(tmp)
+    if sw != 2:
+        raise RuntimeError("vgmstream 출력이 16bit 가 아님: %s" % path)
+    a = np.frombuffer(raw, "<i2").astype(np.float32).reshape(-1, ch) / 32768.0
+    return a.mean(axis=1), sr
+
+
+def resample(x, sr, rate):
+    if sr == rate or len(x) == 0:
+        return x
+    n = int(round(len(x) * rate / sr))
+    X = np.fft.rfft(x)
+    m = n // 2 + 1
+    Y = np.zeros(m, dtype=complex)
+    k = min(m, len(X))
+    Y[:k] = X[:k]
+    return (np.fft.irfft(Y, n) * (n / len(x))).astype(np.float32)
+
+
+def process(x, sr, opt):
+    rate = opt.get("rate", RATE)
+    x = resample(x, sr, rate)
+    thr = 10 ** (SILENCE_DB / 20)
+    nz = np.nonzero(np.abs(x) > thr)[0]
+    if len(nz):
+        x = x[max(0, nz[0] - int(0.005 * rate)):nz[-1] + 1]
+    mx = int(opt.get("max", MAX_SEC) * rate)
+    if len(x) > mx:
+        x = x[:mx].copy()
+        f = min(len(x), int(FADE_MS * rate / 1000))
+        x[-f:] *= np.linspace(1, 0, f, dtype=np.float32)
+    peak = float(np.max(np.abs(x))) if len(x) else 0.0
+    if opt.get("norm", True) and peak > 1e-4:
+        x = x * (PEAK / peak)
+    x = x * opt.get("gain", 1.0)
+    return np.clip(x, -1, 1), rate
+
+
+def write_wav(path, x, rate):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+def clear_old(group, name):
+    d = os.path.join(OUT_DIR, group)
+    for f in glob.glob(os.path.join(d, name + "*.wav")):
+        rest = os.path.basename(f)[len(name):-4]
+        if rest == "" or rest.isdigit():
+            os.remove(f)
+
+
+def convert(groups):
+    total_files = total_bytes = 0
+    for group, name, spec, opt in SOUNDS:
+        if groups and group not in groups:
+            continue
+        src = sources(spec)[: opt.get("n", MAX_VARIANTS)]
+        if not src:
+            print("[skip] %s/%s: 원본 없음 (%s)" % (group, name, spec))
+            continue
+        clear_old(group, name)
+        for i, s in enumerate(src):
+            x, sr = decode(s)
+            y, rate = process(x, sr, opt)
+            out = os.path.join(OUT_DIR, group, "%s%s.wav" % (name, "" if len(src) == 1 else i + 1))
+            write_wav(out, y, rate)
+            total_files += 1
+            total_bytes += os.path.getsize(out)
+        print("[ok] %s/%s  %d개  (%s)" % (group, name, len(src), os.path.basename(src[0])))
+    print("[done] %d files, %.1f KB -> %s" % (total_files, total_bytes / 1024, OUT_DIR))
+
+
+def ogg_wem_dur(p):
+    """빠른 길이 (디코딩 없이): ogg 는 마지막 granule, 아니면 vgmstream -m"""
+    with open(p, "rb") as f:
+        h = f.read(64)
+        if h[:4] == b"OggS" and h[29:35] == b"vorbis":
+            rate = struct.unpack_from("<I", h, 40)[0]
+            f.seek(0, 2)
+            n = f.tell()
+            f.seek(max(0, n - 65536))
+            t = f.read()
+            i = t.rfind(b"OggS")
+            return struct.unpack_from("<q", t, i + 6)[0] / rate
+    o = subprocess.run([VGM, "-m", p], capture_output=True, text=True).stdout
+    for line in o.splitlines():
+        if line.startswith("play duration"):
+            a = line.split("(")[1].split(" ")[0]
+            mm, ss = a.split(":")
+            return int(mm) * 60 + float(ss)
+    return -1.0
+
+
+def scan(root):
+    from collections import defaultdict
+    by = defaultdict(list)
+    for dp, _, fn in os.walk(root):
+        for f in fn:
+            if f.lower().endswith((".ogg", ".wem")):
+                by[dp].append(ogg_wem_dur(os.path.join(dp, f)))
+    for dp, l in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        l.sort()
+        print("%5d  %5.2f-%5.2fs  med %.2f  %s" % (len(l), l[0], l[-1], l[len(l) // 2], os.path.relpath(dp, root)))
+
+
+def audition(folder, out):
+    os.makedirs(out, exist_ok=True)
+    for f in sorted(os.listdir(folder)):
+        if f.lower().endswith((".ogg", ".wem")):
+            x, sr = decode(os.path.join(folder, f))
+            y, rate = process(x, sr, dict(max=8.0, rate=22050))
+            write_wav(os.path.join(out, "%05.2fs_%s.wav" % (len(x) / sr, os.path.splitext(f)[0])), y, rate)
+    print("[audition] ->", out)
+
+
+def lol_events(bnk):
+    ev = bnk_events(bnk)
+    spells = ["BasicAttack", "BasicAttack2", "BasicAttack3", "BasicAttack4", "CritAttack", "Q", "QW", "Q2", "Q2W", "Q3", "Q3W", "W", "WMovingWall",
+              "E", "DashWrapper", "R", "RKnockUpComboW", "Passive", "Recall", "Death"]
+    champ = os.path.basename(bnk).split("_")[0]
+    known = {}
+    for sp in spells:
+        for su in ["", "_OnCast", "_OnHit", "_cast", "_hit", "_OnBuffActivate", "_OnBuffDeactivate", "_OnMissileLaunch", "_OnMissileHit"]:
+            n = "Play_sfx_%s_%s%s%s" % (champ, champ, sp, su)
+            known[fnv1(n)] = n
+    for e, w in sorted(ev.items(), key=lambda kv: known.get(kv[0], "~%d" % kv[0])):
+        print("%-55s %2d wem  %s" % (known.get(e, "? %d" % e), len(w), " ".join(map(str, w[:6]))))
+
+
+def at_main(p):
+    """상대 경로는 지금 폴더에 없으면 메인 체크아웃 기준으로"""
+    return p if os.path.isabs(p) or os.path.exists(p) else os.path.join(MAIN, p)
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not os.path.exists(VGM):
+        sys.exit("vgmstream-cli 없음: %s" % VGM)
+    if a[:1] == ["--list"]:
+        for g, n, s, o in SOUNDS:
+            print("%-7s %-11s %3d  %s" % (g, n, len(sources(s)), s))
+    elif a[:1] == ["--scan"]:
+        scan(at_main(a[1]))
+    elif a[:1] == ["--audition"]:
+        audition(at_main(a[1]), a[2])
+    elif a[:1] == ["--lol-events"]:
+        lol_events(at_main(a[1]))
+    else:
+        convert(set(a))

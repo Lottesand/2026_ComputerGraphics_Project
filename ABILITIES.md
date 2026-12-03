@@ -166,3 +166,50 @@ out/lol_yasuo/vfx/textures/*.png                                       assets/ch
 | 우클 바람 장막 | `yasuo_w_windwall_mesh`, `_behind_mesh` | `Yasuo_W_windwall_main_02`, `Yasuo_w_wind_wall_mult`, 바닥 `Yasuo_base_W_windwall_groud_crack_alpha` |
 | Shift 돌진 | `yasuo_base_e_dash_afterimage` (잔상) | `Yasuo_base_E_dash_afterimage`, `Yasuo_base_E_dash_white`, `Yasuo_E_dash_flash` |
 | Q 공중 연속 베기 | `Yasuo_base_R_sword_wind2` 3줄 | `Yasuo_base_r_wind_blast`, `Yasuo_Base_R_land_exp_ring`, `Yasuo_base_R_hit_flash_tar_2` |
+
+## 소리 (공용, `audio.cpp`)
+
+XAudio2 (Windows 기본, 외부 라이브러리 없음). 파일은 `Cube/Cube/assets/sounds/<그룹>/<이름>.wav` 하나뿐 (PCM 16bit, 모노).
+그룹 = 능력 이름 소문자 (`tracer`, `genji`, `steve`, `yasuo` ...). 처음 부를 때 읽어 메모리에 둔다. 동시에 64개.
+
+```cpp
+playSound("steve/sweep");                         // 2D: 내 무기·UI. 볼륨 1, 피치 1
+playSound("tracer/blink", 0.7f, 1.1f);            // 볼륨, 피치(재생 속도 0.25~4)
+playSoundAt("steve/explode", pos);                // 3D: 거리 감쇠(6m 까지 그대로, 140m 에서 0) + 카메라 기준 좌우
+playSoundAt("yasuo/q_hit", e.pos, 1.0f, 1.0f, 60.0f);   // 마지막 = 들리는 최대 거리
+int h = loopSound("yasuo/w", 0.5f);               // 반복. 0 이면 실패(파일 없음)
+int h2 = loopSoundAt("steve/fuse", tntPos);       // 3D 반복. moveSound(h2, 새위치) 로 따라가게
+setSoundVolume(h, 0.3f);  stopSound(h);           // 0 을 넘겨도 안전
+preloadSound("genji/ult");                        // 선택: 첫 재생 때 디스크 읽기를 미리 (onEquip 등에서)
+```
+
+- **변형 무작위**: `sweep.wav` 가 없고 `sweep1.wav`, `sweep2.wav` ... 가 있으면 `playSound("steve/sweep")` 가 그중 하나를 고른다.
+- 파일이 없으면 콘솔에 `[audio] 소리 없음: ...` 한 번 찍고 조용히 넘어간다 (게임은 안 멈춘다).
+- 볼륨: ESC 설정 창 `SOUND VOLUME` (`gfx.volume`, settings.ini `volume`). `--shot`·`--bench`·`--tour`·`--loadtime` 은 소리를 켜지 않는다.
+- 매 프레임 `updateAudio` 가 3D 소리의 좌우·거리를 카메라(`eyePosition()`, `sceneVP`)로 다시 맞춘다.
+- 능력을 바꾸거나 해제할 때 반복 소리는 직접 `stopSound` 할 것 (`onUnequip`).
+
+### 원본 → WAV 변환 (`tools/sound_convert.py`)
+
+디코더는 메인 체크아웃의 `ext/vgmstream/vgmstream-cli.exe` (마크 .ogg, 오버워치 .ogg, 롤 Wwise .wem 모두). 원본은 메인 체크아웃 `out/` (저장소에 없음).
+worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 찾는다.
+
+1. 스크립트 맨 위 `SOUNDS` 표에 한 줄 추가: `("그룹", "이름", "원본", 옵션)`.
+   - 원본: `out/` 기준 glob (`"mc_assets/steve/sounds/step/stone*.ogg"`). 여러 개 맞으면 변형 1..N (옵션 `n` 개까지).
+   - 롤: `"lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQW_OnCast"` (Wwise 이벤트 이름 → .wem 자동).
+   - 옵션: `max` 최대 초(뒤를 잘라 페이드), `n` 변형 수, `rate` 22050/44100 (기본 44100, 대사는 `VO` = 22050), `gain`, `norm=False`.
+2. `python -E tools/sound_convert.py 그룹` → 그 그룹만 다시 만든다 (같은 이름의 옛 변형 파일은 지운다). 앞 무음 자르기, -1 dBFS 정규화.
+3. 소리 고르기 도구:
+   - `--list` 표와 원본 개수.
+   - `--scan out/ow_tracer_raw` 폴더별 개수·길이. **오버워치 효과음은 파일 이름이 해시**라 이걸로 후보 폴더를 찾고,
+     `--audition <폴더> <저장소 밖 출력 폴더>` 로 전부 WAV(길이가 이름 앞에 붙음)로 풀어 들어 보고 고른다. 대사(`HeroVoice/...`)는 파일 이름에 대사가 있다.
+   - `--lol-events out/lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk` 이벤트 이름 → .wem 목록 (이름은 FNV 해시를 추측해 맞춘다. 못 맞춘 건 `?`).
+
+지금 들어 있는 것 (46개, 3.5 MB): `tracer/` blink·recall·ult·boom (대사), `genji/` ult·ult_jp (대사)·sword1-2,
+`steve/` sweep1-4·crit1-3·strong1-3·hurt1-3·explode1-2·fuse·bow·bowhit1-2, `yasuo/` attack1-3·attack_hit1-3·q1-3·q_hit1-2·q3_ready·q3_hit1-2·e1-2·w·crit1-2.
+트레이서 총소리, 겐지 수리검·질풍참 같은 오버워치 효과음은 아직 없다 (위 `--audition` 으로 골라 추가).
+
+**용량 기준**: 효과음 한 개 1.5초 이하(44.1kHz 모노 ≈ 130 KB), 대사 2.5초 이하(22kHz), 변형은 4개까지, 능력 하나에 1 MB 안쪽.
+
+확인: `Cube/Cube` 에서 `x64\Release\Cube.exe --soundtest` (창 없이 대표 소리 8개 → 40개 동시 → 왼쪽에서 오른쪽으로 움직이는 3D 반복, 끝에 `[soundtest] done`).
+`--soundtest steve/sweep yasuo/q` 처럼 이름을 주면 그것만 차례로.

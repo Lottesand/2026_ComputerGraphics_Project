@@ -108,6 +108,7 @@ int main(int argc, char** argv) {
     for (int i = 2; tourMode && i < argc; ++i) tourCells.push_back(atoi(argv[i]));
     int benchW = argc > 3 ? atoi(argv[2]) : 1280, benchH = argc > 3 ? atoi(argv[3]) : 720;
     int frameCount = 0;
+    if (argc > 1 && std::string(argv[1]) == "--soundtest") return soundTest(argc, argv);   // 창 없이 소리만
     if (!glfwInit()) return -1;
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -182,6 +183,7 @@ int main(int argc, char** argv) {
               << "[info] GPU " << (const char*)glGetString(GL_RENDERER) << " / GL " << (const char*)glGetString(GL_VERSION) << "\n";
     cubeViewQ = glm::angleAxis(0.5f, glm::vec3(1, 0, 0)) * glm::angleAxis(-0.6f, glm::vec3(0, 1, 0));
     initAugments();
+    if (!benchMode && !tourMode && !shotMode && !loadMode) initAudio();     // 측정·테스트는 소리 없이
     restartRun();
 
     std::cout << "=== Cube ===\n"
@@ -211,6 +213,7 @@ int main(int argc, char** argv) {
 
         double tu0 = glfwGetTime();
         if (!settingsOpen) update(dt);      // 설정 창이 열려 있으면 멈춘다
+        updateAudio(dt);
         lastUpdateMs = (glfwGetTime() - tu0) * 1000.0;
 
         int w, h;
@@ -237,6 +240,7 @@ int main(int argc, char** argv) {
         glfwPollEvents();
     }
 
+    shutdownAudio();
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;
