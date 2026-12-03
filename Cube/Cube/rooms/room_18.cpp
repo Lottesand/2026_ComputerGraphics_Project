@@ -21,7 +21,7 @@ const glm::vec3 PORTAL_SKY(-70.0f, 900.0f, -95.0f);   // 하늘 포털 (셰이�
 
 // 무늬 (room_18.frag 와 같다)
 enum { P_BLD = 8, P_GCT = 9, P_CHRY = 10, P_GLASS = 11, P_STONE = 12, P_SKY = 13, P_FIN = 14, P_SGLASS = 15, P_RING = 16, P_PAD = 17,
-       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23, P_TRIM = 24, P_MFIN = 25 };
+       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23, P_TRIM = 24, P_MFIN = 25, P_STEEL = 26 };
 Material M(glm::vec3 c, int pat, float ks = 0.2f, float shin = 24.0f, float emis = 0.0f) { return Material{ c, ks, shin, emis, pat, -1, 1.0f }; }
 
 std::ifstream openAsset(const std::string& p) {
@@ -163,7 +163,7 @@ void reliefBuilding(std::vector<float>& body, std::vector<float>& trim, std::vec
 }
 
 struct Group { std::vector<float> d; Mesh mesh; Material mat; };
-const int NG = 19;      // 13 흰 차선·횡단보도, 14 노란 중앙선, 15 연기 기둥, 16 지붕 정원, 17 벽 돌출(기둥·띠), 18 유리탑 금속 핀
+const int NG = 20;      // 13 흰 차선·횡단보도, 14 노란 중앙선, 15 연기 기둥, 16 지붕 정원, 17 벽 돌출(기둥·띠), 18 유리탑 금속 핀, 19 고가 철골
 Group groups[NG];
 bool loaded = false;
 struct Car { int kind; glm::vec3 p; float yaw; };   // kind 0 택시, 1 승용차, 2 버스, 3 불탄 택시, 4 순찰차
@@ -379,7 +379,8 @@ void build() {
                                     M({ 0.75f, 0.92f, 1.0f }, P_RING, 0.3f, 32.0f), M({ 0.42f, 0.42f, 0.44f }, P_PAD, 0.4f, 48.0f),
                                     M({ 0.30f, 0.26f, 0.22f }, P_DECK, 0.3f, 32.0f), M({ 0.80f, 0.80f, 0.76f }, P_MARK, 0.3f, 32.0f),
                                     M({ 0.85f, 0.62f, 0.12f }, P_MARK, 0.3f, 32.0f), M({ 0.26f, 0.25f, 0.24f }, P_SMOKE, 0.0f, 1.0f), M({ 0.25f, 0.42f, 0.18f }, P_GREEN, 0.05f, 8.0f),
-                                    M({ 0.55f, 0.52f, 0.48f }, P_TRIM), M({ 0.40f, 0.42f, 0.44f }, P_MFIN, 0.8f, 96.0f) };
+                                    M({ 0.55f, 0.52f, 0.48f }, P_TRIM), M({ 0.40f, 0.42f, 0.44f }, P_MFIN, 0.8f, 96.0f),
+                                    M({ 0.24f, 0.29f, 0.27f }, P_STEEL, 0.35f, 40.0f) };
         for (int g = 0; g < NG; ++g) groups[g].mat = mats[g];
         std::ifstream f = openAsset("assets/rooms/18/city.txt");
         std::string line;
@@ -405,8 +406,34 @@ void build() {
                 for (int v; q >> v;) tris.push_back(v);
                 int g = inroom ? std::min(kind, 4) : 5;
                 if (kind == 2) g = 2;                      // 크라이슬러는 방 밖 부분도 같은 재질
+                glm::vec2 blo = p[0], bhi = p[0];
+                for (auto& v : p) { blo = glm::min(blo, v); bhi = glm::max(bhi, v); }
+                bool wide = std::min(bhi.x - blo.x, bhi.y - blo.y) > 8.0f;   // 좁은 조각(고가 옆 기둥·차양 같은 것)은 들이면 뒤집힌다
                 bool near = !inroom && kind == 0 && h > 20.0f && glm::length(cen) < 240.0f;   // 방 밖이어도 창 너머로 잘 보이는 옆 건물
-                if (((inroom && (kind == 0 || kind == 3 || kind == 4) && h > 12.0f)) || near) {
+                if (inroom && kind == 1) {
+                    // 그랜드 센트럴: 아치 사이 쌍기둥(7~28m, 0.9m 돌출), 아치 위 큰 처마, 지붕 처마 (셰이더 15m 칸과 맞춤)
+                    prism(groups[g].d, p, tris, mh, h, seed);
+                    prism(groups[g].d, insetP(p, -1.1f), tris, 28.3f, 30.4f, seed, true, true);
+                    prism(groups[g].d, insetP(p, -0.5f), tris, 26.8f, 28.3f, seed, false, true);
+                    prism(groups[g].d, insetP(p, -0.7f), tris, h - 1.4f, h - 0.3f, seed, true, true);
+                    prism(groups[g].d, insetP(p, -0.3f), tris, mh, 7.0f, seed, true, false);
+                    for (size_t i = 0; i < p.size(); ++i) {
+                        glm::vec2 a = p[i], b = p[(i + 1) % p.size()], e = b - a;
+                        float L = glm::length(e);
+                        if (L < 20.0f) continue;
+                        glm::vec2 ed = e / L, nIn(-ed.y, ed.x);
+                        if (!inside2(p, (a + b) * 0.5f + nIn * 0.3f)) nIn = -nIn;
+                        glm::vec2 T(nIn.y, -nIn.x);
+                        float ua = glm::dot(a, T), du = glm::dot(ed, T);
+                        float u0 = std::min(ua, ua + du * L), u1 = std::max(ua, ua + du * L);
+                        for (float k = std::ceil((u0 + 3.0f) / 15.0f); k * 15.0f < u1 - 3.0f; k += 1.0f)
+                            for (float off : { -1.15f, 1.15f }) {
+                                glm::vec2 q = a + ed * ((k * 15.0f + off - ua) / du);
+                                glm::vec2 c0 = q - ed * 0.5f, c1 = q + ed * 0.5f, o = -nIn * 0.9f;
+                                prism(groups[g].d, { c0 + o, c1 + o, c1 + nIn * 0.2f, c0 + nIn * 0.2f }, {}, 7.0f, 26.8f, seed, false);
+                            }
+                    }
+                } else if (((inroom && (kind == 0 || kind == 3 || kind == 4) && h > 12.0f) || near) && wide) {
                     float t = styleT(seed);
                     int style = kind == 4 ? 0 : kind == 3 ? 2 : (t < 0.5f ? 0 : t < 0.72f ? 1 : 2);
                     reliefBuilding(groups[g].d, groups[17].d, groups[18].d, p, tris, mh, h, seed, style, near ? 2.0f : 1.0f);
@@ -527,6 +554,23 @@ void build() {
                     glm::vec2 nn = glm::normalize(glm::vec2(e.y, -e.x)) * (w * 0.5f);
                     std::vector<glm::vec2> quad = { a + nn, b + nn, b - nn, a - nn };
                     prism(groups[12].d, quad, {}, ry - 0.9f, ry, 1.0f, true, true);
+                    // 철골: 상판 밑 세로 거더 셋 (깊이 1.1m) + 12m 마다 양쪽 기둥 한 쌍과 가로보. 건물 안에 들어가는 기둥은 뺀다
+                    glm::vec2 ed = e / glm::length(e), side = nn / (w * 0.5f);
+                    for (float gk : { -0.8f, 0.0f, 0.8f }) {
+                        glm::vec2 o = nn * gk;
+                        prism(groups[19].d, { a + o - side * 0.25f, b + o - side * 0.25f, b + o + side * 0.25f, a + o + side * 0.25f }, {}, ry - 2.0f, ry - 0.9f, 3.0f, false, true);
+                    }
+                    float L = glm::length(e);
+                    for (float t = std::ceil(glm::dot(a, ed) / 12.0f) * 12.0f - glm::dot(a, ed); t < L; t += 12.0f) {   // 전역 12m 격자라 구간이 바뀌어도 이어진다
+                        glm::vec2 m = a + ed * t;
+                        prism(groups[19].d, { m + nn - ed * 0.35f, m + nn + ed * 0.35f, m - nn + ed * 0.35f, m - nn - ed * 0.35f }, {}, ry - 2.3f, ry - 0.9f, 3.0f, false, true);   // 가로보
+                        for (float sgn : { 0.85f, -0.85f }) {
+                            glm::vec2 c = m + nn * sgn;
+                            if (inAnyFoot(foots, c, 0.5f)) continue;
+                            prism(groups[19].d, rectP(c.x - 0.4f, c.y - 0.4f, c.x + 0.4f, c.y + 0.4f), {}, 0.0f, ry - 2.3f, 4.0f, false);
+                            if (fabsf(c.x) < HALF.x && fabsf(c.y) < HALF.z) hidden({ c.x, (ry - 2.3f) * 0.5f, c.y }, { 0.8f, ry - 2.3f, 0.8f });
+                        }
+                    }
                     for (float sgn : { 1.0f, -1.0f }) {     // 난간 (철제, 1.1m)
                         glm::vec2 o = nn * sgn * 0.97f;
                         std::vector<glm::vec2> rail = { a + o, b + o, b + o * 0.96f, a + o * 0.96f };

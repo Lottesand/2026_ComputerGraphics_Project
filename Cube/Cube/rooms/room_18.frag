@@ -170,7 +170,7 @@ void main()
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
-    bool mine = pattern >= 8 && pattern <= 25;
+    bool mine = pattern >= 8 && pattern <= 26;
     if (!mine) {
         sceneMain();
         float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
@@ -280,14 +280,44 @@ void main()
             refl = 0.12 * sky;
         }
         else {
+            // 석재 쌓기: 0.75m 단, 1.6m 블록을 단마다 엇갈려, 블록마다 색이 조금 다르고 이음매는 어둡다 (가까이에서만)
+            float fa = 1.0 - aaFade(1.6, 0.75);
+            float row = floor(y / 0.75);
+            float bx = u / 1.6 + 0.5 * mod(row, 2.0);
+            base *= mix(1.0, 0.93 + 0.12 * hash(vec2(floor(bx), row)), fa);
+            base *= 1.0 - 0.16 * fa * max(step(fract(y / 0.75), 0.05), step(fract(bx), 0.025));
+            base *= 1.0 - 0.18 * smoothstep(0.55, 0.9, noise(vec2(u * 0.8, y * 0.08)));       // 세로로 흘러내린 때
             float cu = fract(u / 15.0) * 15.0 - 7.5;
-            float arch = step(abs(cu), 4.5) * step(8.0, y) * step(y, 22.0 + sqrt(max(0.0, 20.25 - cu * cu)));
-            float grid = max(step(fract(u / 1.5), 0.08), step(fract(y / 2.0), 0.08));
-            base = mix(base, mix(vec3(0.12, 0.13, 0.14), vec3(0.3, 0.3, 0.28), grid), arch);
-            refl = 0.3 * arch;
-            if (abs(y - 30.0) < 1.2 || abs(y - 7.0) < 0.6) base *= 0.75;      // 처마·띠
-            float col = step(abs(fract(u / 15.0 + 0.5) - 0.5) * 15.0, 1.0) * step(y, 30.0) * step(7.0, y);
-            base *= 1.0 + 0.15 * col;                                         // 쌍기둥
+            float aTop = 22.0 + sqrt(max(0.0, 20.25 - cu * cu));
+            float arch = step(abs(cu), 4.5) * step(8.0, y) * step(y, aTop);
+            // 아치 테 (쐐기돌 줄) + 꼭대기 이맛돌
+            float ringOut = 22.0 + sqrt(max(0.0, 26.0 - cu * cu));
+            float ring = (1.0 - arch) * step(abs(cu), 5.1) * step(22.0, y) * step(y, ringOut);
+            float vo = step(0.85, fract(atan(y - 22.0, cu) * 8.0)) * fa;
+            base = mix(base, objColor * (1.08 - 0.25 * vo), ring);
+            base = mix(base, objColor * 1.15, step(abs(cu), 0.55) * step(26.0, y) * step(y, 27.6));
+            // 아치 창: 철 창살 (1.5 x 2m, 16m 에 굵은 가로대), 짙은 유리에 칸마다 반사·불빛이 다르다
+            float gu = fract(u / 1.5), gy = fract(y / 2.0);
+            float grid = mix(max(step(gu, 0.07), step(gy, 0.07)), 0.12, aaFade(1.5, 2.0));
+            grid = max(grid, step(abs(y - 16.0), 0.25));
+            vec2 pc = vec2(floor(u / 1.5), floor(y / 2.0));
+            vec3 glass = vec3(0.07, 0.09, 0.10) * (0.7 + 0.6 * hash(pc)) + vec3(0.12, 0.10, 0.07) * step(0.9, hash(pc + 3.3));
+            base = mix(base, mix(glass, vec3(0.20, 0.22, 0.21), grid), arch);
+            refl = 0.45 * arch * (1.0 - grid);
+            // 기단 화강암 (아래 7m): 어둡고 가로 홈
+            if (y < 7.0) base = objColor * 0.62 * (0.9 + 0.15 * noise(vec2(u, y) * 2.0)) * (1.0 - 0.35 * step(fract(y / 0.9), 0.08) * fa);
+            // 기둥머리 (25.8~26.8, 잎 장식 결) · 엔타블러처 이빨 장식 (27.4~27.9) · 큰 처마 (28.3~30.4)
+            float capital = step(25.8, y) * step(y, 26.8) * (1.0 - arch);
+            base *= 1.0 + capital * (0.12 * noise(vec2(u * 6.0, y * 6.0)) - 0.05);
+            base *= 1.0 - 0.35 * step(27.4, y) * step(y, 27.9) * step(0.5, fract(u / 0.45)) * fa;
+            base *= 1.0 - 0.2 * step(28.3, y) * step(y, 28.7);
+            // 다락층 (30.4 위): 15m 칸마다 작은 네모 창 셋
+            if (y > 31.5 && y < 37.0) {
+                float au = fract((u + 7.5) / 5.0);
+                float aw = step(0.32, au) * step(au, 0.68) * step(32.5, y) * step(y, 36.0);
+                base = mix(base, vec3(0.08, 0.09, 0.10), aw);
+                refl = max(refl, 0.3 * aw);
+            }
         }
     } else if (pattern == 10) {
         // 크라이슬러: 아래는 흰 벽돌 + 검은 창 띠, 200m 위 왕관은 스테인리스 아치 + 삼각 창 (낮에도 빛남)
@@ -419,7 +449,31 @@ void main()
         base = objColor * (0.9 + 0.15 * noise(vec2(u * 3.0, y * 0.05)));
         refl = 0.2;
     } else if (pattern == 20) {
-        base = side ? vec3(0.32, 0.26, 0.20) * (0.8 + 0.4 * step(0.5, fract(u / 4.0))) : vec3(0.16, 0.16, 0.17) * (0.8 + noise(oPos.xz * 2.0) * 0.3);
+        // 고가 상판: 옆은 녹색 칠 강판 (4m 판 이음·리벳 줄·녹물), 위는 아스팔트, 밑은 격자 리브
+        if (side) {
+            base = vec3(0.24, 0.29, 0.27) * (0.85 + 0.25 * noise(vec2(u, y) * 0.7));
+            float fa = 1.0 - aaFade(0.4, 0.4);
+            base *= 1.0 - 0.3 * step(fract(u / 4.0), 0.02) * fa;
+            base *= 1.0 - 0.25 * step(0.5, fract(u / 0.35)) * step(abs(fract(y / 0.9 + 0.5) - 0.5), 0.05) * fa;
+            base = mix(base, vec3(0.30, 0.17, 0.10), smoothstep(0.6, 0.9, noise(vec2(u * 1.5, y * 0.4))) * 0.5);
+            ks = 0.35; shin = 40.0;
+        } else if (on.y > 0.0) {
+            vec2 p = oPos.xz;
+            base = vec3(0.17, 0.17, 0.18) * (0.75 + noise(p * 0.3) * 0.4 + hash(floor(p * 6.0)) * 0.15);
+        } else {
+            vec2 g = abs(fract(oPos.xz / 1.5) - 0.5);
+            base = vec3(0.12, 0.14, 0.13) * (1.0 - 0.45 * step(0.42, max(g.x, g.y)) * (1.0 - aaFade(1.5, 1.5)));
+        }
+    } else if (pattern == 26) {
+        // 고가 철골 (거더·가로보·기둥): 칠한 강철, 리벳 줄, 녹물 자국, 아래는 매연 때
+        base = objColor * (0.85 + 0.2 * noise(vec2(u, y) * 0.8));
+        if (side) {
+            float fa = 1.0 - aaFade(0.4, 0.4);
+            base *= 1.0 - 0.3 * step(0.5, fract(u / 0.3)) * step(abs(fract(y / 1.2) - 0.5), 0.04) * fa;
+            base = mix(base, vec3(0.30, 0.17, 0.10), smoothstep(0.6, 0.9, noise(vec2(u * 2.0, y * 0.3))) * 0.5);
+            base *= mix(0.7, 1.0, smoothstep(0.0, 2.0, y));
+        }
+        ks = 0.35; shin = 40.0;
     }
 
     // 흐린 낮 해 + 그림자, 방 위쪽 기준 하늘·땅 반구빛
