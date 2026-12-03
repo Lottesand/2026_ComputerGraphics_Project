@@ -362,6 +362,84 @@ void drawTraffic(const glm::mat4& W) {
     }
 }
 
+// ================= 네온 간판 (room_11.frag 무늬 21·22) =================
+// 광장을 둘러싼 탑 벽마다: 1층 가게(불 켜진 진열창 + 간판), 벽에 붙은 판 간판, 벽에서 튀어나온 세로 칼날 간판, 세로 LED 살 벽
+const glm::vec3 NEON[8] = { { 1.0f, 0.1f, 0.35f }, { 1.0f, 0.22f, 0.7f }, { 0.15f, 0.6f, 1.0f }, { 1.0f, 0.5f, 0.08f },
+                            { 0.2f, 1.0f, 0.65f }, { 0.95f, 0.08f, 0.06f }, { 0.6f, 0.3f, 1.0f }, { 1.0f, 0.82f, 0.18f } };
+int signSeed = 0;
+Material signM(glm::vec3 c, int kind, float e) { return Material{ c, kind * 0.1f, 1.0f, e, 21, -1, (float)(++signSeed) * 1.37f }; }
+// xPlane: 벽이 x = c 평면 (아니면 z = c), n: 바깥(광장 쪽) 방향 부호, 벽 위 가로 범위 a0..a1, 높이 y0..y1, skip: 비울 (a0, y0, a1, y1)
+struct Facade { bool xPlane; float c, n, a0, a1, y0, y1; glm::vec4 skip; };
+const Facade FACADES[] = {
+    { true, 50.0f, -1.0f, -43.0f, -15.0f, 0.0f, 62.0f, {} }, { true, 50.0f, -1.0f, 15.0f, 39.0f, 0.0f, 62.0f, {} },
+    { true, -36.0f, 1.0f, -13.0f, 13.0f, 0.0f, 36.0f, {} }, { true, -40.0f, 1.0f, -55.0f, -23.0f, 0.0f, 62.0f, {} },
+    { true, -36.0f, 1.0f, 23.0f, 49.0f, 0.0f, 62.0f, {} },
+    { false, 64.0f, -1.0f, -33.0f, -7.0f, 0.0f, 62.0f, { -27.0f, 22.0f, -13.0f, 42.0f } },
+    { false, 64.0f, -1.0f, 7.0f, 33.0f, 0.0f, 62.0f, { 14.0f, 8.0f, 34.0f, 30.0f } },
+    { false, 64.0f, -1.0f, -69.0f, -41.0f, 0.0f, 62.0f, {} }, { false, 70.0f, -1.0f, 37.0f, 57.0f, 0.0f, 62.0f, {} },
+};
+void neonFacade(const Facade& f) {
+    std::mt19937 nr((unsigned)(f.c * 31.0f + f.a0 * 7.0f + 5000.0f));
+    auto N = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(nr); };
+    auto F = [&](float a0, float a1, float y0, float y1, float o0, float o1, const Material& m) {
+        float p0 = f.c + f.n * o0, p1 = f.c + f.n * o1;
+        if (f.xPlane) B({ p0, y0, a0 }, { p1, y1, a1 }, m, false);
+        else B({ a0, y0, p0 }, { a1, y1, p1 }, m, false);
+    };
+    auto P = [&](float a, float y, float o) { return f.xPlane ? glm::vec3(f.c + f.n * o, y, a) : glm::vec3(a, y, f.c + f.n * o); };
+    auto light = [&](glm::vec3 p, glm::vec3 c, float pw, float r) { localLights.push_back({ p, c * pw, r }); };
+    std::vector<glm::vec4> used;
+    if (f.skip.z > f.skip.x) used.push_back(f.skip);
+    auto freeRect = [&](glm::vec4 r) {
+        for (const glm::vec4& u : used) if (r.x < u.z + 0.6f && r.z > u.x - 0.6f && r.y < u.w + 0.6f && r.w > u.y - 0.6f) return false;
+        return true;
+    };
+    // 1층 가게: 6m 칸마다 따뜻한 진열창 + 그 위 간판
+    for (float a = f.a0; a + 5.0f < f.a1; a += 6.0f) {
+        glm::vec3 win = glm::mix(glm::vec3(1.0f, 0.75f, 0.45f), glm::vec3(0.9f, 0.95f, 1.0f), N(0, 1) < 0.3f ? 1.0f : 0.0f);
+        F(a + 0.3f, a + 5.7f, f.y0, f.y0 + 3.4f, 0.0f, 0.15f, Material{ win * 0.8f, 0, 1, 0.55f, PAT_PLAIN });
+        F(a + 0.1f, a + 5.9f, f.y0 + 3.6f, f.y0 + 5.2f, 0.0f, 0.4f, signM(NEON[(int)N(0, 7.99f)], N(0, 1) < 0.6f ? 1 : 0, 2.2f));
+        light(P(a + 3.0f, f.y0 + 3.0f, 2.5f), win, 1.0f, 10.0f);
+    }
+    used.push_back({ f.a0, f.y0, f.a1, f.y0 + 5.4f });
+    // 세로 LED 살 벽 하나 (가끔)
+    if (N(0, 1) < 0.6f) {
+        float w = N(7, 11), a = N(f.a0, std::max(f.a0, f.a1 - w)), y = f.y0 + N(8, 16), h = N(18, 30);
+        glm::vec4 r{ a, y, a + w, y + h };
+        if (freeRect(r) && r.w < f.y1) {
+            F(a, a + w, y, y + h, 0.0f, 0.3f, Material{ glm::vec3(1.0f), 0, 1, 2.0f, 22, -1, (float)(int)N(0, 5.99f) });
+            used.push_back(r);
+            light(P(a + w * 0.5f, y + h * 0.5f, 4.0f), { 1.0f, 0.5f, 0.8f }, 1.0f, 16.0f);
+        }
+    }
+    // 벽에 붙은 판 간판: 세로(좁고 높게)·가로, 아래쪽(눈높이 가까이)에 더 촘촘하게
+    for (int i = 0; i < 40; ++i) {
+        bool vert = N(0, 1) < 0.6f;
+        float w = vert ? N(2.2f, 3.4f) : N(5.0f, 11.0f), h = vert ? N(7.0f, 16.0f) : N(1.8f, 3.2f);
+        float t = N(0, 1);
+        float y = f.y0 + 6.0f + t * t * (f.y1 - f.y0 - 6.0f - h);
+        float a = N(f.a0, f.a1 - w);
+        glm::vec4 r{ a, y, a + w, y + h };
+        if (!freeRect(r)) continue;
+        used.push_back(r);
+        glm::vec3 c = NEON[(int)N(0, 7.99f)];
+        F(a, a + w, y, y + h, 0.05f, 0.45f, signM(c, (int)N(0, 2.99f), N(1.8f, 2.8f)));
+        light(P(a + w * 0.5f, y + h * 0.5f, 3.0f), c, 0.9f, 12.0f);
+    }
+    // 칼날 간판: 벽에서 2.2m 튀어나온 세로 판 (거리 쪽에서 양면이 보인다)
+    for (int i = 0; i < 10; ++i) {
+        float a = N(f.a0 + 1.0f, f.a1 - 1.0f), h = N(6.0f, 14.0f), t = N(0, 1);
+        float y = f.y0 + 6.0f + t * (f.y1 * 0.6f - h);
+        glm::vec4 r{ a - 0.3f, y, a + 0.3f, y + h };
+        if (!freeRect(r)) continue;
+        used.push_back(r);
+        glm::vec3 c = NEON[(int)N(0, 7.99f)];
+        F(a - 0.25f, a + 0.25f, y, y + h, 0.4f, 2.6f, signM(c, (int)N(0, 2.99f), N(2.0f, 3.0f)));
+        F(a - 0.08f, a + 0.08f, y + h * 0.5f - 0.1f, y + h * 0.5f + 0.1f, 0.0f, 0.4f, Material{ { 0.1f, 0.1f, 0.1f }, 0.3f, 16, 0, PAT_PLAIN });
+        light(P(a, y + h * 0.5f, 2.0f), c, 0.9f, 10.0f);
+    }
+}
+
 // 밤하늘 돔 (room_11.frag 무늬 13): 낮 하늘 위에, 구조물이 없는 곳만 덮는다
 void drawNightSky() {
     static Mesh sphere;
@@ -448,7 +526,9 @@ void build() {
     auto tex = [](glm::vec3 c, int t, float s) { return Material{ c, 0.15f, 16.0f, 0.0f, PAT_NOISE, t, s }; };
     const Material rock = tex({ 0.30f, 0.27f, 0.24f }, TEX_CONCRETE, 8.0f);
     const Material concrete = tex({ 0.55f, 0.54f, 0.52f }, TEX_CONCRETE, 6.0f);
-    const Material paving = tex({ 0.66f, 0.56f, 0.46f }, TEX_TILE, 1.5f);     // 하늘빛에 파래 보여서 따뜻하게
+    Material paving = tex({ 0.5f, 0.45f, 0.42f }, TEX_TILE, 1.5f);     // 젖은 포석: 네온·가로등이 번들거리게
+    paving.ks = 0.7f;
+    paving.shininess = 40.0f;
     const Material stone = tex({ 0.46f, 0.45f, 0.43f }, TEX_CONCRETE, 4.0f);
     const Material asphalt = flat({ 0.18f, 0.18f, 0.19f });
     const Material steel = Material{ { 0.22f, 0.23f, 0.26f }, 0.6f, 48.0f, 0.0f, PAT_BRUSHED, TEX_METAL, 4.0f };
@@ -736,18 +816,8 @@ void build() {
             else if (i < 5) put(mAc, { -35.0f, y, U(-12, 12) }, -PI * 0.5f);                          // 리쯔바 동쪽 면
             else put(mAc, { (U(0, 1) < 0.5f ? -1.0f : 1.0f) * U(8, 30), y, 63.0f }, PI);                                             // 남쪽 탑 북쪽 면
         }
-    // ================= 탑 면 간판 (광장 쪽, 세로) =================
-    for (int i = 0; i < 14; ++i) {
-        int side = i % 3;
-        float a = U(-28, 28), y = U(6, 60), hgt = U(8, 16);
-        const Material& m = i % 3 == 0 ? red : (i % 3 == 1 ? gold : blue);
-        const Material g = glowM(m, 1.6f);
-        glm::vec3 lp;
-        if (side == 0) { a = (a < 0 ? -1.0f : 1.0f) * (16.0f + fabsf(a) * 0.8f); B({ 49.0f, y, a - 1.5f }, { 50.0f, y + hgt, a + 1.5f }, g, false); lp = { 46.0f, y + hgt * 0.5f, a }; }
-        else if (side == 1) { B({ -36.0f, y, a - 1.5f }, { -35.0f, y + hgt, a + 1.5f }, g, false); lp = { -32.0f, y + hgt * 0.5f, a }; }
-        else { B({ a - 1.5f, y, 63.0f }, { a + 1.5f, y + hgt, 64.0f }, g, false); lp = { a, y + hgt * 0.5f, 60.0f }; }
-        localLights.push_back({ lp, m.color * 1.8f, 16.0f });
-    }
+    // ================= 광장 쪽 탑 벽: 충칭 번화가 네온 (해방비 거리 사진 느낌) =================
+    for (const Facade& f : FACADES) neonFacade(f);
     for (float x : { -20.0f, 0.0f, 20.0f }) for (float z : { -18.0f, 18.0f }) localLights.push_back({ { x, 7.0f, z }, glm::vec3(1.0f, 0.8f, 0.55f) * 3.0f, 24.0f });
     localLights.push_back({ { -13.0f, 4.0f, 13.0f }, glm::vec3(1.0f, 0.92f, 0.8f) * 2.5f, 30.0f });     // 해방비를 아래에서 비춤
     localLights.push_back({ { 16.0f, 4.0f, OZ + 4.0f }, glm::vec3(1.0f, 0.5f, 0.25f) * 1.8f, 14.0f }); // 전망대 정자
