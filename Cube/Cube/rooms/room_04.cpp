@@ -192,48 +192,56 @@ template <class Skip> void ringBlocks(const Face& f, Skip skip, void (*build)(co
             float cu = gu * 24.0f, cv = gv * 24.0f;
             if (std::max(fabsf(cu), fabsf(cv)) < 30.0f) continue;
             float u0 = cu - 9, u1 = cu + 9, v0 = cv - 9, v1 = cv + 9;
-            if (u0 < -37 && u1 > -53 && fabsf(cv) < 12) continue;     // 엘리베이터 샤프트 (u -45)
+            if (u0 < -37 && u1 > -53 && fabsf(cv) < 12) continue;     // 엘리베이터 샤프트 (u -42)
             if (skip(u0, u1, v0, v1)) continue;
             build(f, u0, u1, v0, v1);
         }
 }
 
-// ---------- 면별 동네 ----------
-void districtA() {     // 바닥: 파리 카페 거리
+// ---------- 가운데 전투장: 파리 카페 거리 (여섯 면 모두. rot = 90° 돌린 횟수로 면마다 배치를 바꾼다) ----------
+void cafeStreet(const Face& f, float g, int rot) {
+    auto R = [&](glm::vec2 p) { for (int i = 0; i < rot; ++i) p = glm::vec2(-p.y, p.x); return p; };
+    bool flip = rot % 2 == 1;
+    if (g > 0.5f)     // 땅판 위엔 포석 판을 얹는다 (A 는 방 바닥이 포석). 포털 자리 포함 네 조각
+        for (int q = 0; q < 4; ++q) {
+            float su = q & 1 ? 1.0f : -1.0f, sv = q & 2 ? 1.0f : -1.0f;
+            bo::box(P(f, { su * 16.0f, g + 0.02f, sv * 16.0f }), S(f, { 32.0f, 0.04f, 32.0f }), ASPH, false);
+        }
+    struct C { glm::vec2 p; bool along; };
+    for (C c : { C{ { -18, 14 }, true }, C{ { 20, -16 }, true }, C{ { -14, -22 }, false }, C{ { 22, 18 }, false } }) {
+        glm::vec2 p = R(c.p);
+        cafe(f, p.x, p.y, g, c.along != flip);
+    }
+    for (glm::vec2 k : { glm::vec2(-24, -4), glm::vec2(12, 24) }) { glm::vec2 p = R(k); kiosk(f, p.x, p.y, g); }
+    struct V { glm::vec2 p; bool along; bool red; };
+    for (V c : { V{ { 4, -20 }, true, true }, V{ { -22, 22 }, false, false }, V{ { 25, 2 }, false, true }, V{ { -10, 12 }, true, false } }) {
+        glm::vec2 p = R(c.p);
+        car(f, p.x, p.y, g, c.along != flip, c.red ? CAR_R : CAR_B);
+    }
+    for (glm::vec4 b : { glm::vec4(-4, 18, 6, 19.2f), glm::vec4(14, -6, 15.2f, 6) }) {     // 화단 턱
+        glm::vec2 a = R({ b.x, b.y }), c = R({ b.z, b.w });
+        fspan(f, { a.x, g, a.y }, { c.x, g + 1.1f, c.y }, LIME);
+    }
+    for (glm::vec2 k : { glm::vec2(-12, -12), glm::vec2(12, 12), glm::vec2(-26, 26), glm::vec2(26, -26), glm::vec2(12, -12) }) {
+        glm::vec2 p = R(k);
+        lampPost(f, p.x, p.y, g, true);
+    }
+}
+
+// ---------- 면별 동네: 가운데 카페 거리, 테마는 둘레 (|u| 또는 |v| > 30) ----------
+void districtA() {     // 바닥: 오스만 블록 둘레
     const Face& f = FACE[0];
     ringBlocks(f, [](float u0, float u1, float, float v1) { return u1 > 16 && u0 < 46 && v1 > 34; },
                [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 0.0f, rf(18, 23)); storefront(f, u0, u1, v0, v1, 0.0f); });
-    // 전투장: 카페 테라스 넷, 가판대, 세운 차, 가로등, 화단 턱
-    cafe(f, -18, 14, 0, true);
-    cafe(f, 20, -16, 0, true);
-    cafe(f, -14, -22, 0, false);
-    cafe(f, 22, 18, 0, false);
-    kiosk(f, -24, -4, 0);
-    kiosk(f, 12, 24, 0);
-    car(f, 4, -20, 0, true, CAR_R);
-    car(f, -22, 22, 0, false, CAR_B);
-    car(f, 25, 2, 0, false, CAR_R);
-    car(f, -10, 12, 0, true, CAR_B);
-    fspan(f, { -4, 0, 18 }, { 6, 1.1f, 19.2f }, LIME);
-    fspan(f, { 14, 0, -6 }, { 15.2f, 1.1f, 6 }, LIME);
-    for (glm::vec2 p : { glm::vec2(-12, -12), glm::vec2(12, 12), glm::vec2(-26, 26), glm::vec2(26, -26), glm::vec2(12, -12) })
-        lampPost(f, p.x, p.y, 0, true);
+    cafeStreet(f, 0.0f, 0);
 }
 
-void districtB() {     // +z: 접혀 세워진 파리 지붕 (낮은 블록, 굴뚝 무더기 엄폐)
+void districtB() {     // +z: 접혀 세워진 파리 지붕 (낮은 오스만 블록 둘레)
     const Face& f = FACE[1];
     landPlate(f, ZINC);
     ringBlocks(f, [](float u0, float u1, float v0, float) { return u1 > 16 && u0 < 46 && v0 < -30; },
                [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 2.0f, rf(8, 14)); storefront(f, u0, u1, v0, v1, 2.0f); });
-    for (int i = 0; i < 14; ++i) {     // 전투장: 굴뚝 무더기·옥탑·채광창
-        float u = floorf(rf(-27, 27)), v = floorf(rf(-27, 27));
-        if (fabsf(u) < 10 && fabsf(v) < 10) continue;
-        if (i % 3 == 0) fbox(f, { u, 2.0f + 2.0f, v }, { 6.0f, 4.0f, 4.0f }, LIME);
-        else if (i % 3 == 1) {
-            for (int k = 0; k < 3; ++k) fbox(f, { u + k * 1.4f, 2.0f + 1.6f, v }, { 1.1f, 3.2f, 1.1f }, LIME);
-        } else fbox(f, { u, 2.0f + 0.6f, v }, { 4.0f, 1.2f, 6.0f }, GLASS);
-    }
-    for (glm::vec2 p : { glm::vec2(-14, 16), glm::vec2(18, 14), glm::vec2(0, -24) }) lampPost(f, p.x, p.y, 2.0f, true);
+    cafeStreet(f, 2.0f, 1);
 }
 
 void limboTower(const Face& f, float u0, float u1, float v0, float v1) {
@@ -257,14 +265,9 @@ void districtC() {     // 천장: 림보
     ringBlocks(f, [](float u0, float u1, float, float v1) {
         return (u1 > -46 && u0 < -16 && v1 > 30) || (u1 > 30 && v1 > 30); },
         limboTower);
-    // 바다 (v 50~62 띠) + 무너진 조각들
+    // 바다 (v 50~62 띠)
     fspan(f, { -62, 2.0f, 50 }, { 62, 2.3f, 62 }, TEAL);
-    for (int i = 0; i < 16; ++i) {
-        float u = floorf(rf(-27, 27)), v = floorf(rf(-27, 27));
-        if (fabsf(u) < 10 && fabsf(v) < 10) continue;
-        float s = rf(2.0f, 5.0f);
-        fbox(f, { u, 2.0f + s * 0.4f, v }, { s * 1.3f, s * 0.8f, s }, i % 2 ? CONC : CONC2);
-    }
+    cafeStreet(f, 2.0f, 2);
     // 코브의 목조 집 (u 40, v 40)
     fmodel(f, mHouse, { 40, 2.0f, 40 }, -PI * 0.75f);
     // 거대한 팽이 토템 (높이 10m): update 가 돌린다
@@ -276,8 +279,8 @@ void districtC() {     // 천장: 림보
 void districtD() {     // -z: 비르아켐 다리 + 설산 요새
     const Face& f = FACE[3];
     landPlate(f, SNOW);
-    // 2층 철제 고가 다리 (u 20 을 따라 v 방향): 아래 보행로 h 7, 위 철로 h 14, 철기둥 쌍 8m 마다, 32m 마다 돌 교각
-    const float bu = 20.0f;
+    // 2층 철제 고가 다리 (둘레 u 46 을 따라 v 방향): 아래 보행로 h 7, 위 철로 h 14, 철기둥 쌍 8m 마다, 32m 마다 돌 교각
+    const float bu = 46.0f;
     fspan(f, { bu - 5, 6.4f, -62 }, { bu + 5, 7.0f, 62 }, WALK);
     fspan(f, { bu - 3, 13.4f, -62 }, { bu + 3, 14.0f, 62 }, IRON);
     for (int s = -1; s <= 1; s += 2) {
@@ -295,21 +298,17 @@ void districtD() {     // -z: 비르아켐 다리 + 설산 요새
     for (float y : { 17.0f, 20.0f, 27.0f }) fspan(f, { -58.2f, y, 30.8f }, { -27.8f, y + 1.0f, 57.2f }, GLASS, false);
     fspan(f, { -28, 22, 42 }, { bu - 3.6f, 23, 46 }, CONC2);     // 요새 → 다리 위층 연결 다리
     flight(f, { -43, 10, 44 }, COOL, 24.0f);
-    // 전투장: 눈 둔덕, 콘크리트 대전차 블록
-    for (int i = 0; i < 14; ++i) {
-        float u = floorf(rf(-27, 12)), v = floorf(rf(-27, 27));
-        if (fabsf(u) < 10 && fabsf(v) < 10) continue;
-        if (i % 2) fbox(f, { u, 2.0f + 0.8f, v }, { rf(3, 6), 1.6f, rf(2, 4) }, SNOW);
-        else fbox(f, { u, 2.0f + 1.0f, v }, { 2.0f, 2.0f, 2.0f }, CONC2);
-    }
+    cafeStreet(f, 2.0f, 3);
 }
 
-void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 포털 둘레 사각 건물 (한 변 34, 폭 6) 지붕 위를 도는 계단,
+void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 둘레 (v 44) 사각 건물 (한 변 24, 폭 5) 지붕 위를 도는 계단,
                        //   변마다 4m 오르고 넷째 변 끝에서 끊긴다. 아래는 아치 창이 난 사암 벽 (무늬 19), 모서리마다 탑
     const Face& f = FACE[4];
     landPlate(f, MARBLE);
-    const float R = 17.0f, W = 6.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 탑 6×6 사이 한 변 길이 = RUN × 8 (28m)
-    const glm::vec2 corner[4] = { { -R, -R }, { R, -R }, { R, R }, { -R, R } };
+    cafeStreet(f, 2.0f, 0);
+    const float R = 12.0f, W = 5.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 탑 사이 한 변 길이 = RUN × 8 (19m)
+    const glm::vec2 O(0.0f, 44.0f);
+    const glm::vec2 corner[4] = { O + glm::vec2(-R, -R), O + glm::vec2(R, -R), O + glm::vec2(R, R), O + glm::vec2(-R, R) };
     Material wall = onFace(SAND, f);
     auto box2 = [&](glm::vec2 c, glm::vec2 sz, float y0, float y1, const Material& m, bool solid = true) {
         if (y1 - y0 < 0.01f) return;
@@ -357,28 +356,31 @@ void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 
         box2(along(WALK + FLIGHT + WALK * 0.5f), ad * WALK + as * W, L + 4.0f - 0.1f, L + 4.0f, TRAV);
         rails(WALK + FLIGHT, SIDE, L + 4.0f);
     }
-    flight(f, { 0, 14, 0 }, WARM * 0.7f, 30.0f);
+    flight(f, { O.x, 14, O.y }, WARM * 0.7f, 30.0f);
 }
 
-void districtF() {     // -x: 호텔 로비 / 엘리베이터 홀
+void districtF() {     // -x: 호텔 로비 / 엘리베이터 홀 (둘레 u < -30)
     const Face& f = FACE[5];
     landPlate(f, BEIGE);
-    for (int su = -1; su <= 1; su += 2)
-        for (int sv = -1; sv <= 1; sv += 2) fbox(f, { su * 14.0f, 2.0f + 9.0f, sv * 14.0f }, { 1.6f, 18.0f, 1.6f }, CREAM);
+    cafeStreet(f, 2.0f, 1);
+    fspan(f, { -62, 2, -34 }, { -32, 2.06f, 34 }, CARPET, false);                            // 로비 카펫
+    for (float u : { -34.0f, -48.0f })
+        for (int sv = -1; sv <= 1; sv += 2) fbox(f, { u, 2.0f + 9.0f, sv * 22.0f }, { 1.6f, 18.0f, 1.6f }, CREAM);   // 로비 기둥
     fspan(f, { -54, 2, -30 }, { -52, 10, 30 }, CREAM);                                    // 엘리베이터 벽
     for (float v = -24; v <= 24; v += 8) fmodel(f, mElevDoor, { -51.7f, 2, v }, PI * 0.5f, false);                // 엘리베이터 문
-    for (glm::vec2 p : { glm::vec2(16, -6), glm::vec2(-16, 6), glm::vec2(6, 24), glm::vec2(-6, -24) }) fmodel(f, mCart, { p.x, 2, p.y }, p.x * 0.1f);   // 짐 카트
-    fspan(f, { -26, 2, -8 }, { -24.8f, 3.2f, 8 }, WOOD);                                   // 프런트 데스크
-    for (glm::vec2 p : { glm::vec2(12, -20), glm::vec2(-12, 20), glm::vec2(20, 10), glm::vec2(-18, -16) })
-        fbox(f, { p.x, 2.6f, p.y }, { 3.2f, 1.2f, 1.4f }, CANVAS_R);                      // 소파
+    for (glm::vec2 p : { glm::vec2(-46, -12), glm::vec2(-46, 12), glm::vec2(-38, 28), glm::vec2(-38, -28) }) fmodel(f, mCart, { p.x, 2, p.y }, p.y * 0.05f);   // 짐 카트
+    fspan(f, { -41.2f, 2, -8 }, { -40, 3.2f, 8 }, WOOD);                                    // 프런트 데스크
+    for (glm::vec2 p : { glm::vec2(-36, -16), glm::vec2(-36, 16), glm::vec2(-58, 40), glm::vec2(-58, -40) })
+        fbox(f, { p.x, 2.6f, p.y }, { 1.4f, 1.2f, 3.2f }, CANVAS_R);                      // 소파
     fspan(f, { -62, 2, -62 }, { 62, 2.06f, -58 }, CARPET, false);
-    flight(f, { 0, 16, 0 }, WARM, 34.0f);
-    fbox(f, { 0, 18, 0 }, { 3, 1.2f, 3 }, LAMP, false);    // 샹들리에 (포털 자리 위, 높이 18)
+    flight(f, { -42, 16, 0 }, WARM, 34.0f);
+    fbox(f, { -42, 18, 0 }, { 3, 1.2f, 3 }, LAMP, false);    // 샹들리에
 }
 
-// ---------- 엘리베이터 샤프트 (A~D, u -45 v 0): 철골 틀 + 나선 계단, 복도 바깥면(h 82.7) 까지 ----------
+const float SHAFT_X = -42.0f;     // 엘리베이터 샤프트 자리 (면 u). -x 복도 팔의 넷째 칸 가운데
+// ---------- 엘리베이터 샤프트 (A~D, u -42 v 0): 철골 틀 + 나선 계단, 복도 바깥면(h 82.7) 까지 ----------
 void shaft(const Face& f, float g) {
-    const float u = -45.0f, top = CY - 6.0f;    // 복도 안쪽 바닥면 높이 (h 83.7)
+    const float u = SHAFT_X, top = CY - 6.0f;    // 복도 안쪽 바닥면 높이 (h 83.7)
     for (int su = -1; su <= 1; su += 2)
         for (int sv = -1; sv <= 1; sv += 2) fspan(f, { u + su * 4 - 0.3f, g, sv * 4 - 0.3f }, { u + su * 4 + 0.3f, top - 1.0f, sv * 4 + 0.3f }, IRON);
     for (float h = g + 12; h < top - 4; h += 12)
@@ -395,64 +397,76 @@ void shaft(const Face& f, float g) {
 }
 
 // ---------- 회전 호텔 복도 (x -70~70, 안쪽 단면 12×12, 벽 1) ----------
-void corridor() {
-    // 복도 네 벽을 "면 k" 로: 안쪽 면 좌표 (x, 가로 l) → 방 좌표. n = 바깥 방향, t = 가로 방향
+// 복도 칸: 가운데 교차로(한 변 14) 밖으로 팔마다 10m 칸 6개 (7 ~ 67). -x 팔 넷째 칸(x -37~-47)이 샤프트 교차로
+const int ARM_CELLS = 6;
+const float ARM0 = 7.0f, CELL = 10.0f, ARM1 = ARM0 + CELL * ARM_CELLS;
+// x 축 복도 좌표 → 축 a (0 x, 1 y, 2 z) 복도 좌표: 성분을 돌려 놓는다 (오른손 좌표계 유지)
+glm::vec3 perm(glm::vec3 v, int a) { return a == 0 ? v : (a == 1 ? glm::vec3(v.z, v.x, v.y) : glm::vec3(v.y, v.z, v.x)); }
+
+// 호텔 복도 팔 하나 (축 a, 방향 s). 네 안쪽 면이 다 바닥: 카펫·몰딩·벽등·객실 문·짐 카트, 칸마다 창, 끝에 몰딩 테
+void corridorArm(int a, int s) {
+    const glm::vec3 C(0, CY, 0);
     const glm::vec3 N[4] = { { 0, -1, 0 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 0, -1 } };
     const glm::vec3 T[4] = { { 0, 0, 1 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, -1, 0 } };
+    auto wp = [&](float x, int k, float l, float d) { return C + perm(glm::vec3(x, 0, 0) + T[k] * l + N[k] * (6.0f + d), a); };
     auto wall = [&](int k, float x0, float x1, float l0, float l1, float d0, float d1, const Material& m, bool solid = true) {
-        // d: 안쪽 면에서 바깥으로 (+) / 안으로 (-) 거리
-        glm::vec3 a = glm::vec3(x0, CY, 0) + T[k] * l0 + N[k] * (6.0f + d0);
-        glm::vec3 b = glm::vec3(x1, CY, 0) + T[k] * l1 + N[k] * (6.0f + d1);
-        bo::span(glm::min(a, b), glm::max(a, b), m, solid);
+        glm::vec3 p = wp(x0, k, l0, d0), q = wp(x1, k, l1, d1);
+        bo::span(glm::min(p, q), glm::max(p, q), m, solid);
     };
+    auto X = [&](float d) { return s * d; };     // 가운데에서 거리 → 축 좌표
     for (int k = 0; k < 4; ++k) {
-        const Material& shell = k % 2 ? CREAM : BEIGE;
-        for (int c = 0; c < 14; ++c) {
-            float x0 = -70.0f + c * 10.0f, x1 = x0 + 10.0f, xm = x0 + 5.0f;
-            bool junction = c == 2;                      // x -50~-40: 샤프트 구멍 8×8
-            bool window = !junction && (c + k) % 2 == 0;  // 4×4 창
-            float hw = junction ? 4.0f : 2.0f;
-            if (!junction && !window) { wall(k, x0, x1, -7, 7, 0, 1, shell); continue; }
-            wall(k, x0, xm - hw, -7, 7, 0, 1, shell);
-            wall(k, xm + hw, x1, -7, 7, 0, 1, shell);
+        const Material& shell = (k + a) % 2 ? CREAM : BEIGE;
+        for (int c = 0; c < ARM_CELLS; ++c) {
+            float x0 = X(ARM0 + c * CELL), x1 = X(ARM0 + (c + 1) * CELL), xm = (x0 + x1) * 0.5f;
+            bool junction = a == 0 && s < 0 && c == 3;                     // x -37~-47: 샤프트 구멍 8×8
+            bool window = !junction && (c + k + (s > 0)) % 2 == 0;        // 4×4 창
+            float hw = junction ? 4.0f : 2.0f, lo = std::min(x0, x1), hi = std::max(x0, x1);
+            if (!junction && !window) {
+                wall(k, lo, hi, -7, 7, 0, 1, shell);
+                wall(k, lo, hi, -2, 2, -0.04f, 0, CARPET, false);
+                continue;
+            }
+            wall(k, lo, xm - hw, -7, 7, 0, 1, shell);
+            wall(k, xm + hw, hi, -7, 7, 0, 1, shell);
             wall(k, xm - hw, xm + hw, -7, -hw, 0, 1, shell);
             wall(k, xm - hw, xm + hw, hw, 7, 0, 1, shell);
+            wall(k, lo, xm - hw, -2, 2, -0.04f, 0, CARPET, false);
+            wall(k, xm + hw, hi, -2, 2, -0.04f, 0, CARPET, false);
         }
-        // 카펫 띠 (구멍 자리는 끊는다), 몰딩, 벽등
-        for (int c = 0; c < 14; ++c) {
-            float x0 = -70.0f + c * 10.0f, xm = x0 + 5.0f;
-            bool hole = c == 2 || (c + k) % 2 == 0;
-            float hw = c == 2 ? 4.0f : 2.0f;
-            if (!hole) wall(k, x0, x0 + 10, -2, 2, -0.04f, 0, CARPET, false);
-            else { wall(k, x0, xm - hw, -2, 2, -0.04f, 0, CARPET, false); wall(k, xm + hw, x0 + 10, -2, 2, -0.04f, 0, CARPET, false); }
-        }
-        wall(k, -70, 70, 5.6f, 6.0f, -0.4f, 0, WOOD, false);
+        wall(k, std::min(X(ARM0), X(ARM1)), std::max(X(ARM0), X(ARM1)), 5.6f, 6.0f, -0.4f, 0, WOOD, false);
         // 복도 바닥 k 의 틀: 위 = -N, 앞 = +T (l -6 벽에서 안쪽을 본다)
         auto frame = [&](float x, float l, float h, glm::vec3 front) {
-            glm::vec3 up = -N[k];
-            return glm::mat4(glm::vec4(glm::cross(up, front), 0), glm::vec4(up, 0), glm::vec4(front, 0),
-                             glm::vec4(glm::vec3(x, CY, 0) + T[k] * l + N[k] * (6.0f - h), 1));
+            glm::vec3 up = perm(-N[k], a), fr = perm(front, a);
+            return glm::mat4(glm::vec4(glm::cross(up, fr), 0), glm::vec4(up, 0), glm::vec4(fr, 0), glm::vec4(wp(x, k, l, -h), 1));
         };
-        for (float x = -67; x < 70; x += 6) {
-            if (fabsf(x + 45) < 5) continue;
-            putM(mSconce, frame(x, -5.63f, 2.0f, T[k]), false);
-            wall(k, x - 0.1f, x + 0.1f, -5.75f, -5.55f, -2.5f, -2.25f, SCONCE, false);     // 갓 속 불빛
+        for (int c = 0; c < ARM_CELLS; ++c) {
+            if (a == 0 && s < 0 && c == 3) continue;
+            float x = X(ARM0 + (c + 0.5f) * CELL);
+            putM(mSconce, frame(x, -5.63f, 2.0f, T[k]), false);                                     // 벽등 (칸 가운데)
+            wall(k, x - 0.1f, x + 0.1f, -5.75f, -5.55f, -2.5f, -2.25f, SCONCE, false);              // 갓 속 불빛
+            if (c % 2 == 1) putM(mDoor, frame(X(ARM0 + c * CELL), -5.89f, 0.0f, T[k]), false);      // 객실 문 (칸 경계, 20m 마다)
         }
-        for (float x = -64; x < 70; x += 12) {                                            // 객실 문 (l -6 벽)
-            if (fabsf(x + 45) < 7) continue;
-            putM(mDoor, frame(x, -5.89f, 0.0f, T[k]), false);
+        putM(mCart, frame(X(ARM0 + CELL * (k % 2 ? 2.3f : 4.6f)), 3.5f, 0.0f, glm::vec3(1, 0, 0)), true);   // 짐 카트 (엄폐)
+    }
+    // 끝 몰딩 테 (엘리베이터 홀 입구)
+    float xe = X(ARM1);
+    for (int k = 0; k < 4; ++k) wall(k, xe - 0.5f, xe + 0.5f, -7.6f, 7.6f, 1.0f, 1.6f, WOOD);
+    for (float d : { 20.0f, 45.0f }) bo::light(C + perm(glm::vec3(X(d), 0, 0), a), WARM * 0.8f, 16.0f);
+}
+
+// ---------- 호텔 복도: x·y·z 세 축 여섯 팔 + 가운데 교차로 (한 변 14 철골 틀, 여섯 면 모두 열림) ----------
+void corridor() {
+    for (int a = 0; a < 3; ++a)
+        for (int s = -1; s <= 1; s += 2) corridorArm(a, s);
+    const glm::vec3 C(0, CY, 0);
+    for (int a = 0; a < 3; ++a)        // 교차로 모서리 기둥 12개 (축 a 를 따라, 다른 두 축은 ±6.5)
+        for (int q = 0; q < 4; ++q) {
+            float p1 = q & 1 ? 6.5f : -6.5f, p2 = q & 2 ? 6.5f : -6.5f;
+            glm::vec3 c = C + perm(glm::vec3(0, p1, p2), a), sz = perm(glm::vec3(14.0f, 1.0f, 1.0f), a);
+            bo::box(c, sz, WOOD);
         }
-        for (float x : { k % 2 ? -5.0f : -25.0f, k % 2 ? 50.0f : 35.0f })                // 짐 카트 (엄폐)
-            putM(mCart, frame(x, 3.5f, 0.0f, glm::vec3(1, 0, 0)), true);
-    }
-    for (int s = -1; s <= 1; s += 2) {     // 양 끝 몰딩 테 (엘리베이터 홀 입구)
-        float x = s * 70.0f;
-        bo::span({ x - 0.5f, CY - 7, -7.6f }, { x + 0.5f, CY + 7, -7.0f }, WOOD);
-        bo::span({ x - 0.5f, CY - 7, 7.0f }, { x + 0.5f, CY + 7, 7.6f }, WOOD);
-        bo::span({ x - 0.5f, CY + 7.0f, -7.6f }, { x + 0.5f, CY + 7.6f, 7.6f }, WOOD);
-        bo::span({ x - 0.5f, CY - 7.6f, -7.6f }, { x + 0.5f, CY - 7.0f, 7.6f }, WOOD);
-    }
-    for (float x = -60; x <= 60; x += 20) bo::light({ x, CY, 0 }, WARM * 0.8f, 16.0f);
+    bo::light(C, WARM, 18.0f);
+    bo::box(C, glm::vec3(1.6f), LAMP, false);     // 교차로 한가운데 샹들리에
 }
 
 // ---------- 접힌 거리 (A→B 모서리, x 20~42). T 로 C→D 모서리에도 같은 모양 ----------
