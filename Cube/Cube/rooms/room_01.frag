@@ -35,6 +35,50 @@ vec3 spaceView(vec3 d)
     return c;
 }
 
+// 격납고 갑판 (바닥 상자 윗면, 무늬 11: build 가 바닥 외벽에 준다): p = 방 좌표 xz (m). 밝기 배율을 돌려주고, 칠한 표시는 mark·mcol 로
+//   4m 강판 + 이음매 + 모서리 볼트, 16m 마다 신축 이음 띠, 미끄럼 방지 마름모, 때·기름 얼룩, 입구에서 들어오는 바퀴 자국,
+//   가끔 점검 뚜껑, 입구 앞 노랑·검정 경고 띠
+float deckDetail(vec2 p, out float mark, out vec3 mcol)
+{
+    mark = 0.0;
+    mcol = vec3(0.0);
+    vec2 g = p / 4.0, id = floor(g), f = fract(g);
+    vec2 e = min(f, 1.0 - f) * 4.0;                                       // 판 가장자리까지 (m)
+    float d = 0.85 + 0.25 * hash(id);
+    d *= mix(0.3, 1.0, smoothstep(0.012, 0.035, min(e.x, e.y)));         // 이음매
+    vec2 q = abs(f - 0.5) * 4.0 - 1.72;
+    float bolt = length(q);
+    d *= 1.0 + 0.7 * smoothstep(0.055, 0.035, bolt) - 0.4 * smoothstep(0.075, 0.06, bolt) * smoothstep(0.05, 0.065, bolt);
+    vec2 t = p * 5.0;                                                      // 마름모 무늬 (옅게)
+    float dia = abs(fract(t.x + t.y) - 0.5) + abs(fract(t.x - t.y) - 0.5);
+    d *= 0.96 + 0.07 * smoothstep(0.55, 0.75, dia);
+    if (hash(id + 17.3) > 0.93) {                                          // 점검 뚜껑: 안쪽 테 + 노랑 모서리
+        float in0 = min(e.x, e.y);
+        d *= mix(1.0, 0.45, smoothstep(0.30, 0.32, in0) * smoothstep(0.36, 0.34, in0));
+        vec2 c = abs(f - 0.5) * 4.0;
+        if (in0 > 0.18 && in0 < 0.28 && (c.x > 1.3 && c.y > 1.3)) { mark = 0.9; mcol = vec3(0.86, 0.66, 0.14); }
+    }
+    vec2 j = abs(fract(p / 16.0 + 0.5) - 0.5) * 16.0;                       // 신축 이음 띠 (밝은 솔질 금속)
+    float jm = smoothstep(0.17, 0.13, min(j.x, j.y));
+    d = mix(d, 1.45 * (0.85 + 0.15 * noise(p * vec2(30.0, 1.0) + p.yx * vec2(1.0, 30.0))), jm);
+    float gr = noise(p * 0.07) * 0.55 + noise(p * 0.45) * 0.3 + noise(p * 3.1) * 0.15;
+    d *= 0.62 + 0.6 * gr;                                                  // 때
+    d *= 1.0 - 0.5 * smoothstep(0.64, 0.74, noise(p * 0.11 + 31.0));       // 기름 얼룩
+    float tr = 0.0;                                                        // 바퀴 자국: 입구 유도로 안쪽 두 줄씩
+    for (int k = 0; k < 4; ++k) {
+        float x0 = (k < 2 ? -3.6 : 3.6) + (k % 2 == 0 ? -0.9 : 0.9);
+        tr = max(tr, smoothstep(0.28, 0.08, abs(p.x - x0 - 0.6 * sin(p.y * 0.03 + float(k)))));
+    }
+    tr *= smoothstep(-30.0, 0.0, p.y) * (0.4 + 0.6 * noise(vec2(p.x * 6.0, p.y * 0.4)));
+    d *= 1.0 - 0.45 * tr;
+    const float HW = 89.7;                                                 // 입구 앞 경고 띠 (z 82~86, x ±60)
+    if (p.y > HW - 7.7 && p.y < HW - 3.7 && abs(p.x) < 60.0) {
+        mark = 0.85 * (0.7 + 0.3 * gr);
+        mcol = fract((p.x + p.y) / 2.4) < 0.5 ? vec3(0.86, 0.66, 0.14) : vec3(0.05);
+    }
+    return d;
+}
+
 void main()
 {
     if (pattern == 8) {
@@ -58,11 +102,18 @@ void main()
     float f0 = 1.0 - exp(-fogDensity * dist);
     vec3 c = (outColor.rgb - fogColor * f0) / max(1.0 - f0, 0.08);
     c *= 0.75;                                                             // 어둡게: 빛은 등·작업등이 낸다
+    float mark = 0.0;
+    if (pattern == 11 && oNormal.y > 0.5) {                                 // 갑판: 강판 무늬 + 칠한 표시 (빛 세기는 바닥 밝기에서)
+        vec3 mcol;
+        float lit = dot(c, vec3(0.299, 0.587, 0.114)) / 0.08;
+        c *= deckDetail(oPos.xz, mark, mcol);
+        c = mix(c, mcol * lit * 0.08 * 2.5, mark);
+    }
     // 안개 색: 바닥 높이(지금 중력 기준 위 = 월드 y)로 섞는다. 방이 돌아도 지금 바닥에서 위로 밝아진다
     float hy = clamp((wPos.y - (viewPos.y - 60.0)) / 200.0, 0.0, 1.0);
     c = mix(c, mix(HAZE_LO, HAZE_HI, hy), 1.0 - exp(-fogDensity * 0.7 * dist));
     float l = dot(c, vec3(0.299, 0.587, 0.114));
     // 바깥 벽(무늬 1, addRoomShell)은 엔진이 면마다 다른 색을 섞어서 채도를 다 뺀다
-    vec3 cool = mix(vec3(l), c, pattern == 1 ? 0.0 : 0.4) * vec3(0.84, 0.93, 1.08) * 0.85;
+    vec3 cool = mix(vec3(l), c, pattern == 1 ? 0.0 : pattern == 11 ? 0.8 * mark : 0.4) * vec3(0.84, 0.93, 1.08) * 0.85;
     outColor.rgb = mix(cool, c, clamp(emissive, 0.0, 1.0));
 }

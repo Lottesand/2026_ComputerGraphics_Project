@@ -44,6 +44,42 @@ static void mastCol(float x, float z, float y0, float y1, float w, const Materia
     hiddenBox({ x, (y0 + y1) * 0.5f, z }, { w, y1 - y0, w });
 }
 
+// 발판 모델 (tools/room01_walk.py): 원래 상자는 보이지 않는 충돌로 남기고 (발 디딤 그대로) 모델만 그린다
+static Model *catwalkM, *stairGalM, *stairCmdM, *spiralM;
+static void hideFrom(size_t n0) {
+    for (size_t i = n0; i < localBoxes.size(); ++i) localBoxes[i].hidden = true;
+}
+static void place(Model* m, glm::vec3 p, float yaw, glm::vec3 s) {
+    addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), s),
+             modelMaterial(glm::vec3(1.0f)), false);
+}
+// 다리: catwalk 모델 (폭 3, 길이 48) 을 폭·길이에 맞춰 늘인다
+static void walkBridge(glm::vec3 a, glm::vec3 b, float w, const Material& m, float rail, const Material* rm) {
+    size_t n0 = localBoxes.size();
+    bo::bridge(a, b, w, m, rail, rm);
+    if (!catwalkM) return;
+    hideFrom(n0);
+    glm::vec3 d = b - a;
+    bool alongX = fabsf(d.x) >= fabsf(d.z);
+    place(catwalkM, (a + b) * 0.5f, alongX ? PI * 0.5f : 0.0f, { w / 3.0f, 1.0f, (alongX ? fabsf(d.x) : fabsf(d.z)) / 48.0f });
+}
+// 계단: 모델은 +z 로 오르고 원점 = 첫 칸 앞 모서리 (stair_gal 92칸 폭 3, stair_cmd 48칸 폭 4)
+static void walkStairs(Model* sm, glm::vec3 from, glm::vec3 dir, int n, float rise, float run, float w, const Material& m) {
+    size_t n0 = localBoxes.size();
+    bo::stairs(from, dir, n, rise, run, w, m);
+    if (!sm) return;
+    hideFrom(n0);
+    place(sm, from, atan2f(dir.x, dir.z), glm::vec3(1.0f));
+}
+// 모서리 탑 나선 (r 14, 16칸/바퀴): spiral 모델은 0→60 한 벌, 60→120 도 모양이 같아 y0 만 올린다
+static void walkClimb(float x, float z, float y0, float y1, const Material& m) {
+    size_t n0 = localBoxes.size();
+    climb(x, z, 14, y0, y1, 3.4f, m, 16);
+    if (!spiralM || fabsf(y1 - y0 - 60.0f) > 0.01f) return;
+    hideFrom(n0);
+    place(spiralM, { x, y0, z }, 0.0f, glm::vec3(1.0f));
+}
+
 // 철골 갠트리 탑 (참고 사진의 파란 불 철탑): 네 모서리 기둥 + 8m 마다 가로 띠 + 기둥 따라 파란 빛 줄. 가운데는 비어 있다
 // 모델이 있으면 H형강 기둥·X 가새·연결판 격자탑 모델 + 모서리 기둥 충돌 상자
 static void gantry(float x, float z, float y0, float y1, float w, const Material& m, const Material& glow) {
@@ -126,16 +162,20 @@ static void put(Model* m, glm::vec3 p, float yaw, float s = 1.0f, bool solid = t
 
 static void build() {
     preloadModels(DIR, { "capital_a", "capital_b", "fighter", "shuttle", "dock_ship", "courier", "container", "fuel_cart", "machine_a",
-                         "machine_b", "tug", "fuel_tanks", "crane_hoist", "ship_clamp", "holo_table", "console", "truss_gantry", "mast" });
+                         "machine_b", "tug", "fuel_tanks", "crane_hoist", "ship_clamp", "holo_table", "console", "truss_gantry", "mast", "catwalk", "stair_gal", "stair_cmd", "spiral" });
     capA = loadModel(DIR, "capital_a");      capB = loadModel(DIR, "capital_b");    fighterM = loadModel(DIR, "fighter");
     shuttleM = loadModel(DIR, "shuttle");    dockM = loadModel(DIR, "dock_ship");   courierM = loadModel(DIR, "courier");
     containerM = loadModel(DIR, "container"); cartM = loadModel(DIR, "fuel_cart");  machA = loadModel(DIR, "machine_a");
     machB = loadModel(DIR, "machine_b");     tugM = loadModel(DIR, "tug");          tanksM = loadModel(DIR, "fuel_tanks");
     hoistM = loadModel(DIR, "crane_hoist");  clampM = loadModel(DIR, "ship_clamp"); holoM = loadModel(DIR, "holo_table");
     consoleM = loadModel(DIR, "console");
+    catwalkM = loadModel(DIR, "catwalk");     stairGalM = loadModel(DIR, "stair_gal"); stairCmdM = loadModel(DIR, "stair_cmd");
+    spiralM = loadModel(DIR, "spiral");
     gantryM = loadModel(DIR, "truss_gantry"); mastM = loadModel(DIR, "mast");
     const float QT = PI * 0.5f;
     addRoomShell({ 0.42f, 0.44f, 0.48f }, { 0.10f, 0.11f, 0.13f });   // 닫힌 방: 제국 회색 벽, 어두운 갑판
+    for (Box& b : localBoxes)                                          // 바닥: 엔진 타일 대신 room_01.frag 의 갑판 무늬 (무늬 11)
+        if (b.shellDir.y < -0.5f) b.mat = Material{ b.mat.color, 0.35f, 48.0f, 0.0f, 11 };
     std::mt19937 r(7919u * 1u + 101u);
     auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
 
@@ -275,7 +315,7 @@ static void build() {
         }
         for (float z = -84; z <= 84; z += 12) mastCol(s * (GX + 0.6f), z, 0, 46, 1.2f, truss);   // 갤러리 기둥
         // 긴 계단: 갤러리 앞 (x ±68.5) 바닥 → 14 → 30 → 46, z −44 에서 +z 로. 층마다 갤러리로 옆걸음
-        bo::stairs({ s * 68.5f, 0, -44 }, { 0, 0, 1 }, 92, 0.5f, 0.8f, 3.0f, grate);
+        walkStairs(stairGalM, { s * 68.5f, 0, -44 }, { 0, 0, 1 }, 92, 0.5f, 0.8f, 3.0f, grate);
         for (float y : { 14.0f, 30.0f, 46.0f })                                                   // 갤러리에 줄지어 정박한 함선
             for (float z = -70; z <= 70; z += 28) {
                 float x = s * 81.0f;
@@ -336,7 +376,7 @@ static void build() {
     }
     for (float x = -40; x <= 40; x += 16) if (fabsf(x) > 10) put(consoleM, { x, 24, -86 }, PI);
     for (float x = -56; x <= 56; x += 16) mastCol(x, CZ + 1, 0, 23, 1.2f, truss);
-    for (int s = -1; s <= 1; s += 2) bo::stairs({ s * 30.0f, 0, -36 }, { 0, 0, -1 }, 48, 0.5f, 0.8f, 4.0f, grate);
+    for (int s = -1; s <= 1; s += 2) walkStairs(stairCmdM, { s * 30.0f, 0, -36 }, { 0, 0, -1 }, 48, 0.5f, 0.8f, 4.0f, grate);
     bo::light({ 0, 30, -80 }, goldL, 28.0f);
     bo::light({ 0, 18, -70 }, coolL, 30.0f);
     // 함교: 갑판 y 120, 유리창 띠, 지붕 y 150
@@ -358,17 +398,17 @@ static void build() {
         gantry(x, z, 0, TOP, 12, truss, novaBlue);
         for (float y = 20; y < TOP - 10; y += 40) bo::box({ x, y, z }, { 12.6f, 0.5f, 12.6f }, red, false);   // 빨간 경고 테 (드문드문)
         bo::slab(x, z, 60, 22, 22, grate, 0.8f);                                                    // 기둥 갑판
-        climb(x, z, 14, 0, 60, 3.4f, grate, 16);                                                    // 나선 끝 = (x, z − 14)
+        walkClimb(x, z, 0, 60, grate);                                                           // 나선 끝 = (x, z − 14)
         bo::box({ x, 59.6f, z - 12 }, { 3.4f, 0.8f, 4 }, grate);                                     // 나선 끝 → 갑판
         if (z < 0) {                                                                                // 남쪽은 함교까지 (y 120)
-            climb(x, z, 14, 60, 120, 3.4f, grate, 16);
+            walkClimb(x, z, 60, 120, grate);
             bo::box({ x * (48.5f / 55.0f), 119.6f, z - 14 }, { 17, 0.8f, 3.4f }, grate);           // 나선 끝 → 함교 갑판 옆
         }
         bo::light({ x, 62, z }, redL, 20.0f);
     }
     for (int s = -1; s <= 1; s += 2) {                                                             // 갑판끼리 캣워크 (y 60)
-        bo::bridge({ -PC + 11, 60, s * PC }, { PC - 11, 60, s * PC }, 3.0f, grate, 1.1f, &truss);
-        bo::bridge({ s * PC, 60, -PC + 11 }, { s * PC, 60, PC - 11 }, 3.0f, grate, 1.1f, &truss);
+        walkBridge({ -PC + 11, 60, s * PC }, { PC - 11, 60, s * PC }, 3.0f, grate, 1.1f, &truss);
+        walkBridge({ s * PC, 60, -PC + 11 }, { s * PC, 60, PC - 11 }, 3.0f, grate, 1.1f, &truss);
     }
     for (int i = 0; i < 6; ++i) bo::box({ -40.0f + i * 16, 59.0f, PC }, { 1.0f, 0.4f, 0.4f }, red, false);
 
@@ -442,7 +482,7 @@ static void build() {
 
     // ---------------- 공중: 남북 다리 y 100, 천장 크레인 레일 y 160 ----------------
     for (int s = -1; s <= 1; s += 2) {
-        bo::bridge({ s * 30.0f, 100, -50 }, { s * 30.0f, 100, H - 1 }, 3.0f, grate, 1.1f, &truss);
+        walkBridge({ s * 30.0f, 100, -50 }, { s * 30.0f, 100, H - 1 }, 3.0f, grate, 1.1f, &truss);
         for (float z = -40; z < 85; z += 25) bo::box({ s * 30.0f, 99.2f, z }, { 1.0f, 0.3f, 1.0f }, red, false);
     }
     for (int s = -1; s <= 1; s += 2) bo::box({ 0, 162, s * 20.0f }, { 2 * H - 2, 1.6f, 1.6f }, yellow);

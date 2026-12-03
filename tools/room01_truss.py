@@ -16,8 +16,9 @@ V_TILE = 4.0
 
 
 class Mesh:
-    def __init__(self):
+    def __init__(self, strips=None):
         self.v, self.i = [], []
+        self.strips = strips or STRIP
 
     def quad(self, p, n, u_rng, v0, v1):
         # p: 4 점 (반시계, 바깥에서 볼 때), u 는 띠 안 [a,b], v 는 v0..v1 (m/V_TILE)
@@ -41,7 +42,7 @@ class Mesh:
         corners = lambda q: [q - hs - hu, q + hs - hu, q + hs + hu, q - hs + hu]
         A, B = corners(p0), corners(p1)
         v1 = L / V_TILE
-        rng = STRIP[strip]
+        rng = self.strips[strip]
         for k in range(4):                                   # 옆 네 면
             k2 = (k + 1) % 4
             n = (A[k] + A[k2]) / 2 - p0
