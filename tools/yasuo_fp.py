@@ -1,13 +1,13 @@
-"""능력 6 야스오 1인칭 팔·검: 원작 skn/skl/anm 을 CPU 스키닝으로 굳혀 겐지와 같은 형식으로 쓴다 (yasuo_bake.py 가 부른다)
+"""능력 6 야스오 1인칭 팔·검: 원작 skn/skl 메쉬·뼈에 1인칭용으로 짠 동작을 입혀 겐지와 같은 형식으로 굽는다 (yasuo_bake.py 가 부른다)
 
-  python -E tools/yasuo_fp.py --fit [클립..]   클립마다 손 방향 보정(RC) 을 다시 찾는다 (값을 CLIPS 표에 옮겨 적는다)
+  python -E tools/yasuo_fp.py --preview <폴더> [클립..]   클립마다 6 프레임을 그린 확인용 PNG (화면 비율, 1인칭 시점)
 
-원작 그대로 쓰는 것: 메쉬(오른팔·검), 뼈 가중치, 텍스처, 클립(아래 CLIPS)의 손·손가락·검 움직임(상체 기준 회전).
-1인칭에 맞춰 바꾸는 것 (LoL 클립은 3인칭이라 팔이 화면 밖·뒤로 크게 돈다):
-  - 카메라: 상체(Spine3) 에 붙은 눈 EYE, PITCH 만큼 내려다봄. 몸이 돌고 뛰는 것(루트 이동)은 빠진다.
-  - 손 위치: 원작 손 궤적(상체 기준)을 HAND_FOLLOW 배로 줄여 화면 오른쪽 아래 ANCHOR 둘레에 놓고 화면 안으로 자른다.
-  - 아래팔: 손에 원작 손목 각도 그대로 붙는다. 위팔: 팔꿈치에서 화면 밖 어깨 SHOULDER_CAM 쪽으로 (잘린 어깨 끝은 화면 밖).
-  - RC: 클립마다 손목 둘레 고정 회전 하나 (날이 화면 안에 보이게, 작을수록 좋게 --fit 으로 찾음).
+원작 그대로 쓰는 것: 메쉬(오른팔·검), 뼈 가중치, 텍스처, 손가락이 검을 쥔 자세(yasuo_idle1 첫 프레임).
+1인칭용으로 새로 짠 것 (LoL 클립은 3인칭이라 1인칭에 옮기면 팔이 튀고 날이 화면을 가로막는다. 겐지처럼 1인칭 전용 동작을 쓴다):
+  - KEYS: 클립마다 키 (시간 0~1, 손목 화면 x·y, 손목 깊이, 날 끝 화면 x·y). 날 끝 깊이는 검 길이로 정해지고
+    화면 밖(|x|,|y| > 1)을 가리키면 날이 옆·위로 눕는다. 키 사이는 Catmull-Rom 3차 곡선 (휘두름이 키에서 멈추지 않음).
+  - 손 방향: 날이 날 끝 쪽을 향하고, 아래팔이 FOREARM_AIM(화면 오른쪽 아래 뒤) 에 가장 가깝게 손목 둘레로 돈다.
+  - 아래팔은 손에 원작 손목 각도 그대로 붙고, 위팔은 팔꿈치에서 화면 밖 어깨 SHOULDER_CAM 쪽으로 (잘린 어깨 끝은 화면 밖).
 출력 (assets/characters/yasuo/, 형식은 bake_genji.py 와 같음):
   skin_arm.bin, skin_sword.bin   'CUBK', 정점 수, 인덱스 수, 정점(바인드 위치3 법선3 UV2, LoL 단위), 뼈 4×u16, 가중치 4×u8, 인덱스 u32
   yasuo_anim.bin                 'CUBA', 뼈 수, 클립 수, 클립마다 [이름16, fps, 프레임 수, 프레임×뼈×3×4 행 우선 f32]
@@ -22,32 +22,54 @@ sys.path.insert(0, os.path.dirname(__file__))
 from lol_anim import Skeleton, Animation, read_skn
 
 RIG = Path(r"C:\Users\User\source\repos\2026_ComputerGraphics_Project\out\lol_yasuo\rig")
+GRIP_ANM = "1a2e91c33dc85e21"             # yasuo_idle1: 손가락 쥔 자세만 가져온다
 FPS = 30.0
-# 게임 이름: (원작 anm 파일 해시, 쓰는 구간 시작·끝 초, 되풀이, 손 방향 보정 RC 도). 파일 이름은
-# assets/characters/yasuo/skins/base/animations/yasuo_<원작 클립>.anm 의 WAD 경로 해시 (lol_wad.path_hash)
+
+# 손목 자리(화면 x, y, 깊이 LoL 단위)와 날 끝 화면 자리. 대기 = 화면 오른쪽 아래에서 날 끝을 앞쪽 오른편으로 (화면을 덜 가림)
+IDLE = (0.55, -0.74, 55.0, 0.40, 0.05)
+def K(u, w=None, t=None, d=None):
+    """키: u (0~1), 손목 화면 (x, y), 날 끝 화면 (x, y), 손목 깊이. 빠지면 대기 값"""
+    w = w or IDLE[:2]; t = t or IDLE[3:]; d = d if d is not None else IDLE[2]
+    return (u, w[0], w[1], d, t[0], t[1])
+# 게임 이름: (길이 초, 되풀이, 키들). 이름·순서는 ability_6.cpp 의 FP_NAMES 와 같아야 한다
 CLIPS = {
-    "idle":    ("1a2e91c33dc85e21", 0.0, 4.0, True, (-24.5, 33.3, -44.1)),     # yasuo_idle1
-    "attack1": ("e7981d9ae639c666", 0.0, 0.8, False, (15.6, -111.9, -102.2)),     # yasuo_attack1~4
-    "attack2": ("9b7d384ecf7cb6e3", 0.0, 0.8, False, (14.1, -102.1, -22.8)),
-    "attack3": ("a5f039cb35d6f796", 0.0, 0.8, False, (68.4, -25.9, -11.8)),
-    "attack4": ("76b8eab2d2aaa5eb", 0.0, 0.8, False, (-5.3, 64.0, 66.6)),
-    "q1":      ("094984a8ace32050", 0.0, 0.6, False, (-3.2, -4.6, 9.9)),      # yasuo_spell1a (원작 Q 1타 = 게임 E 찌르기)
-    "q2":      ("5e59998e6d955c70", 0.0, 0.6, False, (10.8, -12.2, 7.5)),      # yasuo_spell1b
-    "q3":      ("8ac970374e309fe6", 0.0, 0.7, False, (36.3, 13.6, 12.4)),      # yasuo_spell1c (회오리)
-    "w":       ("Run_a0a8567f730d0bd9", 0.0, 0.7, False, (-21.0, -12.9, 28.5)),  # yasuo_spell2 (바람 장막)
-    "e":       ("b552d9ec8bc6b19a", 0.0, 0.7, False, (-59.5, 98.8, 46.4)),   # yasuo_spell3 (돌진 = 게임 Shift)
-    "r":       ("Spell4_485a89afd1b29bc2", 0.0, 1.37, False, (-104.0, -32.4, -32.8)),  # yasuo_spell4 (게임 Q)
+    "idle":    (4.0, True, [K(0.0), K(0.5, (0.56, -0.72), (0.42, 0.09), 56), K(1.0, (0.545, -0.75), (0.39, 0.03))]),
+    # 평타 4 연속: 오른쪽 위 → 왼쪽 아래 / 왼쪽 아래 → 오른쪽 위 / 오른쪽 → 왼쪽 가로 / 위 → 아래 내려베기
+    "attack1": (0.8, False, [K(0.0), K(0.22, (0.66, -0.30), (1.4, 1.2)), K(0.42, (0.28, -0.60), (-1.5, -0.9), 62),
+                             K(0.60, (0.30, -0.70), (-1.3, -1.4), 60), K(1.0)]),
+    "attack2": (0.8, False, [K(0.0), K(0.22, (0.30, -0.72), (-1.3, -0.8)), K(0.42, (0.66, -0.36), (1.5, 1.0), 60),
+                             K(0.60, (0.68, -0.42), (1.6, 1.3), 58), K(1.0)]),
+    "attack3": (0.8, False, [K(0.0), K(0.22, (0.72, -0.48), (1.7, 0.15)), K(0.42, (0.24, -0.52), (-1.7, -0.1), 62),
+                             K(0.60, (0.26, -0.58), (-1.8, -0.3), 60), K(1.0)]),
+    "attack4": (0.8, False, [K(0.0), K(0.22, (0.48, -0.18), (0.35, 1.7)), K(0.42, (0.36, -0.72), (0.05, -1.5), 62),
+                             K(0.60, (0.38, -0.76), (0.10, -1.6), 60), K(1.0)]),
+    # 찌르기 (게임 E): 당겼다가 앞으로 깊게
+    "q1":      (0.6, False, [K(0.0), K(0.22, (0.58, -0.66), (0.22, -0.02), 42), K(0.42, (0.40, -0.44), (0.03, 0.02), 92),
+                             K(0.68, (0.41, -0.46), (0.04, 0.01), 88), K(1.0)]),
+    "q2":      (0.6, False, [K(0.0), K(0.22, (0.60, -0.62), (0.25, 0.06), 42), K(0.42, (0.40, -0.40), (0.0, 0.06), 92),
+                             K(0.68, (0.41, -0.42), (0.01, 0.05), 88), K(1.0)]),
+    # 회오리 (E 3타): 왼쪽 아래에서 오른쪽 위로 크게 올려베기
+    "q3":      (0.7, False, [K(0.0), K(0.20, (0.30, -0.78), (-1.5, -1.2)), K(0.45, (0.60, -0.12), (1.1, 1.7), 62),
+                             K(0.65, (0.62, -0.18), (1.3, 1.6), 60), K(1.0)]),
+    # 바람 장막 (우클릭): 왼쪽에서 오른쪽으로 펼치듯 가로로
+    "w":       (0.7, False, [K(0.0), K(0.25, (0.22, -0.42), (-1.4, 0.55)), K(0.50, (0.66, -0.36), (1.6, 0.5), 60),
+                             K(0.70, (0.66, -0.40), (1.6, 0.4), 58), K(1.0)]),
+    # 돌진 (Shift): 날을 오른쪽 뒤로 눕혀 낮게 들고 달린다
+    "e":       (0.7, False, [K(0.0), K(0.20, (0.62, -0.80), (1.8, -0.55), 50), K(0.70, (0.63, -0.82), (1.8, -0.6), 50), K(1.0)]),
+    # 궁 (게임 Q): 머리 위로 들어 내려베기 → 가로 → 다시 내려베기
+    "r":       (1.37, False, [K(0.0), K(0.14, (0.48, -0.05), (0.40, 1.8)), K(0.27, (0.32, -0.72), (-0.30, -1.5), 62),
+                              K(0.42, (0.68, -0.30), (1.6, 0.6)), K(0.56, (0.24, -0.52), (-1.7, -0.3), 62),
+                              K(0.72, (0.50, -0.12), (0.50, 1.7)), K(0.85, (0.34, -0.74), (0.00, -1.6), 62), K(1.0)]),
 }
 ARM_KEYS = ("Shoulder", "Elbow", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")
 EYE = np.array([0.0, 40.0, 12.0])         # 상체(Spine3) 공간의 눈 (LoL 단위, 머리 관절 (0, 34, 3) 의 앞·위)
 PITCH = np.radians(15.0)                  # 내려다보는 각
-FOVY, ASPECT = 75.0, 16.0 / 9.0           # 화면 판정용 (게임 기본 시야)
-ANCHOR_NDC, ANCHOR_DEPTH = np.array([0.48, -0.55]), 70.0   # 대기 자세 손목 자리 (화면 좌표, 눈에서 깊이)
-HAND_FOLLOW = 0.35                        # 원작 손 궤적을 이만큼 줄여 따라간다
-HAND_X, HAND_Y = (0.05, 0.72), (-0.88, -0.08)   # 손목이 머무는 화면 범위
+FOVY, ASPECT = 75.0, 16.0 / 9.0           # 화면 비율 (게임 기본 시야)
+FOREARM_AIM = np.array([0.55, -0.70, -0.45])    # 아래팔이 손목에서 뻗는 쪽 (카메라 공간: 오른쪽 아래 뒤)
 SHOULDER_CAM = np.array([70.0, -90.0, -10.0])   # 위팔이 향하는 어깨 자리 (카메라 공간, 오른쪽 아래 뒤 = 화면 밖)
 
 TV = np.tan(np.radians(FOVY / 2)); TH = TV * ASPECT
+CR = np.array([[1, 0, 0], [0, np.cos(PITCH), -np.sin(PITCH)], [0, np.sin(PITCH), np.cos(PITCH)]])  # 카메라 축 → 상체 축
 
 
 def cam(p):
@@ -61,22 +83,31 @@ def uncam(q):
     return EYE + np.array([x, y * c - z * s, y * s + z * c])
 
 
-def ndc(p):
-    q = cam(p); return np.array([q[0] / (q[2] * TH), q[1] / (q[2] * TV)]), q[2]
-
-
-def rotv(r):
-    a = np.linalg.norm(r)
-    if a < 1e-9: return np.eye(3)
-    k = r / a; K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
-    return np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
-
-
 def rot_between(a, b):
     a = a / np.linalg.norm(a); b = b / np.linalg.norm(b); v = np.cross(a, b); c = a @ b
     if np.linalg.norm(v) < 1e-9: return np.eye(3)
-    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
-    return np.eye(3) + K + K @ K * (1 / (1 + c))
+    K_ = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K_ + K_ @ K_ * (1 / (1 + c))
+
+
+def frame(a, b):
+    """a 를 첫 축으로, b 의 a 수직 성분을 둘째 축으로 하는 직교 틀 (열 벡터)"""
+    a = a / np.linalg.norm(a); b = b - a * (a @ b); b /= np.linalg.norm(b)
+    return np.stack([a, b, np.cross(a, b)], 1)
+
+
+def sample_keys(keys, u):
+    """키 (u, 값...) 를 Catmull-Rom 접선의 3차 Hermite 로 잇는다. 처음·끝 키는 접선 0 (대기에서 부드럽게 나가고 들어옴)"""
+    us = np.array([k[0] for k in keys]); vs = np.array([k[1:] for k in keys], float)
+    if u <= us[0]: return vs[0]
+    if u >= us[-1]: return vs[-1]
+    i = int(np.searchsorted(us, u, side="right")) - 1
+    def tan(j):
+        if j == 0 or j == len(us) - 1: return np.zeros_like(vs[0])
+        return (vs[j + 1] - vs[j - 1]) / (us[j + 1] - us[j - 1])
+    h = us[i + 1] - us[i]; s = (u - us[i]) / h
+    h00, h10, h01, h11 = 2 * s**3 - 3 * s**2 + 1, s**3 - 2 * s**2 + s, -2 * s**3 + 3 * s**2, s**3 - s**2
+    return h00 * vs[i] + h10 * h * tan(i) + h01 * vs[i + 1] + h11 * h * tan(i + 1)
 
 
 class Rig:
@@ -94,8 +125,7 @@ class Rig:
         G0 = self.sk.globals(self.sk.local)
         self.L1 = np.linalg.norm(G0[self.EL][:3, 3] - G0[self.SH][:3, 3])
         self.L2 = np.linalg.norm(G0[self.HA][:3, 3] - G0[self.EL][:3, 3])
-        self.clips = {}
-        self.href = None
+        self.G0 = None
 
     def _under(self, i, root):
         while i >= 0:
@@ -103,36 +133,29 @@ class Rig:
             i = self.sk.parent[i]
         return False
 
-    def clip(self, name):
-        if name not in self.clips:
-            h = CLIPS[name][0]
-            self.clips[name] = Animation(next(RIG.glob("anim/*%s.anm" % h)).read_bytes())
-        return self.clips[name]
+    def grip(self):
+        """원작 yasuo_idle1 첫 프레임 (상체 공간): 손가락이 검을 쥔 모양과 손 → 날·팔꿈치 방향"""
+        if self.G0 is None:
+            G = self.sk.globals(Animation(next(RIG.glob("anim/*%s.anm" % GRIP_ANM)).read_bytes()).pose(self.sk, 0.0))
+            self.G0 = np.einsum("ab,jbc->jac", np.linalg.inv(G[self.SPINE]), G)
+            R, w = self.G0[self.HA][:3, :3], self.G0[self.HA][:3, 3]
+            self.blade_len = np.linalg.norm(self.G0[self.TIP][:3, 3] - w)
+            self.grip_frame = frame(R.T @ (self.G0[self.TIP][:3, 3] - w), R.T @ (self.G0[self.EL][:3, 3] - w))   # 손 축 기준
+        return self.G0
 
-    def torso_globals(self, name, t):
-        G = self.sk.globals(self.clip(name).pose(self.sk, t))
-        return np.einsum("ab,jbc->jac", np.linalg.inv(G[self.SPINE]), G)
-
-    def hand_ref(self):
-        if self.href is None:
-            s, e = CLIPS["idle"][1:3]
-            self.href = np.mean([self.torso_globals("idle", t)[self.HA][:3, 3] for t in np.linspace(s, e, 12)], 0)
-        return self.href
-
-    def fp(self, Gt, rc_deg):
-        """상체 공간 관절 행렬 → 1인칭 자세 (손 방향 원작 + RC, 손 위치 줄임, 팔 IK)"""
-        anchor = uncam(np.array([ANCHOR_NDC[0] * ANCHOR_DEPTH * TH, ANCHOR_NDC[1] * ANCHOR_DEPTH * TV, ANCHOR_DEPTH]))
-        q = cam(anchor + HAND_FOLLOW * (Gt[self.HA][:3, 3] - self.hand_ref()))
-        q[2] = max(q[2], 50.0)
-        q[0] = np.clip(q[0], HAND_X[0] * q[2] * TH, HAND_X[1] * q[2] * TH)
-        q[1] = np.clip(q[1], HAND_Y[0] * q[2] * TV, HAND_Y[1] * q[2] * TV)
-        wrist = uncam(q)
+    def pose(self, name, u):
+        """클립 진행 u (0~1) 의 1인칭 관절 행렬 (상체 공간)"""
+        Gt = self.grip()
+        wx, wy, wz, tx, ty = sample_keys(CLIPS[name][2], u)
+        w_cam = np.array([wx * wz * TH, wy * wz * TV, wz])
+        a = np.array([tx * TH, ty * TV, 1.0])                 # 날 끝 = a·z, 손목에서 검 길이만큼 (앞쪽 근)
+        A, B, C = a @ a, a @ w_cam, w_cam @ w_cam - self.blade_len ** 2
+        z_tip = (B + np.sqrt(max(B * B - A * C, 0.0))) / A
+        blade = CR @ (a * z_tip - w_cam)                      # 상체 축
+        R = frame(blade, CR @ FOREARM_AIM) @ self.grip_frame.T    # 날 → 날 끝 쪽, 아래팔 → FOREARM_AIM 에 가깝게
         N = Gt.copy()
-        CR = np.array([[1, 0, 0], [0, np.cos(PITCH), -np.sin(PITCH)], [0, np.sin(PITCH), np.cos(PITCH)]])  # 카메라 축 → 상체 축
-        N[self.HA] = Gt[self.HA].copy()
-        N[self.HA][:3, :3] = CR @ rotv(np.radians(rc_deg)) @ CR.T @ Gt[self.HA][:3, :3]
-        N[self.HA][:3, 3] = wrist
-        # 아래팔은 손에 원작 손목 각도 그대로 붙인다 (손목이 꺾여 보이지 않게). 위팔은 아래팔 연장선으로 곧게 (팔꿈치는 화면 밖)
+        N[self.HA] = np.eye(4); N[self.HA][:3, :3] = R; N[self.HA][:3, 3] = uncam(w_cam)
+        # 아래팔은 손에 원작 손목 각도 그대로 붙인다 (손목이 꺾여 보이지 않게)
         N[self.EL] = N[self.HA] @ np.linalg.inv(Gt[self.HA]) @ Gt[self.EL]
         elbow = N[self.EL][:3, 3]
         d_new = uncam(SHOULDER_CAM) - elbow; d_new /= np.linalg.norm(d_new)     # 위팔은 팔꿈치에서 화면 밖 어깨 쪽으로
@@ -159,50 +182,6 @@ class Rig:
         return {"arm": t_arm, "sword": t_sw}
 
 
-def near_camera(p, depth):
-    """화면 안(조금 넉넉히)에서 눈에 depth 보다 가까우면 그만큼 벌점"""
-    q, z = ndc(p)
-    return max(0.0, depth - z) / depth if (z <= 3 or np.abs(q).max() < 1.25) else 0.0
-
-
-def score_clip(rig, name, rc, n=12):
-    _, s, e, _, _ = CLIPS[name]; total = 0.0
-    for t in np.linspace(s, e, n):
-        N = rig.fp(rig.torso_globals(name, t), rc)
-        hq, _ = ndc(N[rig.HA][:3, 3])
-        pts = [ndc(N[rig.HA][:3, 3] + (N[rig.TIP][:3, 3] - N[rig.HA][:3, 3]) * f) for f in (0.3, 0.55)]
-        for q, z in pts: total += max(0, np.abs(q).max() - 0.95) if z > 8 else 2.0
-        q2, z2 = pts[-1]
-        if z2 > 8: total += 0.6 * max(0, 0.45 - np.linalg.norm(q2 - hq)) + 0.3 * max(0, hq[1] + 0.1 - q2[1])
-        tq, tz = ndc(N[rig.TIP][:3, 3])           # 날이 화면을 너무 가로지르지 않게 (손 → 날 끝 화면 길이)
-        if tz > 8: total += 0.8 * max(0, np.linalg.norm(tq - hq) - 1.1)
-        eq, ez = ndc(N[rig.EL][:3, 3])            # 팔꿈치는 화면 오른쪽·아래 밖
-        if ez > 3: total += 2.0 * max(0, min(1.08 - eq[0], 1.08 + eq[1])) + 1.0 * max(0, eq[1] - hq[1] + 0.2)   # 팔은 아래에서 올라온다
-        wr, el, tip = N[rig.HA][:3, 3], N[rig.EL][:3, 3], N[rig.TIP][:3, 3]
-        total += 1.5 * sum(near_camera(wr + (tip - wr) * f, 40.0) for f in (0.15, 0.4, 0.7, 1.0))   # 날이 눈앞을 가리지 않게
-        total += 1.5 * sum(near_camera(wr + (el - wr) * f, 24.0) for f in (0.3, 0.6, 0.9))         # 아래팔이 눈앞에 크게 오지 않게
-        sh = N[rig.SH][:3, 3]
-        total += 1.5 * sum(near_camera(el + (sh - el) * f, 24.0) for f in (0.3, 0.6, 1.0))         # 위팔도
-    total = total / n + 0.08 * np.linalg.norm(np.radians(rc))
-    if name != "idle":                          # 클립을 섞을 때 손이 크게 돌지 않게 대기 보정에 가깝게
-        R = rotv(np.radians(rc)) @ rotv(np.radians(CLIPS["idle"][4])).T
-        total += 0.25 * np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))
-    return total
-
-
-def fit(rig, name, seed=0):
-    rng = np.random.default_rng(seed)
-    starts = [np.zeros(3), np.array(CLIPS[name][4], float)] + [rng.uniform(-150, 150, 3) for _ in range(12)]
-    best = min(starts, key=lambda c: score_clip(rig, name, c, 5)); bs = score_clip(rig, name, best)
-    for sigma in (60.0, 30.0, 14.0, 6.0, 2.5):
-        for _ in range(110):
-            c = best + rng.normal(0, sigma, 3)
-            if np.linalg.norm(c) > 180: continue
-            cs = score_clip(rig, name, c)
-            if cs < bs: best, bs = c, cs
-    return best, bs
-
-
 def bake(out, scale):
     """scale = LoL 단위 → 미터 (skin_scale × 0.01)"""
     rig = Rig()
@@ -223,11 +202,11 @@ def bake(out, scale):
     V = np.diag([scale, scale, -scale, 1.0]) @ V                                                        # → OpenGL 미터
     inv_bind = np.array(rig.sk.inv_bind)
     blob, frames_total = b"", 0
-    for name, (_, start, end, _, rc) in CLIPS.items():
-        n = max(2, int(round((end - start) * FPS)) + 1); frames_total += n
+    for name, (length, _, _) in CLIPS.items():
+        n = max(2, int(round(length * FPS)) + 1); frames_total += n
         data = np.zeros((n, nb, 3, 4), np.float32)
         for f in range(n):
-            N = rig.fp(rig.torso_globals(name, start + f / FPS), rc)
+            N = rig.pose(name, f / (n - 1))
             M = np.einsum("ab,jbc->jac", V, np.einsum("jab,jbc->jac", N[used], inv_bind[used]))
             data[f, :-1] = M[:, :3, :]
             o = V @ np.append(N[rig.SWORD][:3, 3], 1); tip = V @ np.append(N[rig.TIP][:3, 3], 1)
@@ -242,8 +221,35 @@ def bake(out, scale):
     return len(parts["arm"]) + len(parts["sword"])
 
 
-if __name__ == "__main__" and "--fit" in sys.argv:
-    rig = Rig()
-    for name in [a for a in sys.argv[1:] if a != "--fit"] or list(CLIPS):
-        r, s = fit(rig, name)
-        print('    "%s": RC (%.1f, %.1f, %.1f)  score %.3f (지금 값 %.3f)' % (name, *r, s, score_clip(rig, name, np.array(CLIPS[name][4]))), flush=True)
+def preview(outdir, names):
+    """클립마다 6 프레임을 1인칭 화면(640×360)에 그린다: 팔 살색, 검 파랑, 화면 가운데 십자"""
+    from PIL import Image, ImageDraw
+    rig = Rig(); parts = rig.parts(); inv_bind = np.array(rig.sk.inv_bind)
+    tri = np.vstack([parts["arm"], parts["sword"]]); col = [(205, 165, 135)] * len(parts["arm"]) + [(90, 115, 235)] * len(parts["sword"])
+    L = np.array([0.3, 0.8, -0.5]); L /= np.linalg.norm(L)
+    outdir.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        sheet = Image.new("RGB", (960, 360), (40, 44, 52))
+        for k, u in enumerate((0.0, 0.2, 0.35, 0.5, 0.7, 0.9)):
+            M = np.einsum("jab,jbc->jac", rig.pose(name, u), inv_bind)
+            V = np.zeros_like(rig.P)
+            for i in range(4): V += rig.W[:, i:i + 1] * (np.einsum("nab,nb->na", M[rig.J[:, i]][:, :3, :3], rig.P) + M[rig.J[:, i]][:, :3, 3])
+            r_ = V - EYE; c_, s_ = np.cos(PITCH), np.sin(PITCH)
+            q = np.stack([r_[:, 0], r_[:, 1] * c_ + r_[:, 2] * s_, r_[:, 2] * c_ - r_[:, 1] * s_], 1); ok = q[:, 2] > 1
+            sx = 320 * (1 + q[:, 0] / (np.maximum(q[:, 2], 1) * TH)); sy = 180 * (1 - q[:, 1] / (np.maximum(q[:, 2], 1) * TV))
+            im = Image.new("RGB", (640, 360), (150, 160, 175)); d = ImageDraw.Draw(im)
+            order = np.argsort(-q[tri, 2].mean(1))
+            for t in order:
+                if not ok[tri[t]].all(): continue
+                p = q[tri[t]]; n = np.cross(p[1] - p[0], p[2] - p[0]); nl = np.linalg.norm(n)
+                lit = 0.45 + 0.55 * abs(n @ L) / nl if nl > 0 else 0.5
+                d.polygon([(sx[v], sy[v]) for v in tri[t]], fill=tuple(int(c * lit) for c in col[t]))
+            d.line([(312, 180), (328, 180)], fill=(255, 255, 255)); d.line([(320, 172), (320, 188)], fill=(255, 255, 255))
+            d.text((4, 4), "%s %.2f" % (name, u), fill=(0, 0, 0))
+            im.thumbnail((320, 180)); sheet.paste(im, (320 * (k % 3), 180 * (k // 3)))
+        sheet.save(outdir / ("fp_%s.png" % name))
+
+
+if __name__ == "__main__" and "--preview" in sys.argv:
+    i = sys.argv.index("--preview")
+    preview(Path(sys.argv[i + 1]), sys.argv[i + 2:] or list(CLIPS))
