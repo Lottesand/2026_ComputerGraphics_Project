@@ -66,6 +66,27 @@ const glm::vec3 PORTALS[6] = { { 37.5f, 10.0f, -8.0f }, { -40.5f, 10.5f, 0.0f },
 Model cube;     // 돌린 상자용 (엔진 큐브 메쉬, 단위 크기)
 const char* DIR = "assets/rooms/05/";
 
+// 사진 텍스처 (Poly Haven CC0, raw/textures/SOURCES.md): 같은 큐브 메쉬에 텍스처만 다른 모델. 모델 경로가 modelColor 에 묶어 준다.
+// 무늬 8 바닥 · 9 벽돌 · 11 컨테이너 · 12 목재 를 이 모델로 그리면 무늬 번호에 8 을 더한다 (room_05.frag 가 사진을 섞는다)
+Model photo[4];         // 0 바닥, 1 벽돌, 2 컨테이너, 3 목재
+Model* photoFor(int pattern) {
+    int i = pattern == 8 ? 0 : pattern == 9 ? 1 : pattern == 11 ? 2 : pattern == 12 ? 3 : -1;
+    return i >= 0 && photo[i].ok ? &photo[i] : nullptr;
+}
+void loadPhotos() {
+    const char* names[4] = { "tex_floor.jpg", "tex_brick.jpg", "tex_cont.jpg", "tex_wood.jpg" };
+    for (int i = 0; i < 4; ++i) {
+        Model& m = photo[i];
+        m.mesh = cubeMesh;
+        m.bmin = glm::vec3(-0.5f);
+        m.bmax = glm::vec3(0.5f);
+        m.pinned = true;
+        if (!m.tex[0]) m.tex[0] = loadTexture2D(std::string(DIR) + names[i], false);   // 한 번만 읽고 계속 둔다
+        m.ok = m.tex[0] != 0;
+    }
+}
+Material photoMat(Material m) { m.pattern += 8; return m; }
+
 // Meshy 모델 하나: 바닥 가운데를 p 에, 위에서 yaw 도 돌림. 모델이 없으면 false (상자로 대신 그린다)
 bool put(Model* m, glm::vec3 p, float yaw, bool collide = true, glm::vec3 tint = glm::vec3(1.0f)) {
     if (!m) return false;
@@ -91,7 +112,8 @@ glm::mat4 orient(glm::vec3 c, float yaw, float tilt) {
 // 돌린 상자 하나: 그림은 모델, 충돌은 긴 축을 n 조각으로 잘라 조각마다 감싸는 축 정렬 상자
 void obox(glm::vec3 c, glm::vec3 s, float yaw, float tilt, const Material& m, bool solid = true, int n = 0) {
     glm::mat4 M = orient(c, yaw, tilt);
-    addModel(&cube, M * glm::scale(glm::mat4(1.0f), s), m, false);
+    if (Model* pm = photoFor(m.pattern)) addModel(pm, M * glm::scale(glm::mat4(1.0f), s), photoMat(m), false);
+    else addModel(&cube, M * glm::scale(glm::mat4(1.0f), s), m, false);
     if (!solid) return;
     if (n <= 0) n = std::max(1, (int)ceilf(s.x / 1.5f));
     for (int i = 0; i < n; ++i) {
@@ -135,7 +157,17 @@ void hollow(const Cont& c, const Material& m) {
 }
 
 // 축 정렬 상자 (가운데 비움 검사 없이)
-void abox(glm::vec3 lo, glm::vec3 hi, const Material& m, bool solid = true) { addBox((lo + hi) * 0.5f, hi - lo, m, solid); }
+// 사진 텍스처 재질이면 모델로 그리고 충돌은 보이지 않는 상자
+void abox(glm::vec3 lo, glm::vec3 hi, const Material& m, bool solid = true) {
+    glm::vec3 c = (lo + hi) * 0.5f, s = hi - lo;
+    Model* pm = photoFor(m.pattern);
+    if (!pm) { addBox(c, s, m, solid); return; }
+    addModel(pm, glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), photoMat(m), false);
+    if (!solid) return;
+    Box b{ c, s, M_DARK, true };
+    b.hidden = true;
+    localBoxes.push_back(b);
+}
 
 // 벽 띠 세 겹 (벽돌 0~6, 루버 6~10, 위 벽돌 10~WALL). x0~x1, z0~z1 상자. 아래 띠는 y0 부터 (구멍 위)
 void wallBands(float x0, float x1, float z0, float z1, float y0 = 0.0f) {
@@ -168,6 +200,7 @@ void build() {
     cube.bmin = glm::vec3(-0.5f);
     cube.bmax = glm::vec3(0.5f);
     cube.ok = cube.pinned = true;
+    loadPhotos();
     preloadModels(DIR, { "lamp", "crate", "drums", "pallets", "spool", "panel", "forklift" });
     Model *lamp = loadModel(DIR, "lamp"), *crate = loadModel(DIR, "crate"), *drums = loadModel(DIR, "drums"), *pallets = loadModel(DIR, "pallets"),
           *spool = loadModel(DIR, "spool"), *panel = loadModel(DIR, "panel"), *forklift = loadModel(DIR, "forklift");
@@ -180,6 +213,10 @@ void build() {
     // 바닥 (방 바닥 외벽: 테스트가 구조물을 다 지워도 딛는다)
     Box fl{ glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(2.0f * BASE + 2.0f, 1.0f, 2.0f * ZO), FLOOR, true };
     fl.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
+    if (Model* pm = photoFor(FLOOR.pattern)) {
+        fl.hidden = true;
+        addModel(pm, glm::translate(glm::mat4(1.0f), fl.center) * glm::scale(glm::mat4(1.0f), fl.size), photoMat(FLOOR), false);
+    }
     localBoxes.push_back(fl);
 
     // ===== 긴 벽 (북·남) + 그 바깥 개구 =====

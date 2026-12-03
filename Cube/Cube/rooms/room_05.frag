@@ -22,6 +22,16 @@ void faceUV(out vec2 uv, out vec2 sz, out int ax)
 
 float fbm2(vec2 p) { return noise(p) * 0.5 + noise(p * 2.13) * 0.25 + noise(p * 4.7) * 0.125; }
 
+// 사진 텍스처 (무늬 16 바닥 · 17 벽돌 · 19 컨테이너 · 20 목재 = 원래 무늬 + 8, room_05.cpp photo 모델): Poly Haven CC0.
+// 사진의 밝기·색 차이만 곱해 섞는다 (평균 = 가장 작은 밉맵) → 지금 맞춘 원작 톤은 그대로, 무늬만 사진처럼
+bool PHOTO = false;
+vec3 photoDetail(vec2 tc)
+{
+    vec3 ph = texture(modelColor, tc).rgb;
+    vec3 mean = textureLod(modelColor, vec2(0.5), 12.0).rgb;
+    return ph / max(mean, vec3(0.04));
+}
+
 // 8: 모래빛 콘크리트. 6m 판 이음매, 얼룩, 기름 자국, 바퀴 자국 같은 긴 줄
 vec3 concreteFloor(vec2 q)
 {
@@ -153,7 +163,7 @@ vec3 pointLights(vec3 N, vec3 V, vec3 base, float ks, float shin)
 
 void main()
 {
-    bool mine = alpha > 0.99 && ((pattern >= 8 && pattern <= 13) || pattern == 5 || (pattern == 0 && emissive < 0.5) || pattern == 2 || pattern == 4);   // 반투명(포털 막)은 기본
+    bool mine = alpha > 0.99 && ((pattern >= 8 && pattern <= 13) || (pattern >= 16 && pattern <= 20) || pattern == 5 || (pattern == 0 && emissive < 0.5) || pattern == 2 || pattern == 4);   // 반투명(포털 막)은 기본
     if (pattern == 14) {             // 채광창: 흐린 하늘빛 + 틀 사이 얼룩
         vec2 uv, sz; int ax;
         faceUV(uv, sz, ax);
@@ -175,6 +185,8 @@ void main()
     faceUV(uv, sz, ax);
     vec3 base = objColor;
     float ks = Ks, shin = fShin, ridge = 0.0;
+    PHOTO = pattern >= 16 && pattern <= 20;
+    int pat = PHOTO ? pattern - 8 : pattern;
     if (pattern == 5) {                                          // Meshy 모델: 색·ORM·노멀 텍스처
         vec3 orm = texture(modelOrm, fUV).rgb;
         N = modelNormalAt(N);
@@ -182,12 +194,32 @@ void main()
         ks = mix(0.1, 0.8, orm.b) * (1.0 - 0.7 * orm.g);
         shin = mix(64.0, 8.0, orm.g);
     }
-    else if (pattern == 8) base = concreteFloor(uv);
-    else if (pattern == 9) base = brick(uv, oPos.y + objScale.y * 0.5);
-    else if (pattern == 10) base = louver(uv);
-    else if (pattern == 11) base = container(ridge);
-    else if (pattern == 12) base = wood(uv, sz);
-    else if (pattern == 13) base = crate(uv, sz);
+    else if (pat == 8) {
+        base = concreteFloor(uv);
+        if (PHOTO) base *= mix(vec3(1.0), photoDetail(uv / 6.0), 0.9);               // 사진 2m → 게임 크기 6m
+    }
+    else if (pat == 9) {
+        if (PHOTO) {                                                               // 사진 벽돌 (1m → 2m, 줄눈까지 사진), 아래쪽 때만 덧칠
+            float h = oPos.y + objScale.y * 0.5;
+            base = objColor * photoDetail(uv / 2.0);
+            base *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 2.5, h)) * fbm2(uv * vec2(0.6, 2.0));
+        } else base = brick(uv, oPos.y + objScale.y * 0.5);
+    }
+    else if (pat == 10) base = louver(uv);
+    else if (pat == 11) {
+        base = container(ridge);
+        if (PHOTO) {                                                               // 사진 골판 (28 골 / 2.7m → 골 0.45m 가 되게 12.6m)
+            vec2 p = uv + sz * 0.5;
+            base *= mix(vec3(1.0), photoDetail(p / 12.6), ax == 0 ? 0.35 : 0.6);   // 셰이더 골과 같은 주기라 겹쳐도 어긋나지 않는다. 끝면(문)은 약하게
+        }
+    }
+    else if (pat == 12) {
+        if (PHOTO) {                                                               // 사진 판자: 판자 결이 긴 축을 따른다 (2m → 2.8m)
+            vec2 q = sz.x >= sz.y ? uv : uv.yx;
+            base = objColor * photoDetail(q / 2.8);
+        } else base = wood(uv, sz);
+    }
+    else if (pat == 13) base = crate(uv, sz);
     else base = objColor * (0.9 + fbm2(uv * 0.5) * 0.2);       // 칠한 판·덕트·문
 
     // 골 법선: 골 기울기로 빛을 받는 쪽이 번갈아 밝다 (짧게 흉내)
