@@ -84,7 +84,13 @@ void initMats() {
     GLASS = bo::mat({ 0.30f, 0.38f, 0.45f }, TEX_GLASS, 3.0f, 0.8f, 64.0f);
     LAMP = bo::glow({ 1.0f, 0.85f, 0.6f }, 3.0f);
     SCONCE = bo::glow({ 1.0f, 0.82f, 0.55f }, 2.5f);
+    // room_04.frag 무늬 (텍스처 대신 셰이더가 그린다)
+    auto pat = [](Material& m, int p) { m.pattern = p; m.tex = -1; m.texScale = 0.0f; };
+    pat(LIME, 8); pat(ZINC, 9); pat(CARPET, 10); pat(CREAM, 11); pat(BEIGE, 11); pat(ASPH, 12); pat(WALK, 18);
+    pat(CONC, 14); pat(CONC2, 14); pat(MARBLE, 15); pat(TEAL, 16); pat(SNOW, 17);
 }
+// 무늬 8·14 는 texScale 에 건물이 선 면 번호를 담는다 (그 면의 위 축으로 층·창을 그린다)
+Material onFace(Material m, const Face& f) { m.texScale = float(&f - FACE); return m; }
 
 // 면 하나 땅판: 두께 2, |u|,|v| <= 62, 사분면 넷 (한 장이면 가운데가 포털 자리라 지워진다)
 void landPlate(const Face& f, const Material& m) {
@@ -97,7 +103,7 @@ void landPlate(const Face& f, const Material& m) {
 // 오스만 블록: 몸통 + 2층·5층 발코니 띠 + 처마 + 두 단 맨사드 지붕 + 굴뚝
 void haussmann(const Face& f, float u0, float u1, float v0, float v1, float g, float h) {
     float cu = (u0 + u1) * 0.5f, cv = (v0 + v1) * 0.5f, w = u1 - u0, d = v1 - v0;
-    fspan(f, { u0, g, v0 }, { u1, g + h, v1 }, LIME);
+    fspan(f, { u0, g, v0 }, { u1, g + h, v1 }, onFace(LIME, f));
     for (float fl : { 4.5f, h - 3.5f }) fspan(f, { u0 - 0.6f, g + fl, v0 - 0.6f }, { u1 + 0.6f, g + fl + 0.25f, v1 + 0.6f }, IRON);
     fspan(f, { u0 - 0.4f, g + h - 0.6f, v0 - 0.4f }, { u1 + 0.4f, g + h, v1 + 0.4f }, LIME);
     fspan(f, { u0 + 1.0f, g + h, v0 + 1.0f }, { u1 - 1.0f, g + h + 2.5f, v1 - 1.0f }, ZINC);
@@ -195,7 +201,7 @@ void limboTower(const Face& f, float u0, float u1, float v0, float v1) {
     float y = g;
     for (int t = 0; t < 4; ++t) {
         float in = (3 - t) * 1.6f, y1 = g + h * tiers[t];
-        fspan(f, { u0 + in, y, v0 + in * 0.5f }, { u1 - in, y1, v1 - in * 0.5f }, t % 2 ? CONC : CONC2);
+        fspan(f, { u0 + in, y, v0 + in * 0.5f }, { u1 - in, y1, v1 - in * 0.5f }, onFace(t % 2 ? CONC : CONC2, f));
         y = y1;
     }
     for (float yy = g + 4; yy < g + h - 2; yy += 4) fspan(f, { u0 - 0.2f, yy, v0 - 0.2f }, { u1 + 0.2f, yy + 0.5f, v1 + 0.2f }, ASPH, false);
@@ -514,6 +520,30 @@ void update(float dt) {
     applyCubeToWorld();
 }
 
+// 하늘 돔 (room_04.frag 무늬 13: 해 질 녘 + 머리 위로 뒤집혀 걸린 먼 파리). 구조물 다음이라 깊이 검사를 켠 채 빈 곳만 채운다
+void draw() {
+    if (shadowPass) return;
+    static Mesh sphere;
+    if (!sphere.vao) {
+        std::vector<float> d;
+        const int RINGS = 16, SEGS = 24;
+        auto Q = [&](int i, int j) {
+            float th = PI * i / RINGS, ph = 2.0f * PI * j / SEGS;
+            return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
+        };
+        for (int i = 0; i < RINGS; ++i)
+            for (int j = 0; j < SEGS; ++j) {
+                glm::vec3 a = Q(i, j), b = Q(i + 1, j), c = Q(i + 1, j + 1), e = Q(i, j + 1);
+                for (glm::vec3 p : { a, b, c, a, c, e }) d.insert(d.end(), { p.x, p.y, p.z, p.x, p.y, p.z, p.x, p.y, p.z });
+            }
+        sphere = uploadMesh(d);
+    }
+    glDepthMask(GL_FALSE);
+    drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(300.0f)),
+             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 13, -1, globalTime });
+    glDepthMask(GL_TRUE);
+}
+
 }  // namespace r04
 
-REGISTER_ROOM(RoomDef{ 4, "INCEPTION", nullptr, r04::build, r04::update, nullptr, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 4, "INCEPTION", "rooms/room_04.frag", r04::build, r04::update, r04::draw, STYLE_REAL });
