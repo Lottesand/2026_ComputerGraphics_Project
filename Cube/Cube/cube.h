@@ -809,6 +809,7 @@ struct GfxSettings {
     float lodDist = 90.0f;          // 이 거리 밖의 방 모델은 단순한 상자로 (방이 lodDist 를 읽는다)
     bool shadows = true, bloom = true, vsync = true;
     float fov = 75.0f, sens = 1.0f;
+    float volume = 0.8f;            // 소리 전체 볼륨 0~1
 };
 extern GfxSettings gfx;
 extern bool settingsOpen;
@@ -834,3 +835,18 @@ extern double loadStat[6];                          // 레벨 읽기 단계별 m
 bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
 int main(int argc, char** argv);
+
+// 소리 (audio.cpp, XAudio2). name "tracer/fire" = assets/sounds/tracer/fire.wav, 없으면 fire1.wav, fire2.wav ... 중 무작위. 사용법 ABILITIES.md "소리"
+void initAudio();
+void shutdownAudio();
+void updateAudio(float dt);                                                    // 매 프레임: 볼륨 설정, 3D 소리 좌우·거리 갱신
+void preloadSound(const std::string& name);                                    // 미리 읽기 (안 해도 처음 재생할 때 읽는다)
+void playSound(const std::string& name, float volume = 1.0f, float pitch = 1.0f);                                  // 2D (내 무기·UI)
+void playSoundAt(const std::string& name, glm::vec3 pos, float volume = 1.0f, float pitch = 1.0f, float maxDist = 140.0f);  // 3D: 거리 감쇠 + 카메라 기준 좌우
+int loopSound(const std::string& name, float volume = 1.0f, float pitch = 1.0f);                                   // 반복. 돌려준 번호로 멈춘다 (0 = 실패)
+int loopSoundAt(const std::string& name, glm::vec3 pos, float volume = 1.0f, float pitch = 1.0f, float maxDist = 140.0f);
+void moveSound(int id, glm::vec3 pos);                                         // 3D 반복 소리 위치 옮기기
+void setSoundVolume(int id, float volume, float pitch = 1.0f);
+void stopSound(int id);
+void stopAllSounds();
+int soundTest(int argc, char** argv);                                          // Cube.exe --soundtest [이름 ...]
