@@ -85,7 +85,7 @@ vec3 neonSign()
     // 테두리 네온관: 가장자리에서 안쪽 inset 위치의 선
     float m = min(S2.x, S2.y);
     vec2 e = S2 * 0.5 - abs(q);
-    float ed = min(e.x, e.y);
+    float ed = thin == 1 ? m * 0.5 - length(q) : min(e.x, e.y);     // 얇은 축이 y 면 둥근 라이트박스 (원통): 테두리도 원
     float pfw = fwidth(ed) + 0.004;
     float tubeD = abs(ed - m * 0.07) - m * 0.018;
     float tube = 1.0 - smoothstep(0.0, pfw, tubeD);
@@ -119,6 +119,87 @@ vec3 neonSign()
     return c;
 }
 
+// ---------- 둥근 탑 (무늬 23, 원통 메쉬): 층마다 유리 띠 창 + 세로 LED 줄. texScale = LED 색 번호 ----------
+vec3 roundFacade()
+{
+    if (abs(oNormal.y) > 0.5) return vec3(0.0);
+    float Rr = objScale.x * 0.5;
+    float u = atan(oPos.z, oPos.x) * Rr;
+    vec2 cell = vec2(u / 2.4, oPos.y / 3.4), id = floor(cell), f = fract(cell), pw = fwidth(cell);
+    float seed = hash(objScale.xy * 0.31);
+    float rib = smoothstep(0.42 - pw.y, 0.42 + pw.y, f.y) * (1.0 - smoothstep(0.78 - pw.y, 0.78 + pw.y, f.y));
+    float on = step(hash(vec2(floor(id.x / 3.0), id.y) + seed * 37.0), 0.4);
+    vec3 wc = mix(vec3(1.0, 0.7, 0.42), vec3(0.75, 0.85, 1.0), step(0.6, hash(vec2(id.y, seed))));
+    vec3 led = NEON_C[int(mod(texScale, 6.0))];
+    float pin = (1.0 - smoothstep(0.0, pw.x * 1.5 + 0.01, abs(f.x - 0.5) - 0.02)) * step(0.5, fract(id.x * 0.5));
+    vec3 nearC = wc * rib * on * 0.45 + led * pin * 1.5;
+    vec3 farC = wc * 0.36 * 0.4 * 0.45 + led * 0.04 * 1.5;
+    return mix(nearC, farC, smoothstep(0.08, 0.22, max(pw.x, pw.y)));
+}
+
+// ---------- 광고 화면 (무늬 24): LED 판 광고 + 전구 테두리. texScale = 번호, emissive = 밝기 ----------
+vec3 billboard()
+{
+    vec3 sz = objScale, an = abs(oNormal);
+    int thin = (sz.x < sz.y && sz.x < sz.z) ? 0 : (sz.y < sz.z ? 1 : 2);
+    if (an[thin] < 0.5) return vec3(0.03);
+    vec2 q = thin == 0 ? oPos.zy : (thin == 2 ? oPos.xy : oPos.xz);
+    vec2 S2 = thin == 0 ? sz.zy : (thin == 2 ? sz.xy : sz.xz);
+    vec2 t = q / S2 + 0.5;
+    float seed = texScale, E = emissive;
+    vec3 cA = objColor, cB = NEON_C[int(hash(vec2(seed, 1.1)) * 5.99)], cC = NEON_C[int(hash(vec2(seed, 2.2)) * 5.99)];
+    int k = int(hash(vec2(seed, 1.7)) * 2.99);
+    vec3 c;
+    float fw = fwidth(t.x) * S2.x;
+    if (k == 0) {           // 비스듬한 그러데이션 + 빛나는 큰 원 (상품)
+        c = mix(cA, cB, clamp(t.x * 0.7 + t.y * 0.5, 0.0, 1.0)) * 0.55;
+        vec2 o = (t - vec2(0.68, 0.5)) * vec2(S2.x / S2.y, 1.0);
+        float r = length(o);
+        c = mix(c, cC * 1.2 + 0.25, 1.0 - smoothstep(0.3, 0.3 + fw * 0.2, r)) + cC * exp(-max(r - 0.3, 0.0) * 8.0) * 0.4;
+    } else if (k == 1) {    // 세 줄 색 띠 + 가운데 큰 글자
+        float b = floor(t.y * 3.0);
+        c = (b < 0.5 ? cA : (b < 1.5 ? vec3(0.06) : cB)) * 0.7;
+        if (b > 0.5 && b < 1.5) {
+            float cs = S2.y / 3.0 * 0.8, pitch = cs * 1.15, n = max(1.0, floor(S2.x * 0.85 / pitch));
+            float tt = q.x + n * pitch * 0.5, i = floor(tt / pitch);
+            vec2 cq = vec2((fract(tt / pitch) * pitch - (pitch - cs) * 0.5) / cs, 0.5 - (fract(t.y * 3.0) - 0.5) * 1.25);
+            vec2 g = (i >= 0.0 && i < n && cq.x > 0.0 && cq.x < 1.0 && cq.y > 0.0 && cq.y < 1.0) ? glyph(cq, seed * 7.0 + i, fwidth(cq.x) * 1.5 + 0.01) : vec2(0.0);
+            c += mix(vec3(1.0, 0.95, 0.8) * g.x * 1.4, vec3(0.35), smoothstep(0.035, 0.09, fwidth(cq.x)));
+        }
+    } else {                // 어두운 바탕 + 사선 줄무늬 + 반짝이는 별 모양
+        c = vec3(0.03, 0.02, 0.06) + cA * 0.25 * step(0.5, fract((t.x + t.y) * 6.0));
+        vec2 o = (t - 0.5) * vec2(S2.x / S2.y, 1.0);
+        float star = max(1.0 - smoothstep(0.0, 0.03 + fw * 0.1, abs(o.x * o.y) * 8.0 - 0.0) , 0.0) * (1.0 - smoothstep(0.1, 0.45, length(o)));
+        c += cB * star * 1.6 + cB * exp(-length(o) * 6.0) * 0.6;
+    }
+    // LED 화소 격자 (가까울 때만)
+    vec2 px = q / 0.12;
+    float pix = 0.82 + 0.18 * step(0.3, fract(px.x)) * step(0.3, fract(px.y));
+    c *= mix(pix, 0.95, smoothstep(0.2, 0.6, fwidth(px.x)));
+    // 전구 테두리: 안쪽 0.25m 선 위에 0.5m 마다 전구
+    vec2 e = S2 * 0.5 - abs(q);
+    float ed = min(e.x, e.y);
+    float along = e.x < e.y ? q.y : q.x;
+    float bulb = 1.0 - smoothstep(0.08, 0.08 + fw * 0.02 + 0.03, length(vec2(ed - 0.25, (fract(along / 0.5) - 0.5) * 0.5)));
+    c = mix(c, vec3(1.0, 0.85, 0.5) * 1.8, bulb * (1.0 - smoothstep(0.03, 0.08, fwidth(along / 0.5))));
+    return c * E;
+}
+
+// ---------- 둥근 차양 (무늬 25, 눕힌 원통): 주색 띠 + 둘레를 도는 글자 줄 ----------
+vec3 marquee()
+{
+    if (abs(oNormal.y) > 0.5) return objColor * emissive * 0.3;      // 양 끝 마구리
+    float Rr = objScale.x * 0.5;
+    float s = atan(oPos.z, oPos.x) * Rr;
+    vec3 c = objColor * emissive * 0.75;
+    float cs = 0.85, pitch = cs * 1.15;
+    float tt = oPos.y + 50.0 * pitch, i = floor(tt / pitch);
+    vec2 cq = vec2((fract(tt / pitch) * pitch - (pitch - cs) * 0.5) / cs, fract(s / 1.4) * 1.4 / cs - 0.15);
+    vec2 g = (cq.x > 0.0 && cq.x < 1.0 && cq.y > 0.0 && cq.y < 1.0) ? glyph(cq, texScale * 5.0 + i + floor(s / 1.4) * 31.0, fwidth(cq.x) * 1.5 + 0.01) : vec2(0.0);
+    vec3 ink = vec3(1.0, 0.9, 0.35) * emissive * 1.2;
+    return mix(c + ink * g.x, c + ink * 0.25, smoothstep(0.035, 0.09, fwidth(cq.x)));
+}
+
 // ---------- 세로 LED 살 (무늬 22): 건물 벽을 덮는 무지개 세로 막대 ----------
 vec3 ledSlats()
 {
@@ -141,14 +222,14 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
-    if (pattern == 21 || pattern == 22) {   // 간판·LED 살: 스스로 빛나는 면 (조명 대신 발광 + 안개)
-        vec3 c = pattern == 21 ? neonSign() : ledSlats();
+    if (pattern >= 21 && pattern <= 25 && pattern != 23) {   // 간판·LED 살·광고 화면·차양: 스스로 빛나는 면 (조명 대신 발광 + 안개)
+        vec3 c = pattern == 21 ? neonSign() : (pattern == 22 ? ledSlats() : (pattern == 24 ? billboard() : marquee()));
         float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
         outColor = vec4(mix(c, FOG_C, fog * 0.85), alpha);
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
-    bool mine = pattern <= 5 || pattern == 20;
+    bool mine = pattern <= 5 || pattern == 20 || pattern == 23;
     if (!mine) {     // 객실 창·결정 같은 특수 무늬: 기본 셰이딩 + 이 방 안개
         sceneMain();
         float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
@@ -209,6 +290,7 @@ void main()
     }
 
     if (pattern == 20) col += windows();
+    if (pattern == 23) col += roundFacade();
     if (pattern == 5) col += base * emissive * vec3(1.0, 0.85, 0.6);    // 모델 발광: 제 색으로 (홍등은 빨강, 홍야동은 금빛)
     else col += objColor * emissive;
 

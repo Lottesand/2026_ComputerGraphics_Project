@@ -362,6 +362,37 @@ void drawTraffic(const glm::mat4& W) {
     }
 }
 
+// ================= 원통 부품: 둥근 탑 모서리(무늬 23), 둥근 라이트박스(21), 둥근 차양(25) =================
+// 상자가 아니라 draw() 에서 원통 메쉬로 그린다 (충돌이 필요한 것은 build 에서 안쪽 상자를 따로 둔다)
+struct Round { glm::mat4 M; Material m; };
+std::vector<Round> rounds;
+Mesh cylMesh;
+void buildCylMesh() {
+    const int SEG = 40;
+    std::vector<float> d;
+    auto V = [&](glm::vec3 p, glm::vec3 n) { d.insert(d.end(), { p.x, p.y, p.z, n.x, n.y, n.z, 0.0f, 0.0f, 0.0f }); };
+    for (int i = 0; i < SEG; ++i) {
+        float a0 = 2.0f * PI * i / SEG, a1 = 2.0f * PI * (i + 1) / SEG;
+        glm::vec3 n0(cosf(a0), 0, sinf(a0)), n1(cosf(a1), 0, sinf(a1));
+        glm::vec3 b0 = n0 * 0.5f - glm::vec3(0, 0.5f, 0), b1 = n1 * 0.5f - glm::vec3(0, 0.5f, 0);
+        glm::vec3 t0 = b0 + glm::vec3(0, 1, 0), t1 = b1 + glm::vec3(0, 1, 0);
+        V(b0, n0); V(t1, n1); V(b1, n1);        // 옆면 (바깥에서 반시계)
+        V(b0, n0); V(t0, n0); V(t1, n1);
+        V(glm::vec3(0, 0.5f, 0), { 0, 1, 0 }); V(t1, { 0, 1, 0 }); V(t0, { 0, 1, 0 });       // 윗면
+        V(glm::vec3(0, -0.5f, 0), { 0, -1, 0 }); V(b0, { 0, -1, 0 }); V(b1, { 0, -1, 0 });   // 아랫면
+    }
+    cylMesh = uploadMesh(d);
+}
+// 세로 원통: 가운데 (c.x, c.y=z), 높이 y0..y1, 반지름 r
+void drum(glm::vec2 c, float r, float y0, float y1, const Material& m) {
+    rounds.push_back({ glm::translate(glm::mat4(1.0f), { c.x, (y0 + y1) * 0.5f, c.y }) * glm::scale(glm::mat4(1.0f), { 2 * r, y1 - y0, 2 * r }), m });
+}
+// 눕힌 원통: 가운데 p, 축 x(alongX) 또는 z, 반지름 r, 길이 len
+void hcyl(glm::vec3 p, bool alongX, float r, float len, const Material& m) {
+    glm::mat4 Rm = alongX ? glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(0, 0, 1)) : glm::rotate(glm::mat4(1.0f), PI * 0.5f, glm::vec3(1, 0, 0));
+    rounds.push_back({ glm::translate(glm::mat4(1.0f), p) * Rm * glm::scale(glm::mat4(1.0f), { 2 * r, len, 2 * r }), m });
+}
+
 // ================= 네온 간판 (room_11.frag 무늬 21·22) =================
 // 광장을 둘러싼 탑 벽마다: 1층 가게(불 켜진 진열창 + 간판), 벽에 붙은 판 간판, 벽에서 튀어나온 세로 칼날 간판, 세로 LED 살 벽
 const glm::vec3 NEON[8] = { { 1.0f, 0.1f, 0.35f }, { 1.0f, 0.22f, 0.7f }, { 0.15f, 0.6f, 1.0f }, { 1.0f, 0.5f, 0.08f },
@@ -400,8 +431,9 @@ void neonFacade(const Facade& f) {
         F(a + 0.3f, a + 5.7f, f.y0, f.y0 + 3.4f, 0.0f, 0.15f, Material{ win * 0.8f, 0, 1, 0.55f, PAT_PLAIN });
         F(a + 0.1f, a + 5.9f, f.y0 + 3.6f, f.y0 + 5.2f, 0.0f, 0.4f, signM(NEON[(int)N(0, 7.99f)], N(0, 1) < 0.6f ? 1 : 0, 2.2f));
         light(P(a + 3.0f, f.y0 + 3.0f, 2.5f), win, 1.0f, 10.0f);
+        if (N(0, 1) < 0.4f) hcyl(P(a + 3.0f, f.y0 + 6.3f, 1.0f), !f.xPlane, 1.0f, 5.6f, Material{ NEON[(int)N(0, 7.99f)], 0, 1, 1.8f, 25, -1, (float)(++signSeed) * 1.37f });
     }
-    used.push_back({ f.a0, f.y0, f.a1, f.y0 + 5.4f });
+    used.push_back({ f.a0, f.y0, f.a1, f.y0 + 7.4f });
     // 세로 LED 살 벽 하나 (가끔)
     if (N(0, 1) < 0.6f) {
         float w = N(7, 11), a = N(f.a0, std::max(f.a0, f.a1 - w)), y = f.y0 + N(8, 16), h = N(18, 30);
@@ -426,6 +458,28 @@ void neonFacade(const Facade& f) {
         F(a, a + w, y, y + h, 0.05f, 0.45f, signM(c, (int)N(0, 2.99f), N(1.8f, 2.8f)));
         light(P(a + w * 0.5f, y + h * 0.5f, 3.0f), c, 0.9f, 12.0f);
     }
+    // 쌓은 정육면체 라이트박스 기둥 (한 칸에 한 글자, 거리 쪽 양면)
+    for (int i = 0; i < 2; ++i) {
+        int n = (int)N(6, 11);
+        float a = N(f.a0 + 1.0f, f.a1 - 1.0f), y = f.y0 + 7.5f;
+        glm::vec4 r{ a - 0.6f, y, a + 0.6f, y + n * 1.3f };
+        if (!freeRect(r) || r.w > f.y1) continue;
+        used.push_back(r);
+        glm::vec3 c = NEON[(int)N(0, 7.99f)];
+        for (int k = 0; k < n; ++k) F(a - 0.5f, a + 0.5f, y + k * 1.3f, y + k * 1.3f + 1.2f, 0.5f, 1.8f, signM(k % 3 == 2 ? NEON[(int)N(0, 7.99f)] : c, 1, 2.2f));
+        light(P(a, y + n * 0.65f, 2.5f), c, 1.0f, 12.0f);
+    }
+    // 광고 화면: 큰 LED 판 + 전구 테두리 + 어두운 틀 (무늬 24)
+    for (int i = 0; i < 2; ++i) {
+        float w = N(8.0f, 13.0f), h = N(4.5f, 7.5f), a = N(f.a0, std::max(f.a0, f.a1 - w)), y = f.y0 + N(9.0f, 34.0f);
+        glm::vec4 r{ a - 0.4f, y - 0.4f, a + w + 0.4f, y + h + 0.4f };
+        if (!freeRect(r) || r.w > f.y1) continue;
+        used.push_back(r);
+        glm::vec3 c = NEON[(int)N(0, 7.99f)];
+        F(a - 0.4f, a + w + 0.4f, y - 0.4f, y + h + 0.4f, 0.0f, 0.35f, Material{ { 0.05f, 0.05f, 0.06f }, 0.4f, 32, 0, PAT_PLAIN });
+        F(a, a + w, y, y + h, 0.0f, 0.5f, Material{ c, 0, 1, 1.5f, 24, -1, (float)(++signSeed) * 1.37f });
+        light(P(a + w * 0.5f, y + h * 0.5f, 5.0f), c, 1.2f, 18.0f);
+    }
     // 칼날 간판: 벽에서 2.2m 튀어나온 세로 판 (거리 쪽에서 양면이 보인다)
     for (int i = 0; i < 10; ++i) {
         float a = N(f.a0 + 1.0f, f.a1 - 1.0f), h = N(6.0f, 14.0f), t = N(0, 1);
@@ -434,6 +488,13 @@ void neonFacade(const Facade& f) {
         if (!freeRect(r)) continue;
         used.push_back(r);
         glm::vec3 c = NEON[(int)N(0, 7.99f)];
+        if (N(0, 1) < 0.35f) {      // 둥근 라이트박스 (거리 쪽으로 양면)
+            float rr = N(1.0f, 1.6f);
+            hcyl(P(a, y + rr, 0.6f + rr), !f.xPlane, rr, 0.45f, signM(c, N(0, 1) < 0.5f ? 1 : 0, N(2.0f, 2.8f)));
+            F(a - 0.08f, a + 0.08f, y + rr - 0.1f, y + rr + 0.1f, 0.0f, 0.6f, Material{ { 0.1f, 0.1f, 0.1f }, 0.3f, 16, 0, PAT_PLAIN });
+            light(P(a, y + rr, 2.0f), c, 0.9f, 10.0f);
+            continue;
+        }
         F(a - 0.25f, a + 0.25f, y, y + h, 0.4f, 2.6f, signM(c, (int)N(0, 2.99f), N(2.0f, 3.0f)));
         F(a - 0.08f, a + 0.08f, y + h * 0.5f - 0.1f, y + h * 0.5f + 0.1f, 0.0f, 0.4f, Material{ { 0.1f, 0.1f, 0.1f }, 0.3f, 16, 0, PAT_PLAIN });
         light(P(a, y + h * 0.5f, 2.0f), c, 0.9f, 10.0f);
@@ -466,6 +527,8 @@ void drawNightSky() {
 void draw() {
     if (!shadowPass) drawNightSky();
     glm::mat4 W = roomToWorld();
+    if (!cylMesh.vao) buildCylMesh();
+    for (const Round& r : rounds) drawMesh(cylMesh, W * r.M, r.m);
     Material lit = modelMaterial();
     lit.emissive = 0.3f;    // 열차·케이블카 창불
     drawTraffic(W);
@@ -549,6 +612,8 @@ void build() {
     gondolaM[1] = blue;
     hangerM = flat({ 0.12f, 0.14f, 0.17f });
     t11 = 0.0f;
+    rounds.clear();
+    signSeed = 0;
     for (int id = 0; id < 5; ++id) {
         Box b{ moverCenter(id), moverSize(id), HIDDEN, true };
         b.hidden = true;
@@ -816,6 +881,24 @@ void build() {
             else if (i < 5) put(mAc, { -35.0f, y, U(-12, 12) }, -PI * 0.5f);                          // 리쯔바 동쪽 면
             else put(mAc, { (U(0, 1) < 0.5f ? -1.0f : 1.0f) * U(8, 30), y, 63.0f }, PI);                                             // 남쪽 탑 북쪽 면
         }
+    // ================= 둥근 탑 모서리: 광장 쪽 탑 귀퉁이에 원통 (유리 띠 창 + 세로 LED 줄 + 층마다 LED 고리) =================
+    {
+        struct Drum { glm::vec2 c; float r, top; int led; };
+        const Drum DRUMS[] = { { { 50, 14 }, 7.0f, 72.0f, 1 }, { { 50, -14 }, 6.0f, 58.0f, 0 }, { { -36, 22 }, 6.5f, 84.0f, 7 }, { { 6, 64 }, 7.0f, 66.0f, 2 } };
+        for (const Drum& d : DRUMS) {
+            Material m{ { 0.16f, 0.14f, 0.18f }, 0.7f, 64.0f, 0.0f, 23, -1, (float)d.led };
+            drum(d.c, d.r, GY, d.top, m);
+            float h = d.r * 0.7f;
+            Box hb{ { d.c.x, (GY + d.top) * 0.5f, d.c.y }, { 2 * h, d.top - GY, 2 * h }, HIDDEN, true };     // 충돌 (안쪽 정사각, 안 보임)
+            hb.hidden = true;
+            localBoxes.push_back(hb);
+            Material ring{ NEON[d.led], 0, 1, 2.2f, PAT_PLAIN };
+            for (float y = 12.0f; y < d.top; y += 24.0f) drum(d.c, d.r + 0.25f, y, y + 0.35f, ring);
+            drum(d.c, d.r + 0.4f, d.top, d.top + 0.6f, ring);
+            drum(d.c, d.r * 0.6f, d.top, d.top + 5.0f, Material{ { 0.12f, 0.12f, 0.14f }, 0.4f, 32, 0, PAT_PLAIN });
+            localLights.push_back({ { d.c.x, d.top + 2.0f, d.c.y }, NEON[d.led] * 1.5f, 20.0f });
+        }
+    }
     // ================= 광장 쪽 탑 벽: 충칭 번화가 네온 (해방비 거리 사진 느낌) =================
     for (const Facade& f : FACADES) neonFacade(f);
     for (float x : { -20.0f, 0.0f, 20.0f }) for (float z : { -18.0f, 18.0f }) localLights.push_back({ { x, 7.0f, z }, glm::vec3(1.0f, 0.8f, 0.55f) * 3.0f, 24.0f });
@@ -826,4 +909,4 @@ void build() {
 
 }  // namespace r11
 
-REGISTER_ROOM(RoomDef{ 11, "CHONGQING", "rooms/room_11.frag", r11::build, r11::update, r11::draw, STYLE_REAL, r11::PORTALS });
+REGISTER_ROOM(RoomDef{ 11, "CHONGQING", "rooms/room_11.frag", r11::build, r11::update, r11::draw, STYLE_REAL, r11::PORTALS, "rooms/room_11_post.glsl" });
