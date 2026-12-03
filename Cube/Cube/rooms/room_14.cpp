@@ -100,9 +100,8 @@ static void build() {
     // ---- 바깥 모서리 덩어리 ----
     for (float sx : { -1.0f, 1.0f })
         for (float sz : { -1.0f, 1.0f }) {
-            float h = U(70, 140);
-            bo::span({ sx * D, 0, sz * D }, { sx * H, h, sz * H }, U(0, 1) < 0.65f ? PINK : YEL);
-            bo::span({ sx * (D + 8), h, sz * (D + 8) }, { sx * (H - 6), h + U(6, 14), sz * (H - 6) }, U(0, 1) < 0.5f ? CYAN : PINK2);
+            // 양옆 토막 사이에 묻히는 덩어리: 천장까지 꽉 채워 틈이 보이지 않게
+            bo::span({ sx * D, 0, sz * D }, { sx * H, bo::TOP - 1.5f, sz * H }, U(0, 1) < 0.65f ? PINK : YEL);
         }
 
     // ---- 네 벽면 × 세 토막: 덩어리 + 회랑 + 지그재그 계단 ----
@@ -162,7 +161,7 @@ static void build() {
             // 위: 양옆 토막은 벽면이 천장까지 이어진다 (아트리움 우물). 가운데 토막은 위가 트여 가벽의 포털이 보인다
             if (mid) fbox(s, u0, u1, -1.0f, 0.0f, h, h + 1.2f, wall);
             else {
-                fbox(s, u0, u1, -2.0f, 0.0f, h, bo::TOP - 1.5f, wall);
+                fbox(s, u0, u1, -(H - D), 0.0f, h, bo::TOP - 1.5f, wall);   // 속까지 채운 덩어리 (얇은 벽이면 가운데 토막 위에서 옆면이 뚫려 보인다)
                 for (float y = h + 8.0f; y < bo::TOP - 8.0f; y += 12.0f)
                     for (float u = u0 + 5.0f; u < u1 - 3.0f; u += 9.0f) window(P(s, u, 0.0f, y), SIDES[s].n, 2.0f, *trims[(s + g + (int)(y / 12.0f)) % 3], PINK2);
             }
