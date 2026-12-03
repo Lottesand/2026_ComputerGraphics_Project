@@ -529,4 +529,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 손: `MarioHandR/L.bdl` 손 모양 4가지(주먹, 편 손, 쥔 손, 쫙 편 손). 팔: `Mario.bdl` 아래팔(파이어 마리오 흰 셔츠). 팔·손은 같은 1인칭 팔 공간(팔꿈치 원점)에 굽는다.
 - 파이어볼 `MarioFireBall.bdl`, 레인보우 스타 `PowerUpInvincible.bdl`, 무적 손 `InvincibleMarioHand` 재질, 슈퍼 버섯 `Kinoko.bdl`. 재질 색은 원작 TEV 식을 셰이더로 옮겼다.
 - 이펙트: `ParticleData/Effect.arc` 의 `particles.jpc` 방출기 값을 그대로 재생 (`mario_fx.txt`, 게임 동작 → 이펙트 연결은 `autoeffectlist.bcsv`).
-- 소리: 코드는 `mario/*` 이름으로 부르지만 아직 WAV 가 없다 (갤럭시 소리는 `AudioRes` 의 AW·BAA 형식, 디코딩 전). 없는 소리는 조용히 넘어간다.
+- 소리: `python -E tools/smg_audio.py export` → `assets/sounds/mario/*.wav` (13개 효과음, 변형 포함 20개 1.5 MB).
+  원작 효과음 이름(`smr.baa` 이름 표) → 효과음 시퀀스(BMS: 뱅크·악기 `E1`, 음 켜기, 기다림 `F0`, 무작위 변형 `DA`+`B3`) → 악기 뱅크(IBNK 음 구간·음높이)
+  → 파형(WSYS) → AW 의 ADPCM4(AFC) 를 풀어 원작처럼 음높이·시각대로 섞는다. 엔진 이름 ↔ 효과음 이름은 `smg_audio.py` 의 `EXPORT` 표.
+  `trace <이름>` 으로 어떻게 찾았는지, `names <글자>` 로 효과음 이름을 본다. 시퀀스 1틱 = 템포 120·1박 48틱으로 잡았다(들어 보고 다르면 `TICK`).
