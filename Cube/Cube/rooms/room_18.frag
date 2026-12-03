@@ -35,13 +35,20 @@ vec3 skyGrad(vec3 d)
     vec3 up = normalize(roomUp);
     vec3 t1 = normalize(cross(up, abs(up.x) < 0.9 ? vec3(1, 0, 0) : vec3(0, 0, 1)));
     float az = atan(dot(d, cross(up, t1)), dot(d, t1)) / 6.2832 + 0.5;
-    float cb = floor(az * 90.0);
-    float bh = 0.03 + pow(hash(vec2(cb, 4.2)), 1.5) * 0.45;
-    if (h < bh) {
-        vec3 bc = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.44, 0.46), hash(vec2(cb, 1.9)));   // 맞은편 건물은 짙게 비친다
-        bc *= mix(1.25, 0.7, smoothstep(0.0, bh, h));                                          // 아래(해 든 길 쪽)가 밝다
-        float win = step(0.5, fract(az * 900.0)) * step(0.45, fract(h * 60.0));
-        c = bc * (1.0 - 0.45 * win);
+    // 먼 줄 (좁고 낮고 연무에 흐린) → 가까운 줄 (넓고 높고 짙은) 순서로 덮는다
+    for (int L = 0; L < 2; ++L) {
+        float nc = L == 0 ? 170.0 : 70.0;
+        float cb = floor(az * nc + float(L) * 0.37);
+        float bh = L == 0 ? 0.02 + pow(hash(vec2(cb, 7.7)), 1.5) * 0.22 : 0.03 + pow(hash(vec2(cb, 4.2)), 1.5) * 0.5;
+        bh -= step(0.7, hash(vec2(cb, 2.6))) * step(bh * 0.8, h) * bh * 0.15;     // 꼭대기 셋백 한 단
+        if (h < bh) {
+            vec3 bc = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.44, 0.46), hash(vec2(cb, 1.9 + float(L))));
+            bc *= mix(1.25, 0.7, smoothstep(0.0, bh, h));                                    // 아래(해 든 길 쪽)가 밝다
+            bc *= 1.0 - 0.3 * smoothstep(0.85, 1.0, fract(az * nc + float(L) * 0.37));     // 건물 옆면 그늘
+            float win = step(0.5, fract(az * nc * 10.0)) * step(0.45, fract(h * 60.0));
+            bc *= 1.0 - 0.45 * win;
+            c = L == 0 ? mix(bc, c, 0.45) : bc;
+        }
     }
     return c;
 }
@@ -127,6 +134,12 @@ vec3 interior(vec2 p, vec2 sz, float D, float h)
     return c * mix(0.32, 0.75, on) * mix(vec3(1.0), vec3(1.15, 1.0, 0.8), on);
 }
 
+vec3 bldColor(float sd)
+{
+    vec3 pal[6] = vec3[](vec3(0.62, 0.56, 0.47), vec3(0.50, 0.33, 0.24), vec3(0.56, 0.56, 0.54), vec3(0.44, 0.38, 0.32), vec3(0.68, 0.64, 0.56), vec3(0.33, 0.37, 0.40));
+    return pal[int(hash(vec2(sd, 7.1)) * 5.99)];
+}
+
 float segDist(vec2 p, vec2 a, vec2 b)
 {
     vec2 pa = p - a, ba = b - a;
@@ -157,7 +170,7 @@ void main()
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
-    bool mine = pattern >= 8 && pattern <= 23;
+    bool mine = pattern >= 8 && pattern <= 25;
     if (!mine) {
         sceneMain();
         float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
@@ -185,9 +198,8 @@ void main()
 
     if (pattern == 8 || pattern == 12) {
         // 일반 건물: 씨앗으로 석조·벽돌·콘크리트 띠 창·유리 중 하나
-        float t = hash(vec2(sd, 1.3));
-        vec3 pal[6] = vec3[](vec3(0.62, 0.56, 0.47), vec3(0.50, 0.33, 0.24), vec3(0.56, 0.56, 0.54), vec3(0.44, 0.38, 0.32), vec3(0.68, 0.64, 0.56), vec3(0.33, 0.37, 0.40));
-        base = pal[int(hash(vec2(sd, 7.1)) * 5.99)] * (pattern == 12 ? 1.05 : 1.0);
+        float t = fract(sd * 0.6180339);       // room_18.cpp 의 styleT 와 같다 (기둥·띠·핀 모양과 맞춘다)
+        base = bldColor(sd) * (pattern == 12 ? 1.05 : 1.0);
         if (!side) {
             vec2 rp = oPos.xz;
             float big = noise(rp * 0.08 + sd), mid = noise(rp * 0.6), grit = hash(floor(rp * 9.0));
@@ -199,7 +211,7 @@ void main()
             base = mix(base, base * vec3(0.85, 0.8, 0.7), smoothstep(0.4, 0.8, noise(rp * 0.25 + 9.0)));   // 물 고였던 얼룩
         } else if (t < 0.5 || pattern == 12) {
             // 석조·벽돌: 펀치 창
-            float cw = 2.6 + hash(vec2(sd, 2.0)) * 1.2, ch = 3.6;
+            float cw = 2.6 + fract(sd * 0.381966) * 1.2, ch = 3.6;   // room_18.cpp 의 bayW (기둥이 창 칸 사이에 선다)
             float w = windowMask(u, y, cw, ch, 0.28, 0.25);
             base *= 0.88 + noise(vec2(u, y) * 0.6) * 0.2;
             if (y < 5.0) w = windowMask(u, y, 6.0, 5.0, 0.1, 0.15);       // 1층 가게 진열창
@@ -393,6 +405,19 @@ void main()
         N = normalize(N + jit * 1.6 * (1.0 - aaFade(0.8, 0.8)) + normalize(roomUp) * 0.35);
         base = mix(vec3(0.025, 0.06, 0.02), vec3(0.20, 0.33, 0.09), smoothstep(0.25, 0.75, leaf));
         ks = 0.12; shin = 18.0;
+    } else if (pattern == 24) {
+        // 벽 돌출 (석조 기둥·돌림띠, 띠 창 콘크리트 띠): 건물 색 그대로, 조금 밝은 돌결
+        base = bldColor(sd) * 1.06 * (0.9 + noise(vec2(u, y) * 0.5) * 0.2);
+        if (!side) base *= 0.75;
+        else {
+            base *= mix(0.72, 1.0, smoothstep(0.0, 14.0, y));
+            base *= 1.0 - 0.18 * smoothstep(0.5, 0.9, noise(vec2(u * 0.9, y * 0.03 + sd)));
+        }
+        ks = 0.08; shin = 16.0;
+    } else if (pattern == 25) {
+        // 유리 탑 세로 금속 핀
+        base = objColor * (0.9 + 0.15 * noise(vec2(u * 3.0, y * 0.05)));
+        refl = 0.2;
     } else if (pattern == 20) {
         base = side ? vec3(0.32, 0.26, 0.20) * (0.8 + 0.4 * step(0.5, fract(u / 4.0))) : vec3(0.16, 0.16, 0.17) * (0.8 + noise(oPos.xz * 2.0) * 0.3);
     }

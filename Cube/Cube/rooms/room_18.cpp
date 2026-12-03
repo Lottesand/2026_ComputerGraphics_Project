@@ -21,7 +21,7 @@ const glm::vec3 PORTAL_SKY(-70.0f, 900.0f, -95.0f);   // 하늘 포털 (셰이�
 
 // 무늬 (room_18.frag 와 같다)
 enum { P_BLD = 8, P_GCT = 9, P_CHRY = 10, P_GLASS = 11, P_STONE = 12, P_SKY = 13, P_FIN = 14, P_SGLASS = 15, P_RING = 16, P_PAD = 17,
-       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23 };
+       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23, P_TRIM = 24, P_MFIN = 25 };
 Material M(glm::vec3 c, int pat, float ks = 0.2f, float shin = 24.0f, float emis = 0.0f) { return Material{ c, ks, shin, emis, pat, -1, 1.0f }; }
 
 std::ifstream openAsset(const std::string& p) {
@@ -95,8 +95,75 @@ std::vector<glm::vec2> octo(glm::vec2 c, float hx, float hz, float cut) {
              { c.x + hx - cut, c.y + hz }, { c.x - hx + cut, c.y + hz }, { c.x - hx, c.y + hz - cut }, { c.x - hx, c.y - hz + cut } };
 }
 
+// 다각형을 안쪽으로 d 만큼 줄인다 (꼭짓점을 이웃 두 변의 안쪽 법선 합 방향으로, 뾰족한 곳은 2d 까지). d < 0 이면 바깥으로
+std::vector<glm::vec2> insetP(const std::vector<glm::vec2>& p, float d) {
+    size_t n = p.size();
+    float area = 0.0f;
+    for (size_t i = 0; i < n; ++i) area += p[i].x * p[(i + 1) % n].y - p[(i + 1) % n].x * p[i].y;
+    float sg = area > 0.0f ? 1.0f : -1.0f;
+    auto inN = [&](glm::vec2 e) { float L = glm::length(e); return L < 1e-4f ? glm::vec2(0.0f) : glm::vec2(-e.y, e.x) * (sg / L); };
+    std::vector<glm::vec2> o(n);
+    for (size_t i = 0; i < n; ++i) {
+        glm::vec2 a = p[(i + n - 1) % n], b = p[i], c = p[(i + 1) % n];
+        glm::vec2 m = inN(b - a) + inN(c - b);
+        float L = glm::length(m);
+        if (L < 1e-3f) { o[i] = b; continue; }
+        m /= L;
+        float k = std::max(glm::dot(m, inN(c - b) + inN(b - a)) * 0.5f, 0.5f);
+        o[i] = b + m * (d / k);
+    }
+    return o;
+}
+// 셰이더와 같은 건물 모양 고르기: 씨앗(정수)만으로 정한다 (room_18.frag 의 styleT, bayW)
+float styleT(float sd) { float x = sd * 0.6180339f; return x - std::floor(x); }
+float bayW(float sd) { float x = sd * 0.381966f; return 2.6f + (x - std::floor(x)) * 1.2f; }
+
+// 방 안 건물 외벽을 입체로: 몸통을 0.45m 안으로 들이고, 원래 외곽선까지 나오는 기둥·띠·핀을 붙인다 (충돌 상자는 원래 외곽선 그대로)
+//   석조: 창 칸 사이마다 세로 기둥 + 일곱 층마다 돌림띠 / 띠 창: 층마다 콘크리트 띠가 튀어나와 창 띠 위에 그늘 / 유리: 3m 마다 금속 핀
+//   아래 5m 는 원래 외곽선 그대로 (1층 가게 진열창 받침)
+const float RELIEF = 0.45f;
+void reliefBuilding(std::vector<float>& body, std::vector<float>& trim, std::vector<float>& fin, const std::vector<glm::vec2>& p, const std::vector<int>& tris,
+                    float mh, float h, float seed, int style, float every = 1.0f) {   // style 0 석조, 1 띠 창, 2 유리. every: 기둥·핀 간격 배수 (먼 배경은 2)
+    float y0 = mh < 0.5f ? std::min(mh + 5.0f, h) : mh;
+    if (y0 > mh) {
+        prism(body, p, tris, mh, y0, seed);
+        prism(trim, insetP(p, -0.6f), tris, y0 - 0.45f, y0, seed, true, true);   // 1층 위 처마 (가게 차양 자리)
+    }
+    std::vector<glm::vec2> in = insetP(p, RELIEF);
+    prism(body, in, tris, y0, h, seed);
+    if (h - y0 < 3.0f) return;
+    if (style == 1) {
+        std::vector<glm::vec2> out = insetP(p, -0.1f);
+        for (float fy = std::ceil(y0 / 3.8f) * 3.8f; fy < h - 1.5f; fy += 3.8f)
+            prism(trim, out, tris, std::max(fy - 0.53f, y0), std::min(fy + 1.22f, h), seed, true, true);
+        return;
+    }
+    if (style == 0) {
+        std::vector<glm::vec2> out = insetP(p, -0.15f);
+        for (float fy = std::ceil((y0 + 3.0f) / 25.2f) * 25.2f; fy < h - 4.0f; fy += 25.2f) prism(trim, out, tris, fy - 0.7f, fy, seed, true, true);
+    }
+    float step = (style == 0 ? bayW(seed) : 3.0f) * every, w = style == 0 ? 0.55f : 0.16f;
+    std::vector<float>& d = style == 0 ? trim : fin;
+    size_t n = p.size();
+    for (size_t i = 0; i < n; ++i) {
+        glm::vec2 a = p[i], b = p[(i + 1) % n], e = b - a;
+        float L = glm::length(e);
+        if (L < 2.0f) continue;
+        glm::vec2 ed = e / L, nIn(-ed.y, ed.x);
+        if (!inside2(p, (a + b) * 0.5f + nIn * 0.3f)) nIn = -nIn;
+        glm::vec2 T(nIn.y, -nIn.x);                    // 셰이더의 u 방향 (바깥 법선 n 에 대해 (-n.z, n.x))
+        float ua = glm::dot(a, T), du = glm::dot(ed, T);   // du = ±1
+        float u0 = std::min(ua, ua + du * L), u1 = std::max(ua, ua + du * L);
+        for (float k = std::ceil((u0 + 0.6f) / step); k * step < u1 - 0.6f; k += 1.0f) {
+            glm::vec2 q = a + ed * ((k * step - ua) / du);
+            glm::vec2 c0 = q - ed * (w * 0.5f), c1 = q + ed * (w * 0.5f);
+            prism(d, { c0, c1, c1 + nIn * (RELIEF + 0.05f), c0 + nIn * (RELIEF + 0.05f) }, {}, y0, h, seed, false);
+        }
+    }
+}
+
 struct Group { std::vector<float> d; Mesh mesh; Material mat; };
-const int NG = 17;      // 13 흰 차선·횡단보도, 14 노란 중앙선, 15 연기 기둥, 16 지붕 정원
+const int NG = 19;      // 13 흰 차선·횡단보도, 14 노란 중앙선, 15 연기 기둥, 16 지붕 정원, 17 벽 돌출(기둥·띠), 18 유리탑 금속 핀
 Group groups[NG];
 bool loaded = false;
 struct Car { int kind; glm::vec3 p; float yaw; };   // kind 0 택시, 1 승용차, 2 버스, 3 불탄 택시, 4 순찰차
@@ -311,7 +378,8 @@ void build() {
                                     M({ 0.24f, 0.20f, 0.16f }, P_FIN, 0.5f, 48.0f), M({ 0.45f, 0.58f, 0.66f }, P_SGLASS, 0.9f, 160.0f),
                                     M({ 0.75f, 0.92f, 1.0f }, P_RING, 0.3f, 32.0f), M({ 0.42f, 0.42f, 0.44f }, P_PAD, 0.4f, 48.0f),
                                     M({ 0.30f, 0.26f, 0.22f }, P_DECK, 0.3f, 32.0f), M({ 0.80f, 0.80f, 0.76f }, P_MARK, 0.3f, 32.0f),
-                                    M({ 0.85f, 0.62f, 0.12f }, P_MARK, 0.3f, 32.0f), M({ 0.26f, 0.25f, 0.24f }, P_SMOKE, 0.0f, 1.0f), M({ 0.25f, 0.42f, 0.18f }, P_GREEN, 0.05f, 8.0f) };
+                                    M({ 0.85f, 0.62f, 0.12f }, P_MARK, 0.3f, 32.0f), M({ 0.26f, 0.25f, 0.24f }, P_SMOKE, 0.0f, 1.0f), M({ 0.25f, 0.42f, 0.18f }, P_GREEN, 0.05f, 8.0f),
+                                    M({ 0.55f, 0.52f, 0.48f }, P_TRIM), M({ 0.40f, 0.42f, 0.44f }, P_MFIN, 0.8f, 96.0f) };
         for (int g = 0; g < NG; ++g) groups[g].mat = mats[g];
         std::ifstream f = openAsset("assets/rooms/18/city.txt");
         std::string line;
@@ -337,7 +405,13 @@ void build() {
                 for (int v; q >> v;) tris.push_back(v);
                 int g = inroom ? std::min(kind, 4) : 5;
                 if (kind == 2) g = 2;                      // 크라이슬러는 방 밖 부분도 같은 재질
-                prism(groups[g].d, p, tris, mh, h, seed);
+                bool near = !inroom && kind == 0 && h > 20.0f && glm::length(cen) < 240.0f;   // 방 밖이어도 창 너머로 잘 보이는 옆 건물
+                if (((inroom && (kind == 0 || kind == 3 || kind == 4) && h > 12.0f)) || near) {
+                    float t = styleT(seed);
+                    int style = kind == 4 ? 0 : kind == 3 ? 2 : (t < 0.5f ? 0 : t < 0.72f ? 1 : 2);
+                    reliefBuilding(groups[g].d, groups[17].d, groups[18].d, p, tris, mh, h, seed, style, near ? 2.0f : 1.0f);
+                } else
+                    prism(groups[g].d, p, tris, mh, h, seed);
                 // 지붕: 둘레 난간 벽 (1.1m, 인도 재질) + 기계실·실외기 상자 1~3개 (판 재질). 방 안 보통 건물만
                 if (inroom && kind != 1 && kind != 2 && h > 8.0f && h < 160.0f) {
                     for (int i = 0; i < n; ++i) {
@@ -345,7 +419,7 @@ void build() {
                         if (glm::length(e) < 1.0f) continue;
                         glm::vec2 in = glm::normalize(glm::vec2(-e.y, e.x));
                         if (!inside2(p, (a + b) * 0.5f + in * 0.3f)) in = -in;
-                        prism(groups[7].d, { a, b, b + in * 0.4f, a + in * 0.4f }, {}, h, h + 1.1f, seed);
+                        prism(groups[7].d, { a, b, b + in * 0.7f, a + in * 0.7f }, {}, h, h + 1.1f, seed);   // 0.7 = 들인 몸통 지붕과 겹치게
                         if (h < 120.0f) prism(groups[7].d, { a - in * 0.7f, b - in * 0.7f, b, a }, {}, h - 1.5f, h - 0.4f, seed, true, true);   // 처마 돌림띠 (바깥으로 0.7m)
                     }
                     std::mt19937 rr((unsigned)(seed * 7919.0f) + 17u);
@@ -499,14 +573,16 @@ void build() {
                 for (float y = 0.0f; y < top; y += 15.0f) loft(groups[15].d, ring(y), y, ring(y + 15.0f), y + 15.0f, (float)i);
             }
         }
+        size_t triCity = 0;
         for (auto& g : groups) {
+            triCity += g.d.size() / 27;
             if (!g.d.empty()) g.mesh = uploadMesh(g.d);
             g.d.clear();
             g.d.shrink_to_fit();
         }
         int pc[M_N] = {};
         for (const Prop& pr : props) ++pc[pr.m];
-        printf("[room18] buildings %d, boxes %d, props", nb, (int)cityBoxes.size());
+        printf("[room18] buildings %d, boxes %d, city tris %zu, props", nb, (int)cityBoxes.size(), triCity);
         for (int i = 0; i < M_N; ++i) printf(" %s %d", PROP_NAMES[i], pc[i]);
         printf("\n");
     }
