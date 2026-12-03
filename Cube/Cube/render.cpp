@@ -812,26 +812,27 @@ void renderFrame(int w, int h) {
     // 4) 합성
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fw, fh);
-    glUseProgram(compositeProg);
+    GLuint cp = postProgramFor(currentCell);   // 방 후처리 셰이더 (RoomDef.post) 또는 기본
+    glUseProgram(cp);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, rt.hdrColor);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, rt.hdrNormal);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, rt.bloomTex[0]);
-    glUniform1i(U(compositeProg, "sceneTex"), 0);
-    glUniform1i(U(compositeProg, "normalTex"), 1);
-    glUniform1i(U(compositeProg, "bloomTex"), 2);
-    glUniform2f(U(compositeProg, "texel"), 1.0f / w, 1.0f / h);
-    glUniform1f(U(compositeProg, "focus"), glm::clamp((1.0f - timeScale) / 0.9f, 0.0f, 1.0f));
-    glUniform1f(U(compositeProg, "hurt"), std::max(player.hurtT, player.dead ? 0.6f : 0.0f));
-    glUniform1f(U(compositeProg, "time"), globalTime);
-    glUniform1i(U(compositeProg, "style"), styleForCell(currentCell));
-    glUniform1f(U(compositeProg, "projY"), sceneProjY);               // 화면 공간 AO (STYLE_OW)
-    glUniform1f(U(compositeProg, "aspect"), (float)fw / (float)std::max(fh, 1));
-    glUniform1f(U(compositeProg, "farPlane"), FAR_PLANE);
-    glUniform3fv(U(compositeProg, "fadeColor"), 1, glm::value_ptr(fadeColor));
-    glUniform1f(U(compositeProg, "fade"), fadeT * fadeT);
+    glUniform1i(U(cp, "sceneTex"), 0);
+    glUniform1i(U(cp, "normalTex"), 1);
+    glUniform1i(U(cp, "bloomTex"), 2);
+    glUniform2f(U(cp, "texel"), 1.0f / w, 1.0f / h);
+    glUniform1f(U(cp, "focus"), glm::clamp((1.0f - timeScale) / 0.9f, 0.0f, 1.0f));
+    glUniform1f(U(cp, "hurt"), std::max(player.hurtT, player.dead ? 0.6f : 0.0f));
+    glUniform1f(U(cp, "time"), globalTime);
+    glUniform1i(U(cp, "style"), styleForCell(currentCell));
+    glUniform1f(U(cp, "projY"), sceneProjY);               // 화면 공간 AO (STYLE_OW)
+    glUniform1f(U(cp, "aspect"), (float)fw / (float)std::max(fh, 1));
+    glUniform1f(U(cp, "farPlane"), FAR_PLANE);
+    glUniform3fv(U(cp, "fadeColor"), 1, glm::value_ptr(fadeColor));
+    glUniform1f(U(cp, "fade"), fadeT * fadeT);
     drawFullscreen();
     glActiveTexture(GL_TEXTURE0);
     gpuMark(4);
