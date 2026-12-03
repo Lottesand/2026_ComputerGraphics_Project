@@ -33,7 +33,28 @@ vec3 nightSky(vec3 d)
 //   불 꺼진 창은 어두운 유리(밤하늘 반사), 켜진 창은 천장 쪽이 밝고 블라인드·커튼·TV 빛이 섞인다.
 //   칸이 몇 픽셀보다 작아지면 평균으로 (자글거림 방지). 반환: 창불, base·ks 는 바꿔 준다
 float bandS(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
-vec3 facade(float u, bool glassy, float seed, inout vec3 base, inout float ks)
+// 창 안 방 (interior mapping): 창 칸 하나 = 폭 bw, 높이 3.2, 깊이 4m 방. 눈에서 들어온 선이 처음 닿는 면(뒷벽·옆벽·천장·바닥)을 칠한다
+//   p: 창 면 위 점 (칸 안 미터), d: 면 기준 시선 (x 면 따라, y 위, z 안쪽), wc: 불빛 색, k: 방 난수
+vec3 roomInterior(vec3 p, vec3 d, float bw, vec3 wc, float k)
+{
+    d.z = max(d.z, 0.04);
+    vec3 hi = vec3(bw, 3.2, 4.0);
+    vec3 tt = (mix(vec3(0.0), hi, step(0.0, d)) - p) / d;
+    float t = min(min(tt.x, tt.y), tt.z);
+    vec3 h = p + d * t;
+    vec3 c;
+    if (t == tt.z) {                                    // 뒷벽: 아래 1m 는 가구(책상·소파) 그림자, 가끔 액자·TV
+        c = wc * (0.5 + 0.15 * k) * mix(0.45, 1.0, step(1.0, h.y));
+        vec2 fr = abs(h.xy - vec2(bw * (0.3 + 0.4 * k), 1.8)) - vec2(0.35, 0.25);
+        if (k > 0.5 && max(fr.x, fr.y) < 0.0) c = k > 0.8 ? vec3(0.25, 0.45, 1.0) * 0.9 : c * 0.4;
+    } else if (t == tt.y) {
+        if (d.y > 0.0) c = wc * (0.75 + 0.9 * exp(-length(h.xz - vec2(bw * 0.5, 2.0)) * 1.6));     // 천장 등
+        else c = wc * 0.22 * (0.8 + 0.2 * step(0.5, fract(h.z * 1.5 + h.x * 0.2)));                // 바닥 (마루)
+    } else c = wc * (0.36 + 0.08 * k);                  // 옆벽
+    return c * (1.0 - 0.4 * h.z / 4.0);
+}
+
+vec3 facade(float u, bool glassy, float seed, vec3 vT, inout vec3 base, inout float ks)
 {
     if (abs(oNormal.y) > 0.5) return vec3(0.0);
     float bw = glassy ? 2.0 : 1.8;
@@ -52,12 +73,14 @@ vec3 facade(float u, bool glassy, float seed, inout vec3 base, inout float ks)
     float on = step(hash(gid + seed * 91.0), glassy ? 0.36 : 0.3) * step(0.14, hash(vec2(id.y, seed * 17.0)));
     float r = hash(id * 1.7 + seed), r2 = hash(id * 2.3 + seed * 5.0);
     vec3 wc = r2 < 0.55 ? vec3(1.0, 0.64, 0.34) : (r2 < 0.85 ? vec3(0.82, 0.9, 1.0) : (r2 < 0.94 ? vec3(1.0, 0.45, 0.3) : vec3(0.35, 0.5, 1.0)));
-    float inter = 0.5 + 0.5 * wy;                               // 천장 등: 위가 밝다
+    vec3 room = roomInterior(vec3(f.x * bw, f.y * 3.2, 0.0), vT, bw, wc, hash(id * 3.7 + seed));
+    float inter = 1.0;
     float fine = smoothstep(0.25, 0.5, pw.y * 8.0);              // 블라인드 살이 픽셀만 해지면 평균
     if (r < 0.3) inter *= mix(0.55 + 0.45 * smoothstep(0.35, 0.65, fract(wy * 8.0)), 0.8, fine);      // 블라인드
     else if (r < 0.55) inter *= mix(0.3, 1.0, bandS(wx, 0.2, 0.8, 0.05));                              // 양쪽 커튼
     else if (r < 0.65) inter *= mix(0.35, 1.0, step(wx, 0.5));                                        // 반쪽만 켜짐
-    vec3 glowN = wc * pane * on * inter * (0.5 + 0.55 * hash(id * 1.3 + seed));
+    vec3 dark = roomInterior(vec3(f.x * bw, f.y * 3.2, 0.0), vT, bw, vec3(0.05, 0.06, 0.09), hash(id * 3.7 + seed)) * 0.5;   // 꺼진 방: 희미하게
+    vec3 glowN = pane * mix(dark, room * inter * (0.6 + 0.5 * hash(id * 1.3 + seed)), on);
     // 벽 albedo
     float panel = 0.82 + 0.36 * hash(vec2(floor(id.x / 3.0), floor(id.y / 2.0)) + seed * 3.0);
     float slab = bandS(f.y, 0.0, 0.07, pw.y);
@@ -315,7 +338,12 @@ void main()
     if (pattern == 20 || pattern == 23) {
         float u = pattern == 23 ? atan(oPos.z, oPos.x) * objScale.x * 0.5 : (abs(oNormal.x) > 0.5 ? oPos.z : oPos.x);
         float seed = hash(objScale.xz * 0.37 + floor(oNormal.xz + 0.5) * 5.1);   // 법선을 반올림: 보간 오차를 hash 가 키워 픽셀마다 달라지지 않게
-        winGlow = facade(u, Ks > 0.5, seed, base, ks);
+        // 물체 → 월드 회전: 화면 미분 두 개 + 법선으로 (방이 큐브와 같이 돌아도 맞다)
+        mat3 Rw = mat3(dFdx(wPos), dFdy(wPos), normalize(wNormal)) * inverse(mat3(dFdx(oPos), dFdy(oPos), normalize(oNormal)));
+        vec3 oV = normalize(transpose(Rw) * (wPos - viewPos));
+        vec3 on = normalize(oNormal);
+        vec3 tU = pattern == 23 ? vec3(-on.z, 0.0, on.x) : (abs(on.x) > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0));
+        winGlow = facade(u, Ks > 0.5, seed, vec3(dot(oV, tU), oV.y, -dot(oV, on)), base, ks);
     }
 
     float sh = shadowFactor(N, L);

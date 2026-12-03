@@ -315,8 +315,18 @@ float gondolaZ(int g) {     // 정거장 앞 대기 → 강 건너 → 대기 �
 glm::vec3 gondolaCenter(int g) { return { GX[g], 44.0f, gondolaZ(g) }; }
 const glm::vec3 G_SIZE(2.8f, 4.4f, 7.0f);
 
-glm::vec3 moverCenter(int id) { return id < 3 ? lineCenter(id) : gondolaCenter(id - 3); }
-glm::vec3 moverSize(int id) { return id < 3 ? lineSize(id) : G_SIZE; }
+// 모노레일 B 승강기: 광장(y 0) ↔ 승강장(열차 지붕 높이 BY + 3.6). 바닥판 윗면이 y
+const glm::vec2 LIFT_XZ(-25.25f, -28.25f);
+const float LIFT_TOP = BY + 3.6f, LIFT_W = 3.5f;
+float liftY() {
+    const float wait = 4.0f, run = LIFT_TOP / 5.0f, cyc = 2.0f * (wait + run);
+    float t = fmodf(t11, cyc);
+    float u = t < wait ? 0.0f : t < wait + run ? (t - wait) / run : t < 2.0f * wait + run ? 1.0f : 1.0f - (t - 2.0f * wait - run) / run;
+    return LIFT_TOP * glm::smoothstep(0.0f, 1.0f, u);
+}
+const int MOVERS = 6;
+glm::vec3 moverCenter(int id) { return id < 3 ? lineCenter(id) : id < 5 ? gondolaCenter(id - 3) : glm::vec3(LIFT_XZ.x, liftY() - 0.2f, LIFT_XZ.y); }
+glm::vec3 moverSize(int id) { return id < 3 ? lineSize(id) : id < 5 ? G_SIZE : glm::vec3(LIFT_W, 0.4f, LIFT_W); }
 
 void update(float dt) {
     t11 += dt;
@@ -324,7 +334,7 @@ void update(float dt) {
     for (Box& b : boxes) {
         if (!b.moving) continue;
         int id = (int)(b.mat.texScale - TAG + 0.5f);
-        if (id < 0 || id >= 5) continue;
+        if (id < 0 || id >= MOVERS) continue;
         glm::vec3 lo = b.bmin(), hi = b.bmax();
         glm::vec3 d = ROOM_C + worldOrient * (moverCenter(id) - ROOM_C) - b.center;
         b.center += d;
@@ -553,6 +563,17 @@ void draw() {
             box(c + glm::vec3(0, 2.5f, 0), glm::abs(l.dir) * 13.6f + side * 3.0f + glm::vec3(0, 1.0f, 0), hangerM);    // 창 띠
         }
     }
+    {   // 모노레일 승강기 칸: 바닥판 + 네 기둥 + 지붕 + 네온 테두리 (충돌은 바닥판만)
+        float y = liftY();
+        glm::vec3 c(LIFT_XZ.x, y, LIFT_XZ.y);
+        Material steelM{ { 0.25f, 0.26f, 0.3f }, 0.6f, 48.0f, 0.0f, PAT_BRUSHED, TEX_METAL, 4.0f };
+        Material neonM{ { 0.3f, 0.9f, 1.0f }, 0.0f, 1.0f, 2.2f, PAT_PLAIN };
+        box(c + glm::vec3(0, -0.2f, 0), glm::vec3(LIFT_W, 0.4f, LIFT_W), steelM);
+        box(c + glm::vec3(0, 2.7f, 0), glm::vec3(LIFT_W, 0.2f, LIFT_W), steelM);
+        for (int k = 0; k < 4; ++k) box(c + glm::vec3((k & 1 ? 0.5f : -0.5f) * (LIFT_W - 0.12f), 1.3f, (k & 2 ? 0.5f : -0.5f) * (LIFT_W - 0.12f)), glm::vec3(0.12f, 2.6f, 0.12f), steelM);
+        box(c + glm::vec3(0, 0.03f, 0), glm::vec3(LIFT_W + 0.04f, 0.06f, LIFT_W + 0.04f), neonM);
+        box(c + glm::vec3(0, 2.62f, 0), glm::vec3(LIFT_W + 0.04f, 0.06f, LIFT_W + 0.04f), neonM);
+    }
     for (int g = 0; g < 2; ++g) {
         glm::vec3 c = gondolaCenter(g);
         if (mGondola) drawModel(mGondola, W * centerMat(mGondola, c + glm::vec3(0, -0.4f, 0), { 0, 0, 1 }, { 7.0f, 4.3f, 2.7f }), [&] { Material m = modelMaterial(g ? glm::vec3(0.45f, 0.6f, 1.3f) : glm::vec3(1.0f)); m.emissive = 0.3f; return m; }());
@@ -622,7 +643,7 @@ void build() {
     t11 = 0.0f;
     rounds.clear();
     signSeed = 0;
-    for (int id = 0; id < 5; ++id) {
+    for (int id = 0; id < MOVERS; ++id) {
         Box b{ moverCenter(id), moverSize(id), HIDDEN, true };
         b.hidden = true;
         b.moving = true;
@@ -650,7 +671,7 @@ void build() {
     slab({ -P, AY + 8.0f, -SW }, { SX, 0, SW });
     for (float y : { -36.0f, -48.0f }) B({ -P - 1, y - 0.5f, -P - 1 }, { P + 1, y, P + 1 }, concrete);
     // 가장자리 난간: 계단·다리·전망대 자리만 비운다 (s: 0 북 z-, 1 남 z+, 2 서 x-, 3 동 x+)
-    const std::vector<glm::vec2> gaps[4] = { { { -7, 5 }, { 12, 20 } }, { { -14.5f, -9.5f }, { -7, 5 }, { 17.5f, 22.5f } },
+    const std::vector<glm::vec2> gaps[4] = { { { -7, 5 }, { 12, 20 } }, { { -18, 5 }, { 17.5f, 22.5f } },
                                              { { -7, 5 } }, { { -31, -25 }, { 23, 29 } } };
     for (int s = 0; s < 4; ++s) {
         auto at = [&](float a) { return s == 0 ? glm::vec3(a, 0, -P) : s == 1 ? glm::vec3(a, 0, P) : s == 2 ? glm::vec3(-P, 0, a) : glm::vec3(P, 0, a); };
@@ -687,7 +708,7 @@ void build() {
         B({ -21, 22, 17 }, { -17, 27, 21 }, whiteTile);
         B({ -22.3f, 18, 15.7f }, { -15.7f, 20.5f, 22.3f }, gold);
     }
-    std::vector<glm::vec4> keep = { { -24, 14, -14, 24 }, { -8, -8, 8, 8 }, { SX - 2, -SW - 2, P, SW + 2 }, { BX - 3, -P, BX + 3, -P + 6 }, { 20, -24, 28, -16 }, { 20, 16, 28, 24 } };
+    std::vector<glm::vec4> keep = { { -28.5f, -32, -21, -24.5f }, { -24, 14, -14, 24 }, { -8, -8, 8, 8 }, { SX - 2, -SW - 2, P, SW + 2 }, { BX - 3, -P, BX + 3, -P + 6 }, { 20, -24, 28, -16 }, { 20, 16, 28, 24 } };
     auto blocked = [&](glm::vec4 r) {
         for (const auto& k : keep)
             if (r.x < k.z && r.z > k.x && r.y < k.w && r.w > k.y) return true;
@@ -847,7 +868,54 @@ void build() {
         if ((x < BX + 6.0f && x + w > BX - 6.0f) || (x < 34.0f && x + w > 14.0f)) continue;     // 모노레일 B·H4 자리
         tower(x, x + w, 112, 146, GY, U(90, 220), U(0, 1) < 0.5f ? glass : R(), steel);
     }
-    deck({ -12, 0, P }, { -12, 0, 64 }, 5.0f, 0.6f, paving, steel, true);       // 광장 → 남쪽 탑 (그 탑의 중간 층)
+    // ================= 네온 골목 (광장 남쪽 → 남쪽 탑, z 32..64): 다리 위 폭 12m 골목, 양쪽 3~5층 상가에 간판이 빽빽하게 =================
+    //   충칭 번화가 사진처럼 눈높이에서 양쪽 벽이 간판으로 덮이고, 머리 위로 가로지르는 간판·등 줄. 난수는 따로 (다른 배치 순서를 안 바꾸게)
+    {
+        std::mt19937 ar(424242u);
+        auto A = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(ar); };
+        const float XW = -26.0f, XL = -18.0f, XR = -6.0f, XE = 2.0f, Z0 = 33.0f, Z1 = 60.0f;
+        B({ XW, -1.5f, P }, { XE, 0.0f, 64 }, paving);                    // 골목 바닥 (다리)
+        for (float x : { XW + 1.0f, XE - 1.0f }) for (float z : { 35.0f, 61.0f }) B({ x - 1.0f, GY, z - 1.0f }, { x + 1.0f, -1.5f, z + 1.0f }, concrete);   // 다리 기둥 (H2 를 비켜서)
+        const Material walls[3] = { tex({ 0.52f, 0.46f, 0.42f }, TEX_TILE, 2.0f), tex({ 0.40f, 0.42f, 0.44f }, TEX_CONCRETE, 4.0f), tex({ 0.55f, 0.50f, 0.40f }, TEX_PANEL, 4.0f) };
+        for (int side = 0; side < 2; ++side) {
+            float x0 = side ? XR : XW, x1 = side ? XE : XL;
+            for (float z = Z0; z < Z1 - 0.5f;) {
+                float len = std::min(A(5.5f, 8.0f), Z1 - z), h = A(16.0f, 22.0f);
+                Material w = walls[(int)A(0, 2.99f)];
+                w.pattern = 20;
+                B({ x0, 0, z }, { x1, h, z + len }, w);
+                B({ x0 - 0.3f, h, z - 0.1f }, { x1 + 0.3f, h + 0.6f, z + len + 0.1f }, concrete);         // 옥상 난간 턱
+                for (int k = 0; k < 2; ++k) {                                                              // 옥상 물탱크·실외기
+                    float cx = A(x0 + 1.0f, x1 - 2.0f), cz = A(z + 0.5f, z + len - 2.0f);
+                    B({ cx, h + 0.6f, cz }, { cx + A(1.0f, 2.2f), h + A(1.2f, 2.6f), cz + A(1.0f, 2.0f) }, k ? steel : walls[1]);
+                }
+                z += len;
+            }
+            // 골목 쪽 벽: 가게·판 간판·칼날 간판·광고판·차양 (광장 둘레 탑과 같은 생성기)
+            neonFacade(Facade{ true, side ? XR : XL, side ? -1.0f : 1.0f, Z0, Z1, 0.0f, 16.0f, {} });
+        }
+        // 머리 위: 입구 패루 간판, 가로지르는 간판, 등 줄
+        B({ XL, 9.0f, Z0 + 0.2f }, { XR, 11.4f, Z0 + 0.7f }, signM(NEON[3], 1, 2.6f), false);
+        localLights.push_back({ { -12.0f, 8.5f, Z0 + 2.0f }, NEON[3] * 1.4f, 16.0f });
+        for (float z : { 41.0f, 49.5f, 56.0f }) {
+            glm::vec3 c = NEON[(int)A(0, 7.99f)];
+            float y = A(8.5f, 11.0f), w = A(4.0f, 7.0f), x = A(XL + 0.5f, XR - 0.5f - w);
+            B({ x, y, z - 0.2f }, { x + w, y + A(1.4f, 2.2f), z + 0.2f }, signM(c, (int)A(0, 2.99f), A(2.2f, 2.8f)), false);
+            rod({ XL, y + 2.6f, z }, { x, y + 1.5f, z }, 0.05f, steel);
+            rod({ XR, y + 2.6f, z }, { x + w, y + 1.5f, z }, 0.05f, steel);
+            localLights.push_back({ { x + w * 0.5f, y - 1.0f, z }, c * 1.0f, 12.0f });
+        }
+        const Material bulbM{ { 1.0f, 0.75f, 0.4f }, 0.0f, 1.0f, 3.0f, PAT_PLAIN };
+        for (int i = 0; i < 7; ++i) {           // 등 줄: 양쪽 벽 사이 비스듬히, 1.2m 마다 전구
+            float za = Z0 + 2.0f + i * 3.8f, zb = za + A(-2.0f, 2.0f), ya = A(6.5f, 8.0f), yb = A(6.5f, 8.0f);
+            glm::vec3 a(XL, ya, za), b(XR, yb, zb);
+            rod(a, b, 0.03f, steel);
+            for (float t = 0.08f; t < 0.95f; t += 0.1f) {
+                glm::vec3 p = glm::mix(a, b, t) - glm::vec3(0, 0.45f * sinf(t * PI), 0);
+                B(p - glm::vec3(0.1f), p + glm::vec3(0.1f), (i % 3 == 1) ? Material{ NEON[(int)A(0, 7.99f)], 0, 1, 3.0f, PAT_PLAIN } : bulbM, false);
+            }
+        }
+    }
     deck({ 20, 0, P }, { 20, 0, 64 }, 5.0f, 0.6f, paving, steel, true);
 
     // ================= 아래 겹: 모노레일 A·C, 고가 H1·H2, 램프 =================
@@ -871,6 +939,31 @@ void build() {
 
     // ================= 위 겹: 모노레일 B (y 30, z 방향, 광장 위), 고가 H3 (y 55), 탑 사이 스카이워크 =================
     monorail({ BX, BY, -E }, { BX, BY, E }, concrete);
+    {   // 모노레일 B 승강장: 광장 북서쪽 승강기(움직이는 것 id 5)로 올라가 열차 지붕 높이 판에 선다. 열차가 지나가면 지붕으로 걸어 탄다
+        const float lx0 = LIFT_XZ.x - LIFT_W * 0.5f, lx1 = LIFT_XZ.x + LIFT_W * 0.5f, lz0 = LIFT_XZ.y - LIFT_W * 0.5f, lz1 = LIFT_XZ.y + LIFT_W * 0.5f;
+        const Material neonC = glowM(Material{ { 0.3f, 0.9f, 1.0f }, 0, 1, 0, PAT_PLAIN }, 2.0f);
+        for (int k = 0; k < 4; ++k) {       // 승강로 네 기둥 + 네온 줄
+            float x = k & 1 ? lx1 + 0.05f : lx0 - 0.35f, z = k & 2 ? lz1 + 0.05f : lz0 - 0.35f;
+            B({ x, 0, z }, { x + 0.3f, LIFT_TOP + 4.0f, z + 0.3f }, steel);
+            B({ x + 0.1f, 0.3f, z + (k & 2 ? 0.3f : -0.02f) }, { x + 0.2f, LIFT_TOP + 4.0f, z + (k & 2 ? 0.32f : 0.0f) }, neonC, false);
+        }
+        for (float y = 6.0f; y < LIFT_TOP + 4.0f; y += 6.0f) {      // 승강로 띠 (서·남·북 세 면, 동쪽은 승강장으로 열림)
+            B({ lx0 - 0.35f, y, lz0 - 0.35f }, { lx0 - 0.05f, y + 0.25f, lz1 + 0.35f }, steel, false);
+            B({ lx0 - 0.35f, y, lz0 - 0.35f }, { lx1 + 0.35f, y + 0.25f, lz0 - 0.05f }, steel, false);
+            B({ lx0 - 0.35f, y, lz1 + 0.05f }, { lx1 + 0.35f, y + 0.25f, lz1 + 0.35f }, steel, false);
+        }
+        B({ lx0 - 0.4f, LIFT_TOP + 4.0f, lz0 - 0.4f }, { lx1 + 0.4f, LIFT_TOP + 4.6f, lz1 + 0.4f }, steel);    // 승강로 지붕
+        // 승강장: 승강기 동쪽 ~ 열차 옆 (열차 서쪽 끝 x = BX - 1.45), 남쪽으로 18m
+        const float px1 = BX - 1.6f;
+        B({ lx1, LIFT_TOP - 0.5f, lz0 - 1.0f }, { px1, LIFT_TOP, lz0 + 18.0f }, steel);
+        B({ lx1, LIFT_TOP - 0.55f, lz0 - 1.0f }, { px1, LIFT_TOP - 0.5f, lz0 + 18.0f }, neonC, false);
+        railing({ lx1, LIFT_TOP, lz1 }, { lx1, LIFT_TOP, lz0 + 18.0f });
+        railing({ lx1, LIFT_TOP, lz0 - 1.0f }, { px1, LIFT_TOP, lz0 - 1.0f });
+        railing({ lx1, LIFT_TOP, lz0 + 18.0f }, { px1, LIFT_TOP, lz0 + 18.0f });
+        for (float z : { lz0 + 4.0f, lz0 + 12.0f }) B({ lx1 + 0.2f, LIFT_TOP - 9.0f, z - 0.2f }, { lx1 + 0.6f, LIFT_TOP - 0.5f, z + 0.2f }, steel, false);   // 승강장 받침 (승강로에서 내민 팔)
+        B({ lx1 + 0.1f, LIFT_TOP + 2.2f, lz0 + 6.0f }, { lx1 + 0.35f, LIFT_TOP + 3.4f, lz0 + 11.0f }, signM(NEON[2], 1, 2.6f), false);   // 승강장 간판
+        localLights.push_back({ { BX - 3.0f, LIFT_TOP + 2.5f, lz0 + 8.0f }, glm::vec3(0.3f, 0.9f, 1.0f) * 1.2f, 14.0f });
+    }
     for (float z : { -100.0f, -60.0f, 130.0f }) {
         B({ BX - 0.9f, GY, z - 0.9f }, { BX + 0.9f, BY - 2.6f, z + 0.9f }, concrete);
         B({ BX - 2.5f, BY - 2.6f, z - 0.9f }, { BX + 2.5f, BY - 1.6f, z + 0.9f }, concrete);
