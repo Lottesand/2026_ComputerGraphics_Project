@@ -32,13 +32,17 @@ vec3 nightSky(vec3 d)
 //   벽: 층 슬래브 띠, 3칸 묶음 패널마다 다른 톤, 창 아래 빗물 얼룩 / 창: 창틀 + 가운데 창살 + 위쪽 가로살,
 //   불 꺼진 창은 어두운 유리(밤하늘 반사), 켜진 창은 천장 쪽이 밝고 블라인드·커튼·TV 빛이 섞인다.
 //   칸이 몇 픽셀보다 작아지면 평균으로 (자글거림 방지). 반환: 창불, base·ks 는 바꿔 준다
+vec3 NEON_PAL(float h) { return h < 0.4 ? vec3(0.8, 0.2, 0.3) : vec3(0.2, 0.4, 0.8); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.1) * 0.3 + vnoise(p * 4.7 + 3.3) * 0.15; }
 float bandS(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
 // 창 안 방 (interior mapping): 창 칸 하나 = 폭 bw, 높이 3.2, 깊이 4m 방. 눈에서 들어온 선이 처음 닿는 면(뒷벽·옆벽·천장·바닥)을 칠한다
 //   p: 창 면 위 점 (칸 안 미터), d: 면 기준 시선 (x 면 따라, y 위, z 안쪽), wc: 불빛 색, k: 방 난수
-vec3 roomInterior(vec3 p, vec3 d, float bw, vec3 wc, float k)
+vec3 roomInterior(vec3 p, vec3 d, float bw, float fh, vec3 wc, float k)
 {
     d.z = max(d.z, 0.04);
-    vec3 hi = vec3(bw, 3.2, 4.0);
+    vec3 hi = vec3(bw, fh, 4.0);
     vec3 tt = (mix(vec3(0.0), hi, step(0.0, d)) - p) / d;
     float t = min(min(tt.x, tt.y), tt.z);
     vec3 h = p + d * t;
@@ -48,49 +52,73 @@ vec3 roomInterior(vec3 p, vec3 d, float bw, vec3 wc, float k)
         vec2 fr = abs(h.xy - vec2(bw * (0.3 + 0.4 * k), 1.8)) - vec2(0.35, 0.25);
         if (k > 0.5 && max(fr.x, fr.y) < 0.0) c = k > 0.8 ? vec3(0.25, 0.45, 1.0) * 0.9 : c * 0.4;
     } else if (t == tt.y) {
-        if (d.y > 0.0) c = wc * (0.75 + 0.9 * exp(-length(h.xz - vec2(bw * 0.5, 2.0)) * 1.6));     // 천장 등
+        if (d.y > 0.0) c = wc * (0.75 + 0.9 * exp(-length(h.xz - vec2(bw * 0.5, 2.0)) * 1.6));     // 천장 등 (fh 높이)
         else c = wc * 0.22 * (0.8 + 0.2 * step(0.5, fract(h.z * 1.5 + h.x * 0.2)));                // 바닥 (마루)
     } else c = wc * (0.36 + 0.08 * k);                  // 옆벽
     return c * (1.0 - 0.4 * h.z / 4.0);
 }
 
+// 탑마다 외벽 양식·색이 다르다 (seed 로 고른다)
+//   콘크리트 0 뚫린 창 1 띠 창 2 좁고 긴 창 3 발코니 아파트 4 큰 격자 + 4층마다 색 타일 띠
+//   유리 0 커튼월 1 층마다 유리·어두운 띠 번갈아 2 세로 지느러미
 vec3 facade(float u, bool glassy, float seed, vec3 vT, inout vec3 base, inout float ks)
 {
     if (abs(oNormal.y) > 0.5) return vec3(0.0);
-    float bw = glassy ? 2.0 : 1.8;
-    vec2 cell = vec2(u / bw, oPos.y / 3.2);
+    int st = glassy ? int(hash(vec2(seed, 7.7)) * 2.99) : int(hash(vec2(seed, 3.3)) * 4.99);
+    float bw = glassy ? (st == 1 ? 3.0 : 2.0) : (st == 2 ? 1.25 : (st == 4 ? 2.4 : 1.8));
+    float fh = (!glassy && st == 4) ? 3.6 : 3.2;
+    vec2 cell = vec2(u / bw, oPos.y / fh);
     vec2 id = floor(cell), f = fract(cell), pw = fwidth(cell) + 1e-4;
     float aa = smoothstep(0.07, 0.2, max(pw.x, pw.y));          // 칸이 5~14 픽셀보다 작으면 평균
-    float lx = glassy ? 0.05 : 0.17, ly = glassy ? 0.16 : 0.3, hy = glassy ? 0.93 : 0.86;
+    vec3 L = glassy ? (st == 1 ? vec3(0.006, 0.45, 0.95) : vec3(0.05, 0.16, 0.93))
+                    : (st == 1 ? vec3(0.02, 0.38, 0.84) : st == 2 ? vec3(0.3, 0.12, 0.9) : st == 3 ? vec3(0.14, 0.4, 0.92) : st == 4 ? vec3(0.12, 0.2, 0.86) : vec3(0.17, 0.3, 0.86));
+    float lx = L.x, ly = L.y, hy = L.z;
     float win = bandS(f.x, lx, 1.0 - lx, pw.x) * bandS(f.y, ly, hy, pw.y);
     float wx = (f.x - lx) / (1.0 - 2.0 * lx), wy = (f.y - ly) / (hy - ly);
     float lw = 0.025;
     float mul = 1.0 - smoothstep(lw, lw + pw.x * 1.5, abs(f.x - 0.5));          // 가운데 창살
     float tr = 1.0 - smoothstep(lw, lw + pw.y * 1.5, abs(f.y - (ly + (hy - ly) * 0.75)));   // 위쪽 가로살
-    float pane = win * (1.0 - max(mul * (glassy ? 0.0 : 1.0), tr));
+    float pane = win * (1.0 - max(mul * ((glassy || st == 2) ? 0.0 : 1.0), tr));
     // 불: 콘크리트는 칸마다, 유리 사무동은 3칸 묶음. 몇 층은 통째로 꺼짐
     vec2 gid = glassy ? vec2(floor(id.x / 3.0), id.y) : id;
     float on = step(hash(gid + seed * 91.0), glassy ? 0.36 : 0.3) * step(0.14, hash(vec2(id.y, seed * 17.0)));
     float r = hash(id * 1.7 + seed), r2 = hash(id * 2.3 + seed * 5.0);
     vec3 wc = r2 < 0.55 ? vec3(1.0, 0.64, 0.34) : (r2 < 0.85 ? vec3(0.82, 0.9, 1.0) : (r2 < 0.94 ? vec3(1.0, 0.45, 0.3) : vec3(0.35, 0.5, 1.0)));
-    vec3 room = roomInterior(vec3(f.x * bw, f.y * 3.2, 0.0), vT, bw, wc, hash(id * 3.7 + seed));
+    vec3 room = roomInterior(vec3(f.x * bw, f.y * fh, 0.0), vT, bw, fh, wc, hash(id * 3.7 + seed));
     float inter = 1.0;
     float fine = smoothstep(0.25, 0.5, pw.y * 8.0);              // 블라인드 살이 픽셀만 해지면 평균
     if (r < 0.3) inter *= mix(0.55 + 0.45 * smoothstep(0.35, 0.65, fract(wy * 8.0)), 0.8, fine);      // 블라인드
     else if (r < 0.55) inter *= mix(0.3, 1.0, bandS(wx, 0.2, 0.8, 0.05));                              // 양쪽 커튼
     else if (r < 0.65) inter *= mix(0.35, 1.0, step(wx, 0.5));                                        // 반쪽만 켜짐
-    vec3 dark = roomInterior(vec3(f.x * bw, f.y * 3.2, 0.0), vT, bw, vec3(0.05, 0.06, 0.09), hash(id * 3.7 + seed)) * 0.5;   // 꺼진 방: 희미하게
+    vec3 dark = roomInterior(vec3(f.x * bw, f.y * fh, 0.0), vT, bw, fh, vec3(0.05, 0.06, 0.09), hash(id * 3.7 + seed)) * 0.5;
     vec3 glowN = pane * mix(dark, room * inter * (0.6 + 0.5 * hash(id * 1.3 + seed)), on);
-    // 벽 albedo
+    // 벽 색: 탑마다 (흰 타일·분홍·청회·베이지·붉은 벽돌), 3칸×2층 패널 톤, 층 슬래브, 창 아래 얼룩
+    int ti = int(hash(vec2(seed, 9.9)) * 4.99);
+    vec3 tint = glassy ? vec3(1.0) : (ti == 0 ? vec3(1.3, 1.25, 1.15) : ti == 1 ? vec3(1.2, 0.9, 0.9) : ti == 2 ? vec3(0.85, 1.0, 1.08) : ti == 3 ? vec3(1.15, 1.03, 0.82) : vec3(0.85, 0.6, 0.5));
     float panel = 0.82 + 0.36 * hash(vec2(floor(id.x / 3.0), floor(id.y / 2.0)) + seed * 3.0);
     float slab = bandS(f.y, 0.0, 0.07, pw.y);
     float dirt = 1.0 - 0.22 * bandS(f.x, lx + 0.05, 1.0 - lx - 0.05, pw.x) * (1.0 - smoothstep(0.0, ly, f.y)) * hash(id + 3.1);
-    vec3 wall = base * panel * dirt * (1.0 + 0.35 * slab);
+    vec3 wall = base * tint * panel * dirt * (1.0 + 0.35 * slab);
+    if (!glassy && st == 3) {           // 발코니: 아래 40% 가 밝은 난간벽, 위 끝 손잡이, 칸마다 가끔 실외기·빨래(색 덩어리)
+        float bal = 1.0 - smoothstep(0.38 - pw.y, 0.38 + pw.y, f.y);
+        float bars = mix(step(0.5, fract(f.x * bw / 0.14)), 0.5, smoothstep(0.2, 0.5, pw.x * bw / 0.14));
+        vec3 balc = base * tint * 1.25 * mix(1.0, 0.8, bars * bandS(f.y, 0.12, 0.34, pw.y));
+        float hb = hash(id * 5.1 + seed);
+        if (hb < 0.3) balc = mix(balc, vec3(0.55, 0.56, 0.58), bandS(f.x, 0.08, 0.38, pw.x) * bandS(f.y, 0.06, 0.3, pw.y));                    // 실외기
+        else if (hb < 0.5) balc = mix(balc, NEON_PAL(hb), bandS(f.x, 0.5, 0.9, pw.x) * bandS(f.y, 0.2, 0.36, pw.y) * 0.8);                // 빨래
+        wall = mix(wall, balc, bal);
+    }
+    if (!glassy && st == 4 && mod(id.y, 4.0) < 1.0) wall = mix(wall, (hash(vec2(seed, 4.4)) < 0.5 ? vec3(0.12, 0.25, 0.5) : vec3(0.5, 0.12, 0.1)) * 1.2, 1.0 - win);   // 색 타일 띠
     vec3 glassA = glassy ? vec3(0.04, 0.06, 0.08) : vec3(0.035, 0.04, 0.05);
+    if (glassy && st == 1) glassA = mix(glassA, vec3(0.02), 0.0);
     vec3 nb = mix(wall, glassA, pane);
+    if (glassy && st == 2) {            // 세로 지느러미: 칸 경계마다 밝은 금속 띠
+        float fin = 1.0 - smoothstep(0.03, 0.03 + pw.x * 1.5, min(f.x, 1.0 - f.x));
+        nb = mix(nb, vec3(0.5, 0.52, 0.56), fin);
+    }
     float nk = mix(ks, 0.6, pane);
-    float cov = glassy ? 0.62 : 0.38;                            // 창이 차지하는 비율 (평균용)
-    base = mix(nb, mix(base, glassA, cov), aa);
+    float cov = (1.0 - 2.0 * lx) * (hy - ly);                    // 창이 차지하는 비율 (평균용)
+    base = mix(nb, mix(base * tint, glassA, cov), aa);
     ks = mix(nk, mix(ks, 0.6, cov), aa);
     return mix(glowN, vec3(0.95, 0.72, 0.5) * cov * (glassy ? 0.22 : 0.17) * 0.7, aa);
 }
@@ -314,7 +342,7 @@ void main()
     vec3 L = normalize(sunDir);
     vec3 V = normalize(viewPos - wPos);
     vec3 base;
-    float specMask = 1.0, shin = fShin;
+    float specMask = 1.0, shin = fShin, puddle = 0.0;
     if (pattern == 5) {
         vec3 orm = texture(modelOrm, fUV).rgb;
         N = modelNormalAt(N);
@@ -330,6 +358,18 @@ void main()
         float tf = smoothstep(0.25, 0.9, length(fwidth(tc)));     // 멀어서 텍스처가 픽셀보다 잘면 평균색 (자글거림 방지)
         base = objColor * mix(t.rgb, vec3(0.75), tf);
         specMask = mix(t.a, 0.5, tf);
+        // 반복 무늬 깨기: 물체마다 다른 넓은 얼룩(6m·20m), 세로면은 아래 3m 가 때로 어둡다
+        float oseed = hash(objScale.xz * 0.21 + objScale.y * 0.07);
+        base *= 0.72 + 0.5 * fbm(uv / 6.0 + oseed * 31.0) * (0.75 + 0.5 * vnoise(uv / 20.0 + oseed * 7.0));
+        if (an.y < 0.5) base *= mix(0.7, 1.0, smoothstep(0.0, 3.0, oPos.y + objScale.y * 0.5));
+        // 젖은 바닥: 윗면 타일·포석에 물웅덩이 (어둡고 거울처럼 → 네온·가로등이 길게 비친다)
+        if (an.y > 0.5 && oNormal.y > 0.0 && texLayer == 1) {
+            float wet = smoothstep(0.52, 0.56, fbm(uv / 3.5 + oseed * 13.0));
+            base *= mix(1.0, 0.3, wet);
+            specMask = mix(specMask, 1.6, wet);
+            shin = mix(shin, 220.0, wet);
+            puddle = wet;
+        }
     } else {
         base = surface(objColor, N);
     }
@@ -353,7 +393,7 @@ void main()
     float F = mix(0.04, 0.6, clamp(ks, 0.0, 1.0)) + (1.0 - mix(0.04, 0.6, clamp(ks, 0.0, 1.0))) * fres;
     float spec = nl > 0.0 ? pow(max(dot(N, H), 0.0), shin * 2.0) * (shin + 8.0) / 25.0 * F : 0.0;
     vec3 amb = mix(GROUND_A, SKY_A, N.y * 0.5 + 0.5);
-    vec3 col = base * (amb + MOON_C * nl * sh) + MOON_C * min(spec, 1.2) * sh;     // 유리 면을 스치는 달빛이 판 전체를 하얗게 태우지 않게
+    vec3 col = base * (amb + MOON_C * nl * sh) + MOON_C * min(spec, mix(1.2, 4.0, puddle)) * sh;     // 유리 면을 스치는 달빛이 판 전체를 하얗게 태우지 않게
     col += skyGrad(reflect(-V, N)) * ks * (0.05 + 0.9 * fres);       // 유리·물·금속에 비친 밤하늘
 
     for (int i = 0; i < numLights; ++i) {
@@ -365,7 +405,7 @@ void main()
         float att = fall * fall / (1.0 + 0.05 * d * d);
         float pl = max(dot(N, Lp), 0.0);
         float sp = pl > 0.0 ? pow(max(dot(V, reflect(-Lp, N)), 0.0), shin) * ks : 0.0;
-        col += (base * pl + min(sp, 0.6)) * lightCol[i] * att;
+        col += (base * pl + min(sp, mix(0.6, 3.0, puddle))) * lightCol[i] * att;
     }
     if (pointPower > 0.0) {
         vec3 lv = pointPos - wPos;
