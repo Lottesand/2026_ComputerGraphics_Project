@@ -104,6 +104,7 @@ struct FxSystem {
     std::string game, source;
     std::vector<FxEmitter> emitters;
     float duration = 0.0f;      // 붙잡지 않은 재생이 방출을 멈추는 시각
+    bool frontArcs = false;     // 베기 호를 1인칭 앞쪽으로 (spawn)
 };
 struct FxInstance {
     int id = 0;
@@ -118,7 +119,7 @@ struct FxInstance {
 struct Particle {
     const FxEmitter* e = nullptr;
     int inst = 0;
-    bool hand = false, untilStop = false;
+    bool hand = false, untilStop = false, turnFront = false;
     glm::mat3 basis{1.0f};
     glm::vec3 pos{0.0f}, vel{0.0f}, drag{0.0f}, rot{0.0f}, rotVel{0.0f}, bscale{1.0f};
     glm::vec4 bcolor{1.0f}, rnd{0.5f};
@@ -134,6 +135,7 @@ std::set<std::string> repeatTextures;      // UV 를 미는 텍스처는 반복,
 bool fxLoaded = false;
 int nextFxId = 1;
 
+glm::mat4 lolRotation(glm::vec3 deg);
 glm::vec3 lolToLocal(glm::vec4 v) { return {v.x, v.y, -v.z}; }
 glm::vec4 rand4() { return {frand(0, 1), frand(0, 1), frand(0, 1), frand(0, 1)}; }
 
@@ -158,6 +160,7 @@ void loadFxTable() {
             fxSystems.emplace_back();
             sys = &fxSystems.back();
             in >> sys->game >> sys->source;
+            sys->frontArcs = (sys->game.rfind("slash", 0) == 0 && sys->game.find("hit") == std::string::npos) || sys->game == "r_cast";
         } else if (key == "emitter") {
             cur = FxEmitter{};
             for (int p = 0; p < P_COUNT; ++p) cur.vals[p].c = glm::vec4(PROP_DEFAULT[p]);
@@ -301,6 +304,10 @@ void spawn(const FxInstance& inst, const FxEmitter& e, float emitterTime) {
     p.vel = inst.basis * (lolToLocal(e.vals[P_BVEL].at(t, rand4())) * unit);
     p.drag = glm::vec3(e.vals[P_BDRAG].at(t, rand4()));
     p.rot = glm::vec3(e.vals[P_BROT].at(t, rand4()));
+    // 1인칭 보정: 원작 베기 호(메쉬 +x 가 바깥) 중 회전값으로 뒤(+z)를 향하는 것은 위에서 보는 원작 카메라에선 보이지만
+    // 1인칭에선 카메라 뒤라 안 보인다 → 세로축으로 반 바퀴 돌려 앞에 놓는다 (FxSystem::frontArcs)
+    if (e.prim == PRIM_MESH && inst.sys->frontArcs && glm::vec3(lolRotation(p.rot) * glm::vec4(1, 0, 0, 0)).z > 0.0f)
+        p.turnFront = true;
     p.rotVel = glm::vec3(e.vals[P_BROTVEL].at(t, rand4()));
     p.bscale = glm::vec3(e.vals[P_BSCALE].at(t, rand4()));
     if (e.uniform) p.bscale = glm::vec3(p.bscale.x);
@@ -754,8 +761,12 @@ void tick(float dt) {
 // ---------------------------------------------------------------------------
 // 그리기
 // ---------------------------------------------------------------------------
-constexpr float SWORD_SCALE = 0.50f;        // 원본 1.74 m → 손 공간 0.87 (손 모델도 같은 배율로 구웠다)
-constexpr float HAND_YAW = -2.73f;          // 검·손 공간 -Z(아래팔)이 카메라 쪽, 조금 오른쪽으로 오게
+// 1인칭 손·검 (카메라 공간, m). 검·손 메쉬는 같은 공간: 손잡이 가운데 원점, 날 +Y, 아래팔 -Z, 원작 1 단위 = 0.01
+constexpr float HAND_SCALE = 0.62f;         // 원본 검 1.74 → 1.08 m, 손~아래팔 0.40 → 0.25 m (스티브 들린 칼 0.68 과 비슷한 크기)
+const glm::vec3 HAND_GRIP(0.27f, -0.27f, -0.56f);   // 주먹 (화면 오른쪽 아래)
+const glm::vec3 BLADE_DIR(-0.30f, 0.80f, -0.52f);   // 날: 위·조금 왼쪽·앞
+const glm::vec3 FOREARM_DIR(0.50f, -0.45f, 0.74f);  // 주먹 → 팔꿈치: 오른쪽 아래 화면 밖으로
+constexpr double DARK_TEXTURE_LUM = 40.0;   // 0~255, 알파 가중 평균 밝기가 이보다 낮으면 알파 모양 텍스처
 constexpr int FX_UNIT = 9, MULT_UNIT = 10, CTEX_UNIT = 11;   // 장면 셰이더가 쓰지 않는 텍스처 유닛
 
 const char* const FX_VS = R"(#version 330 core
@@ -783,9 +794,11 @@ uniform vec4 uColor;
 uniform float uHasMult;
 uniform float uHasRamp;
 uniform float uRampU;       // particleColorTexture: 입자 나이로 가로 위치
+uniform float uMask;        // 1 = 텍스처 알파만 모양으로 (색 = 입자 색)
 layout(location = 0) out vec4 oColor;
 void main() {
     vec4 t = texture(uTex, vUv);
+    if (uMask > 0.5) t.rgb = vec3(1.0);
     if (uHasMult > 0.5) t *= texture(uMult, vMultUv);
     vec4 c = uColor;
     if (uHasRamp > 0.5) c *= texture(uRamp, vec2(uRampU, 0.5));
@@ -798,8 +811,9 @@ struct FxGpu {
     bool tried = false;
     GLuint prog = 0;
     GLint mvp = -1, scroll = -1, uv = -1, multScroll = -1, tex = -1, mult = -1, ramp = -1, color = -1,
-        hasMult = -1, hasRamp = -1, rampU = -1;
+        hasMult = -1, hasRamp = -1, rampU = -1, mask = -1;
     std::map<std::string, GLuint> textures;
+    std::set<std::string> darkTextures;
     std::map<std::string, FxMesh> meshes;
     FxMesh quad;
 };
@@ -870,7 +884,26 @@ GLuint fxTexture(const std::string& name) {
     auto found = gpu.textures.find(name);
     if (found != gpu.textures.end()) return found->second;
     const bool repeat = repeatTextures.count(name) > 0;
-    return gpu.textures[name] = loadTexture2D(std::string(ASSET_DIR) + "vfx/" + name + ".png", !repeat);
+    const GLuint tex = loadTexture2D(std::string(ASSET_DIR) + "vfx/" + name + ".png", !repeat);
+    // 원작 효과 텍스처 중 다수는 알파가 모양이고 그 자리 RGB 가 거의 검정이다 (색은 입자 색).
+    // 알파로 가중한 밝기가 낮으면 기록해 두고, 더하기·빼기 방출기에서는 알파만 쓴다 (drawParticle)
+    if (tex) {
+        GLint w = 0, h = 0;
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+        std::vector<unsigned char> px((size_t)w * h * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        double lum = 0.0, weight = 0.0;
+        for (size_t i = 0; i + 3 < px.size(); i += 4) {
+            const double a = px[i + 3] / 255.0;
+            lum += a * (px[i] + px[i + 1] + px[i + 2]) / 3.0;
+            weight += a;
+        }
+        if (weight > 0.0 && lum / weight < DARK_TEXTURE_LUM) gpu.darkTextures.insert(name);
+    }
+    return gpu.textures[name] = tex;
 }
 
 const FxMesh& fxMesh(const std::string& name) {
@@ -908,6 +941,7 @@ void loadFxGpu() {
     gpu.hasMult = glGetUniformLocation(gpu.prog, "uHasMult");
     gpu.hasRamp = glGetUniformLocation(gpu.prog, "uHasRamp");
     gpu.rampU = glGetUniformLocation(gpu.prog, "uRampU");
+    gpu.mask = glGetUniformLocation(gpu.prog, "uMask");
     // 빌보드·사각형 입자: x, y -1~1 (크기 = 반지름), UV (0,0) 이 왼쪽 위
     gpu.quad = uploadFx({
         -1, -1, 0, 0, 0, 1, 0, 1,   1, -1, 0, 0, 0, 1, 1, 1,
@@ -953,10 +987,10 @@ void drawParticle(const Particle& p, const glm::mat4& frame) {
     if (e.prim == PRIM_MESH) {
         mesh = &fxMesh(e.mesh);
         if (!mesh->vao) return;
-        model = frame * glm::translate(glm::mat4(1.0f), p.pos) * orient * lolRotation(p.rot) *
+        model = frame * glm::translate(glm::mat4(1.0f), p.pos) * orient * (p.turnFront ? glm::rotate(glm::mat4(1.0f), PI, glm::vec3(0, 1, 0)) : glm::mat4(1.0f)) * lolRotation(p.rot) *
             glm::scale(glm::mat4(1.0f), scale * p.meshScale);
     } else if (e.prim == PRIM_QUAD) {
-        model = frame * glm::translate(glm::mat4(1.0f), p.pos) * orient * lolRotation(p.rot) *
+        model = frame * glm::translate(glm::mat4(1.0f), p.pos) * orient * (p.turnFront ? glm::rotate(glm::mat4(1.0f), PI, glm::vec3(0, 1, 0)) : glm::mat4(1.0f)) * lolRotation(p.rot) *
             glm::scale(glm::mat4(1.0f), scale * 0.01f * p.meshScale);
     } else {
         const glm::vec3 center(frame * glm::vec4(p.pos, 1.0f));
@@ -991,6 +1025,7 @@ void drawParticle(const Particle& p, const glm::mat4& frame) {
     glUniform1f(gpu.hasMult, mult ? 1.0f : 0.0f);
     glUniform1f(gpu.hasRamp, ramp ? 1.0f : 0.0f);
     glUniform1f(gpu.rampU, age);
+    glUniform1f(gpu.mask, e.blend != 1 && e.blend != 3 && gpu.darkTextures.count(e.tex) ? 1.0f : 0.0f);
     if (mult) { glActiveTexture(GL_TEXTURE0 + MULT_UNIT); glBindTexture(GL_TEXTURE_2D, mult); }
     if (ramp) { glActiveTexture(GL_TEXTURE0 + CTEX_UNIT); glBindTexture(GL_TEXTURE_2D, ramp); }
     setBlend(e.blend);
@@ -1066,11 +1101,14 @@ void drawHand(const glm::mat4& view, float bx, float by) {
     const float thrust = thrustTime > 0.0f ? sinf(PI * thrustTime / 0.23f) : 0.0f;
     const float finisher = finishTime > 0.0f ? sinf(3.0f * PI * finishTime / FINISH_TIME) : 0.0f;
     const float dashSwing = dashTime > 0.0f ? sinf(PI * dashTime / DASH_MOTION) : 0.0f;
-    glm::mat4 grip = glm::translate(view, glm::vec3(0.34f + bx - 0.33f * sweep - 0.11f * thrust,
-        -0.31f - by - 0.04f * dashSwing, -0.66f - 0.29f * thrust - 0.1f * dashSwing));
-    grip = glm::rotate(grip, 0.12f + 1.35f * sweep + 0.86f * finisher + 0.49f * dashSwing, glm::vec3(0, 0, 1));
-    grip = glm::rotate(grip, -0.43f - 0.96f * thrust, glm::vec3(1, 0, 0));
-    grip = glm::rotate(grip, 0.27f, glm::vec3(0, 1, 0));
+    // 주먹을 중심으로: 베기 = 화면 축(z)으로 휘두름, 찌르기 = 날 끝을 앞으로 (x)
+    glm::mat4 grip = glm::translate(view, HAND_GRIP + glm::vec3(bx - 0.10f * sweep - 0.08f * thrust,
+        -by - 0.03f * sweep - 0.04f * dashSwing, -0.22f * thrust - 0.1f * dashSwing));
+    grip = glm::rotate(grip, 0.85f * sweep + 0.86f * finisher + 0.45f * dashSwing, glm::vec3(0, 0, 1));
+    grip = glm::rotate(grip, -0.95f * thrust, glm::vec3(1, 0, 0));
+    const glm::vec3 bladeY = glm::normalize(BLADE_DIR);
+    const glm::vec3 armZ = -glm::normalize(FOREARM_DIR - bladeY * glm::dot(FOREARM_DIR, bladeY));
+    grip = grip * glm::mat4(glm::mat3(glm::cross(bladeY, armZ), bladeY, armZ));
 
     if (!modelsTried) {
         modelsTried = true;
@@ -1084,7 +1122,7 @@ void drawHand(const glm::mat4& view, float bx, float by) {
         return;
     }
     // 원작 검·손: 손잡이 가운데 원점, 날 끝 +Y, 아래팔 -Z (손은 원작 몸에서 오른손·아래팔만 잘라 손잡이에 감았다)
-    const glm::mat4 sword = glm::scale(glm::rotate(grip, HAND_YAW, glm::vec3(0, 1, 0)), glm::vec3(SWORD_SCALE));
+    const glm::mat4 sword = glm::scale(grip, glm::vec3(HAND_SCALE));
     drawModel(swordModel, sword, modelMaterial());
     if (handModel) drawModel(handModel, sword, modelMaterial());
     else {

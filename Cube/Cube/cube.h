@@ -834,6 +834,7 @@ extern bool gpuTiming;                             // GPU 시간: 그림자, 장
 extern double loadStat[6];                          // 레벨 읽기 단계별 ms: 파일+압축 해제, 텍스처 디코딩, GPU 업로드, 충돌, 전체, (예비)
 bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
+bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir);   // --viewshot N 동작 [폴더]
 int main(int argc, char** argv);
 
 // 소리 (audio.cpp, XAudio2). name "tracer/fire" = assets/sounds/tracer/fire.wav, 없으면 fire1.wav, fire2.wav ... 중 무작위. 사용법 ABILITIES.md "소리"
