@@ -33,33 +33,20 @@ static const float BOAT_YAW = 0.0f;
 static const float SHIP_YAW = 0.0f;   // 유령선 모델의 긴 축이 x 가 되게   // 보트카 모델의 긴 축이 x 가 되게 돌리는 각
 static float yawOf(float x, float z) { return fmodf(fabsf(x * 37.0f + z * 11.0f), 360.0f); }   // 자리로 정하는 방향 (난수 순서를 안 건드린다)
 
-// 지그재그 계단탑: (x, z) 에서 x 방향으로 오가며 y0 → y0 + 6*flights. 줄마다 6m (0.5m × 12칸), 끝마다 계단참
-static void stairTower(float x, float z, float y0, int flights, const Material& st, const Material& post) {
-    float y = y0;
-    for (int k = 0; k < flights; ++k) {
-        float dir = (k % 2 == 0) ? 1.0f : -1.0f;
-        float sx = x - dir * 4.8f;
-        bo::stairs({ sx, y, z + (k % 2 == 0 ? -1.6f : 1.6f) }, { dir, 0, 0 }, 12, 0.5f, 0.8f, 3.0f, st);
-        y += 6.0f;
-        bo::slab(x + dir * 6.4f, z, y, 3.2f, 6.4f, st, 0.6f);
-    }
-    for (int sx = -1; sx <= 1; sx += 2)
-        for (int sz = -1; sz <= 1; sz += 2) bo::column(x + sx * 8.2f, z + sz * 3.4f, y0, y + 3.0f, 0.6f, post);
-}
-
 // 다시마 나선 계단: 굵은 줄기 둘레를 잎 발판이 15°·0.5m 씩 돌아 오른다 (STEP_H 0.6 안이라 걸어 오른다).
-// n 번째 잎 윗면 = 0.5n, 각 = 180° + 15n → 36m 에서 -x, 42m 에서 +x 를 지나서 그쪽에 넓은 잎 참을 붙인다
-static void kelpSpiral(float x, float z, const Material& stalk, const Material& leaf) {
-    bo::column(x, z, 0.0f, 52.0f, 4.4f, stalk);
-    for (int n = 1; n <= 88; ++n) {
+// n 번째 잎 윗면 = 0.5n, 각 = 180° + 15n → 12m 마다 같은 쪽, 6m 마다 반대쪽. top 까지 오르고,
+// yW(서쪽 -x)·yE(동쪽 +x) 높이에 넓은 잎 참을 붙여 섬 다리를 잇는다 (yW 는 12 의 배수 + 0, yE 는 12 의 배수 + 6)
+static void kelpSpiral(float x, float z, float top, float yW, float yE, const Material& stalk, const Material& leaf) {
+    bo::column(x, z, 0.0f, top + 8.0f, 4.4f, stalk);
+    for (int n = 1; n <= (int)(top * 2.0f); ++n) {
         float a = glm::radians(180.0f + 15.0f * n);
         bo::slab(x + 3.8f * cosf(a), z + 3.8f * sinf(a), 0.5f * n, 2.6f, 2.6f, leaf, 0.4f);
     }
-    bo::slab(x - 6.6f, z, 36.0f, 3.2f, 3.6f, leaf, 0.4f);   // 36m 참 → 서쪽 섬 다리
-    bo::slab(x + 6.6f, z, 42.0f, 3.2f, 3.6f, leaf, 0.4f);   // 42m 참 → 동쪽 섬 다리
+    bo::slab(x - 6.6f, z, yW, 3.2f, 3.6f, leaf, 0.4f);
+    bo::slab(x + 6.6f, z, yE, 3.2f, 3.6f, leaf, 0.4f);
     for (int i = 0; i < 4; ++i) {                            // 꼭대기 잎 다발
         float a = glm::radians(45.0f + 90.0f * i);
-        bo::box({ x + 3.0f * cosf(a), 53.0f + i * 0.6f, z + 3.0f * sinf(a) }, { 4.5f, 0.4f, 4.5f }, leaf);
+        bo::box({ x + 3.0f * cosf(a), top + 9.0f + i * 0.6f, z + 3.0f * sinf(a) }, { 4.5f, 0.4f, 4.5f }, leaf);
     }
 }
 
@@ -528,14 +515,14 @@ static void build() {
     }
 
     // ================= 중간 20~80m =================
-    // 계단탑 S1 (산호, -58, 40): 0 → 36. 30m 참 → 섬 (-22, 40), 36m 참 → 섬 (-80, 40)
-    stairTower(-58, 40, 0.0f, 6, pal[0], rock);
+    // 다시마 나선 S1 (-58, 40): 0 → 36. 30m 참 → 섬 (-22, 40), 36m 참 → 섬 (-80, 40)
+    kelpSpiral(-58, 40, 36.0f, 36.0f, 30.0f, stalk, leaf);
     reefIsland(-22, 40, 30.0f, 14.0f, rock, pal, 5);
     bo::bridge({ -50.5f, 30, 40 }, { -29, 30, 40 }, 3.0f, planks, 1.1f, &stalk);
     reefIsland(-80, 40, 36.0f, 12.0f, rock, pal, 5);
     bo::bridge({ -65.5f, 36, 40 }, { -74, 36, 40 }, 3.0f, planks, 1.1f, &stalk);
     // 다시마 나선 S2 (40, 2): 0 → 44. 36m 참 → 섬 (19, 2), 42m 참 → 섬 (65, 2)
-    kelpSpiral(40, 2, stalk, leaf);
+    kelpSpiral(40, 2, 44.0f, 36.0f, 42.0f, stalk, leaf);
     reefIsland(19, 2, 36.0f, 12.0f, rock, pal, 5);
     bo::bridge({ 32.5f, 36, 2 }, { 25, 36, 2 }, 3.0f, planks, 1.1f, &stalk);
     reefIsland(65, 2, 42.0f, 14.0f, rock, pal, 5);
