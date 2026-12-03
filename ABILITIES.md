@@ -100,7 +100,35 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
   원본 `_pbr` 은 채널 뜻을 몰라 쓰지 않는다(ORM 상수). 알베도 알파도 버린다.
 - 발광: 셰이더에 발광 텍스처 칸이 없어서, `_e` 가 밝은 삼각형을 `*_glow` 모델로 떼어 발광 재질로 그린다 (총의 청록 띠).
   팔의 `_e` 는 갈색 옷감을 덮고 있어 불빛이 아니므로 떼지 않는다 (`GLOW_PARTS`).
-- 소리는 엔진에 재생 기능이 없어 쓰지 않는다.
+- 펄스 폭탄(Q): 원작 투사체 모델 `0000000160BB` (원본 엔티티 `000000000045` 의 모델) →
+  `python -E tools/ow_viewmodel_bake.py - --model <raw>/ow_tracer/models/0000000160BB.obj --out Cube/Cube/assets/characters/tracer --name tracer_bomb`
+  → `tracer_bomb_body` + `_body_glow` (약 0.5MB). 던지는 동안 오른손에도 든다. OBJ UV 는 1-v 로 뒤집어야 GLB 와 맞는다 (권총으로 확인, 99% 일치).
+- 원본에 없는 것: **파티클 이펙트 정의(.oweffect)** 는 DataTool 2.25 가 이름만 남기고 파일을 쓰지 않는다 (`out/ow_tracer_raw` 에 0개,
+  `extract-unlocks`/`extract-abilities` 에 이펙트 옵션 없음). 그래서 점멸 잔상·역행 궤적·폭탄 폭발 파티클은 어떤 텍스처·메쉬를
+  어떻게 움직이는지 모른다. 이펙트용 카드·플립북 텍스처(Models/0F5B, 0801 등 628장)는 있지만 어느 능력 것인지 정할 근거가 없어 쓰지 않았다.
+  점멸·역행 화면 연출(시야 넓힘·조임, 청록 번쩍임, 파란 색조, 역행 중 경로 되짚기·무적)은 원작에서도 화면 셰이더·게임 로직이라 코드로 했다.
+  폭발 고리·불꽃은 원래 코드(상자) 그대로다.
+
+### 트레이서 소리 (공용 소리 모듈이 생기면 연결)
+
+경로 기준 `out/ow_tracer_raw/Heroes/Tracer/Skin/Overwatch/Overwatch/` (3인칭 이펙트 소리는 `assets/characters/tracer/raw/sounds/gameplay_3p/` 에도 같은 폴더로 있다).
+파일 이름이 GUID 뿐이다. **확실** = 원본 구조상 그 대상에 묶여 있음, **추정** = 클립 움직임·길이로 짐작 (들어서 확인 필요).
+한 폴더(`Sounds/<소리>/`)의 여러 .ogg 는 같은 소리의 무작위 변형이다.
+
+| 순간 | 경로 | 근거 |
+|---|---|---|
+| 폭탄 붙기·삑삑·폭발 | `Entities/000000000045.003/Effects/{000000000153,00000000016E,000000006F29}.00D/Sounds/*/` | **확실**: 폭탄 투사체 엔티티(모델 160BB)의 이펙트. 셋 중 어느 것이 폭발인지는 모름 (6F29 = 4.2초 한 개, 016E = 1.1초 변형 7~9개, 0153 = 1~6초 83개) |
+| 재장전 | `Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/*/` | **추정**: 1인칭 클립 0065 (1.03초, 양손이 같이 움직임). 3인칭 클립 0115·011A·0192 에도 같은 꼴 묶음(FEA/FEB/FEC) |
+| 폭탄 던지기 | `Models/00000000D868.00C/AnimationEffects/0000000001BC/Sounds/0000000010A6.02C/` | **추정**: 1인칭 클립 01BC (0.73초, 오른손만 크게 움직임) |
+| 근접 공격 | `Models/00000000D868.00C/AnimationEffects/000000002517/Sounds/00000000334D.02C/` | **추정**: 1인칭 클립 2517 (왼손만 움직임, 변형 25개) |
+| 꺼내기(장착) | `Models/00000000D868.00C/AnimationEffects/000000000070/Sounds/*/` | **추정**: 1인칭 클립 0070 (총을 아래에서 올리는 자세로 시작) |
+| 사격 | `Entities/Gameplay3P/Effects/{000000000079,00000000007A,00000000007B}.00D/Sounds/*/` | **추정**: 쌍둥이 이펙트 셋, 짧은 변형이 많음 (0.16~1.2초) |
+| 점멸 | `Entities/Gameplay3P/Effects/{000000000088,000000000089,00000000008A}.00D/Sounds/*/` | **추정**: 점멸 충전 3칸과 같은 쌍둥이 셋, 0.7초 |
+| 시간 역행 | `Entities/Gameplay3P/Effects/000000000094.00D/Sounds/000000000FF3.02C/` | **추정**: 한 개짜리 1.58초 (역행 1.25초 + 꼬리) |
+
+어느 이펙트가 어느 능력인지 확실히 하려면 능력 상태 스크립트(statescript)가 필요한데 DataTool 이 뽑지 않는다.
+`ext/overtools/DataTool.exe <게임 폴더> extract-unlocks <out> "Tracer|skin=Overwatch"` 를 다시 돌려도 같은 결과이고,
+현재 판(2.25)에는 .oweffect·파티클을 쓰는 옵션이 없다 (`DataTool.exe --help extract-unlocks` 로 확인).
 
 ## 확인
 

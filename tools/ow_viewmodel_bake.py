@@ -3,6 +3,8 @@
 
 python -E tools/ow_viewmodel_bake.py <1p.glb> --list
     클립마다 길이, 카메라 기준 양손 총구 위치(시작), 움직인 거리를 출력 (이름이 GUID 라 대기 자세 고르기용)
+python -E tools/ow_viewmodel_bake.py - --model <소품.obj> --out <폴더> --name <접두어>
+    자세 없는 OBJ (ow_hero_export 의 models/<GUID>.obj, 예: 펄스 폭탄) → <name>_body (+ _body_glow)
 python -E tools/ow_viewmodel_bake.py <1p.glb> --clip <GUID> --time <초> --obj <원본 1인칭 .obj> --out <폴더> --name <접두어>
 
 좌표: 애니메이션의 Camera 뼈 기준 (게임 1인칭과 같이 -Z 앞, +Y 위, +X 오른쪽, 미터). drawHand 의 invView 에 바로 곱한다.
@@ -24,7 +26,7 @@ ROUGH, METAL = 0.55, 0.0
 GLOW_MIN = 0.35     # _e 밝기(0~1)가 이보다 큰 삼각형 = 발광
 # 발광을 떼어 낼 부위. 팔(몸통과 같은 아틀라스)의 _e 는 알베도가 갈색인 곳(옷감)을 덮어 실제 불빛이 아니라서 뺀다.
 # 총의 _e 아래 알베도는 청록 (불빛 띠)
-GLOW_PARTS = {"gun", "trim"}
+GLOW_PARTS = {"gun", "trim", "body"}     # body = --model 로 굽는 소품 (폭탄)
 
 
 def load_glb(path):
@@ -152,19 +154,20 @@ def skin_meshes(G, world):
 
 
 def read_mtl(obj):
-    """1인칭 OBJ 가 쓰는 재질만 → {재질: {Kd, norm, Ke}} (ow_hero_export 의 .mtl, 경로는 OBJ 폴더 기준)"""
+    """OBJ 가 쓰는 재질만 → {재질: {Kd, norm, Ke}} (ow_hero_export 의 .mtl, 텍스처 경로는 .mtl 폴더 기준)"""
     obj = Path(obj)
     used = {l.split()[1] for l in obj.read_text().splitlines() if l.startswith("usemtl ")}
     lib = next(l.split()[1] for l in obj.read_text().splitlines() if l.startswith("mtllib "))
     mats, cur = {}, None
-    for l in (obj.parent / lib).read_text().splitlines():
+    mtl = (obj.parent / lib).resolve()
+    for l in mtl.read_text().splitlines():
         k = l.split()
         if not k:
             continue
         if k[0] == "newmtl":
             cur = mats.setdefault(k[1], {})
         elif k[0] in ("map_Kd", "norm", "map_Ke"):
-            cur[k[0]] = obj.parent / k[-1]
+            cur[k[0]] = mtl.parent / k[-1]
     return {n: m for n, m in mats.items() if n in used and "map_Kd" in m}
 
 
@@ -212,6 +215,68 @@ def write_part(out, name, P, N, UV, I, albedo, normal):
           (name, len(verts), idx.size // 3, *lo3, *hi3, x1 - x0, y1 - y0))
 
 
+def split_parts(out, prefix, part, P, N, UV, I, alb, nrm, emit, sides):
+    """한 재질을 (좌/우) x (보통/발광) 으로 나눠 굽는다 → <prefix>[l_|r_]<part>[_glow]"""
+    albedo = Image.open(alb); normal = Image.open(nrm) if nrm else None
+    glow = np.zeros(len(I), bool)
+    if emit and part in GLOW_PARTS:
+        e = np.asarray(Image.open(emit).convert("L"), float) / 255.0
+        h, w = e.shape
+        # 삼각형 꼭짓점 셋과 가운데에서 발광 밝기 (가장 밝은 값)
+        samples = [UV[I[:, k]] for k in range(3)] + [UV[I].mean(1)]
+        val = np.max([e[np.clip((s[:, 1] % 1.0) * h, 0, h - 1).astype(int), np.clip((s[:, 0] % 1.0) * w, 0, w - 1).astype(int)]
+                      for s in samples], axis=0)
+        glow = val > GLOW_MIN
+    side = np.where(P[I].mean(1)[:, 0] < 0, "l_", "r_") if sides else np.full(len(I), "")
+    for sd in (("l_", "r_") if sides else ("",)):
+        for gl in (False, True):
+            sel = (side == sd) & (glow == gl)
+            if sel.any():
+                write_part(out, f"{prefix}{sd}{part}{'_glow' if gl else ''}", P, N, UV, I[sel], albedo, normal)
+    if glow.any():
+        A = np.asarray(albedo.convert("RGB").resize((256, 256)), float)
+        c = UV[I[glow]].mean(1)
+        col = A[np.clip((c[:, 1] % 1) * 256, 0, 255).astype(int), np.clip((c[:, 0] % 1) * 256, 0, 255).astype(int)].mean(0)
+        print("  %s 발광 삼각형 %d / %d, 그 자리 알베도 평균 RGB (%d %d %d), 발광 쪽 법선 평균 %s" %
+              (part, glow.sum(), len(glow), *col, np.round(N[I[glow]].mean((0, 1)), 2)))
+
+
+def read_obj(path):
+    """OBJ → 재질마다 (위치, 법선, uv, 인덱스). OBJ v 는 아래→위라 glTF 방향(1-v)으로 뒤집는다 (model.cpp)"""
+    V, T, Nn, F, cur = [], [], [], {}, None
+    for l in Path(path).read_text().splitlines():
+        if l.startswith("v "): V.append([float(x) for x in l.split()[1:4]])
+        elif l.startswith("vt "): T.append([float(x) for x in l.split()[1:3]])
+        elif l.startswith("vn "): Nn.append([float(x) for x in l.split()[1:4]])
+        elif l.startswith("usemtl "): cur = F.setdefault(l.split()[1], [])
+        elif l.startswith("f "): cur.append([[int(i) - 1 for i in c.split("/")] for c in l.split()[1:4]])
+    V, T, Nn = np.array(V), np.array(T), np.array(Nn)
+    T[:, 1] = 1.0 - T[:, 1]
+    out = {}
+    for m, f in F.items():
+        f = np.array(f).reshape(-1, 3)          # 꼭짓점마다 (v, vt, vn): 풀어서 담는다
+        out[m] = (V[f[:, 0]], Nn[f[:, 2]], T[f[:, 1]], np.arange(len(f)).reshape(-1, 3))
+    return out
+
+
+def bake_obj(a):
+    """자세가 없는 OBJ (펄스 폭탄 같은 소품) → 재질마다 <name>_<부위> (+ _glow). 상자 가운데가 원점"""
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    for f in out.glob(a.name + "_*"):
+        f.unlink()
+    mats = read_mtl(a.model)
+    parts = read_obj(a.model)
+    allP = np.vstack([p[0] for p in parts.values()])
+    c = (allP.min(0) + allP.max(0)) / 2
+    for i, (m, (P, N, UV, I)) in enumerate(parts.items()):
+        t = mats[m]
+        part = "body" if i == 0 else "body%d" % i
+        print("  %s -> %s 노멀 %s 발광 %s" % (m, t["map_Kd"].name, t.get("norm") and t["norm"].name, t.get("map_Ke") and t["map_Ke"].name))
+        split_parts(out, f"{a.name}_", part, P - c, N, UV, I, t["map_Kd"], t.get("norm"), t.get("map_Ke"), sides=False)
+    total = sum(f.stat().st_size for f in out.glob(a.name + "_*"))
+    print("ow_viewmodel_bake OK %s model %s -> %s (%.2f MB)" % (a.name, Path(a.model).name, out, total / 1e6))
+
+
 def bake(G, a):
     anim = next((x for x in G.g["animations"] if x["name"] == a.clip), None)
     if anim is None:
@@ -220,7 +285,7 @@ def bake(G, a):
     C = G.camera(world)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     mats = read_mtl(a.obj)
-    for f in out.glob(a.name + "_*"):
+    for f in list(out.glob(a.name + "_l_*")) + list(out.glob(a.name + "_r_*")):
         f.unlink()
     groups = {}
     for mname, P, N, UV, I in skin_meshes(G, world):
@@ -233,23 +298,7 @@ def bake(G, a):
             print("  재질 %s 는 MATS 에 없어 건너뜀" % mname); continue
         P, N, UV, I = np.vstack(Ps), np.vstack(Ns), np.vstack(Us), np.vstack(Is)
         alb, nrm, emit = find_source(G, mname, mats)
-        albedo = Image.open(alb); normal = Image.open(nrm) if nrm else None
-        glow = np.zeros(len(I), bool)
-        if emit and part in GLOW_PARTS:
-            e = np.asarray(Image.open(emit).convert("L"), float) / 255.0
-            h, w = e.shape
-            # 삼각형 꼭짓점 셋과 가운데에서 발광 밝기 (가장 밝은 값)
-            samples = [UV[I[:, k]] for k in range(3)] + [UV[I].mean(1)]
-            val = np.max([e[np.clip((s[:, 1] % 1.0) * h, 0, h - 1).astype(int), np.clip((s[:, 0] % 1.0) * w, 0, w - 1).astype(int)]
-                          for s in samples], axis=0)
-            glow = val > GLOW_MIN
-        side = np.where(P[I].mean(1)[:, 0] < 0, "l", "r")
-        for s in ("l", "r"):
-            for gl in (False, True):
-                sel = (side == s) & (glow == gl)
-                if sel.any():
-                    write_part(out, f"{a.name}_{s}_{part}{'_glow' if gl else ''}", P, N, UV, I[sel], albedo, normal)
-        print("  %s 발광 삼각형 %d / %d" % (part, glow.sum(), len(glow)))
+        split_parts(out, f"{a.name}_", part, P, N, UV, I, alb, nrm, emit, sides=True)
     # 코드에 넣을 기준점 (카메라 기준, 게임 좌표): 총구 끝(hardpoint_0006), 손목, 무기 뿌리
     for label, prefix in (("muzzle", "hardpoint_0006"), ("wrist", "Wrist_"), ("weapon", "Weapon_")):
         for i, n in enumerate(G.g["nodes"]):
@@ -265,7 +314,10 @@ ap.add_argument("glb")
 ap.add_argument("--list", action="store_true")
 ap.add_argument("--clip"); ap.add_argument("--time", type=float, default=0.0)
 ap.add_argument("--obj"); ap.add_argument("--out"); ap.add_argument("--name", default="vm")
+ap.add_argument("--model", help="GLB 대신 자세 없는 OBJ 하나를 굽는다 (glb 자리에는 - )")
 a = ap.parse_args()
+if a.model:
+    bake_obj(a); sys.exit(0)
 G = Glb(a.glb)
 if a.list:
     clip_list(G)
