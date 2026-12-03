@@ -65,7 +65,7 @@ void stairs(glm::vec3 from, glm::vec3 dir, int n, float rise, float run, float w
     }
 }
 
-// 난간: 1.1m 기둥 2m 간격 + 윗대·중간대 (사이로 아래가 보이게)
+// 난간: 1.1m 기둥 2m 간격 + 윗대·중간대 (사이로 아래가 보이게). 충돌 없음: 어디서든 넘어 아래 겹으로 뛰어내릴 수 있게
 Material railM;
 void railing(glm::vec3 a, glm::vec3 b) {
     glm::vec3 d = b - a;
@@ -73,9 +73,9 @@ void railing(glm::vec3 a, glm::vec3 b) {
     glm::vec3 t = glm::abs(glm::vec3(d.z, 0, d.x)) / len * 0.06f;
     for (float u = 0; u <= len + 0.01f; u += 2.0f) {
         glm::vec3 c = a + d * (u / len);
-        B(c - glm::vec3(0.06f, 0, 0.06f), c + glm::vec3(0.06f, 1.1f, 0.06f), railM);
+        B(c - glm::vec3(0.06f, 0, 0.06f), c + glm::vec3(0.06f, 1.1f, 0.06f), railM, false);
     }
-    B(a - t + glm::vec3(0, 1.0f, 0), b + t + glm::vec3(0, 1.12f, 0), railM);
+    B(a - t + glm::vec3(0, 1.0f, 0), b + t + glm::vec3(0, 1.12f, 0), railM, false);
     B(a - t + glm::vec3(0, 0.5f, 0), b + t + glm::vec3(0, 0.56f, 0), railM, false);
 }
 
@@ -97,12 +97,91 @@ void monorail(glm::vec3 a, glm::vec3 b, const Material& beam) {
     glm::vec3 o = ax ? glm::vec3(0, 0, 0.5f) : glm::vec3(0.5f, 0, 0);
     B(a - o - glm::vec3(0, 1.6f, 0), b + o, beam);
 }
-void train(glm::vec3 start, glm::vec3 dir, int cars, const Material& body, const Material& stripe) {
-    glm::vec3 side = glm::abs(glm::vec3(dir.z, 0, dir.x));
-    for (int i = 0; i < cars; ++i) {
-        glm::vec3 a = start + dir * (i * 15.2f), b = a + dir * 14.8f;
-        B(a - side * 1.45f, b + side * 1.45f + glm::vec3(0, 3.6f, 0), body);
-        B(a - side * 1.5f + glm::vec3(0, 0.6f, 0) + dir * 0.2f, b + side * 1.5f + glm::vec3(0, 1.3f, 0) - dir * 0.2f, stripe, false);
+// ================= 움직이는 탈것: 모노레일 열차 셋, 케이블카 둘 =================
+// 열차는 레일을 따라 한 방향으로 달리고 방 끝에서 반대쪽 끝으로 돌아온다. 케이블카 둘은 서로 엇갈려 왕복한다.
+// 충돌은 탈것마다 보이지 않는 움직이는 상자 하나: 위에 서면 같이 실려 가고, 걸어 둔 줄 끝도 같이 간다 (방 3 과 같은 방식).
+const float CAR_L = 15.2f;
+struct Line { glm::vec3 base, dir; int cars; float speed, s0; };
+const Line LINES[3] = { { { 0, AY, AZ }, { 1, 0, 0 }, 4, 14.0f, 140.0f },       // A: 광장 밑 굴 → 바닥 구멍 아래 → 동쪽
+                        { { BX, BY, 0 }, { 0, 0, 1 }, 4, 12.0f, 120.0f },       // B: 광장 바로 위, 남쪽 탑 굴
+                        { { 0, -42, -66 }, { -1, 0, 0 }, 3, 10.0f, 60.0f } };   // C: 홍야동 앞, 전망대 격자 밑
+const float GX[2] = { 80 - 1.2f, 80 + 1.2f }, GZ0 = 2.0f, GZ1 = -124.0f, G_SPEED = 6.0f, G_WAIT = 4.0f;
+const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
+const float TAG = 1100.0f;
+Material trainBody, stripes[3], gondolaM[2], hangerM;
+float t11 = 0.0f;
+
+float lineS(int i) {        // 열차 머리의 레일 위치 (-E .. E + 열차 길이)
+    const Line& l = LINES[i];
+    float span = 2.0f * E + l.cars * CAR_L;
+    return fmodf(l.s0 + l.speed * t11, span) - E;     // 머리가 -E 에서 들어와, 꼬리가 E 를 지나면 처음으로
+}
+glm::vec3 lineCenter(int i) {       // 열차 전체 가운데 (방 좌표)
+    const Line& l = LINES[i];
+    float len = l.cars * CAR_L - 0.4f;
+    return l.base + l.dir * (lineS(i) - len * 0.5f) + glm::vec3(0, 1.8f, 0);
+}
+glm::vec3 lineSize(int i) {
+    const Line& l = LINES[i];
+    glm::vec3 side = glm::abs(glm::vec3(l.dir.z, 0, l.dir.x));
+    return glm::abs(l.dir) * (l.cars * CAR_L - 0.4f) + side * 2.9f + glm::vec3(0, 3.6f, 0);
+}
+float gondolaZ(int g) {     // 정거장 앞 대기 → 강 건너 → 대기 → 돌아옴. 둘은 반대로
+    float run = fabsf(GZ1 - GZ0) / G_SPEED, cyc = 2.0f * (run + G_WAIT);
+    float t = fmodf(t11 + (g ? cyc * 0.5f : 0.0f), cyc);
+    float u = t < G_WAIT ? 0.0f : t < G_WAIT + run ? (t - G_WAIT) / run : t < 2.0f * G_WAIT + run ? 1.0f : 1.0f - (t - 2.0f * G_WAIT - run) / run;
+    return glm::mix(GZ0, GZ1, glm::smoothstep(0.0f, 1.0f, u));
+}
+glm::vec3 gondolaCenter(int g) { return { GX[g], 44.0f, gondolaZ(g) }; }
+const glm::vec3 G_SIZE(4.4f, 6.0f, 8.0f);
+
+glm::vec3 moverCenter(int id) { return id < 3 ? lineCenter(id) : gondolaCenter(id - 3); }
+glm::vec3 moverSize(int id) { return id < 3 ? lineSize(id) : G_SIZE; }
+
+void update(float dt) {
+    t11 += dt;
+    bool carried = false, hookMoved = false;
+    for (Box& b : boxes) {
+        if (!b.moving) continue;
+        int id = (int)(b.mat.texScale - TAG + 0.5f);
+        if (id < 0 || id >= 5) continue;
+        glm::vec3 lo = b.bmin(), hi = b.bmax();
+        glm::vec3 d = ROOM_C + worldOrient * (moverCenter(id) - ROOM_C) - b.center;
+        b.center += d;
+        if (glm::length(d) > 30.0f) continue;       // 방 끝에서 반대쪽으로 넘어간 순간: 태운 것은 두고 간다
+        if (!carried && !player.dead && fabsf(player.pos.y - hi.y) < 0.4f &&
+            player.pos.x > lo.x - PLAYER_R && player.pos.x < hi.x + PLAYER_R && player.pos.z > lo.z - PLAYER_R && player.pos.z < hi.z + PLAYER_R) {
+            player.pos += d;
+            carried = true;
+        }
+        if (!hookMoved && grap.active && !grap.onTrain && !grap.portal &&
+            glm::all(glm::greaterThan(grap.anchor, lo - 0.6f)) && glm::all(glm::lessThan(grap.anchor, hi + 0.6f))) {
+            grap.anchor += d;
+            hookMoved = true;
+        }
+    }
+}
+
+void draw() {
+    glm::mat4 W = roomToWorld();
+    auto box = [&](glm::vec3 c, glm::vec3 sz, const Material& m) { drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), sz), m); };
+    for (int i = 0; i < 3; ++i) {
+        const Line& l = LINES[i];
+        glm::vec3 side = glm::abs(glm::vec3(l.dir.z, 0, l.dir.x));
+        float head = lineS(i);
+        for (int k = 0; k < l.cars; ++k) {
+            glm::vec3 c = l.base + l.dir * (head - k * CAR_L - CAR_L * 0.5f);
+            box(c + glm::vec3(0, 1.8f, 0), glm::abs(l.dir) * 14.8f + side * 2.9f + glm::vec3(0, 3.6f, 0), trainBody);
+            box(c + glm::vec3(0, 0.95f, 0), glm::abs(l.dir) * 14.4f + side * 3.0f + glm::vec3(0, 0.7f, 0), stripes[i]);
+            box(c + glm::vec3(0, 2.5f, 0), glm::abs(l.dir) * 13.6f + side * 3.0f + glm::vec3(0, 1.0f, 0), hangerM);    // 창 띠
+        }
+    }
+    for (int g = 0; g < 2; ++g) {
+        glm::vec3 c = gondolaCenter(g);
+        box(c, G_SIZE, gondolaM[g]);
+        box(c + glm::vec3(0, 0.6f, 0), G_SIZE + glm::vec3(0.1f, -4.4f, 0.1f), hangerM);      // 창 띠
+        box(c + glm::vec3(0, 5.0f, 0), glm::vec3(0.3f, 4.0f, 0.3f), hangerM);                  // 매다는 팔
+        box(c + glm::vec3(0, 7.0f, 0), glm::vec3(0.8f, 0.6f, 2.4f), hangerM);                  // 바퀴 틀
     }
 }
 
@@ -133,6 +212,21 @@ void build() {
     const Material gold = flat({ 0.95f, 0.68f, 0.28f }), warm = flat({ 0.95f, 0.70f, 0.40f });
     const Material red = flat({ 0.75f, 0.12f, 0.09f }), blue = flat({ 0.15f, 0.40f, 0.85f }), trainM = flat({ 0.90f, 0.90f, 0.92f });
     const Material crystal = flat({ 0.45f, 0.75f, 0.85f });
+    trainBody = trainM;
+    stripes[0] = blue;
+    stripes[1] = red;
+    stripes[2] = flat({ 0.2f, 0.7f, 0.4f });
+    gondolaM[0] = red;
+    gondolaM[1] = blue;
+    hangerM = flat({ 0.12f, 0.14f, 0.17f });
+    t11 = 0.0f;
+    for (int id = 0; id < 5; ++id) {
+        Box b{ moverCenter(id), moverSize(id), HIDDEN, true };
+        b.hidden = true;
+        b.moving = true;
+        b.mat.texScale = TAG + (float)id;
+        localBoxes.push_back(b);
+    }
     railM = Material{ { 0.42f, 0.43f, 0.45f }, 0.5f, 32.0f, 0.0f, PAT_BRUSHED, TEX_METAL, 4.0f };     // 난간·격자: 밝은 회색 철
     auto R = [&]() -> const Material& { return resi[(int)U(0, 2.99f)]; };
     const float TOPY = ROOM_HALF + E - 4.0f;    // 천장 아래 (≈ 236)
@@ -266,8 +360,6 @@ void build() {
     B({ 74, 44, 8 }, { 86, 52, 18 }, steel);
     B({ 74, 44, -140 }, { 86, 52, -130 }, steel);
     for (float dx : { -1.2f, 1.2f }) B({ 80 + dx - 0.1f, 50.9f, -130 }, { 80 + dx + 0.1f, 51.1f, 8 }, steel, false);
-    B({ 80 - 1.2f - 2.2f, 41, -50 }, { 80 - 1.2f + 2.2f, 47, -42 }, red);
-    B({ 80 + 1.2f - 2.2f, 41, -96 }, { 80 + 1.2f + 2.2f, 47, -88 }, blue);
 
     // ================= 서: 리쯔바 동 (x -60..-36, y -60..40, 모노레일 A 굴) + 계단식 언덕 동네 =================
     tower(-60, -36, -14, 14, GY, 40, whiteTile, concrete, holeX(AZ, AY - 4.0f, AY + 8.0f, 4.0f));
@@ -315,10 +407,8 @@ void build() {
         B({ x - 0.9f, GY, AZ - 0.9f }, { x + 0.9f, AY - 2.6f, AZ + 0.9f }, concrete);
         B({ x - 0.9f, AY - 2.6f, AZ - 2.5f }, { x + 0.9f, AY - 1.6f, AZ + 2.5f }, concrete);
     }
-    train({ -12, AY, AZ }, { 1, 0, 0 }, 4, trainM, blue);       // 광장 밑 굴에서 트인 바닥 아래를 지나 동쪽으로 나가는 중
     monorail({ -E, -42, -66 }, { E, -42, -66 }, concrete);      // C: 홍야동 정면 바로 앞, 전망대 격자 밑
     for (float x = -130.0f; x < E; x += 30.0f) B({ x - 0.8f, GY, -66.8f }, { x + 0.8f, -43.6f, -65.2f }, concrete);
-    train({ 36, -42, -66 }, { -1, 0, 0 }, 3, trainM, flat({ 0.2f, 0.7f, 0.4f }));
     deck({ 85, -40, -128 }, { 85, -40, E }, 14.0f, 1.5f, asphalt, concrete);        // H1 (z 방향, 강 위 다리)
     for (float z = -110.0f; z < E; z += 30.0f) B({ 83, GY, z - 2 }, { 87, -41.5f, z + 2 }, concrete);
     deck({ -E, -10, 50 }, { E, -10, 50 }, 14.0f, 1.5f, asphalt, concrete);          // H2 (x 방향, 광장 남쪽 밑)
@@ -336,7 +426,6 @@ void build() {
         B({ BX - 0.9f, GY, z - 0.9f }, { BX + 0.9f, BY - 2.6f, z + 0.9f }, concrete);
         B({ BX - 2.5f, BY - 2.6f, z - 0.9f }, { BX + 2.5f, BY - 1.6f, z + 0.9f }, concrete);
     }
-    train({ BX, BY, -36 }, { 0, 0, 1 }, 4, trainM, blue);        // 광장 바로 위를 지나는 중
     deck({ -E, 55, -40 }, { E, 55, -40 }, 14.0f, 1.5f, asphalt, concrete);           // H3: 홍야동 위 (x 방향)
     for (float x : { -80.0f, 80.0f }) B({ x - 2, GY, -42 }, { x + 2, 53.5f, -38 }, concrete);
     deck({ -36, 70, 36 }, { 50, 70, 36 }, 4.0f, 0.6f, glass, steel, true);                 // 서쪽 탑 → 동쪽 탑 스카이워크 (광장 남쪽 위)
@@ -365,4 +454,4 @@ void build() {
 
 }  // namespace r11
 
-REGISTER_ROOM(RoomDef{ 11, "CHONGQING", nullptr, r11::build, nullptr, nullptr, STYLE_REAL, r11::PORTALS });
+REGISTER_ROOM(RoomDef{ 11, "CHONGQING", nullptr, r11::build, r11::update, r11::draw, STYLE_REAL, r11::PORTALS });
