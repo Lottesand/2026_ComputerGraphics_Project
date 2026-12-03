@@ -23,6 +23,9 @@ const Material paper{ glm::vec3(0.87f, 0.82f, 0.62f), 0.1f, 8.0f, 0.0f, PAT_PLAI
 const Material iron{ glm::vec3(0.68f, 0.70f, 0.62f), 0.32f, 14.0f, 0.0f, PAT_PLAIN };
 const Material amber{ glm::vec3(1.0f, 0.62f, 0.10f), 0.46f, 32.0f, 0.32f, PAT_PLAIN };
 
+// 원작 소리 (assets/sounds/steve, tools/sound_convert.py). 음높이 흔들기는 원작 공식: (rand - rand) * k + 1
+float jitter(float k) { return 1.0f + (frand(0.0f, 1.0f) - frand(0.0f, 1.0f)) * k; }
+
 struct Tnt {
     glm::vec3 center{};
     float fuse = -1.0f;
@@ -56,6 +59,7 @@ std::vector<Blast> blasts;
 std::vector<Puff> puffs;
 std::vector<Arrow> arrows;
 int stock = TNT_STOCK;
+float appleChew = 0.0f, lastHealth = -1.0f;
 float rightHold = 0.0f, appleHold = 0.0f, bowHold = 0.0f, slashT = 0.0f;
 float appleReadyAt = 0.0f, golemReadyAt = 0.0f;
 bool holdingRight = false, holdingApple = false, holdingBow = false, roomWasCleared = false;
@@ -163,10 +167,12 @@ void placeCharge() {
     collider.owner = &*slot;
     boxes.push_back(collider);
     --stock;
+    playSoundAt("steve/place", center, 1.0f, 0.8f);     // TNT 블록 소리 = 풀 (놓기: 볼륨 (1+1)/2, 음높이 0.8)
 }
 
 void applyBlast(glm::vec3 center) {
     blasts.push_back({center});
+    playSoundAt("steve/explode", center, 1.0f, jitter(0.2f) * 0.7f, 180.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 target = enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
@@ -211,6 +217,7 @@ const AbilityDecoy* enemyDecoy() {
 void hitGolem() {
     if (!enemyDecoy()) return;
     --golemHp;
+    playSoundAt(golemHp > 0 ? "steve/golem_hurt" : "steve/golem_death", golem.pos + glm::vec3(0, 1.4f, 0), 1.0f, jitter(0.2f));
     spawnSparks(golem.pos + glm::vec3(0, 1.4f, 0), iron.color, 6, 2.0f);
 }
 
@@ -237,12 +244,15 @@ void summon() {
     golemHp = 6;
     golemWait = golemSwing = 0.0f;
     golemReadyAt = globalTime + GOLEM_COOLDOWN;
+    playSoundAt("steve/golem_summon", candidate + glm::vec3(0, 1.4f, 0));
+    playSoundAt("steve/golem_step", candidate);
     spawnSparks(candidate + glm::vec3(0, 0.4f, 0), iron.color, 24, 4.0f);
 }
 
 void tickGolem(float dt) {
     if (!enemyDecoy()) return;
     golemTime = std::max(0.0f, golemTime - dt);
+    if (golemTime <= 0.0f) playSoundAt("steve/golem_death", golem.pos + glm::vec3(0, 1.4f, 0), 1.0f, jitter(0.2f));
     golemSwing = std::max(0.0f, golemSwing - dt);
     golemWait = std::max(0.0f, golemWait - dt);
     if (!enemyDecoy() || golemWait > 0.0f) return;
@@ -263,6 +273,8 @@ void tickGolem(float dt) {
     golemWait = 0.95f;
     golemSwing = 0.30f;
     damageEnemy(*target, 0.7f, glm::normalize(dir + glm::vec3(0, 1.0f, 0)));
+    playSoundAt("steve/golem_attack", golem.pos + glm::vec3(0, 1.4f, 0));
+    playSoundAt("steve/golem_step", golem.pos, 0.6f, jitter(0.1f));
     if (target->alive) target->vy = 6.0f;
 }
 
@@ -270,6 +282,7 @@ void swingSword() {
     if (holdingApple || holdingBow || slashT > 0.0f) return;
     slashT = 0.30f;
     const glm::vec3 forward = flatForward();
+    int hits = 0;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 delta = enemy.pos - player.pos;
@@ -281,9 +294,13 @@ void swingSword() {
         if (segmentBlocked(eyePosition(), target)) continue;
         spawnSparks(target, gem.color, 5, 2.5f);
         damageEnemy(enemy, 1.0f, forward);
+        ++hits;
         if (enemy.alive && !segmentBlocked(target, target + forward * 0.45f))
             enemy.pos += forward * 0.45f;
     }
+    // 원작: 빗맞음 weak, 맞힘 strong, 여럿 sweep, 떨어지며 치면 crit
+    const bool falling = !player.onGround && player.vel.y < 0.0f;
+    playSound(hits == 0 ? "steve/weak" : (falling ? "steve/crit" : (hits > 1 ? "steve/sweep" : "steve/strong")));
 }
 
 void startApple() {
@@ -291,6 +308,7 @@ void startApple() {
         (player.hp >= stats.maxHp && player.bonusHp > 0)) return;
     holdingApple = true;
     appleHold = 0.0f;
+    appleChew = 7.0f * 0.05f;
     holdingRight = false;
 }
 
@@ -310,6 +328,7 @@ void release(AbilityKey key) {
         holdingBow = false;
         const float power = std::clamp(bowHold / BOW_CHARGE, 0.0f, 1.0f);
         const glm::vec3 eye = eyePosition(), dir = forwardDir();
+        playSound("steve/bow", 1.0f, 1.0f / (frand(0.0f, 1.0f) * 0.4f + 1.2f) + power * 0.5f);
         arrows.push_back({eye, dir * glm::mix(26.0f, 68.0f, power),
             glm::mix(0.45f, 1.6f, power), glm::mix(1.05f, 2.0f, power)});
     }
@@ -334,9 +353,11 @@ void tickArrows(float dt) {
         }
         if (nearest) {
             damageEnemy(*nearest, arrow.damage, direction);
+            playSoundAt("steve/bowhit", end, 1.0f, 1.2f / (frand(0.0f, 1.0f) * 0.2f + 0.9f));
             arrow.remaining = 0.0f;
         } else if (wall) {
             spawnSparks(end, paper.color, 4, 2.0f);
+            playSoundAt("steve/bowhit", end, 1.0f, 1.2f / (frand(0.0f, 1.0f) * 0.2f + 0.9f));
             arrow.remaining = 0.0f;
         } else {
             arrow.pos = end;
@@ -358,6 +379,7 @@ void clearRoom() {
     holdingRight = holdingApple = holdingBow = false;
     rightHold = appleHold = bowHold = slashT = 0.0f;
     orientation = worldOrient;
+    lastHealth = -1.0f;
     roomWasCleared = roomCleared[currentCell];
 }
 
@@ -393,6 +415,9 @@ void tickBlasts(float dt) {
 }
 
 void tick(float dt) {
+    const float health = (float)(player.hp + player.bonusHp);     // 맞으면 원작 피격 소리 (hurtPlayer 는 소리를 안 낸다)
+    if (lastHealth >= 0.0f && health < lastHealth && !player.dead) playSound("steve/hurt", 1.0f, jitter(0.2f));
+    lastHealth = health;
     if (orientation != worldOrient) clearRoom();
     if (!roomWasCleared && roomCleared[currentCell]) stock = std::min(TNT_STOCK, stock + 1);
     roomWasCleared = roomCleared[currentCell];
@@ -410,16 +435,23 @@ void tick(float dt) {
             Surface surface{};
             if (aimSurface(surface))
                 if (Tnt* charge = chargeAt(surface.box); charge && charge->fuse < 0.0f)
+                {
                     charge->fuse = FUSE;
+                    playSoundAt("steve/fuse", charge->center);
+                }
         }
     }
     if (holdingApple && abilityHeld(AK_E)) {
         appleHold += dt;
+        // 원작: 먹기 7 틱째부터 4 틱마다 씹는 소리 (볼륨 0.5 또는 1, 음높이 ±0.2)
+        for (; appleHold >= appleChew && appleHold < APPLE_TIME; appleChew += 4.0f * 0.05f)
+            playSound("steve/eat", frand(0.0f, 1.0f) < 0.5f ? 0.5f : 1.0f, jitter(0.2f));
         if (appleHold >= APPLE_TIME) {
             holdingApple = false;
             if (player.hp < stats.maxHp) ++player.hp;
             else player.bonusHp = 1;
             appleReadyAt = globalTime + APPLE_COOLDOWN;
+            playSound("steve/burp", 0.5f, frand(0.9f, 1.0f));
             spawnSparks(eyePosition() + forwardDir() * 0.55f, amber.color, 14, 2.3f);
         }
     }
