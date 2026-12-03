@@ -1,256 +1,247 @@
-// 5번 칸: 서든어택 '웨어하우스' 느낌의 창고 (블록아웃, 상자만. 배치는 새로 짬)
-// 아래(0~20m): 북서·남동 컨테이너 야적장(1~5단), 양쪽 x 벽 하역장(도크·트레일러), 남북 팔레트 줄과 지게차,
-//              가운데 가까이 컨테이너 탑 두 개(30m) + 낱개 컨테이너 엄폐물.
-// 중간(20~80m): 30m 가운데 캣워크 고리(동·서 꺾인 계단으로 오름) → 남쪽 계단으로 60m 갠트리 통로
-//              → 북동·남서 고층 랙 블록(6m 마다 선반, 60m 지붕 데크, 옆에 0→60m 계단). 크레인에 매달린 컨테이너.
-// 위(80m+): 천장 크레인 레일·거더와 훅, 150~166m 지붕 트러스, 매달린 고천장 등.
+// 5번 칸: 서든어택 '웨어하우스' (블록아웃 3, 12/03). 원작처럼 창고 한 동이 곧 방이다 (180m 큐브 규격을 따르지 않는다).
+// 배치는 원작 탑뷰(assets/rooms/05/raw/refs/gamemeca_bluemap.jpg, 560 x 334)를 그대로 옮겼다: 1px = 0.2154m, 탑뷰 홀 가운데 (267, 162) = 방 (0, 0).
+//   비율도 원작대로: 컨테이너는 실제의 약 2배 (긴 것 13.4m, 짧은 것 9.5m, 폭·높이 5.6m), 벽은 컨테이너 세 개 높이 (17m).
+//   홀 x -42~42, z -20.5~20.5. 서쪽 벽은 '<' 로 꺾여 (꼭짓점 x -47.4) 그 너머가 레드 베이스, 동쪽 곧은 벽 너머가 블루 베이스 (문 둘씩).
+//   개구(환풍구 통로): 북쪽은 홀 서쪽 가운데에서 블루 베이스까지, 남쪽은 레드 베이스에서 홀 동쪽 가운데까지 (원작처럼 엇갈림).
+//   컨테이너 17개: 5번 벽 앞 가로, 서쪽 '>' 두 개, 가운데 비스듬한 것들, 3번 무더기는 두 개 위에 하나가 엇갈려 얹힘, 본통은 기울어 옆 컨테이너에 걸침.
+//   목조 트러스 10.5m 간격 + 트러스 아래 매달린 백열등, 지붕 마루 채광창 띠.
+// 재질·빛은 rooms/room_05.frag (원작 톤: 어둑한 목조 창고 + 백열등 빛 웅덩이).
+// 엔진 상자는 축 정렬만 되어서, 비스듬한 컨테이너·벽·트러스 사선은 돌린 큐브 모델로 그리고 충돌은 길이를 잘라 보이지 않는 상자 여러 개로 잡는다.
+// 포털 6개는 모두 창고 안 허공 (PORTALS).
 #include "blockout.h"
 
-static const Material CONC = bo::mat({ 0.52f, 0.51f, 0.48f }, TEX_CONCRETE, 6.0f);
-static const Material GRATE = bo::metal({ 0.40f, 0.42f, 0.45f });
-static const Material STEEL = bo::metal({ 0.28f, 0.29f, 0.31f });
-static const Material RACK_UP = bo::mat({ 0.14f, 0.28f, 0.58f }, TEX_METAL, 3.0f, 0.4f, 32.0f);
-static const Material RACK_BEAM = bo::mat({ 0.92f, 0.45f, 0.08f }, TEX_METAL, 3.0f, 0.4f, 32.0f);
-static const Material HAZARD = bo::mat({ 0.92f, 0.74f, 0.08f }, -1, 6.0f, 0.3f, 24.0f);
-static const Material WOOD = bo::mat({ 0.62f, 0.47f, 0.28f }, TEX_CRATE, 2.0f);
-static const Material DOCKDOOR = bo::mat({ 0.10f, 0.11f, 0.12f }, TEX_PANEL, 3.0f);
-static const Material LAMP = bo::glow({ 1.0f, 0.9f, 0.7f }, 3.0f);
-static const Material AMBER = bo::glow({ 1.0f, 0.55f, 0.1f }, 3.0f);
-static const glm::vec3 BOX_COLS[] = {
-    { 0.62f, 0.16f, 0.12f }, { 0.12f, 0.30f, 0.55f }, { 0.18f, 0.42f, 0.25f },
-    { 0.85f, 0.48f, 0.12f }, { 0.75f, 0.72f, 0.66f }, { 0.45f, 0.20f, 0.40f },
+namespace r05 {
+
+const float HX = 42.0f, HZ = 20.5f, APEX = 47.4f, BASE = 57.0f;   // 홀 반폭, 서쪽 꺾인 벽 꼭짓점, 베이스 바깥벽
+const float WALL = 17.0f, SKY = 21.0f, SKY_W = 5.0f, CHORD = 13.0f;
+const float CW = 5.6f, CH = 5.6f, LONG = 13.4f, SHORT = 9.5f;      // 컨테이너
+const float VW = 4.5f, VH = 3.0f;                                    // 개구 폭·높이
+
+// 무늬 번호는 room_05.frag: 8 콘크리트 · 9 벽돌 · 10 루버 · 11 골판 컨테이너 · 12 목재 · 13 나무 상자 · 14 채광창
+const Material FLOOR{ { 0.50f, 0.48f, 0.43f }, 0.08f, 12.0f, 0.0f, 8 };
+const Material BRICK{ { 0.60f, 0.46f, 0.33f }, 0.06f, 10.0f, 0.0f, 9 };
+const Material BRICK_UP{ { 0.50f, 0.39f, 0.29f }, 0.06f, 10.0f, 0.0f, 9 };
+const Material LOUVER{ { 0.44f, 0.46f, 0.47f }, 0.25f, 24.0f, 0.0f, 10 };
+const Material WOOD{ { 0.26f, 0.18f, 0.12f }, 0.05f, 8.0f, 0.0f, 12 };
+const Material PLANK{ { 0.22f, 0.155f, 0.105f }, 0.05f, 8.0f, 0.0f, 12 };
+const Material CONT{ { 0.80f, 0.84f, 0.86f }, 0.3f, 24.0f, 0.0f, 11 };
+const Material CONT2{ { 0.72f, 0.77f, 0.80f }, 0.3f, 24.0f, 0.0f, 11 };
+const Material CRATE{ { 0.64f, 0.46f, 0.28f }, 0.05f, 8.0f, 0.0f, 13 };
+const Material GLASS{ { 0.6f, 0.68f, 0.75f }, 0.5f, 64.0f, 0.0f, 14 };
+const Material DUCT = bo::metal({ 0.30f, 0.33f, 0.36f });
+const Material RED{ { 0.62f, 0.19f, 0.16f }, 0.15f, 16.0f, 0.0f, 0 };
+const Material BLUE{ { 0.18f, 0.30f, 0.54f }, 0.15f, 16.0f, 0.0f, 0 };
+const Material DOOR{ { 0.85f, 0.74f, 0.26f }, 0.15f, 16.0f, 0.0f, 0 };
+const Material LAMP = bo::glow({ 1.0f, 0.85f, 0.6f }, 3.0f);
+const Material EXIT = bo::glow({ 0.24f, 0.86f, 0.35f }, 2.5f);
+
+// 컨테이너: x, z, 돌림(도, 위에서 볼 때 +x 에서 +z(남) 쪽으로), 길이, 층(0 바닥, 1 한 단 위), 기울기(도, 로컬 +x 끝을 든다)
+struct Cont { float x, z, yaw, len; int level; float tilt; };
+const Cont CONTS[] = {
+    { -13.8f, -15.5f, 0, LONG, 0, 0 },       // 5번: 북벽 앞 가로
+    { -27.4f, -10.8f, 35, LONG, 0, 0 },      // 서쪽 '>' 위
+    { -27.4f, -4.4f, -35, LONG, 0, 0 },      // 서쪽 '>' 아래
+    { -38.6f, 0.6f, 90, SHORT, 0, 0 },       // 6번: 꺾인 벽 꼭짓점 앞
+    { -29.3f, 11.8f, 90, LONG, 0, 0 },       // 7번
+    { -16.6f, 17.4f, 0, LONG, 0, 0 },        // 9번: 남벽 앞 가로
+    { -15.5f, -2.6f, -53, LONG, 0, 0 },      // 가운데 서쪽 비스듬
+    { 3.7f, -12.3f, 52, LONG, 0, 0 },        // 3번 무더기 (두 개 나란히 + 위에 하나 엇갈려)
+    { 12.6f, -3.2f, 55, LONG, 0, 0 },
+    { 8.6f, -7.6f, 35, LONG, 1, 0 },        // 위 칸: 아래 둘에 양 끝을 걸침
+    { -0.2f, 8.5f, 35, LONG, 0, 25 },        // 본통: 동쪽 끝을 들어 옆 컨테이너에 걸침
+    { 6.6f, 6.4f, 90, SHORT, 0, 0 },
+    { 7.6f, 13.6f, 0, LONG, 0, 0 },          // 4번
+    { 23.9f, 3.4f, 50, LONG, 0, 0 },         // 동쪽 비스듬
+    { 26.5f, -11.6f, 90, LONG, 0, 0 },       // 1번
+    { 35.8f, 1.7f, 90, SHORT, 0, 0 },        // 블루 문 앞
+    { 27.8f, 17.4f, 0, LONG, 0, 0 },         // 2번: 남벽 앞 가로
 };
+const glm::vec2 CRATES[] = { { -3.7f, -2.0f }, { 14.6f, -16.8f }, { 26.5f, 11.8f }, { 33.5f, 12.0f }, { -21.5f, 3.4f }, { -38.0f, -17.0f } };
 
-static Material containerMat(std::mt19937& r) { return bo::mat(BOX_COLS[r() % 6], TEX_PANEL, 3.0f, 0.25f, 20.0f); }
+// +x -x +y -y +z -z. 트러스(x = -31.5 + 10.5k) 사이, 컨테이너(5.6m) 위
+const glm::vec3 PORTALS[6] = { { 37.5f, 10.0f, -8.0f }, { -40.5f, 10.5f, 0.0f }, { 5.25f, 18.5f, 0.0f },
+                               { -14.0f, 1.5f, 9.0f }, { -5.25f, 10.5f, 16.0f }, { 5.25f, 10.5f, -16.0f } };
 
-// 컨테이너 하나 (14 x 3 x 3). 바닥 높이 y0
-static void container(float x, float y0, float z, bool alongX, const Material& m) {
-    glm::vec3 s = alongX ? glm::vec3(14.0f, 3.0f, 3.0f) : glm::vec3(3.0f, 3.0f, 14.0f);
-    bo::box({ x, y0 + 1.5f, z }, s, m);
+Model cube;     // 돌린 상자용 (엔진 큐브 메쉬, 단위 크기)
+
+// 돌린 상자: 가운데 c, 크기 s (긴 축 = 로컬 x), 위에서 yaw, 로컬 z 축 둘레 tilt
+glm::mat4 orient(glm::vec3 c, float yaw, float tilt) {
+    float y = glm::radians(yaw), t = glm::radians(tilt);
+    glm::mat4 R(1.0f);
+    R[0] = glm::vec4(cosf(y), 0, sinf(y), 0);      // 로컬 x → 위에서 yaw 만큼
+    R[2] = glm::vec4(-sinf(y), 0, cosf(y), 0);
+    glm::mat4 T(1.0f);
+    T[0] = glm::vec4(cosf(t), sinf(t), 0, 0);
+    T[1] = glm::vec4(-sinf(t), cosf(t), 0, 0);
+    return glm::translate(glm::mat4(1.0f), c) * R * T;
 }
 
-// 꺾인 계단: (cx, cz) 가운데 두 줄이 번갈아 오른다 (칸 0.5m 오름, 1m 나아감, 5m 마다 층참).
-// y1 - y0 은 5 의 배수로. 마지막 층참 윗면 가운데를 돌려준다
-static glm::vec3 switchback(float cx, float cz, float y0, float y1, bool alongX, const Material& m, const Material& spine) {
-    const float rise = 0.5f, run = 1.0f, w = 3.0f, len = 10.0f;
-    glm::vec3 A = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
-    glm::vec3 P = alongX ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
-    glm::vec3 C(cx, 0, cz), land(cx, y0, cz);
-    float y = y0;
-    for (int i = 0; y < y1 - 0.01f; ++i) {
-        float d = (i % 2 == 0) ? 1.0f : -1.0f;
-        glm::vec3 from = C - A * (len * 0.5f * d) - P * (w * 0.5f * d);
-        from.y = y;
-        bo::stairs(from, A * d, 10, rise, run, w, m);
-        y += 10 * rise;
-        glm::vec3 lc = C + A * ((len * 0.5f + w * 0.5f) * d);
-        bo::slab(lc.x, lc.z, y, alongX ? w : 2 * w, alongX ? 2 * w : w, m, 0.6f);
-        land = glm::vec3(lc.x, y, lc.z);
-    }
-    bo::box({ cx, (y0 + y1) * 0.5f, cz }, alongX ? glm::vec3(len, y1 - y0, 0.3f) : glm::vec3(0.3f, y1 - y0, len), spine);
-    return land;
-}
-
-// 팔레트 + 상자 1~3단
-static void pallet(float x, float z, std::mt19937& r) {
-    bo::box({ x, 0.08f, z }, { 1.4f, 0.16f, 1.4f }, WOOD);
-    int n = 1 + r() % 3;
-    for (int k = 0; k < n; ++k) bo::box({ x, 0.16f + 0.55f + 1.1f * k, z }, glm::vec3(1.1f), M_CRATE);
-}
-
-// 지게차 (s = 포크 방향 ±x)
-static void forklift(float x, float z, float s) {
-    bo::box({ x, 0.9f, z }, { 2.4f, 1.2f, 1.3f }, HAZARD);
-    bo::box({ x - s * 0.9f, 1.0f, z }, { 0.6f, 1.4f, 1.3f }, M_DARK);       // 균형추
-    bo::box({ x - s * 0.2f, 2.3f, z }, { 1.4f, 0.1f, 1.3f }, M_DARK);       // 운전석 지붕
-    bo::box({ x + s * 1.3f, 1.9f, z }, { 0.2f, 3.6f, 1.0f }, M_DARK);       // 마스트
-    bo::box({ x + s * 2.1f, 0.15f, z }, { 1.4f, 0.1f, 0.9f }, M_DARK);      // 포크
-}
-
-// 고층 랙 블록: x0~x1, 줄 4개(z = zs*(32 + 14k)), 6m 마다 선반, 60m 지붕 데크
-static void rackBlock(float x0, float x1, float zs, std::mt19937& r) {
-    float xm = (x0 + x1) * 0.5f;
-    for (int k = 0; k < 4; ++k) {
-        float zc = zs * (32.0f + 14.0f * k);
-        for (float x = x0; x <= x1 + 0.1f; x += 10.0f)
-            for (float dz : { -1.4f, 1.4f }) bo::column(x, zc + dz, 0.0f, 60.0f, 0.4f, RACK_UP);
-        for (int l = 0; l <= 9; ++l) {
-            float y = 6.0f * l;
-            if (l > 0) bo::slab(xm, zc, y, x1 - x0, 3.0f, RACK_BEAM, 0.4f);
-            int n = (l == 0) ? 3 : (int)(r() % 3);
-            for (int c = 0; c < n; ++c) {
-                float px = x0 + 3.0f + (float)(r() % 44);
-                float hgt = 1.0f + (r() % 3) * 0.6f;
-                bo::box({ px, y + hgt * 0.5f, zc }, { 2.2f, hgt, 2.2f }, M_CRATE);
-            }
+// 돌린 상자 하나: 그림은 모델, 충돌은 긴 축을 n 조각으로 잘라 조각마다 감싸는 축 정렬 상자
+void obox(glm::vec3 c, glm::vec3 s, float yaw, float tilt, const Material& m, bool solid = true, int n = 0) {
+    glm::mat4 M = orient(c, yaw, tilt);
+    addModel(&cube, M * glm::scale(glm::mat4(1.0f), s), m, false);
+    if (!solid) return;
+    if (n <= 0) n = std::max(1, (int)ceilf(s.x / 1.5f));
+    for (int i = 0; i < n; ++i) {
+        float x0 = -s.x * 0.5f + s.x * i / n, x1 = x0 + s.x / n;
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (int k = 0; k < 8; ++k) {
+            glm::vec3 p((k & 1) ? x1 : x0, (k & 2) ? s.y * 0.5f : -s.y * 0.5f, (k & 4) ? s.z * 0.5f : -s.z * 0.5f);
+            p = glm::vec3(M * glm::vec4(p, 1.0f));
+            lo = glm::min(lo, p);
+            hi = glm::max(hi, p);
         }
-    }
-    bo::slab(xm, zs * 55.0f, 60.0f, x1 - x0, 50.0f, RACK_BEAM, 1.0f);
-}
-
-// 컨테이너 야적장 (sx, sz = 사분면 부호). 안쪽 모서리는 1단 + 오르는 상자 계단
-static void yard(float sx, float sz, std::mt19937& r) {
-    const float cols[] = { 41.0f, 58.0f, 75.0f };
-    const float rows[] = { 36.0f, 39.2f, 50.0f, 53.2f, 64.0f, 67.2f, 78.0f };
-    for (float cx : cols)
-        for (float rz : rows) {
-            bool corner = cx == 41.0f && rz == 36.0f;
-            if (!corner && r() % 7 == 0) continue;
-            int h = corner ? 1 : 1 + (int)(r() % 5);
-            float jx = corner ? 0.0f : ((int)(r() % 5) - 2) * 0.4f;
-            for (int l = 0; l < h; ++l)
-                container(sx * cx + jx + ((l % 2) ? 0.3f : 0.0f), 3.0f * l, sz * rz, true, containerMat(r));
-        }
-    for (int i = 0; i < 3; ++i) {
-        float top = 0.9f * (i + 1);
-        bo::box({ sx * (33.4f - 1.2f * (2 - i)), top * 0.5f, sz * 36.0f }, { 1.2f, top, 3.0f }, M_CRATE);
+        lo.y = std::max(lo.y, 0.0f);
+        if (tilt != 0.0f) lo.y = std::max(lo.y, hi.y - s.y);    // 기운 상자: 윗면 아래 상자 높이만큼 (계단처럼 밟고 오른다)
+        Box b{ (lo + hi) * 0.5f, hi - lo, M_DARK, true };
+        b.hidden = true;
+        localBoxes.push_back(b);
     }
 }
 
-// 천장 크레인 훅 (레일 밑 119m 에서 yH 까지 줄). load 면 밑에 컨테이너
-static void hook(float x, float z, float yH, bool load, std::mt19937& r) {
-    bo::box({ x, (119.0f + yH) * 0.5f, z }, { 0.25f, 119.0f - yH, 0.25f }, STEEL);
-    bo::box({ x, yH - 1.0f, z }, { 2.2f, 2.0f, 2.2f }, HAZARD);
-    if (load) {
-        bo::box({ x, yH - 2.5f, z }, { 0.2f, 1.0f, 2.8f }, STEEL);
-        container(x, yH - 6.0f, z, true, containerMat(r));
-    }
+// 축 정렬 상자 (가운데 비움 검사 없이)
+void abox(glm::vec3 lo, glm::vec3 hi, const Material& m, bool solid = true) { addBox((lo + hi) * 0.5f, hi - lo, m, solid); }
+
+// 벽 띠 세 겹 (벽돌 0~6, 루버 6~10, 위 벽돌 10~WALL). x0~x1, z0~z1 상자. 아래 띠는 y0 부터 (구멍 위)
+void wallBands(float x0, float x1, float z0, float z1, float y0 = 0.0f) {
+    if (y0 < 6.0f) abox({ x0, y0, z0 }, { x1, 6.0f, z1 }, BRICK);
+    abox({ x0, 6.0f, z0 }, { x1, 10.0f, z1 }, LOUVER);
+    abox({ x0, 10.0f, z0 }, { x1, WALL + 0.6f, z1 }, BRICK_UP);
 }
 
-static void build() {
-    bo::shell({ 0.36f, 0.38f, 0.37f }, { 0.42f, 0.41f, 0.38f });
-    std::mt19937 r(5u * 7919u + 3u);
+// 돌린 벽 a → b (두께 1.2): 문 하나 (길이 비율 d0~d1, 높이 4) 를 뚫는다
+void slantWall(glm::vec2 a, glm::vec2 b, float d0, float d1, const Material& team) {
+    glm::vec2 d = b - a;
+    float L = glm::length(d), yaw = glm::degrees(atan2f(d.y, d.x));
+    auto seg = [&](float t0, float t1, float y0, float y1, const Material& m) {
+        glm::vec2 c = a + d * ((t0 + t1) * 0.5f);
+        obox({ c.x, (y0 + y1) * 0.5f, c.y }, { L * (t1 - t0), y1 - y0, 1.2f }, yaw, 0.0f, m);
+    };
+    seg(0.0f, d0, 0.0f, 6.0f, BRICK);
+    seg(d1, 1.0f, 0.0f, 6.0f, BRICK);
+    seg(d0, d1, 4.0f, 6.0f, BRICK);
+    seg(0.0f, 1.0f, 6.0f, 10.0f, LOUVER);
+    seg(0.0f, 1.0f, 10.0f, WALL + 0.6f, BRICK_UP);
+    glm::vec2 c = a + d * ((d0 + d1) * 0.5f);
+    obox({ c.x, 4.2f, c.y }, { L * (d1 - d0) + 0.4f, 0.4f, 1.4f }, yaw, 0.0f, DOOR, false);
+    obox({ c.x, 4.8f, c.y }, { 1.4f, 0.6f, 1.5f }, yaw, 0.0f, EXIT, false);
+    obox({ c.x, 7.5f, c.y }, { L, 1.0f, 1.3f }, yaw, 0.0f, team, false);
+}
 
-    // ===== 아래: 하역장 (±x 벽, z -28~28) =====
+void build() {
+    cube.mesh = cubeMesh;
+    cube.bmin = glm::vec3(-0.5f);
+    cube.bmax = glm::vec3(0.5f);
+    cube.ok = cube.pinned = true;
+
+    const float ZO = HZ + 1.5f + VW + 0.8f;            // 개구 바깥벽 바깥면
+    roomOpen = true;                                   // 바깥 껍데기 없음: 창고 벽·지붕이 방을 닫는다
+    roomHalfLocal = glm::vec3(BASE + 3.0f, ROOM_HALF, ZO + 3.0f);
+    roomExtent = ROOM_HALF;
+
+    // 바닥 (방 바닥 외벽: 테스트가 구조물을 다 지워도 딛는다)
+    Box fl{ glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(2.0f * BASE + 2.0f, 1.0f, 2.0f * ZO), FLOOR, true };
+    fl.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
+    localBoxes.push_back(fl);
+
+    // ===== 긴 벽 (북·남) + 그 바깥 개구 =====
+    // 북쪽 개구: x -16.6 (홀로 나는 구멍) ~ 53 (블루 베이스로 꺾여 들어감). 남쪽 개구: x -44 (레드 베이스) ~ 20 (홀로 나는 구멍)
+    struct Vent { float s, x0, x1, hall, base; };
+    const Vent vents[2] = { { -1.0f, -18.0f, 53.0f, -16.6f, 51.0f }, { 1.0f, -53.0f, 21.5f, 19.4f, -51.0f } };
+    for (const Vent& v : vents) {
+        float zi = v.s * HZ, zw = v.s * (HZ + 1.5f), zv = v.s * (HZ + 1.5f + VW), zo = v.s * ZO;
+        auto Z = [](float a, float b) { return glm::vec2(std::min(a, b), std::max(a, b)); };
+        glm::vec2 w = Z(zi, zw), c = Z(zw, zv), o = Z(zv, zo);
+        // 긴 벽: 개구로 나는 구멍 둘 (홀 쪽, 베이스 쪽. 폭 4, 높이 VH)
+        float h0 = std::min(v.hall, v.base), h1 = std::max(v.hall, v.base);
+        wallBands(-BASE - 1.0f, h0 - 2.0f, w.x, w.y);
+        wallBands(h0 + 2.0f, h1 - 2.0f, w.x, w.y);
+        wallBands(h1 + 2.0f, BASE + 1.0f, w.x, w.y);
+        for (float h : { h0, h1 }) wallBands(h - 2.0f, h + 2.0f, w.x, w.y, VH);
+        // 개구 통로: 천장(VH 부터 벽 높이까지 막힘 = 두꺼운 벽 속), 바깥벽, 막힌 끝. 통로 밖 같은 띠는 막힘
+        abox({ v.x0, VH, c.x }, { v.x1, WALL + 0.6f, c.y }, BRICK_UP);
+        abox({ -BASE - 1.0f, 0.0f, c.x }, { v.x0, WALL + 0.6f, c.y }, BRICK_UP);
+        abox({ v.x1, 0.0f, c.x }, { BASE + 1.0f, WALL + 0.6f, c.y }, BRICK_UP);
+        abox({ -BASE - 1.0f, 0.0f, o.x }, { BASE + 1.0f, WALL + 0.6f, o.y }, BRICK_UP);
+        for (float x = v.x0 + 6.0f; x < v.x1 - 3.0f; x += 12.0f)
+            abox({ x - 0.5f, VH - 0.15f, (c.x + c.y) * 0.5f - 0.5f }, { x + 0.5f, VH - 0.05f, (c.x + c.y) * 0.5f + 0.5f }, LAMP, false);
+        bo::light({ (v.x0 + v.x1) * 0.5f, 2.2f, (c.x + c.y) * 0.5f }, glm::vec3(0.6f, 0.75f, 1.0f) * 0.9f, 30.0f);
+        abox({ v.x0, 0.0f, c.x }, { v.x1, 0.12f, c.y }, DUCT, false);    // 통로 바닥 철판
+    }
+
+    // ===== 서쪽 '<' 꺾인 벽 (문 둘: 격자문 북, 2문 남) + 레드 베이스 =====
+    slantWall({ -HX, -HZ }, { -APEX, 0.0f }, 0.45f, 0.66f, RED);
+    slantWall({ -APEX, 0.0f }, { -HX, HZ }, 0.34f, 0.55f, RED);
+    // ===== 동쪽 곧은 벽 (문 둘: 1문 북, 본문 남) + 블루 베이스 =====
+    for (auto [z0, z1, y0] : { std::tuple{ -HZ, -9.0f, 0.0f }, std::tuple{ -9.0f, -5.0f, 4.0f }, std::tuple{ -5.0f, 4.0f, 0.0f },
+                               std::tuple{ 4.0f, 8.0f, 4.0f }, std::tuple{ 8.0f, HZ, 0.0f } })
+        wallBands(HX, HX + 1.2f, z0, z1, y0);
+    for (float z : { -7.0f, 6.0f }) {
+        abox({ HX - 0.1f, 3.8f, z - 2.2f }, { HX + 1.3f, 4.2f, z + 2.2f }, DOOR, false);
+        abox({ HX - 0.2f, 4.5f, z - 0.7f }, { HX + 1.4f, 5.1f, z + 0.7f }, EXIT, false);
+    }
+    abox({ HX - 0.15f, 7.0f, -HZ }, { HX + 1.35f, 8.0f, HZ }, BLUE, false);
+    for (float s : { -1.0f, 1.0f }) {                  // 베이스 바깥벽, 팀 색 판, 리스폰 엄폐 상자, 빛
+        abox({ s > 0 ? BASE : -BASE - 1.0f, 0.0f, -HZ - 1.5f }, { s > 0 ? BASE + 1.0f : -BASE, WALL + 0.6f, HZ + 1.5f }, BRICK);
+        const Material& team = s < 0 ? RED : BLUE;
+        abox({ s * (BASE - 0.15f) - 0.15f, 1.0f, -8.0f }, { s * (BASE - 0.15f) + 0.15f, 7.0f, 8.0f }, team, false);
+        for (float z : { -13.0f, 13.0f }) obox({ s * 52.0f, 1.4f, z }, { 4.5f, 2.8f, 2.4f }, 0.0f, 0.0f, CONT2);
+        bo::light({ s * 51.0f, 8.0f, 0.0f }, s < 0 ? glm::vec3(1.0f, 0.55f, 0.45f) * 1.5f : glm::vec3(0.55f, 0.7f, 1.0f) * 1.5f, 24.0f);
+    }
+
+    // ===== 지붕 판자 (베이스까지), 마루 채광창 띠 (홀 위만) =====
+    abox({ -BASE - 1.0f, WALL, -ZO }, { BASE + 1.0f, WALL + 0.6f, -SKY_W }, PLANK);
+    abox({ -BASE - 1.0f, WALL, SKY_W }, { BASE + 1.0f, WALL + 0.6f, ZO }, PLANK);
+    abox({ -BASE - 1.0f, WALL, -SKY_W }, { -HX, WALL + 0.6f, SKY_W }, PLANK);
+    abox({ HX, WALL, -SKY_W }, { BASE + 1.0f, WALL + 0.6f, SKY_W }, PLANK);
     for (float s : { -1.0f, 1.0f }) {
-        bo::span({ s * 76.0f, 0.0f, -28.0f }, { s * (bo::H - 0.2f), 1.5f, 28.0f }, CONC);
-        bo::box({ s * 75.9f, 1.3f, 0.0f }, { 0.2f, 0.4f, 56.0f }, HAZARD);
-        for (float zc : { -21.0f, -7.0f, 7.0f, 21.0f }) {
-            bo::box({ s * (bo::H - 0.15f), 4.5f, zc }, { 0.3f, 6.0f, 5.0f }, DOCKDOOR);
-            bo::box({ s * (bo::H - 0.35f), 8.0f, zc }, { 0.2f, 0.35f, 5.0f }, AMBER, false);
-            for (float dz : { -2.2f, 2.2f }) bo::box({ s * 75.7f, 1.0f, zc + dz }, { 0.6f, 0.8f, 0.6f }, M_DARK);
+        abox({ -HX, WALL, s * SKY_W - 0.3f }, { HX, SKY, s * SKY_W + 0.3f }, PLANK);
+        abox({ -HX, WALL + 0.6f, s * SKY_W - 0.15f }, { HX, SKY - 0.4f, s * SKY_W + 0.15f }, GLASS, false);
+        abox({ s > 0 ? HX - 0.3f : -HX, WALL, -SKY_W }, { s > 0 ? HX : -HX + 0.3f, SKY, SKY_W }, PLANK);
+    }
+    abox({ -HX, SKY, -SKY_W - 0.3f }, { HX, SKY + 0.3f, SKY_W + 0.3f }, GLASS);
+    for (float x = -HX + 3.5f; x < HX; x += 3.5f) abox({ x - 0.12f, SKY - 0.25f, -SKY_W }, { x + 0.12f, SKY, SKY_W }, WOOD, false);   // 유리 틀
+
+    // ===== 목조 트러스 (10.5m 간격): 벽 기둥, 아래 현, 마루로 오르는 사선, 가운데 세로재 + 도리 =====
+    for (float x = -31.5f; x <= 31.6f; x += 10.5f) {
+        for (float s : { -1.0f, 1.0f }) {
+            abox({ x - 0.4f, 0, s > 0 ? HZ - 0.8f : -HZ }, { x + 0.4f, WALL, s > 0 ? HZ : -HZ + 0.8f }, WOOD);
+            float dz = HZ - SKY_W, dy = WALL - CHORD;
+            obox({ x, CHORD + dy * 0.5f, s * (SKY_W + dz * 0.5f) }, { sqrtf(dz * dz + dy * dy), 0.45f, 0.45f },
+                 s > 0 ? 90.0f : -90.0f, -glm::degrees(atanf(dy / dz)), WOOD, false);
+            abox({ x - 0.2f, CHORD + 0.25f, s * 11.0f - 0.2f }, { x + 0.2f, CHORD + 0.25f + dy * (1.0f - (11.0f - SKY_W) / dz), s * 11.0f + 0.2f }, WOOD, false);
         }
-        for (float zc : { s * -21.0f, s * 7.0f }) {  // 도크에 붙인 트레일러
-            bo::box({ s * 69.0f, 2.9f, zc }, { 14.0f, 3.8f, 3.0f }, containerMat(r));
-            bo::box({ s * 64.0f, 0.5f, zc }, { 3.0f, 1.0f, 3.2f }, M_DARK);
+        abox({ x - 0.25f, CHORD - 0.25f, -HZ }, { x + 0.25f, CHORD + 0.25f, HZ }, WOOD);
+        abox({ x - 0.2f, CHORD + 0.25f, -0.2f }, { x + 0.2f, WALL, 0.2f }, WOOD, false);
+    }
+    for (float z : { -12.5f, 12.5f }) abox({ -HX, 14.8f, z - 0.2f }, { HX, 15.2f, z + 0.2f }, WOOD, false);
+
+    // ===== 컨테이너 =====
+    for (const Cont& c : CONTS) {
+        const Material& m = c.level ? CONT2 : CONT;
+        if (c.tilt != 0.0f) {
+            float t = glm::radians(c.tilt);
+            obox({ c.x, CH * 0.5f * cosf(t) + sinf(t) * c.len * 0.5f - 0.3f, c.z }, { c.len, CH, CW }, c.yaw, c.tilt, m, true, 12);
+        } else {
+            obox({ c.x, CH * 0.5f + CH * c.level, c.z }, { c.len, CH, CW }, c.yaw, 0.0f, m);
         }
-        bo::stairs({ s * 73.0f, 0.0f, 0.0f }, { s, 0, 0 }, 3, 0.5f, 1.0f, 5.0f, CONC);
+    }
+    // 나무 상자 무더기 (2.4m, 두셋): 컨테이너 위로 오르는 발판
+    for (glm::vec2 p : CRATES) {
+        abox({ p.x - 1.2f, 0.0f, p.y - 1.2f }, { p.x + 1.2f, 2.4f, p.y + 1.2f }, CRATE);
+        abox({ p.x + 1.3f, 0.0f, p.y - 1.0f }, { p.x + 3.7f, 2.4f, p.y + 1.4f }, CRATE);
+        abox({ p.x - 0.6f, 2.4f, p.y - 1.1f }, { p.x + 1.8f, 4.8f, p.y + 1.3f }, CRATE);
     }
 
-    // ===== 아래: 컨테이너 야적장 (북서, 남동) =====
-    yard(-1.0f, 1.0f, r);
-    yard(1.0f, -1.0f, r);
-
-    // ===== 가운데 근처: 컨테이너 탑 두 개 (30m, 층마다 방향을 엇갈림) + 고리로 잇는 판 =====
-    for (float sg : { 1.0f, -1.0f }) {
-        float cx = sg * 17.0f, cz = sg * 17.0f;
-        for (int L = 0; L < 10; ++L)
-            for (float o : { -3.0f, 0.0f, 3.0f }) {
-                if (L % 2 == 0) container(cx, 3.0f * L, cz + o, true, containerMat(r));
-                else container(cx + o, 3.0f * L, cz, false, containerMat(r));
-            }
-        bo::span({ sg * 23.0f, 29.4f, sg * 15.0f }, { sg * 27.5f, 30.0f, sg * 19.0f }, GRATE);
-    }
-
-    // ===== 가운데 엄폐물: 낱개 컨테이너, 콘크리트 방벽, 팔레트, 지게차 =====
-    container(-17.0f, 0.0f, 12.0f, true, containerMat(r));
-    container(-17.0f, 3.0f, 12.0f, true, containerMat(r));
-    container(-22.0f, 0.0f, 22.0f, false, containerMat(r));
-    container(17.0f, 0.0f, -12.0f, true, containerMat(r));
-    container(22.0f, 0.0f, -21.0f, false, containerMat(r));
-    container(22.0f, 3.0f, -21.0f, false, containerMat(r));
-    for (glm::vec2 p : { glm::vec2(-6, 18), glm::vec2(10, -24), glm::vec2(-24, -4), glm::vec2(24, 4), glm::vec2(4, 24), glm::vec2(-12, -24) }) {
-        bool alongX = fabsf(p.y) > fabsf(p.x);
-        bo::box({ p.x, 0.6f, p.y }, alongX ? glm::vec3(4.0f, 1.2f, 0.7f) : glm::vec3(0.7f, 1.2f, 4.0f), CONC);
-    }
-    for (glm::vec2 p : { glm::vec2(-10, 20), glm::vec2(-12, 22), glm::vec2(-24, 2), glm::vec2(12, -20), glm::vec2(14, -22), glm::vec2(25, -4), glm::vec2(2, -16), glm::vec2(-3, 14) })
-        pallet(p.x, p.y, r);
-    forklift(-14.0f, 4.0f, 1.0f);
-    forklift(13.0f, -4.0f, -1.0f);
-
-    // ===== 남북 팔레트 줄 =====
-    for (float zr : { 46.0f, 60.0f, 74.0f })
-        for (float x = -26.0f; x <= 18.0f; x += 3.5f)
-            if (r() % 5 < 3) pallet(x, zr, r);
-    for (float zr : { -52.0f, -64.0f, -76.0f })
-        for (float x = -18.0f; x <= 26.0f; x += 3.5f)
-            if (r() % 5 < 3) pallet(x, zr, r);
-    container(0.0f, 0.0f, 54.0f, true, containerMat(r));
-    container(6.0f, 0.0f, -58.0f, true, containerMat(r));
-    forklift(-4.0f, 66.0f, 1.0f);
-    forklift(10.0f, -70.0f, -1.0f);
-
-    // ===== 중간: 고층 랙 블록 (북동, 남서) + 옆 계단 0→60m, 30m·60m 에서 선반으로 이음 =====
-    rackBlock(30.0f, 80.0f, 1.0f, r);
-    rackBlock(-80.0f, -30.0f, -1.0f, r);
-    switchback(25.0f, 55.0f, 0.0f, 60.0f, false, GRATE, STEEL);
-    switchback(-25.0f, -55.0f, 0.0f, 60.0f, false, GRATE, STEEL);
-    for (float y : { 30.0f, 60.0f }) {
-        bo::span({ 27.0f, y - 0.6f, 45.0f }, { 31.0f, y, 50.0f }, GRATE);
-        bo::span({ -31.0f, y - 0.6f, -63.0f }, { -27.0f, y, -59.0f }, GRATE);
-    }
-
-    // ===== 중간: 30m 캣워크 고리 (반지름 28) + 기둥 + 랙 모서리 연결 =====
-    const float R = 28.0f, RY = 30.0f;
-    bo::bridge({ -26.5f, RY, -R }, { 26.5f, RY, -R }, 3.0f, GRATE, 0.0f);
-    bo::bridge({ -26.5f, RY, R }, { 26.5f, RY, R }, 3.0f, GRATE, 0.0f);
-    bo::bridge({ -R, RY, -26.5f }, { -R, RY, 26.5f }, 3.0f, GRATE, 0.0f);
-    bo::bridge({ R, RY, -26.5f }, { R, RY, 26.5f }, 3.0f, GRATE, 0.0f);
-    for (float sx : { -1.0f, 1.0f })
-        for (float sz : { -1.0f, 1.0f }) {
-            bo::slab(sx * R, sz * R, RY, 3.0f, 3.0f, GRATE, 0.6f);
-            bo::column(sx * R, sz * R, 0.0f, RY - 0.6f, 0.8f, STEEL);
+    // ===== 매달린 등 (트러스 아래 두 줄) =====
+    for (float x = -31.5f; x <= 31.6f; x += 10.5f)
+        for (float z : { -8.5f, 8.5f }) {
+            abox({ x - 0.04f, 11.2f, z - 0.04f }, { x + 0.04f, CHORD - 0.25f, z + 0.04f }, M_DARK, false);
+            abox({ x - 0.55f, 10.7f, z - 0.55f }, { x + 0.55f, 11.2f, z + 0.55f }, LAMP, false);
+            bo::light({ x, 10.3f, z }, glm::vec3(1.0f, 0.82f, 0.58f) * 1.5f, 22.0f);
         }
-    for (glm::vec2 p : { glm::vec2(0, R), glm::vec2(0, -R), glm::vec2(R, 0), glm::vec2(-R, 0) })
-        bo::column(p.x, p.y, 0.0f, RY - 0.6f, 0.8f, STEEL);
-    bo::slab(31.0f, 31.0f, RY, 5.0f, 5.0f, GRATE, 0.6f);
-    bo::slab(-31.0f, -31.0f, RY, 5.0f, 5.0f, GRATE, 0.6f);
-    // 바닥 → 고리: 동·서 꺾인 계단
-    for (float s : { -1.0f, 1.0f }) {
-        glm::vec3 L = switchback(s * 40.0f, 0.0f, 0.0f, RY, false, GRATE, STEEL);
-        bo::bridge({ s * 37.0f, RY, L.z }, { s * 28.0f, RY, L.z }, 3.0f, GRATE, 0.0f);
-    }
-
-    // ===== 중간: 고리 남쪽 → 60m 갠트리 → 두 랙 지붕 =====
-    bo::bridge({ -6.5f, RY, -26.5f }, { -6.5f, RY, -43.0f }, 3.0f, GRATE, 0.0f);
-    glm::vec3 G = switchback(0.0f, -40.0f, RY, 60.0f, true, GRATE, STEEL);
-    bo::bridge({ G.x - 1.5f, 60.0f, G.z }, { -30.0f, 60.0f, G.z }, 3.0f, GRATE, 1.1f, &HAZARD);
-    bo::bridge({ G.x, 60.0f, G.z + 3.0f }, { G.x, 60.0f, 38.5f }, 3.0f, GRATE, 1.1f, &HAZARD);
-    bo::slab(G.x, 40.0f, 60.0f, 3.0f, 3.0f, GRATE, 0.6f);
-    bo::bridge({ G.x + 1.5f, 60.0f, 40.0f }, { 30.0f, 60.0f, 40.0f }, 3.0f, GRATE, 1.1f, &HAZARD);
-
-    // ===== 위: 천장 크레인 (레일 x = ±70, 거더 z = -55, 10, 55) + 훅 =====
-    for (float s : { -1.0f, 1.0f }) bo::box({ s * 70.0f, 118.0f, 0.0f }, { 2.0f, 2.0f, 2.0f * bo::H - 1.0f }, HAZARD);
-    for (float zc : { -55.0f, 10.0f, 55.0f }) bo::box({ 0.0f, 119.8f, zc }, { 142.0f, 1.6f, 2.5f }, HAZARD);
-    hook(-55.0f, 55.0f, 40.0f, true, r);
-    hook(55.0f, 55.0f, 75.0f, false, r);
-    hook(-55.0f, -55.0f, 75.0f, false, r);
-    hook(55.0f, -55.0f, 40.0f, true, r);
-    hook(-60.0f, 10.0f, 56.0f, true, r);
-    hook(-20.0f, 10.0f, 85.0f, false, r);
-    hook(20.0f, 10.0f, 71.0f, true, r);
-    hook(60.0f, 10.0f, 56.0f, true, r);
-
-    // ===== 위: 지붕 트러스 (150 ~ 166m) =====
-    for (float z = -75.0f; z <= 75.1f; z += 15.0f) {
-        bo::box({ 0.0f, 150.0f, z }, { 2.0f * bo::H - 0.5f, 1.5f, 1.0f }, STEEL);
-        bo::box({ 0.0f, 166.0f, z }, { 2.0f * bo::H - 0.5f, 1.5f, 1.0f }, STEEL);
-        for (float x = -75.0f; x <= 75.1f; x += 15.0f) bo::box({ x, 158.0f, z }, { 0.6f, 15.0f, 0.6f }, STEEL);
-    }
-    for (float x = -75.0f; x <= 75.1f; x += 15.0f) bo::box({ x, 167.5f, 0.0f }, { 0.8f, 1.5f, 2.0f * bo::H - 0.5f }, STEEL);
-
-    // ===== 고천장 등 (매달림) + 빛 =====
-    for (float x : { -60.0f, -20.0f, 20.0f, 60.0f })
-        for (float z : { -60.0f, -20.0f, 20.0f, 60.0f }) {
-            bo::box({ x, 146.0f, z }, { 0.15f, 8.0f, 0.15f }, STEEL);
-            bo::box({ x, 141.5f, z }, { 2.4f, 1.0f, 2.4f }, LAMP);
-            bo::light({ x, 139.0f, z }, glm::vec3(1.0f, 0.9f, 0.72f) * 2.0f, 75.0f);
-        }
-    for (float s : { -1.0f, 1.0f }) bo::light({ s * 80.0f, 7.0f, 0.0f }, glm::vec3(1.0f, 0.55f, 0.15f) * 2.0f, 30.0f);
-    for (glm::vec2 p : { glm::vec2(0, R), glm::vec2(0, -R), glm::vec2(R, 0), glm::vec2(-R, 0) })
-        bo::light({ p.x, RY + 3.0f, p.y }, glm::vec3(0.8f, 0.9f, 1.0f) * 1.5f, 25.0f);
-    bo::light({ G.x, 63.0f, 0.0f }, glm::vec3(0.8f, 0.9f, 1.0f) * 1.5f, 25.0f);
-    bo::light({ 12.0f, 63.0f, 40.0f }, glm::vec3(0.8f, 0.9f, 1.0f) * 1.5f, 25.0f);
 }
 
-REGISTER_ROOM(RoomDef{ 5, "WAREHOUSE", nullptr, build, nullptr, nullptr, STYLE_REAL });
+}  // namespace r05
+
+REGISTER_ROOM(RoomDef{ 5, "WAREHOUSE", "rooms/room_05.frag", r05::build, nullptr, nullptr, STYLE_OW, r05::PORTALS });   // 후처리: AO·블룸·ACES·FXAA
