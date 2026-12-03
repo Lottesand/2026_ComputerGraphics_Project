@@ -774,6 +774,7 @@ struct RoomDef {
     int style = -1;                     // 후처리 스타일 (RenderStyle). -1 이면 칸 번호로 정해진 기본
     const glm::vec3* portals = nullptr; // 포털 6개 자리 (방 좌표, FACE_DIRS 순서 +x -x +y -y +z -z). nullptr 이면 벽 가운데.
                                         // 방 안쪽 빈 공중에 두면 떠 있는 고리로 그려지고, 다른 방에서 넘어오면 그 고리 앞에 선다
+    const char* post = nullptr;         // 방 전용 후처리(합성) 셰이더 ("rooms/room_NN_post.glsl"). nullptr 이면 composite_fragment.glsl
 };
 bool registerRoom(const RoomDef& d);
 const RoomDef* findRoom(int cell);
@@ -782,6 +783,7 @@ void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open = false);   // open
 extern GLuint defaultSceneProg;
 void loadSceneLocs();
 void useRoomProgram(int cell);
+GLuint postProgramFor(int cell);
 
 // 적 몸 메쉬 (enemymesh.cpp)
 extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
