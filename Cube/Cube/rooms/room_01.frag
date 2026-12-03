@@ -106,15 +106,15 @@ vec3 hullDetail(int kind, float sx, out vec3 glow)
     // 고물 쪽: 그을음
     float aft = smoothstep(sx * 0.6, sx, oPos.x);
     m *= 1.0 - 0.35 * aft;
-    // 창 줄 (큰 함선 옆면): 2.4m 줄마다 2m 간격 창, 켜진 것만. 뱃머리·고물 끝은 비운다. 멀리서도 보이게 크게
+    // 창 줄 (큰 함선 옆면): 3m 줄마다 3m 간격 큰 창 (약 2.2×1.4m), 켜진 것만. 뱃머리·고물 끝은 비운다. 멀리서도 보이게 크게
     if (kind == 1 && an.z > 0.35 && n.y < 0.5 && abs(oPos.x) < sx * 0.8) {
-        vec2 w = vec2(oPos.x / 2.0, oPos.y / 2.4);
+        vec2 w = vec2(oPos.x / 3.0, oPos.y / 3.0);
         vec2 wid = floor(w), wf = fract(w);
-        float onRow = step(0.5, hash(vec2(wid.y, 11.0)));
-        float lit = step(0.3, hash(wid + 5.1)) * onRow;
-        float box = smoothstep(0.32, 0.26, abs(wf.x - 0.5)) * smoothstep(0.2, 0.14, abs(wf.y - 0.5));
+        float onRow = step(0.4, hash(vec2(wid.y, 11.0)));
+        float lit = step(0.2, hash(wid + 5.1)) * onRow;
+        float box = smoothstep(0.39, 0.33, abs(wf.x - 0.5)) * smoothstep(0.26, 0.2, abs(wf.y - 0.5));
         vec3 wc = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.72, 0.4), step(0.8, hash(wid + 9.3)));
-        glow += wc * box * lit * 1.6;
+        glow += wc * box * lit * 3.2;
         m *= 1.0 - box * (1.0 - lit) * 0.6;
     }
     // 엔진: 뒤를 향한 면의 맨 끝만 파랗게 탄다 (번져 하얗게 날아가지 않게 세기를 낮게)
