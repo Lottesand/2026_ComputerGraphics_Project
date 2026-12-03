@@ -35,6 +35,14 @@ Hole holeX(float z, float y0, float y1, float hw = 4.0f) { return { true, true, 
 Hole holeZ(float x, float y0, float y1, float hw = 4.0f) { return { true, false, x, hw, y0, y1 }; }
 
 Material glowM(Material m, float e) { m.emissive = e; return m; }
+// 기운 막대 a → b (그림용 상자, 충돌 없음): 사장교 케이블처럼 축에 안 맞는 선
+void rod(glm::vec3 a, glm::vec3 b, float th, const Material& m) {
+    glm::vec3 d = b - a;
+    float len = glm::length(d);
+    glm::vec3 y(0, 1, 0), n = d / len, ax = glm::cross(y, n);
+    glm::mat4 Rm = glm::length(ax) < 1e-4f ? glm::mat4(1.0f) : glm::rotate(glm::mat4(1.0f), acosf(glm::clamp(glm::dot(y, n), -1.0f, 1.0f)), glm::normalize(ax));
+    localDecor.push_back({ glm::translate(glm::mat4(1.0f), (a + b) * 0.5f) * Rm * glm::scale(glm::mat4(1.0f), { th, len, th }), m });
+}
 
 // 탑 (충칭 마천루): 몸통(굴 하나까지) + 높으면 위를 한두 번 물린 단 + 왕관(첨탑·계단 왕관·열린 틀·기계실과 안테나 중 하나)
 //   유리 탑: 발코니 띠 없이 커튼월, 모서리와 꼭대기 둘레에 LED 줄 (충칭 야경). 콘크리트 탑: 9~15m 마다 발코니 띠, 위쪽에 색 띠
@@ -582,7 +590,7 @@ void build() {
     {   // 진짜 땅 (방 아래 면)
         Box floor{ glm::vec3(0.0f, GY - 0.5f, 0.0f), glm::vec3(E * 2.0f + 2.0f, 1.0f, E * 2.0f + 2.0f),
                    Material{ glm::vec3(0.22f, 0.21f, 0.20f), 0.05f, 8.0f, 0.0f, PAT_NOISE, TEX_CONCRETE, 8.0f }, true };
-        floor.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
+        // shellDir 를 두지 않는다: 외벽 바닥이 있으면 groundHeightAt 이 y 0 을 기본 땅으로 쳐서 광장 높이에 안 보이는 바닥이 깔린다 (이 방 땅은 y -60)
         localBoxes.push_back(floor);
     }
     auto flat = [](glm::vec3 c) { return Material{ c, 0.15f, 16.0f, 0.0f, PAT_PLAIN }; };
@@ -628,13 +636,15 @@ void build() {
     // ================= 전투 광장 (y 0) + 포디움 (y -60 ~ 0, 모노레일 A 굴) =================
     // 광장 동쪽 반은 바닥이 끝까지 트여(SX..P, |z| < SW) 발밑 20m 아래로 모노레일 A, 60m 아래로 진짜 땅이 보인다
     const float SX = 10.0f, SW = 12.0f, TY = AY - 4.0f;
+    Material podium = concrete;     // 광장 = 포디움 건물 옥상: 옆면은 창 있는 건물 벽 (room_11.frag 무늬 20)
+    podium.pattern = 20;
     auto slab = [&](glm::vec3 a, glm::vec3 b) {     // 포디움 덩어리 + 윗면 0.6m 보도
-        B(a, { b.x, -0.6f, b.z }, concrete);
+        B(a, { b.x, -0.6f, b.z }, podium);
         B({ a.x, -0.6f, a.z }, b, paving);
     };
-    B({ -P, GY, -P }, { P, TY, -SW }, concrete);
-    B({ -P, GY, SW }, { P, TY, P }, concrete);
-    B({ -P, GY, -SW }, { SX, TY, SW }, concrete);
+    B({ -P, GY, -P }, { P, TY, -SW }, podium);
+    B({ -P, GY, SW }, { P, TY, P }, podium);
+    B({ -P, GY, -SW }, { SX, TY, SW }, podium);
     slab({ -P, TY, -P }, { P, 0, -SW });
     slab({ -P, TY, SW }, { P, 0, P });
     slab({ -P, AY + 8.0f, -SW }, { SX, 0, SW });
@@ -774,9 +784,20 @@ void build() {
     B({ 46, 196, -148 }, { 140, 206, -128 }, crystal);
     // 첸쓰먼식 사장교: 홍야동 중턱(y -30) 에서 강 건너로 (x 50..62), 흰 주탑 하나
     deck({ 56, -30.0f, -44 }, { 56, -30.0f, -128 }, 12.0f, 1.5f, concrete, steel, true);
-    B({ 54, GY, -106 }, { 58, 40, -102 }, plaster);
-    for (int i = 1; i <= 4; ++i)
-        for (float s : { -1.0f, 1.0f }) B({ 55.8f, -30.0f, -104 + s * i * 12.0f - 0.15f }, { 56.2f, 40.0f - i * 15.0f, -104 + s * i * 12.0f + 0.15f }, steel, false);
+    {   // 주탑: 다리 양옆 두 다리 + 가로보 셋 + 꼭대기 LED, 케이블은 다리 꼭대기에서 다리 가장자리로 부채꼴
+        const float ZC = -104.0f;
+        const Material pylonM = tex({ 0.8f, 0.78f, 0.74f }, TEX_CONCRETE, 4.0f);
+        for (float lx : { 48.5f, 62.0f }) {
+            B({ lx, GY, ZC - 2.0f }, { lx + 1.5f, 46.0f, ZC + 2.0f }, pylonM);
+            B({ lx + 0.55f, 0.0f, ZC + 2.0f }, { lx + 0.95f, 46.0f, ZC + 2.1f }, glowM(Material{ { 0.3f, 0.9f, 1.0f }, 0, 1, 0, PAT_PLAIN }, 2.0f), false);
+            B({ lx + 0.55f, 0.0f, ZC - 2.1f }, { lx + 0.95f, 46.0f, ZC - 2.0f }, glowM(Material{ { 0.3f, 0.9f, 1.0f }, 0, 1, 0, PAT_PLAIN }, 2.0f), false);
+            float cx = lx + 0.75f, ex = lx < 56.0f ? 50.2f : 61.8f;
+            for (int i = 1; i <= 5; ++i)
+                for (float sd : { -1.0f, 1.0f }) rod({ cx, 44.0f - i * 2.2f, ZC + sd * 1.5f }, { ex, -29.9f, ZC + sd * i * 9.5f }, 0.16f, steel);
+        }
+        for (float y : { -33.5f, 18.0f, 42.0f }) B({ 48.5f, y, ZC - 1.5f }, { 63.5f, y + 2.5f, ZC + 1.5f }, pylonM);
+        localLights.push_back({ { 56.0f, 47.0f, ZC }, glm::vec3(0.3f, 0.9f, 1.0f) * 1.5f, 20.0f });
+    }
     // 케이블카: 광장 동쪽 탑 꼭대기 쪽(y 50) → 강 건너 (x 80)
     if (mStation) {
         put(mStation, { 80, 43.5f, 13 }, FRONT_YAW_STATION + PI, true, glm::vec3(1.3f));
@@ -793,9 +814,11 @@ void build() {
     tower(-60, -36, 22, 50, GY, 170, glass, steel);
     // 언덕: 서쪽으로 갈수록 높은 단 셋 (모노레일 A 자리 z -6..6 은 비움), 그 위에 주거 탑
     const float HX[3] = { -70, -95, -120 }, HT[3] = { -30, 0, 30 };
+    Material hillM = resi[0];        // 언덕 단 옆면: 비탈을 덮은 낮은 집들 벽 (창, room_11.frag 무늬 20)
+    hillM.pattern = 20;
     for (int i = 0; i < 3; ++i)
         for (float s : { -1.0f, 1.0f }) {
-            B({ -E, GY, s * 6.0f }, { HX[i], HT[i], s * 80.0f }, rock);
+            B({ -E, GY, s * 6.0f }, { HX[i], HT[i], s * 80.0f }, hillM);
             for (float z = 10.0f; z < 76.0f; z += U(14, 20)) {
                 float x0 = HX[i] - U(18, 22), zz = s * z;
                 tower(x0, x0 + 12.0f, std::min(zz, zz + s * 12.0f), std::max(zz, zz + s * 12.0f), HT[i], HT[i] + U(30, 110), R(), concrete);

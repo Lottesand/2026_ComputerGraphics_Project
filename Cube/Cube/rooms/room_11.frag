@@ -65,10 +65,10 @@ vec3 facade(float u, bool glassy, float seed, inout vec3 base, inout float ks)
     vec3 wall = base * panel * dirt * (1.0 + 0.35 * slab);
     vec3 glassA = glassy ? vec3(0.04, 0.06, 0.08) : vec3(0.035, 0.04, 0.05);
     vec3 nb = mix(wall, glassA, pane);
-    float nk = mix(ks, 0.9, pane);
+    float nk = mix(ks, 0.6, pane);
     float cov = glassy ? 0.62 : 0.38;                            // 창이 차지하는 비율 (평균용)
     base = mix(nb, mix(base, glassA, cov), aa);
-    ks = mix(nk, mix(ks, 0.9, cov), aa);
+    ks = mix(nk, mix(ks, 0.6, cov), aa);
     return mix(glowN, vec3(0.95, 0.72, 0.5) * cov * (glassy ? 0.22 : 0.17) * 0.7, aa);
 }
 
@@ -325,7 +325,7 @@ void main()
     float F = mix(0.04, 0.6, clamp(ks, 0.0, 1.0)) + (1.0 - mix(0.04, 0.6, clamp(ks, 0.0, 1.0))) * fres;
     float spec = nl > 0.0 ? pow(max(dot(N, H), 0.0), shin * 2.0) * (shin + 8.0) / 25.0 * F : 0.0;
     vec3 amb = mix(GROUND_A, SKY_A, N.y * 0.5 + 0.5);
-    vec3 col = base * (amb + MOON_C * nl * sh) + MOON_C * spec * sh;
+    vec3 col = base * (amb + MOON_C * nl * sh) + MOON_C * min(spec, 1.2) * sh;     // 유리 면을 스치는 달빛이 판 전체를 하얗게 태우지 않게
     col += skyGrad(reflect(-V, N)) * ks * (0.05 + 0.9 * fres);       // 유리·물·금속에 비친 밤하늘
 
     for (int i = 0; i < numLights; ++i) {
@@ -337,7 +337,7 @@ void main()
         float att = fall * fall / (1.0 + 0.05 * d * d);
         float pl = max(dot(N, Lp), 0.0);
         float sp = pl > 0.0 ? pow(max(dot(V, reflect(-Lp, N)), 0.0), shin) * ks : 0.0;
-        col += (base * pl + sp) * lightCol[i] * att;
+        col += (base * pl + min(sp, 0.6)) * lightCol[i] * att;
     }
     if (pointPower > 0.0) {
         vec3 lv = pointPos - wPos;
