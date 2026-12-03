@@ -599,37 +599,62 @@ void build() {
     foldStreet(glm::mat3(glm::vec3(-1, 0, 0), glm::vec3(0, -1, 0), glm::vec3(0, 0, -1)), glm::vec3(0.0f));
 }
 
-// ---------- 자동 중력 전환: 2초 흔들림 경고 → 3초 동안 끊김 없이 90° 회전 ----------
-//   회전 시작 순간 방을 실제로 돌리고(applyCubeToWorld: 중력·위치가 새 방향), 기존 회전 연출 값(rotAnimT)을 이 방이
-//   3초에 걸쳐 직접 올린다. 연출 중에도 게임은 멈추지 않으므로, 화면이 도는 동안 플레이어는 새 중력으로 비스듬히 떨어진다
-//   (= 대각선 중력). 엔진은 rotAnimActive 면 update 를 멈추므로 매 프레임 그리기(draw)에서 끄고 update 끝에서 다시 켠다
-const float WARN_T = 2.0f, ROT_T = 3.0f;
-float flipT = -1.0f, rotT = -1.0f;     // rotT: 회전 진행 (0~1, 음수면 안 도는 중)
+// ---------- 자동 중력 전환: 2초 흔들림 경고 → 7초 동안 천천히 90° 기울기 (대각선 중력) → 끝에서 방을 실제로 돌린다 ----------
+//   기우는 동안 방은 아직 옛 방향 그대로다. 화면만 기존 회전 연출 시점(rotAnimFrom)으로 방 가운데 둘레 θ 만큼 돌려 보여 주고,
+//   중력도 같은 θ 만큼 다음 바닥 쪽으로 돌린다 (옆 힘 + 위로 덜어 주는 힘). θ = 90° 가 되면 applyCubeToWorld 로 방을 실제로
+//   돌린다. 그때 화면은 이미 새 방향이라 이음매 없이 이어진다. 엔진은 rotAnimActive 면 update 를 멈추므로, 매 프레임
+//   그리기(draw)에서 끄고 update 끝에서 다시 켠다
+const float WARN_T = 2.0f, TURN_T = 7.0f, GRAV = 18.0f;
+float flipT = -1.0f, turnT = -1.0f;     // turnT: 기울기 진행 (0~1, 음수면 안 도는 중)
+glm::vec3 turnAxis(1, 0, 0);
 int lastCell = -1;
-// 다음 회전 (월드 기준): 방 x 축 둘레 90° (A→B→C→D). x 축이 세로면 z 축 둘레로
-glm::mat3 nextRotation() {
+// 다음 회전 축 (월드 기준): 방 x 축 (A→B→C→D). x 축이 세로면 z 축
+glm::vec3 nextAxis() {
     glm::vec3 axis = worldOrient * glm::vec3(1, 0, 0);
     if (fabsf(axis.y) > 0.5f) axis = worldOrient * glm::vec3(0, 0, 1);
+    return glm::round(axis);
+}
+glm::mat3 axisRotation(glm::vec3 axis) {
     glm::mat3 R(glm::rotate(glm::mat4(1.0f), PI * 0.5f, axis));
     for (int c = 0; c < 3; ++c)
         for (int r = 0; r < 3; ++r) R[c][r] = roundf(R[c][r]);     // 원소를 0, ±1 로 (회전 비교가 정확히 맞게)
     return R;
 }
 void update(float dt) {
-    if (lastCell != currentCell) { lastCell = currentCell; flipT = -1.0f; rotT = -1.0f; }
+    if (lastCell != currentCell) { lastCell = currentCell; flipT = -1.0f; turnT = -1.0f; }
     bool warning = flipT > 0.0f && flipT < WARN_T;
-    // 팽이 토템: 늘 천천히, 경고·회전 중엔 빠르게 돈다
+    // 팽이 토템: 늘 천천히, 경고·기울기 중엔 빠르게 돈다
     if (topIdx >= 0 && topIdx < (int)localModels.size() && localModels[topIdx].model == mTop) {
-        topSpin += dt * (warning || rotT >= 0.0f ? 14.0f : 1.5f);
+        topSpin += dt * (warning || turnT >= 0.0f ? 14.0f : 1.5f);
         glm::vec3 c = (mTop->bmin + mTop->bmax) * 0.5f;
         localModels[topIdx].local = topFrame * glm::rotate(glm::mat4(1.0f), topSpin, glm::vec3(0, 1, 0)) *
                                     glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, mTop->bmin.y, c.z));
     }
-    if (rotT >= 0.0f) {               // 회전 연출 진행 (방을 깨거나 죽어도 끝까지)
-        rotT += dt / ROT_T;
-        if (rotT >= 1.0f) { rotT = -1.0f; rotAnimActive = false; }
-        else { rotAnimActive = true; rotAnimT = rotT; }
-        player.camRoll = 0.0f;
+    if (turnT >= 0.0f) {              // 기울기 진행 (방을 깨거나 죽어도 끝까지)
+        turnT += dt / TURN_T;
+        if (turnT >= 1.0f) {          // 90°: 방을 실제로 돌린다. 화면은 이미 새 방향이므로 기존 1.1초 연출은 끈다
+            turnT = -1.0f;
+            glm::vec3 v = player.vel;
+            cubies[currentCell].orient = axisRotation(turnAxis) * cubies[currentCell].orient;
+            applyCubeToWorld();
+            rotAnimActive = false;
+            player.vel = axisRotation(turnAxis) * v;     // 떨어지던 속도를 새 방향으로 이어 준다
+            player.camRoll = 0.0f;
+            return;
+        }
+        float th = glm::smoothstep(0.0f, 1.0f, turnT) * PI * 0.5f;
+        glm::quat q = glm::angleAxis(th, turnAxis);
+        rotAnimFrom = q; rotAnimT = 0.0f; rotAnimActive = true;     // 화면: 방 가운데 둘레로 θ 돌려 보여 준다
+        // 중력: 화면의 '아래'를 옛 방 좌표로 = q⁻¹ (0,-1,0). 엔진 중력(아래 18)과의 차이만 더한다
+        glm::vec3 down(0, -1, 0), g = glm::inverse(q) * down, n = glm::normalize(glm::inverse(glm::angleAxis(PI * 0.5f, turnAxis)) * down);
+        if (player.onGround) player.vel += n * 126.0f * sinf(th) * dt;     // 땅: 걷기 마찰(14/s)을 이겨 미끄러진다
+        else player.vel += (g - down) * GRAV * dt;
+        player.camRoll = sinf(globalTime * 26.0f) * 0.02f * sinf(th * 2.0f);
+        for (auto& e : enemies) {     // 적도 미끄러진다 (막히면 멈춤)
+            if (!e.alive || e.drone) continue;
+            glm::vec3 d = n * 7.0f * sinf(th) * dt, c = e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
+            if (!segmentBlocked(c, c + d * 4.0f, nullptr)) e.pos += d;
+        }
         return;
     }
     if (roomCleared[currentCell] || wave < 1 || player.dead) { flipT = -1.0f; return; }
@@ -642,16 +667,14 @@ void update(float dt) {
     if (flipT > 0.0f) return;
     flipT = 20.0f;
     player.camRoll = 0.0f;
-    cubies[currentCell].orient = nextRotation() * cubies[currentCell].orient;
-    applyCubeToWorld();               // 방·플레이어·적이 새 방향으로. rotAnimFrom 이 옛 방향을 기억한다
-    rotT = 0.0f;
-    rotAnimT = 0.0f;
+    turnAxis = nextAxis();
+    turnT = 0.0f;
 }
 
 // 하늘 돔 (room_04.frag 무늬 13: 해 질 녘 + 머리 위로 뒤집혀 걸린 먼 파리). 구조물 다음이라 깊이 검사를 켠 채 빈 곳만 채운다
 void draw() {
     if (shadowPass) return;
-    if (rotT >= 0.0f) rotAnimActive = false;     // 이번 화면의 시점은 이미 계산됨 → 다음 update 가 멈추지 않게 끈다 (update 끝에서 다시 켠다)
+    if (turnT >= 0.0f) rotAnimActive = false;     // 이번 화면의 시점은 이미 계산됨 → 다음 update 가 멈추지 않게 끈다 (update 끝에서 다시 켠다)
     static Mesh sphere;
     if (!sphere.vao) {
         std::vector<float> d;
