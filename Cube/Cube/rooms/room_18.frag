@@ -10,7 +10,7 @@ uniform vec3 roomUp;        // 방 위쪽 (월드)
 uniform vec3 portalPos;     // 하늘 포털 (월드)
 uniform float roomTime;
 
-const vec3 SUN_C = vec3(1.0, 0.90, 0.74) * 1.25;
+const vec3 SUN_C = vec3(1.0, 0.88, 0.70) * 1.2;
 const vec3 FOG_C = vec3(0.54, 0.61, 0.71);
 const float FOG_D = 0.0006;
 const vec2 TOWER = vec2(-63.0, -88.0);
@@ -38,9 +38,10 @@ vec3 skyGrad(vec3 d)
     float cb = floor(az * 90.0);
     float bh = 0.03 + pow(hash(vec2(cb, 4.2)), 1.5) * 0.45;
     if (h < bh) {
-        vec3 bc = mix(vec3(0.34, 0.33, 0.31), vec3(0.52, 0.56, 0.60), hash(vec2(cb, 1.9)));
+        vec3 bc = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.44, 0.46), hash(vec2(cb, 1.9)));   // 맞은편 건물은 짙게 비친다
+        bc *= mix(1.25, 0.7, smoothstep(0.0, bh, h));                                          // 아래(해 든 길 쪽)가 밝다
         float win = step(0.5, fract(az * 900.0)) * step(0.45, fract(h * 60.0));
-        c = bc * (1.0 - 0.35 * win);
+        c = bc * (1.0 - 0.45 * win);
     }
     return c;
 }
@@ -185,12 +186,18 @@ void main()
     if (pattern == 8 || pattern == 12) {
         // 일반 건물: 씨앗으로 석조·벽돌·콘크리트 띠 창·유리 중 하나
         float t = hash(vec2(sd, 1.3));
-        vec3 pal[6] = vec3[](vec3(0.70, 0.64, 0.54), vec3(0.55, 0.36, 0.26), vec3(0.62, 0.62, 0.60), vec3(0.48, 0.44, 0.40), vec3(0.78, 0.74, 0.66), vec3(0.35, 0.40, 0.44));
+        vec3 pal[6] = vec3[](vec3(0.62, 0.56, 0.47), vec3(0.50, 0.33, 0.24), vec3(0.56, 0.56, 0.54), vec3(0.44, 0.38, 0.32), vec3(0.68, 0.64, 0.56), vec3(0.33, 0.37, 0.40));
         base = pal[int(hash(vec2(sd, 7.1)) * 5.99)] * (pattern == 12 ? 1.05 : 1.0);
         if (!side) {
-            base *= 0.55;
-            base += vec3(0.02) * noise(oPos.xz * 0.7);
-        } else if (t < 0.6 || pattern == 12) {
+            vec2 rp = oPos.xz;
+            float big = noise(rp * 0.08 + sd), mid = noise(rp * 0.6), grit = hash(floor(rp * 9.0));
+            vec3 tar = mix(vec3(0.20, 0.20, 0.20), vec3(0.42, 0.40, 0.36), hash(vec2(sd, 4.4)));     // 건물마다 타르·자갈·밝은 막
+            base = tar * (0.8 + 0.25 * mid + 0.12 * grit);
+            vec2 seam = abs(fract(rp / vec2(3.0, 9.0) + hash(vec2(sd, 2.2))) - 0.5);
+            base *= 1.0 - 0.25 * (1.0 - aaFade(3.0, 3.0)) * step(0.47, max(seam.x, seam.y));        // 방수막 이음매
+            base = mix(base, vec3(0.14, 0.13, 0.12), smoothstep(0.62, 0.72, big) * 0.8);             // 덧칠한 검은 타르 조각
+            base = mix(base, base * vec3(0.85, 0.8, 0.7), smoothstep(0.4, 0.8, noise(rp * 0.25 + 9.0)));   // 물 고였던 얼룩
+        } else if (t < 0.5 || pattern == 12) {
             // 석조·벽돌: 펀치 창
             float cw = 2.6 + hash(vec2(sd, 2.0)) * 1.2, ch = 3.6;
             float w = windowMask(u, y, cw, ch, 0.28, 0.25);
@@ -203,6 +210,9 @@ void main()
             float fy = fract(y / ch), fx = fract(u / cw);
             float lintel = smoothstep(1.0 - 0.15 * 0.6 - 0.2, 1.0 - 0.15 * 0.6 - 0.12, fy);   // 창 위쪽 인방이 드리운 그늘
             inner *= 1.0 - 0.6 * lintel * (1.0 - aaFade(cw, ch));
+            float wx = (fx - 0.28) / 0.44;   // 창 안 가로 0~1
+            inner *= 1.0 - 0.45 * smoothstep(0.18, 0.0, wx) * (1.0 - aaFade(cw, ch));          // 왼쪽 창 옆 벽 그늘
+            inner = mix(inner, vec3(0.55, 0.56, 0.55), 0.25 * step(abs(wx - 0.5), 0.02) * (1.0 - aaFade(cw, ch)));   // 가운데 창살
             float sill = step(fy, 0.25) * step(0.25 - 0.06, fy) * step(0.2, fx) * step(fx, 0.8);   // 창 아래 밝은 창턱
             // 불타는 사무실: 드문 창에 일렁이는 주황 불빛, 그 위 두 층에 그을음 (60m 아래)
             float fire = step(0.985, hash(cell + sd * 1.7)) * step(y, 60.0) * step(5.0, y);   // 1층 진열창은 칸이 달라 뺀다
@@ -215,7 +225,7 @@ void main()
             base *= 1.0 + 0.25 * sill * (1.0 - w) * (1.0 - aaFade(cw, ch));
             refl = 0.18 * w * (1.0 - step(0.86, hi)); ks = mix(0.05, 0.8, w); shin = mix(12.0, 160.0, w);
             if (fract(y / 3.6) < 0.06) base *= 0.85;                          // 층 띠
-        } else if (t < 0.85) {
+        } else if (t < 0.72) {
             // 콘크리트 + 띠 창 (전후 오피스)
             float fy = fract(y / 3.8);
             float w = mix(step(0.32, fy) * step(fy, 0.86), 0.54, aaFade(3.8, 3.8));
@@ -231,9 +241,10 @@ void main()
             float pane = hash(vec2(floor(u / 1.5), floor(y / 3.9)) + sd);
             vec3 room = interior(vec2(fract(u / 4.5) * 4.5, fract(y / 3.9) * 3.9), vec2(4.5, 3.9), 7.0, hash(vec2(floor(u / 4.5), floor(y / 3.9)) + sd) * 97.0);
             room = mix(room, vec3(0.1), aaFade(1.5, 3.9));
-            vec3 glassC = mix(vec3(0.20, 0.27, 0.32) * (0.8 + 0.4 * pane), room * vec3(0.7, 0.85, 0.95), 0.5);   // 푸른 유리 너머 실내
-            base = mix(glassC, vec3(0.12, 0.13, 0.14), max(mull, spand));
-            refl = 0.6 * (1.0 - spand) * (0.8 + 0.3 * pane); ks = 0.9; shin = 220.0;
+            vec3 glassC = mix(vec3(0.07, 0.10, 0.12) * (0.8 + 0.4 * pane), room * vec3(0.5, 0.62, 0.7), 0.35);   // 짙은 유리 너머 실내
+            base = mix(glassC, vec3(0.40, 0.42, 0.44), mull);
+            base = mix(base, vec3(0.16, 0.18, 0.20), spand * (1.0 - mull));
+            refl = 0.85 * (1.0 - max(mull, spand)) * (0.8 + 0.3 * pane); ks = 0.9; shin = 220.0;
         }
         if (side) {
             base *= mix(0.72, 1.0, smoothstep(0.0, 14.0, y));                                   // 아래쪽 매연 때
@@ -241,13 +252,21 @@ void main()
         }
     } else if (pattern == 11) {
         float mull = mix(step(fract(u / 1.5), 0.05), 0.05, aaFade(1.5, 1.5)), spand = mix(step(fract(y / 3.9), 0.14), 0.14, aaFade(3.9, 3.9));
-        base = side ? mix(objColor, vec3(0.12, 0.13, 0.14), max(mull, spand)) : objColor * 0.5;
-        refl = side ? 0.6 * (1.0 - spand) : 0.05;
+        base = side ? mix(mix(objColor * 0.35, vec3(0.40, 0.42, 0.44), mull), vec3(0.16, 0.18, 0.20), spand * (1.0 - mull)) : objColor * 0.5;
+        refl = side ? 0.85 * (1.0 - max(mull, spand)) : 0.05;
         ks = 0.9; shin = 220.0;
     } else if (pattern == 9) {
         // 그랜드 센트럴: 보자르 석재, 높은 아치 창(폭 9, 8~26m), 처마, 어두운 지붕
         base = objColor * (0.9 + noise(vec2(u, y) * 0.5) * 0.15);
-        if (!side) base = vec3(0.30, 0.33, 0.31);
+        if (!side) {
+            // 지붕: 어두운 슬레이트 판 + 판 이음매 + 길게 난 천창 줄 (짙은 유리)
+            vec2 rp = oPos.xz;
+            base = vec3(0.14, 0.155, 0.15) * (0.8 + 0.3 * noise(rp * 0.4) + 0.1 * hash(floor(rp * 6.0)));
+            base *= 1.0 - 0.3 * step(0.46, abs(fract(rp.x / 2.5) - 0.5)) * (1.0 - aaFade(2.5, 2.5));
+            float sky = step(abs(fract(rp.y / 22.0) - 0.5), 0.08);
+            base = mix(base, vec3(0.06, 0.08, 0.09), sky);
+            refl = 0.12 * sky;
+        }
         else {
             float cu = fract(u / 15.0) * 15.0 - 7.5;
             float arch = step(abs(cu), 4.5) * step(8.0, y) * step(y, 22.0 + sqrt(max(0.0, 20.25 - cu * cu)));
@@ -319,6 +338,22 @@ void main()
     } else if (pattern == 17) {
         // 착륙장·판: 어두운 판, 착륙장엔 노란 원 + S
         base = objColor * (0.9 + noise(oPos.xz) * 0.1);
+        if (length(oPos.xz - TOWER) > 50.0) {
+            // 지붕 실외기·기계실: 옆은 가로 루버 + 녹물 자국, 위는 둥근 환풍 팬 (어두운 구멍 + 날개)
+            base = mix(vec3(0.46, 0.47, 0.47), vec3(0.58, 0.56, 0.52), hash(vec2(sd, 6.6)));
+            if (side) {
+                float lv = fract(y / 0.25);
+                base *= 1.0 - 0.35 * mix(smoothstep(0.5, 0.9, lv), 0.25, aaFade(0.25, 0.25)) * step(fract(y / 4.0), 0.6);
+                base *= 1.0 - 0.3 * smoothstep(0.6, 0.95, noise(vec2(u * 1.5, y * 0.2 + sd)));
+            } else {
+                vec2 fc = fract(oPos.xz / 2.6) - 0.5;
+                float fr = length(fc) * 2.6;
+                float fan = step(fr, 0.95);
+                float blades = step(0.5, fract(atan(fc.y, fc.x) / 6.2832 * 5.0 + roomTime * 2.0));
+                base = mix(base, mix(vec3(0.05), vec3(0.22), blades * step(0.2, fr)), fan * (1.0 - aaFade(2.6, 2.6)));
+                base *= 1.0 - 0.4 * step(abs(fr - 1.05), 0.08) * (1.0 - aaFade(2.6, 2.6));   // 팬 테
+            }
+        }
         vec2 pc = oPos.xz - vec2(-17.0, -84.0);
         float r = length(pc);
         if (!side && r < 13.0) {
@@ -349,11 +384,15 @@ void main()
         ks = 0.25; shin = 24.0;
     } else if (pattern == 23) {
         // 지붕 정원: 덩어리진 잎 (밝은 잎끝·어두운 속), 위는 해를 받아 연두
-        vec3 lp = oPos * 1.7;
+        vec3 lp = oPos * 1.4;
         float n = noise(lp.xz + lp.y * 0.7) * 0.6 + noise(lp.xy * 2.3 + lp.z) * 0.4;
-        float leaf = mix(n, 0.5, aaFade(0.6, 0.6));
-        base = mix(vec3(0.07, 0.15, 0.05), vec3(0.32, 0.50, 0.16), leaf) * (side ? 0.8 : 1.1);
-        ks = 0.05; shin = 8.0;
+        float fine = noise(oPos.xz * 6.0 + oPos.y * 3.0) * 0.5 + noise(oPos.zy * 7.0 + oPos.x * 2.0) * 0.5;
+        float leaf = mix(n * 0.7 + fine * 0.3, 0.5, aaFade(0.4, 0.4));
+        // 잎 덩어리마다 법선을 흔들어 각진 기둥이 아니라 뭉게뭉게한 수관으로 보이게
+        vec3 jit = vec3(noise(lp.xz * 1.3 + 3.1), noise(lp.zy * 1.3 + 7.7), noise(lp.xy * 1.3 + 1.9)) - 0.5;
+        N = normalize(N + jit * 1.6 * (1.0 - aaFade(0.8, 0.8)) + normalize(roomUp) * 0.35);
+        base = mix(vec3(0.025, 0.06, 0.02), vec3(0.20, 0.33, 0.09), smoothstep(0.25, 0.75, leaf));
+        ks = 0.12; shin = 18.0;
     } else if (pattern == 20) {
         base = side ? vec3(0.32, 0.26, 0.20) * (0.8 + 0.4 * step(0.5, fract(u / 4.0))) : vec3(0.16, 0.16, 0.17) * (0.8 + noise(oPos.xz * 2.0) * 0.3);
     }
@@ -365,7 +404,7 @@ void main()
     vec3 Hh = normalize(Ld + V);
     float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
     float hup = dot(N, normalize(roomUp)) * 0.5 + 0.5;
-    vec3 amb = mix(vec3(0.13, 0.12, 0.11), vec3(0.24, 0.30, 0.40), hup);      // 그늘은 하늘빛으로 푸르게
+    vec3 amb = mix(vec3(0.10, 0.095, 0.09), vec3(0.17, 0.21, 0.27), hup);      // 그늘은 하늘빛으로 푸르게
     amb += vec3(0.07, 0.05, 0.03) * (1.0 - hup) * 2.0;                       // 해 든 길에서 튀어 오른 따뜻한 빛
     vec3 col = base * amb + (base * NdotL + ks * pow(max(dot(N, Hh), 0.0), shin) * (shin + 8.0) / 40.0) * SUN_C * (0.08 + 0.92 * sh);
     vec3 R = reflect(-V, N);

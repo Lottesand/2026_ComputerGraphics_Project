@@ -363,15 +363,33 @@ void build() {
                         prism(groups[11].d, q, {}, h, h + bh, seed + t);
                         ++got;
                     }
-                    // 지붕 정원 (셋에 하나): 잔디 판 + 나무·덤불 뭉치 (팔각 기둥을 잎 무늬로)
-                    if (U(0.0f, 1.0f) < 0.33f && h < 120.0f) {
-                        for (int t = 0, got = 0; t < 20 && got < 6; ++t) {
+                    // 지붕 정원 (다섯에 둘): 둘레 화단 생울타리 + 잔디 판 + 둥근 나무 (뭉치 2~3개가 겹친 수관)
+                    if (U(0.0f, 1.0f) < 0.4f && h < 120.0f) {
+                        for (int i = 0; i < n; ++i) {
+                            glm::vec2 a = p[i], b = p[(i + 1) % n], e = b - a;
+                            float L = glm::length(e);
+                            if (L < 6.0f) continue;
+                            glm::vec2 in = glm::normalize(glm::vec2(-e.y, e.x)), t = e / L;
+                            if (!inside2(p, (a + b) * 0.5f + in * 0.3f)) in = -in;
+                            glm::vec2 a2 = a + t * 1.5f + in * 0.4f, b2 = b - t * 1.5f + in * 0.4f;
+                            prism(groups[16].d, { a2, b2, b2 + in * 1.1f, a2 + in * 1.1f }, {}, h, h + U(0.8f, 1.4f), seed + 50.0f + i);
+                        }
+                        for (int t = 0, got = 0; t < 30 && got < 9; ++t) {
                             glm::vec2 c(U(lo.x, hi.x), U(lo.y, hi.y));
-                            float r = U(1.0f, 2.6f);
-                            if (glm::distance(c, cen) < 6.0f + r || !inside2(p, c + glm::vec2(r + 1.0f, 0)) || !inside2(p, c - glm::vec2(r + 1.0f, 0)) ||
-                                !inside2(p, c + glm::vec2(0, r + 1.0f)) || !inside2(p, c - glm::vec2(0, r + 1.0f))) continue;
+                            float r = U(1.2f, 3.0f);
+                            if (glm::distance(c, cen) < 6.0f + r || !inside2(p, c + glm::vec2(r + 1.5f, 0)) || !inside2(p, c - glm::vec2(r + 1.5f, 0)) ||
+                                !inside2(p, c + glm::vec2(0, r + 1.5f)) || !inside2(p, c - glm::vec2(0, r + 1.5f))) continue;
                             if (got == 0) prism(groups[16].d, rectP(c.x - r * 2.0f, c.y - r * 1.5f, c.x + r * 2.0f, c.y + r * 1.5f), {}, h, h + 0.35f, seed);
-                            prism(groups[16].d, octo(c, r, r * U(0.7f, 1.0f), r * 0.4f), {}, h, h + U(1.2f, 4.5f), seed + t);
+                            float th = U(2.5f, 6.0f);
+                            int k = 2 + (int)U(0.0f, 1.99f);
+                            for (int j = 0; j < k; ++j) {     // 둥근 뭉치: 좁은 밑동 → 넓은 허리 → 좁은 꼭대기
+                                glm::vec2 cc = c + glm::vec2(U(-0.6f, 0.6f), U(-0.6f, 0.6f)) * r;
+                                float rr = r * U(0.6f, 0.9f), y0 = h + th * U(0.1f, 0.4f), hh = th * U(0.6f, 0.9f);
+                                auto ring = [&](float s) { return octo(cc, rr * s, rr * s, rr * s * 0.4f); };
+                                loft(groups[16].d, ring(0.35f), y0, ring(1.0f), y0 + hh * 0.45f, seed + t * 3 + j);
+                                loft(groups[16].d, ring(1.0f), y0 + hh * 0.45f, ring(0.45f), y0 + hh, seed + t * 3 + j);
+                            }
+                            prism(groups[16].d, octo(c, 0.25f, 0.25f, 0.1f), {}, h, h + th * 0.5f, seed + 77.0f);   // 줄기
                             ++got;
                         }
                     }
