@@ -64,6 +64,17 @@ const glm::vec3 PORTALS[6] = { { 37.5f, 10.0f, -8.0f }, { -40.5f, 10.5f, 0.0f },
                                { -14.0f, 1.5f, 9.0f }, { -5.25f, 10.5f, 16.0f }, { 5.25f, 10.5f, -16.0f } };
 
 Model cube;     // 돌린 상자용 (엔진 큐브 메쉬, 단위 크기)
+const char* DIR = "assets/rooms/05/";
+
+// Meshy 모델 하나: 바닥 가운데를 p 에, 위에서 yaw 도 돌림. 모델이 없으면 false (상자로 대신 그린다)
+bool put(Model* m, glm::vec3 p, float yaw, bool collide = true) {
+    if (!m) return false;
+    glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+    c.y = m->bmin.y;
+    addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), glm::radians(-yaw), glm::vec3(0, 1, 0)) *
+                glm::translate(glm::mat4(1.0f), -c), modelMaterial(), collide);
+    return true;
+}
 
 // 돌린 상자: 가운데 c, 크기 s (긴 축 = 로컬 x), 위에서 yaw, 로컬 z 축 둘레 tilt
 glm::mat4 orient(glm::vec3 c, float yaw, float tilt) {
@@ -157,6 +168,9 @@ void build() {
     cube.bmin = glm::vec3(-0.5f);
     cube.bmax = glm::vec3(0.5f);
     cube.ok = cube.pinned = true;
+    preloadModels(DIR, { "lamp", "crate", "drums", "pallets", "spool", "panel", "forklift" });
+    Model *lamp = loadModel(DIR, "lamp"), *crate = loadModel(DIR, "crate"), *drums = loadModel(DIR, "drums"), *pallets = loadModel(DIR, "pallets"),
+          *spool = loadModel(DIR, "spool"), *panel = loadModel(DIR, "panel"), *forklift = loadModel(DIR, "forklift");
 
     const float ZO = HZ + 1.5f + VW + 0.8f;            // 개구 바깥벽 바깥면
     roomOpen = true;                                   // 바깥 껍데기 없음: 창고 벽·지붕이 방을 닫는다
@@ -253,17 +267,30 @@ void build() {
         }
     }
     // 나무 상자 무더기 (2.4m, 두셋): 컨테이너 위로 오르는 발판
-    for (glm::vec2 p : CRATES) {
-        abox({ p.x - 1.2f, 0.0f, p.y - 1.2f }, { p.x + 1.2f, 2.4f, p.y + 1.2f }, CRATE);
-        abox({ p.x + 1.3f, 0.0f, p.y - 1.0f }, { p.x + 3.7f, 2.4f, p.y + 1.4f }, CRATE);
-        abox({ p.x - 0.6f, 2.4f, p.y - 1.1f }, { p.x + 1.8f, 4.8f, p.y + 1.3f }, CRATE);
-    }
+    const float CRH = crate ? crate->bmax.y - crate->bmin.y : 2.4f;    // 상자 높이 (모델은 2.22m)
+    for (glm::vec2 p : CRATES)
+        for (glm::vec3 o : { glm::vec3(0, 0, 0), glm::vec3(2.5f, 0, 0.2f), glm::vec3(0.6f, CRH, 0.1f) })
+            if (!put(crate, { p.x + o.x, o.y, p.y + o.z }, 0.0f))
+                abox({ p.x + o.x - 1.2f, o.y, p.y + o.z - 1.2f }, { p.x + o.x + 1.2f, o.y + 2.4f, p.y + o.z + 1.2f }, CRATE);
+
+    // ===== Meshy 소품 (assets/rooms/05, raw/ASSETS.md) =====
+    for (auto [x, z] : { std::pair{ 39.2f, -18.3f }, std::pair{ 39.2f, 18.3f }, std::pair{ -40.6f, -13.5f }, std::pair{ 54.5f, 17.5f } })
+        put(drums, { x, 0, z }, x * 7.0f);
+    for (auto [x, z] : { std::pair{ -54.5f, 17.5f }, std::pair{ -54.5f, -17.5f }, std::pair{ 40.8f, -14.0f }, std::pair{ 12.0f, 18.6f } })
+        put(pallets, { x, 0, z }, z * 5.0f);
+    for (auto [x, z, yaw] : { std::tuple{ -6.0f, -10.0f, 20.0f }, std::tuple{ 17.5f, 9.0f, 70.0f }, std::tuple{ -24.0f, -16.5f, -15.0f } })
+        put(spool, { x, 0, z }, yaw);
+    put(forklift, { 47.5f, 0, -17.5f }, 90.0f);     // 모델 긴 축 = x
+    put(forklift, { -47.0f, 0, 16.5f }, -90.0f);
+    for (float x : { -26.25f, -5.25f, 15.75f, 36.75f }) put(panel, { x, 1.2f, -HZ + 0.2f }, 0.0f, false);    // 벽 배전반: 북벽은 남쪽을 봄
+    for (float x : { -36.75f, -26.25f, 5.25f, 36.75f }) put(panel, { x, 1.2f, HZ - 0.2f }, 180.0f, false);
 
     // ===== 매달린 등 (트러스 아래 두 줄) =====
     for (float x = -31.5f; x <= 31.6f; x += 10.5f)
         for (float z : { -8.5f, 8.5f }) {
-            abox({ x - 0.04f, 11.2f, z - 0.04f }, { x + 0.04f, CHORD - 0.25f, z + 0.04f }, M_DARK, false);
-            abox({ x - 0.55f, 10.7f, z - 0.55f }, { x + 0.55f, 11.2f, z + 0.55f }, LAMP, false);
+            abox({ x - 0.04f, 11.1f, z - 0.04f }, { x + 0.04f, CHORD - 0.25f, z + 0.04f }, M_DARK, false);
+            if (put(lamp, { x, 10.15f, z }, 0.0f, false)) abox({ x - 0.15f, 10.05f, z - 0.15f }, { x + 0.15f, 10.35f, z + 0.15f }, LAMP, false);   // 갓 속 전구
+            else abox({ x - 0.55f, 10.7f, z - 0.55f }, { x + 0.55f, 11.2f, z + 0.55f }, LAMP, false);
             bo::light({ x, 10.3f, z }, glm::vec3(1.0f, 0.82f, 0.58f) * 1.5f, 22.0f);
         }
 }
