@@ -334,6 +334,34 @@ void update(float dt) {
     }
 }
 
+// 달리는 차: 차선마다 3대가 일정 간격으로 돌고, 차선 끝에 닿으면 처음으로 돌아간다 (충돌 없음, 그림만)
+struct Lane { glm::vec3 a, b; float speed; };       // a → b 로 달린다 (y = 도로 윗면)
+const Lane TRAFFIC[] = {
+    { { -E, GY + 0.2f, -71.0f }, { E, GY + 0.2f, -71.0f }, 13.0f }, { { E, GY + 0.2f, -77.0f }, { -E, GY + 0.2f, -77.0f }, 11.0f },   // 강변길
+    { { 81.5f, -40, -128 }, { 81.5f, -40, E }, 16.0f }, { { 88.5f, -40, E }, { 88.5f, -40, -128 }, 14.0f },                         // H1
+    { { -E, -10, 46.5f }, { E, -10, 46.5f }, 15.0f }, { { E, -10, 53.5f }, { -E, -10, 53.5f }, 17.0f },                               // H2
+    { { -E, 55, -43.5f }, { E, 55, -43.5f }, 18.0f }, { { E, 55, -36.5f }, { -E, 55, -36.5f }, 16.0f },                               // H3
+    { { 21, 18, -E }, { 21, 18, E }, 15.0f }, { { 27, 18, E }, { 27, 18, -E }, 13.0f },                                               // H4
+};
+const int CARS_PER_LANE = 3;
+void drawTraffic(const glm::mat4& W) {
+    if (!mTaxi || !mSedan) return;
+    Material lit = modelMaterial();
+    lit.emissive = 0.12f;       // 밤에 차 윤곽이 보이게
+    int n = 0;
+    for (const Lane& l : TRAFFIC) {
+        glm::vec3 dir = glm::normalize(l.b - l.a);
+        float len = glm::length(l.b - l.a);
+        for (int i = 0; i < CARS_PER_LANE; ++i, ++n) {
+            Model* m = (n * 7) % 10 < 1 && mBus ? mBus : ((n * 3) % 5 < 2 ? mTaxi : mSedan);
+            float s = fmodf(t11 * l.speed + len * (i + 0.37f * (n % 3)) / CARS_PER_LANE, len);
+            glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+            drawModel(m, W * glm::translate(glm::mat4(1.0f), l.a + dir * s) * glm::rotate(glm::mat4(1.0f), alongYaw(m, dir) + PI, glm::vec3(0, 1, 0)) *   // 모델 앞이 긴 축의 - 쪽
+                             glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), lit);
+        }
+    }
+}
+
 // 밤하늘 돔 (room_11.frag 무늬 13): 낮 하늘 위에, 구조물이 없는 곳만 덮는다
 void drawNightSky() {
     static Mesh sphere;
@@ -362,6 +390,7 @@ void draw() {
     glm::mat4 W = roomToWorld();
     Material lit = modelMaterial();
     lit.emissive = 0.3f;    // 열차·케이블카 창불
+    drawTraffic(W);
     auto box = [&](glm::vec3 c, glm::vec3 sz, const Material& m) { drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), sz), m); };
     for (int i = 0; i < 3; ++i) {
         const Line& l = LINES[i];
@@ -576,7 +605,7 @@ void build() {
             float z = U(0, 1) < 0.5f ? -71.0f : -77.0f;
             bool isTaxi = U(0, 1) < 0.4f;
             Model* cm = isTaxi ? mTaxi : mSedan;
-            if (cm) { put(cm, { x + 2.3f, GY + 0.2f, z }, z > -74.0f ? PI : 0.0f, true); continue; }
+            if (cm) continue;   // 모델이 있으면 draw() 의 달리는 차 (TRAFFIC)
             const Material& m = isTaxi ? taxi : (U(0, 1) < 0.5f ? white : red);
             B({ x, GY + 0.2f, z - 0.9f }, { x + 4.6f, GY + 1.2f, z + 0.9f }, m);
             B({ x + 1.0f, GY + 1.2f, z - 0.8f }, { x + 3.4f, GY + 1.8f, z + 0.8f }, glass);
@@ -690,7 +719,7 @@ void build() {
         B({ 17, 15.5f, z - 1.2f }, { 31, 16.5f, z + 1.2f }, concrete);
     }
     for (float z = -E + 6; z < E; z += U(24, 44))      // 차
-        if (Model* cm = U(0, 1) < 0.4f ? mTaxi : mSedan) put(cm, { U(0, 1) < 0.5f ? 21.0f : 27.0f, 18.0f, z + 2.3f }, PI * 0.5f + (U(0, 1) < 0.5f ? PI : 0.0f), true);
+        if (U(0, 1) < 2.0f && mTaxi && mSedan) { U(0, 1); U(0, 1); }     // 달리는 차가 대신 (난수 순서는 그대로)
         else B({ z < 0 ? 20.0f : 26.0f, 18.0f, z }, { z < 0 ? 22.0f : 28.0f, 19.5f, z + 4.6f }, U(0, 1) < 0.4f ? flat({ 0.95f, 0.78f, 0.15f }) : trainM);
 
     // 고가 안내판 문, 버스, 탑 벽 실외기
@@ -699,11 +728,6 @@ void build() {
         put(mGantry, { 85, -40, -110 }, 0.0f);
         put(mGantry, { -60, -10, 50 }, PI * 0.5f);
         put(mGantry, { 24, 18, 90 }, 0.0f);
-    }
-    if (mBus) {
-        put(mBus, { 82, -40, 10 }, PI * 0.5f, true);
-        put(mBus, { 88, -40, 80 }, -PI * 0.5f, true);
-        put(mBus, { 40, -10, 47 }, 0.0f, true);
     }
     if (mAc)
         for (int i = 0; i < 7; ++i) {
