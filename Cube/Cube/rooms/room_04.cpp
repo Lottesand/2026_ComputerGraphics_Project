@@ -308,7 +308,7 @@ void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 
                        //   변마다 4m 오르고 넷째 변 끝에서 끊긴다. 아래는 아치 창이 난 사암 벽 (무늬 19), 모서리마다 탑
     const Face& f = FACE[4];
     landPlate(f, MARBLE);
-    const float R = 17.0f, W = 6.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 탑 6×6 사이에 계단 8칸
+    const float R = 17.0f, W = 6.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 탑 6×6 사이 한 변 길이 = RUN × 8 (28m)
     const glm::vec2 corner[4] = { { -R, -R }, { R, -R }, { R, R }, { -R, R } };
     Material wall = onFace(SAND, f);
     auto box2 = [&](glm::vec2 c, glm::vec2 sz, float y0, float y1, const Material& m, bool solid = true) {
@@ -326,21 +326,36 @@ void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 
         // 변 아래 벽 (한 덩어리라 창 줄이 이어진다) + 그 위 처마 띠
         glm::vec2 mid = a + dir * (W * 0.5f + RUN * 4.0f);
         glm::vec2 wsz = ad * (RUN * 8.0f) + as * W;
-        box2(mid, wsz, 2.0f, L, wall);
+        box2(mid, wsz, 2.0f, L - 0.1f, wall);
         box2(mid, wsz + as * 0.6f, L - 0.35f, L - 0.05f, DARKSTONE, false);
-        for (int i = 0; i < 8; ++i) {
-            glm::vec2 c = a + dir * (W * 0.5f + RUN * (i + 0.5f));
-            float top = L + 0.5f * (i + 1);
-            box2(c, ad * RUN + as * W, L, top - 0.12f, wall);                   // 계단 몸 (벽과 같은 돌)
-            box2(c, ad * RUN + as * W, top - 0.12f, top, TRAV);                 // 디딤판
-            glm::vec2 nose = c - dir * (RUN * 0.5f - 0.06f);
-            box2(nose, ad * 0.12f + as * (W + 0.1f), top - 0.16f, top - 0.02f, DARKSTONE, false);   // 앞 모서리 코
-            for (int s = -1; s <= 1; s += 2) {                                   // 양쪽 낮은 돌 난간 (칸마다 계단식)
+        // 변 = 평지 통로 10m + 계단 16단 (단 높이 0.25, 너비 0.5 = 8m) + 위 통로 10m. 계단은 가운데
+        const float SIDE = RUN * 8.0f, FLIGHT = 8.0f, WALK = (SIDE - FLIGHT) * 0.5f, RISE = 0.25f, TREAD = 0.5f;
+        float s0 = W * 0.5f;                                           // 변 시작 (모서리 탑 끝)에서 거리
+        auto along = [&](float d) { return a + dir * (s0 + d); };
+        auto rails = [&](float d0, float d1, float top) {               // 양쪽 낮은 돌 난간 + 갓돌
+            glm::vec2 c = along((d0 + d1) * 0.5f);
+            for (int s = -1; s <= 1; s += 2) {
                 glm::vec2 rc = c + side * (s * (W * 0.5f - 0.15f));
-                box2(rc, ad * RUN + as * 0.3f, top, top + 0.75f, wall, false);
-                box2(rc, ad * RUN + as * 0.45f, top + 0.75f, top + 0.9f, DARKSTONE, false);
+                box2(rc, ad * (d1 - d0) + as * 0.3f, top, top + 0.75f, wall, false);
+                box2(rc, ad * (d1 - d0) + as * 0.42f, top + 0.75f, top + 0.88f, DARKSTONE, false);
             }
+        };
+        // 아래 통로
+        box2(along(WALK * 0.5f), ad * WALK + as * W, L - 0.1f, L, TRAV);
+        rails(0.0f, WALK, L);
+        // 계단: 몸(사암) + 디딤판(트래버틴, 0.04 앞으로 나온 코) + 코 밑 그림자 줄
+        for (int i = 0; i < 16; ++i) {
+            float d0 = WALK + TREAD * i, top = L + RISE * (i + 1);
+            glm::vec2 c = along(d0 + TREAD * 0.5f);
+            box2(c, ad * TREAD + as * (W - 0.6f), L - 0.1f, top - 0.07f, wall);
+            box2(along(d0 + TREAD * 0.5f - 0.02f), ad * (TREAD + 0.04f) + as * (W - 0.6f), top - 0.07f, top, TRAV);
+            box2(along(d0 - 0.02f), ad * 0.04f + as * (W - 0.62f), top - 0.13f, top - 0.07f, DARKSTONE, false);
+            rails(d0, d0 + TREAD, top);
         }
+        // 위 통로 (다음 모서리 탑 높이 L + 4)
+        box2(along(WALK + FLIGHT + WALK * 0.5f), ad * WALK + as * W, L, L + 4.0f - 0.1f, wall);
+        box2(along(WALK + FLIGHT + WALK * 0.5f), ad * WALK + as * W, L + 4.0f - 0.1f, L + 4.0f, TRAV);
+        rails(WALK + FLIGHT, SIDE, L + 4.0f);
     }
     flight(f, { 0, 14, 0 }, WARM * 0.7f, 30.0f);
 }
