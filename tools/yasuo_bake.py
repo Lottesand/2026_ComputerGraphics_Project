@@ -5,7 +5,7 @@
       python tools/yasuo_bake.py [원본 폴더]  결과 한 줄: [yasuo] OK ...
 
   yasuo_sword.mesh / _color.jpg / _orm.jpg / _normal.png   손에 든 검 (loadModel 형식, 손잡이 가운데 원점, 날 끝 +Y)
-  yasuo_hand.mesh / ...                                     원작 몸에서 자른 오른손·아래팔 (검과 같은 공간, 손가락을 손잡이에 감음)
+  yasuo_hand.mesh / ...                                     원작 몸에서 자른 오른손·아래팔·위팔 (검과 같은 공간, 손가락을 손잡이에 감고 팔꿈치를 거의 편다)
   vfx/yasuo_fx.txt                                          아래 SYSTEMS 의 원작 방출기 값 (ability_6.cpp 가 읽어 파티클로 돌린다)
   vfx/<이름>.mesh, vfx/<이름>.png                           그 방출기들이 쓰는 메쉬(CUBM)·텍스처 (원본 그대로)
 
@@ -79,12 +79,13 @@ def write_mesh(obj, dst, normals):
     return len(i) // 3
 
 
-HAND_JOINTS = ("R_Elbow", "R_Hand", "R_Buffbone_Glb_Hand_Loc", "R_Thumb1", "R_Thumb2", "R_Index1", "R_Index2",
+HAND_JOINTS = ("R_Shoulder", "R_Elbow", "R_Hand", "R_Buffbone_Glb_Hand_Loc", "R_Thumb1", "R_Thumb2", "R_Index1", "R_Index2",
                "R_Middle1", "R_Middle2", "R_Ring1", "R_Ring2", "R_Pinky1", "R_Pinky2")
 FINGERS = ("Index", "Middle", "Ring", "Pinky")
-CURL = (65.0, 85.0)          # 손가락 첫·둘째 마디를 손잡이에 감는 각도 (도)
+CURL = (55.0, 60.0)          # 손가락 첫·둘째 마디를 손잡이에 감는 각도 (도)
 THUMB_CURL = 25.0
 WRIST_BEND = 35.0            # 아래팔을 손잡이 끝(폼멜) 쪽으로 꺾는 각도 (도). 1인칭에서 팔이 화면 아래로 빠지게
+ELBOW_BEND = 15.0            # 위팔을 아래팔 연장선에서 이만큼만 꺾는다 (도). 팔 끝이 화면 밖 멀리 나가게
 GRIP_IN, GRIP_DOWN = 3.0, 1.5   # 손잡이 중심: 손가락 뿌리에서 손바닥 쪽·손끝 쪽으로 (LoL 단위)
 
 
@@ -163,6 +164,12 @@ def bake_hand():
     if (bend(g("R_Elbow")[None])[0] - g("R_Hand")) @ grip_axis > elbow_dir @ grip_axis:
         bend = lambda p: rotate_about(p, g("R_Hand"), wrist_axis, -WRIST_BEND)   # 폼멜(-축) 쪽으로
     moves[jn["R_Elbow"]] = bend
+    # 위팔: 팔꿈치를 거의 펴서 아래팔 연장선 쪽으로 (잘린 어깨 끝이 1인칭 화면 밖 멀리 가게), 그다음 손목 꺾기를 같이 받는다
+    u = g("R_Shoulder") - g("R_Elbow"); u /= np.linalg.norm(u)
+    d = g("R_Elbow") - g("R_Hand"); d /= np.linalg.norm(d)
+    ax = np.cross(u, d); ang = np.degrees(np.arccos(np.clip(u @ d, -1, 1))) - ELBOW_BEND
+    straighten = lambda p: rotate_about(p, g("R_Elbow"), ax, ang)
+    moves[jn["R_Shoulder"]] = lambda p: bend(straighten(p))
     posed, nposed = np.zeros_like(P), np.zeros_like(N)
     for k in range(4):
         w = W[:, k:k + 1]
@@ -189,7 +196,7 @@ def bake_hand():
         for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
             edges[(a, b)] = edges.get((a, b), 0) + 1
     open_e = [(a, b) for (a, b) in edges if (b, a) not in edges]
-    far = [(a, b) for a, b in open_e if v[a, 2] < -0.15 and v[b, 2] < -0.15]
+    far = [(a, b) for a, b in open_e if v[a, 2] < -0.4 and v[b, 2] < -0.4]
     if far:
         ring = np.unique(np.array(far))
         c = v[ring].mean(0); c[3:6] = 0; c[4] = 0

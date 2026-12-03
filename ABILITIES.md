@@ -359,7 +359,10 @@ sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.p
   메쉬의 x 축이 뒤(+z)로 가면 y 축으로 180° 돌린다 (`turnFront`).
 
 1인칭 손 자리 (`ability_6.cpp` 위쪽 상수): `HAND_GRIP`(주먹 위치, 화면 오른쪽 아래), `BLADE_DIR`(날이 왼쪽 위로),
-`FOREARM_DIR`(아래팔이 오른쪽 아래 화면 밖으로), `HAND_SCALE`. 베기는 주먹을 조금만 옮기고 화면 축으로 돌려 아래팔이 보이게 둔다.
+`FOREARM_DIR`(팔이 아래·조금 오른쪽·뒤로), `HAND_SCALE`, `ARM_END`(손 메쉬의 잘린 어깨 끝 가운데).
+손 메쉬는 원작 몸에서 오른손·아래팔·위팔(`R_Shoulder` 가중치까지)을 잘라 팔꿈치를 거의 편다 (`yasuo_bake.py` `ELBOW_BEND`, 손가락 감기 `CURL`).
+잘린 어깨 끝이 화면에 보이지 않게, 베기·찌르기·돌진·마무리 동작은 주먹이 아니라 어깨(`ARM_END`, 화면 밖)를 축으로 팔 전체를 돌린다.
+팔 방향·동작 폭을 바꿀 때는 모든 동작에서 팔 끝 정점이 화면(NDC ±1) 밖에 있는지 `--viewshot` 으로 다시 본다.
 
 화면 확인: `Cube/Cube` 에서 `..\x64\Release\Cube.exe --viewshot 6 <idle|lmb|rmb|q|e|e3|shift> <폴더>` →
 능력 장착, 앞에 적 3 (움직이지 않음), 1 초 뒤 키를 누르고 0.1·0.2·0.35 초 뒤 `viewshot_6_<동작>_0~2.ppm` 저장 후 끝 (`tests.cpp` `viewshotStep`).

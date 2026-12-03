@@ -765,7 +765,8 @@ void tick(float dt) {
 constexpr float HAND_SCALE = 0.62f;         // 원본 검 1.74 → 1.08 m, 손~아래팔 0.40 → 0.25 m (스티브 들린 칼 0.68 과 비슷한 크기)
 const glm::vec3 HAND_GRIP(0.27f, -0.27f, -0.56f);   // 주먹 (화면 오른쪽 아래)
 const glm::vec3 BLADE_DIR(-0.30f, 0.80f, -0.52f);   // 날: 위·조금 왼쪽·앞
-const glm::vec3 FOREARM_DIR(0.50f, -0.45f, 0.74f);  // 주먹 → 팔꿈치: 오른쪽 아래 화면 밖으로
+const glm::vec3 FOREARM_DIR(0.25f, -0.80f, 0.54f);  // 주먹 → 팔꿈치·어깨: 아래로, 조금 오른쪽·뒤로 (잘린 어깨 끝이 화면 밖)
+const glm::vec3 ARM_END(-0.041f, -0.254f, -0.579f); // 손 메쉬에서 잘린 어깨 끝 가운데 (yasuo_bake.py 가 굽는 메쉬 기준). 동작은 이 점을 축으로 돈다
 constexpr double DARK_TEXTURE_LUM = 40.0;   // 0~255, 알파 가중 평균 밝기가 이보다 낮으면 알파 모양 텍스처
 constexpr int FX_UNIT = 9, MULT_UNIT = 10, CTEX_UNIT = 11;   // 장면 셰이더가 쓰지 않는 텍스처 유닛
 
@@ -1101,14 +1102,20 @@ void drawHand(const glm::mat4& view, float bx, float by) {
     const float thrust = thrustTime > 0.0f ? sinf(PI * thrustTime / 0.23f) : 0.0f;
     const float finisher = finishTime > 0.0f ? sinf(3.0f * PI * finishTime / FINISH_TIME) : 0.0f;
     const float dashSwing = dashTime > 0.0f ? sinf(PI * dashTime / DASH_MOTION) : 0.0f;
-    // 주먹을 중심으로: 베기 = 화면 축(z)으로 휘두름, 찌르기 = 날 끝을 앞으로 (x)
-    glm::mat4 grip = glm::translate(view, HAND_GRIP + glm::vec3(bx - 0.10f * sweep - 0.08f * thrust,
-        -by - 0.03f * sweep - 0.04f * dashSwing, -0.22f * thrust - 0.1f * dashSwing));
-    grip = glm::rotate(grip, 0.85f * sweep + 0.86f * finisher + 0.45f * dashSwing, glm::vec3(0, 0, 1));
-    grip = glm::rotate(grip, -0.95f * thrust, glm::vec3(1, 0, 0));
     const glm::vec3 bladeY = glm::normalize(BLADE_DIR);
     const glm::vec3 armZ = -glm::normalize(FOREARM_DIR - bladeY * glm::dot(FOREARM_DIR, bladeY));
-    grip = grip * glm::mat4(glm::mat3(glm::cross(bladeY, armZ), bladeY, armZ));
+    const glm::mat3 basis(glm::cross(bladeY, armZ), bladeY, armZ);
+    // 어깨(화면 밖)를 축으로 팔 전체를 돌린다: 주먹을 축으로 돌리면 긴 팔의 잘린 끝이 화면에 들어온다
+    // 베기 = 어깨에서 왼쪽으로 (y) + 조금 들기 (z), 찌르기 = 앞으로 밀고 날 끝을 숙임 (x), 돌진 = 조금 앞·아래로
+    const glm::vec3 shoulder = HAND_GRIP + basis * (ARM_END * HAND_SCALE);
+    const glm::mat4 I(1.0f);
+    glm::mat4 anim = glm::translate(I, shoulder + glm::vec3(bx, -by + 0.02f * thrust - 0.03f * dashSwing,
+        -0.08f * thrust - 0.06f * dashSwing));
+    anim = glm::rotate(anim, 0.55f * sweep, glm::vec3(0, 1, 0));
+    anim = glm::rotate(anim, 0.25f * sweep + 0.35f * finisher + 0.2f * dashSwing, glm::vec3(0, 0, 1));
+    anim = glm::rotate(anim, -0.3f * thrust, glm::vec3(1, 0, 0));
+    anim = glm::translate(anim, -shoulder);
+    const glm::mat4 grip = view * anim * glm::translate(I, HAND_GRIP) * glm::mat4(basis);
 
     if (!modelsTried) {
         modelsTried = true;
@@ -1121,7 +1128,7 @@ void drawHand(const glm::mat4& view, float bx, float by) {
         drawMesh(swordBlade(), grip, stacks == 2 || finishTime > 0.0f ? bladeEdge : bladeSteel);
         return;
     }
-    // 원작 검·손: 손잡이 가운데 원점, 날 끝 +Y, 아래팔 -Z (손은 원작 몸에서 오른손·아래팔만 잘라 손잡이에 감았다)
+    // 원작 검·손: 손잡이 가운데 원점, 날 끝 +Y, 아래팔 -Z (손은 원작 몸에서 오른손·아래팔·위팔을 잘라 손잡이에 감았다)
     const glm::mat4 sword = glm::scale(grip, glm::vec3(HAND_SCALE));
     drawModel(swordModel, sword, modelMaterial());
     if (handModel) drawModel(handModel, sword, modelMaterial());
