@@ -354,8 +354,8 @@ HUD 글꼴이 대문자 영문·숫자뿐이라 한국어 이름은 아직 못 �
 
 ```
 원본 (git 제외, 메인 체크아웃 out/lol_yasuo/)       굽기                                 게임 파일 (커밋, assets/characters/yasuo/)   코드 (ability_6.cpp)
-weapon/yasuo_sword.obj, yasuo_0.png                python tools/yasuo_bake.py           yasuo_sword.mesh + _color/_orm/_normal      drawHand: loadModel + drawModel
-yasuo.skn / yasuo.skl / textures/yasuo_0.png        (손: 오른손·아래팔만 잘라 손잡이에 감음)  yasuo_hand.mesh + _color/_orm/_normal       drawHand: 검과 같은 행렬
+rig/yasuo.skn .skl, rig/anim/*.anm, yasuo_0.png     python tools/yasuo_bake.py           skin_arm.bin, skin_sword.bin, yasuo_anim.bin drawHand: CPU 스키닝 (겐지와 같은 형식)
+  (tools/lol_anim.py 가 skl·skn·압축 anm 을 읽음)    (→ tools/yasuo_fp.py)                yasuo_hand/_sword _color/_orm/_normal        (메쉬는 자리표시)
 Yasuo.wad.client → tools/lol_vfx_dump.py            (SYSTEMS 표의 시스템만)               vfx/yasuo_fx.txt, vfx/*.mesh, vfx/*.png      원작 파티클 재생기 (fxPlay)
   → vfx/vfx_defs.json, vfx/meshes, vfx/textures
 sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.py Yasuo  (소리는 아직 안 넣음, 아래 표)
@@ -392,17 +392,31 @@ sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.p
 - 무시하는 필드: colorLookUpTypeY, 궤도 속도, isDirectionOriented, 지면 레이어·투영, fresnel, 소프트 파티클, 부모 회전 따라가기.
 - 붙잡은 재생(회오리·돌진·준비·검광)은 방출기 수명이 끝나면 되풀이한다. 원작은 미사일·버프 길이로 이어 준다.
 - 붙는 뼈: 몸·적 뼈 대신 플레이어 발·적 가운데/발, 검 효과는 검 모델 공간. 1인칭이라 몸에 붙는 효과는 발 기준으로 놓는다.
-- 손가락 감기·손목 꺾기는 애니메이션이 아니라 굽기 단계의 고정 회전이다.
 - 검은 알파 마스크 텍스처 31장: RGB 가 거의 검고 알파만 모양인 텍스처는 가산으로 그리면 안 보인다. 알파 가중 밝기가
   `DARK_TEXTURE_LUM`(40) 미만이면 RGB 를 흰색으로 바꿔 색 곡선만 입힌다 (`uMask`, 알파 블렌드 1·3 은 그대로). 원작 데이터가 아니라 근사.
 - 베기 호 앞쪽 돌리기: 원작 회전(XYZ 순서)으로 놓으면 베기(`slash*`, 적중 제외)·`r_cast` 메쉬 반이 플레이어 뒤를 향한다.
   메쉬의 x 축이 뒤(+z)로 가면 y 축으로 180° 돌린다 (`turnFront`).
 
-1인칭 손 자리 (`ability_6.cpp` 위쪽 상수): `HAND_GRIP`(주먹 위치, 화면 오른쪽 아래), `BLADE_DIR`(날이 왼쪽 위로),
-`FOREARM_DIR`(팔이 아래·조금 오른쪽·뒤로), `HAND_SCALE`, `ARM_END`(손 메쉬의 잘린 어깨 끝 가운데).
-손 메쉬는 원작 몸에서 오른손·아래팔·위팔(`R_Shoulder` 가중치까지)을 잘라 팔꿈치를 거의 편다 (`yasuo_bake.py` `ELBOW_BEND`, 손가락 감기 `CURL`).
-잘린 어깨 끝이 화면에 보이지 않게, 베기·찌르기·돌진·마무리 동작은 주먹이 아니라 어깨(`ARM_END`, 화면 밖)를 축으로 팔 전체를 돌린다.
-팔 방향·동작 폭을 바꿀 때는 모든 동작에서 팔 끝 정점이 화면(NDC ±1) 밖에 있는지 `--viewshot` 으로 다시 본다.
+1인칭 팔·검 = 원작 메쉬 + 1인칭 전용 동작 (`tools/yasuo_fp.py`, 겐지처럼). 원작 오른팔(어깨 아래)·검 메쉬와 뼈 가중치,
+손가락이 검을 쥔 자세(`idle1` 첫 프레임)는 그대로 쓰고, 동작은 1인칭에 맞춰 새로 짠 키(`CLIPS` 의 `K(...)`)를 30 fps 로 굳혀
+게임에서 시간에 맞춰 넘기고 클립이 바뀔 때 0.12 초 섞는다 (`ability_6.cpp` `FpClip`, CPU 스키닝).
+LoL 클립은 3인칭이라 1인칭으로 옮기면 손이 튀고 날이 화면을 가로막아서 (앞 버전) 원작 손 궤적은 쓰지 않는다.
+
+| 게임 동작 | 클립 | 길이 | 움직임 |
+|---|---|---|---|
+| 대기 (앞뒤로 되풀이) | `idle` | 4 초 | 화면 오른쪽 아래, 날 끝은 앞쪽 오른편 (날이 앞으로 누워 화면을 거의 안 가림) |
+| 좌클 베기 1~4 (순환) | `attack1`~`4` | 0.8 초 | 오른쪽 위→왼쪽 아래 / 왼쪽 아래→오른쪽 위 / 가로 / 내려베기 |
+| E 찌르기 1·2타 / 3타 회오리 | `q1`·`q2` / `q3` | 0.6 / 0.7 초 | 당겼다 앞으로 깊게 / 왼쪽 아래→오른쪽 위 올려베기 |
+| 우클 바람 장막 | `w` | 0.7 초 | 왼쪽→오른쪽 펼치기 |
+| Shift 돌진 | `e` | 0.7 초 | 날을 오른쪽 뒤로 눕혀 낮게 |
+| Q 공중 연속 베기 | `r` | 1.37 초 | 머리 위로 들기 → 내려베기 → 가로 → 내려베기 |
+
+- 키 = (시간 0~1, 손목 화면 x·y, 손목 깊이, 날 끝 화면 x·y). 날 끝 깊이는 검 길이로 정해지고, 화면 밖(|x|,|y| > 1)을 가리키면 날이 옆·위로 눕는다.
+  키 사이는 Catmull-Rom 3차 곡선이라 휘두름이 키에서 멈추지 않는다. 처음·끝 키는 대기 자세(`IDLE`).
+- 손은 날이 날 끝 쪽을 향하고 아래팔이 `FOREARM_AIM`(오른쪽 아래 뒤) 에 가장 가깝게 손목 둘레로 돈다. 아래팔은 원작 손목 각도 그대로 손에 붙고,
+  위팔은 팔꿈치에서 화면 밖 어깨(`SHOULDER_CAM`) 쪽으로 (잘린 어깨 끝은 화면 밖). 카메라는 상체(Spine3) 에 붙은 눈 (`EYE`, `PITCH`).
+- 키를 고친 뒤 확인: `python -E tools/yasuo_fp.py --preview <폴더> [클립..]` (클립마다 6 프레임 PNG), 굽기는 `python -E tools/yasuo_bake.py`.
+- 검에 붙는 효과는 굽은 마지막 뼈(검 틀: 손잡이 원점, +Y = 날 끝) 를 쓴다.
 
 화면 확인: `Cube/Cube` 에서 `..\x64\Release\Cube.exe --viewshot 6 <idle|lmb|rmb|q|e|e3|shift> <폴더>` →
 능력 장착, 앞에 적 3 (움직이지 않음), 1 초 뒤 키를 누르고 0.1·0.2·0.35 초 뒤 `viewshot_6_<동작>_0~2.ppm` 저장 후 끝 (`tests.cpp` `viewshotStep`).

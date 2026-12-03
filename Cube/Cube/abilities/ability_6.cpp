@@ -4,6 +4,8 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <cstring>
+#include <iterator>
 
 namespace {
 
@@ -374,6 +376,15 @@ int stormFx = 0, wallFx = 0, dashFx = 0, readyFx = 0, glowFx = 0;
 float stormDrop = 0.0f, lastBlockFx = -1.0f;
 int slashCycle = 0;
 
+// 1인칭 팔·검 클립 (tools/yasuo_fp.py 의 CLIPS 순서). 원작 클립을 굽은 자세를 시간에 맞춰 넘기고 바뀔 때 섞는다
+enum FpClip { FP_IDLE, FP_ATTACK1, FP_ATTACK2, FP_ATTACK3, FP_ATTACK4, FP_Q1, FP_Q2, FP_Q3, FP_W, FP_E, FP_R, FP_COUNT };
+const char* const FP_NAMES[FP_COUNT] = { "idle", "attack1", "attack2", "attack3", "attack4", "q1", "q2", "q3", "w", "e", "r" };
+constexpr float FP_SPEED[FP_COUNT] = { 1.0f, 1.25f, 1.25f, 1.25f, 1.25f, 1.2f, 1.2f, 1.1f, 1.1f, 1.4f, 1.0f };   // 재생 배속
+constexpr float FP_FADE = 0.12f;            // 클립을 바꿀 때 섞는 시간
+int fpClip = FP_IDLE;
+float fpTime = 0.0f, fpFade = 1.0f;
+void playFp(int clip);
+
 glm::vec3 enemyCenter(const Enemy& enemy) { return enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0); }
 
 // ---------------------------------------------------------------------------
@@ -509,6 +520,7 @@ void slash() {
     slashTime = SLASH_TIME;
     const glm::vec3 forward = flatForward(), eye = eyePosition();
     slashCycle = slashCycle % 4 + 1;
+    playFp(FP_ATTACK1 + slashCycle - 1);
     const std::string trail = "slash" + std::to_string(slashCycle), hitFx = "slash_hit" + std::to_string(slashCycle);
     fxPlay(trail.c_str(), player.pos, forward);
     playSound("yasuo/attack");
@@ -540,6 +552,7 @@ void castThrust() {
         spawnSparks(storm.pos + storm.dir * 0.8f, wind.color, 12, 4.0f);
         if (stormFx) fxStop(stormFx);
         stormFx = fxPlay("tornado", storm.pos - glm::vec3(0, stormDrop, 0), storm.dir, 1.0f, true);
+        playFp(FP_Q3);
         playSound("yasuo/q");
         playSound("yasuo/q3_launch");
         voice("vo_q3");
@@ -551,6 +564,7 @@ void castThrust() {
     float stop;
     if (segmentBlocked(start, end, &stop)) end = glm::mix(start, end, stop);
     fxPlay(stacks == 1 ? "thrust2" : "thrust1", player.pos, flatForward());
+    playFp(stacks == 1 ? FP_Q2 : FP_Q1);
     playSound("yasuo/q");
     voice(stacks == 1 ? "vo_qb" : "vo_qa");
     bool hit = false;
@@ -610,6 +624,7 @@ void castWall() {
     spawnSparks(wall.base + glm::vec3(0, 1, 0), wind.color, 20, 3.5f);
     if (wallFx) fxStop(wallFx);
     wallFx = fxPlay("wall", wall.base, forward, WALL_FX_SCALE);
+    playFp(FP_W);
     fxPlay("wall_cast", player.pos, forward);
     playSound("yasuo/w");
     voice("vo_w");
@@ -649,6 +664,7 @@ void dash() {
     dashStart = player.pos + glm::vec3(0, 0.85f, 0);
     dashEnd = end + glm::vec3(0, 0.85f, 0);
     dashTime = DASH_MOTION;
+    playFp(FP_E);
     const glm::vec3 from = player.pos;
     movePlayer(end, forward * 2.5f);
     strike(*enemy, 0.45f, forward);
@@ -670,6 +686,7 @@ void finish() {
     if (glm::distance(end, enemy->pos) > 2.1f) return;
     finishReadyAt = globalTime + FINISH_COOLDOWN;
     finishTime = FINISH_TIME;
+    playFp(FP_R);
     finishCenter = enemy->pos + glm::vec3(0, ENEMY_H * 0.48f, 0);
     finishCuts = 0;
     const glm::vec3 from = player.pos, forward = flatForward();
@@ -720,6 +737,9 @@ void clearRoom() {
     stacks = finishCuts = 0;
     stormFx = wallFx = dashFx = readyFx = glowFx = 0;
     fxClear();
+    fpClip = FP_IDLE;
+    fpTime = 0.0f;
+    fpFade = 1.0f;
 }
 
 void equip() {
@@ -756,17 +776,13 @@ void tick(float dt) {
     wasDead = player.dead;
     if (!ready && readyFx) fxStop(readyFx);
     tickFx(dt);
+    fpTime += dt * FP_SPEED[fpClip];
+    fpFade += dt;
 }
 
 // ---------------------------------------------------------------------------
 // 그리기
 // ---------------------------------------------------------------------------
-// 1인칭 손·검 (카메라 공간, m). 검·손 메쉬는 같은 공간: 손잡이 가운데 원점, 날 +Y, 아래팔 -Z, 원작 1 단위 = 0.01
-constexpr float HAND_SCALE = 0.62f;         // 원본 검 1.74 → 1.08 m, 손~아래팔 0.40 → 0.25 m (스티브 들린 칼 0.68 과 비슷한 크기)
-const glm::vec3 HAND_GRIP(0.27f, -0.27f, -0.56f);   // 주먹 (화면 오른쪽 아래)
-const glm::vec3 BLADE_DIR(-0.30f, 0.80f, -0.52f);   // 날: 위·조금 왼쪽·앞
-const glm::vec3 FOREARM_DIR(0.25f, -0.80f, 0.54f);  // 주먹 → 팔꿈치·어깨: 아래로, 조금 오른쪽·뒤로 (잘린 어깨 끝이 화면 밖)
-const glm::vec3 ARM_END(-0.041f, -0.254f, -0.579f); // 손 메쉬에서 잘린 어깨 끝 가운데 (yasuo_bake.py 가 굽는 메쉬 기준). 동작은 이 점을 축으로 돈다
 constexpr double DARK_TEXTURE_LUM = 40.0;   // 0~255, 알파 가중 평균 밝기가 이보다 낮으면 알파 모양 텍스처
 constexpr int FX_UNIT = 9, MULT_UNIT = 10, CTEX_UNIT = 11;   // 장면 셰이더가 쓰지 않는 텍스처 유닛
 
@@ -819,9 +835,6 @@ struct FxGpu {
     FxMesh quad;
 };
 FxGpu gpu;
-Model* swordModel = nullptr;
-Model* handModel = nullptr;
-bool modelsTried = false;
 
 GLuint compileStage(GLenum type, const char* source) {
     const GLuint shader = glCreateShader(type);
@@ -1096,45 +1109,203 @@ const Mesh& swordBlade() {
     return mesh;
 }
 
-void drawHand(const glm::mat4& view, float bx, float by) {
-    const float slashProgress = 1.0f - slashTime / SLASH_TIME;
-    const float sweep = slashTime > 0.0f ? sinf(PI * slashProgress) : 0.0f;
-    const float thrust = thrustTime > 0.0f ? sinf(PI * thrustTime / 0.23f) : 0.0f;
-    const float finisher = finishTime > 0.0f ? sinf(3.0f * PI * finishTime / FINISH_TIME) : 0.0f;
-    const float dashSwing = dashTime > 0.0f ? sinf(PI * dashTime / DASH_MOTION) : 0.0f;
-    const glm::vec3 bladeY = glm::normalize(BLADE_DIR);
-    const glm::vec3 armZ = -glm::normalize(FOREARM_DIR - bladeY * glm::dot(FOREARM_DIR, bladeY));
-    const glm::mat3 basis(glm::cross(bladeY, armZ), bladeY, armZ);
-    // 어깨(화면 밖)를 축으로 팔 전체를 돌린다: 주먹을 축으로 돌리면 긴 팔의 잘린 끝이 화면에 들어온다
-    // 베기 = 어깨에서 왼쪽으로 (y) + 조금 들기 (z), 찌르기 = 앞으로 밀고 날 끝을 숙임 (x), 돌진 = 조금 앞·아래로
-    const glm::vec3 shoulder = HAND_GRIP + basis * (ARM_END * HAND_SCALE);
-    const glm::mat4 I(1.0f);
-    glm::mat4 anim = glm::translate(I, shoulder + glm::vec3(bx, -by + 0.02f * thrust - 0.03f * dashSwing,
-        -0.08f * thrust - 0.06f * dashSwing));
-    anim = glm::rotate(anim, 0.55f * sweep, glm::vec3(0, 1, 0));
-    anim = glm::rotate(anim, 0.25f * sweep + 0.35f * finisher + 0.2f * dashSwing, glm::vec3(0, 0, 1));
-    anim = glm::rotate(anim, -0.3f * thrust, glm::vec3(1, 0, 0));
-    anim = glm::translate(anim, -shoulder);
-    const glm::mat4 grip = view * anim * glm::translate(I, HAND_GRIP) * glm::mat4(basis);
+// ---------------------------------------------------------------------------
+// 1인칭 팔·검: tools/yasuo_fp.py 가 원작 skn/skl/anm 을 굽은 것 (bake_genji.py 와 같은 형식, CPU 스키닝)
+//   skin_arm.bin, skin_sword.bin  바인드 정점(LoL 단위) + 뼈 4개·가중치
+//   yasuo_anim.bin                클립마다 프레임×뼈 3×4 행렬 (바인드 → 1인칭 카메라 공간, m). 마지막 뼈 = 검 틀
+// ---------------------------------------------------------------------------
+struct FpBone { glm::vec4 row[3]; };
+struct FpClipData { float fps = 30.0f; int frames = 0; std::vector<FpBone> bones; };
+struct FpPart {
+    std::vector<float> bind, posed;     // 위치3 법선3 UV2
+    std::vector<uint16_t> joints;
+    std::vector<uint8_t> weights;
+    Model look;
+    bool ok = false;
+};
+struct FpAssets {
+    FpPart part[2];                     // 0 팔, 1 검
+    FpClipData clip[FP_COUNT];
+    int boneCount = 0;
+    bool ok = false;
+};
+std::vector<FpBone> fpPalette, fpFrom;
 
-    if (!modelsTried) {
-        modelsTried = true;
-        swordModel = loadModel(ASSET_DIR, "yasuo_sword", true);
-        handModel = loadModel(ASSET_DIR, "yasuo_hand", true);
+bool readFile(const std::string& name, std::vector<char>& data) {
+    for (const char* base : { "", "Cube/" }) {
+        std::ifstream file(std::string(base) + ASSET_DIR + name, std::ios::binary);
+        if (!file.is_open()) continue;
+        data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        return true;
     }
-    if (!swordModel) {
-        piece(grip, {0, -0.02f, 0.025f}, {0.11f, 0.13f, 0.10f}, cord);
-        piece(grip, {0.064f, -0.115f, 0.14f}, {0.15f, 0.15f, 0.23f}, cord);
-        drawMesh(swordBlade(), grip, stacks == 2 || finishTime > 0.0f ? bladeEdge : bladeSteel);
-        return;
+    std::cerr << "[yasuo] 읽지 못함: " << ASSET_DIR << name << "\n";
+    return false;
+}
+
+template <typename T> bool take(const std::vector<char>& data, size_t& at, T* out, size_t count) {
+    const size_t bytes = sizeof(T) * count;
+    if (at + bytes > data.size()) return false;
+    memcpy(out, data.data() + at, bytes);
+    at += bytes;
+    return true;
+}
+
+bool loadFpPart(FpPart& part, const char* textures, const char* file) {
+    const Model* look = loadModel(ASSET_DIR, textures, true);
+    std::vector<char> data;
+    if (!look || !readFile(file, data) || data.size() < 12 || memcmp(data.data(), "CUBK", 4) != 0) return false;
+    size_t at = 4;
+    uint32_t vertexCount = 0, indexCount = 0;
+    if (!take(data, at, &vertexCount, 1) || !take(data, at, &indexCount, 1) || !vertexCount || !indexCount) return false;
+    std::vector<uint32_t> indices(indexCount);
+    part.bind.resize((size_t)vertexCount * 8);
+    part.joints.resize((size_t)vertexCount * 4);
+    part.weights.resize((size_t)vertexCount * 4);
+    if (!take(data, at, part.bind.data(), part.bind.size()) || !take(data, at, part.joints.data(), part.joints.size()) ||
+        !take(data, at, part.weights.data(), part.weights.size()) || !take(data, at, indices.data(), indices.size()) ||
+        !std::all_of(indices.begin(), indices.end(), [&](uint32_t i) { return i < vertexCount; })) return false;
+    part.posed = part.bind;
+    part.look = *look;
+    Mesh mesh;                          // 정점은 매 프레임 바꾼다 (model.cpp 와 같은 배치: 0 위치, 1 법선, 10 UV)
+    glGenVertexArrays(1, &mesh.vao);
+    glGenBuffers(1, &mesh.vbo);
+    glGenBuffers(1, &mesh.ebo);
+    glBindVertexArray(mesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+    glBufferData(GL_ARRAY_BUFFER, part.posed.size() * sizeof(float), part.posed.data(), GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
+    const GLsizei stride = 8 * sizeof(float);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
+    glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
+    for (const int attribute : { 0, 1, 10 }) glEnableVertexAttribArray(attribute);
+    glBindVertexArray(0);
+    mesh.count = (GLsizei)indices.size();
+    part.look.mesh = mesh;
+    part.ok = true;
+    return true;
+}
+
+bool loadFpClips(FpAssets& a) {
+    std::vector<char> data;
+    if (!readFile("yasuo_anim.bin", data) || data.size() < 12 || memcmp(data.data(), "CUBA", 4) != 0) return false;
+    size_t at = 4;
+    uint32_t bones = 0, clips = 0;
+    if (!take(data, at, &bones, 1) || !take(data, at, &clips, 1) || clips != FP_COUNT || bones < 2) return false;
+    a.boneCount = (int)bones;
+    for (int c = 0; c < FP_COUNT; ++c) {
+        char name[16];
+        uint32_t frames = 0;
+        FpClipData& clip = a.clip[c];
+        if (!take(data, at, name, 16) || !take(data, at, &clip.fps, 1) || !take(data, at, &frames, 1) || frames == 0) return false;
+        if (strncmp(name, FP_NAMES[c], 16) != 0) return false;     // 굽기 순서와 enum FpClip 이 어긋남
+        clip.frames = (int)frames;
+        clip.bones.resize((size_t)frames * bones);
+        if (!take(data, at, clip.bones.data(), clip.bones.size())) return false;
     }
-    // 원작 검·손: 손잡이 가운데 원점, 날 끝 +Y, 아래팔 -Z (손은 원작 몸에서 오른손·아래팔·위팔을 잘라 손잡이에 감았다)
-    const glm::mat4 sword = glm::scale(grip, glm::vec3(HAND_SCALE));
-    drawModel(swordModel, sword, modelMaterial());
-    if (handModel) drawModel(handModel, sword, modelMaterial());
-    else {
-        piece(grip, {0, -0.02f, 0.025f}, {0.11f, 0.13f, 0.10f}, cord);
-        piece(grip, {0.064f, -0.115f, 0.14f}, {0.15f, 0.15f, 0.23f}, cord);
+    return at == data.size();
+}
+
+FpAssets& fpAssets() {
+    static FpAssets loaded = [] {
+        FpAssets a;
+        const bool parts = loadFpPart(a.part[0], "yasuo_hand", "skin_arm.bin") & loadFpPart(a.part[1], "yasuo_sword", "skin_sword.bin");
+        a.ok = parts && loadFpClips(a);
+        if (!a.ok) std::cerr << "[yasuo] 1인칭 팔·검을 읽지 못함 (tools/yasuo_bake.py)\n";
+        return a;
+    }();
+    return loaded;
+}
+
+void playFp(int clip) {
+    fpFrom = fpPalette;
+    fpClip = clip;
+    fpTime = 0.0f;
+    fpFade = fpPalette.empty() ? FP_FADE : 0.0f;
+}
+
+float fpLength(int clip) {
+    const FpClipData& data = fpAssets().clip[clip];
+    return data.frames > 1 ? (data.frames - 1) / data.fps : 0.0f;
+}
+
+FpBone mixBone(const FpBone& a, const FpBone& b, float t) {
+    FpBone out;
+    for (int r = 0; r < 3; ++r) out.row[r] = glm::mix(a.row[r], b.row[r], t);
+    return out;
+}
+
+void sampleFp() {
+    const FpAssets& a = fpAssets();
+    if (fpClip != FP_IDLE && fpTime >= fpLength(fpClip)) playFp(FP_IDLE);     // 한 번 도는 클립이 끝나면 대기로
+    const FpClipData& clip = a.clip[fpClip];
+    const float length = fpLength(fpClip);
+    float t = fpTime;
+    if (fpClip == FP_IDLE && length > 0.0f) {          // 대기는 앞뒤로 오가며 되풀이 (끝과 처음이 이어지지 않아서)
+        t = fmodf(t, 2.0f * length);
+        if (t > length) t = 2.0f * length - t;
+    }
+    const float frame = glm::clamp(t * clip.fps, 0.0f, (float)(clip.frames - 1));
+    const int f0 = (int)frame, f1 = std::min(f0 + 1, clip.frames - 1);
+    const float u = frame - (float)f0;
+    fpPalette.resize(a.boneCount);
+    const float fade = glm::smoothstep(0.0f, FP_FADE, fpFade);
+    const bool fading = fade < 1.0f && fpFrom.size() == fpPalette.size();
+    for (int b = 0; b < a.boneCount; ++b) {
+        const FpBone bone = mixBone(clip.bones[(size_t)f0 * a.boneCount + b], clip.bones[(size_t)f1 * a.boneCount + b], u);
+        fpPalette[b] = fading ? mixBone(fpFrom[b], bone, fade) : bone;
+    }
+}
+
+void skinFp(FpPart& part) {
+    const size_t count = part.bind.size() / 8;
+    for (size_t v = 0; v < count; ++v) {
+        const float* in = &part.bind[v * 8];
+        FpBone m{};
+        for (int k = 0; k < 4; ++k) {
+            const float w = part.weights[v * 4 + k] * (1.0f / 255.0f);
+            if (w <= 0.0f) continue;
+            const FpBone& b = fpPalette[part.joints[v * 4 + k]];
+            for (int r = 0; r < 3; ++r) m.row[r] += b.row[r] * w;
+        }
+        const glm::vec4 p(in[0], in[1], in[2], 1.0f), n(in[3], in[4], in[5], 0.0f);
+        glm::vec3 normal(glm::dot(m.row[0], n), glm::dot(m.row[1], n), glm::dot(m.row[2], n));
+        normal /= std::max(glm::length(normal), 1e-6f);
+        float* out = &part.posed[v * 8];
+        out[0] = glm::dot(m.row[0], p);
+        out[1] = glm::dot(m.row[1], p);
+        out[2] = glm::dot(m.row[2], p);
+        out[3] = normal.x;
+        out[4] = normal.y;
+        out[5] = normal.z;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, part.look.mesh.vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, part.posed.size() * sizeof(float), part.posed.data());
+}
+
+glm::mat4 boneMatrix(const FpBone& b) {
+    glm::mat4 m(1.0f);
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c) m[c][r] = b.row[r][c];
+    return m;
+}
+
+void drawHand(const glm::mat4& view, float bx, float by) {
+    FpAssets& a = fpAssets();
+    const glm::mat4 handView = glm::translate(view, glm::vec3(bx, -by, 0.0f));
+    glm::mat4 sword;
+    if (a.ok) {
+        sampleFp();
+        for (FpPart& part : a.part) {
+            skinFp(part);
+            drawModel(&part.look, handView, modelMaterial());
+        }
+        sword = handView * boneMatrix(fpPalette.back());
+    } else {                                        // 굽은 팔이 없을 때만 쓰는 대용 칼
+        sword = glm::rotate(glm::translate(handView, glm::vec3(0.27f, -0.27f, -0.56f)), 0.4f, glm::vec3(0, 0, 1));
+        piece(sword, {0, -0.02f, 0.025f}, {0.11f, 0.13f, 0.10f}, cord);
+        drawMesh(swordBlade(), sword, stacks == 2 || finishTime > 0.0f ? bladeEdge : bladeSteel);
     }
 
     // 검에 붙은 원작 효과 (Q 준비, 공중 베기 검광)
