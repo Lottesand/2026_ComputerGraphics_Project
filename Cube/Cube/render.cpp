@@ -591,6 +591,7 @@ void drawTransparent(glm::vec3 eye) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);      // 포털 막은 빛이므로 더하기
     glUniform1f(sl.alpha, 0.35f + 0.1f * sinf(globalTime * 2.0f));
     drawPortals(true);
+    if (const AbilityDef* ab = curAbility()) if (ab->drawEffects) ab->drawEffects();
 
     glUniform1f(sl.alpha, 1.0f);
     glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

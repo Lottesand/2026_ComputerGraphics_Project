@@ -515,6 +515,7 @@ struct AbilityDef {
     void (*drawWorld)() = nullptr;      // 월드에 그리기 (그림자 패스에서도 불린다: shadowPass)
     void (*drawHand)(const glm::mat4& invView, float bobX, float bobY) = nullptr;   // 1인칭 손 (기본 총 대신)
     void (*drawHud)(Batch2D& b, int w, int h) = nullptr;   // HUD (Shift 를 가져가면 불릿타임 게이지 자리를 써도 된다)
+    void (*drawEffects)() = nullptr;    // 반투명 패스 (불투명을 다 그린 뒤, 블렌딩 켜짐·깊이 쓰기 꺼짐·법선 버퍼 막힘). 가산 파티클용
     const AbilityDecoy* (*enemyDecoy)() = nullptr; // 적이 플레이어보다 우선 공격하는 대상
 };
 bool registerAbility(const AbilityDef& d);

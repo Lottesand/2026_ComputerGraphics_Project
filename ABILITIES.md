@@ -61,6 +61,7 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 | `moveMul()` | 이동 속도 배율 (가드 중 느려짐 등) |
 | `drawWorld()` | 월드에 그리기 (그림자 패스에서도 불린다, `shadowPass`) |
 | `drawHand(invView, bobX, bobY)` | 1인칭 손 (기본 총 대신) |
+| `drawEffects()` | 반투명 패스 (불투명 다음, 블렌딩 켜짐·깊이 쓰기 꺼짐). 가산 파티클. 자기 셰이더를 쓰면 프로그램·`glBlendFunc(GL_SRC_ALPHA, GL_ONE)` 을 되돌린다 |
 | `drawHud(b, w, h)` | HUD. Shift 를 가져가면 화면 아래 불릿타임 게이지 자리를 써도 된다 |
 
 ## 쓸 수 있는 것 (cube.h)
@@ -84,3 +85,25 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 - 빌드: Release x64 (`Cube/Cube.slnx`)
 - 게임 안: F1~F8 로 능력 N 을 휠에 넣고 C 로 장착, Z 로 해제
 - 자동 테스트: `Cube/Cube` 폴더에서 `x64\Release\Cube.exe --shot` → 마지막에 `[test] done`, `FAIL` 없음
+
+## 능력 6 야스오: 원작 에셋 파이프라인
+
+```
+원본 (git 제외)                      굽기                              게임 파일 (커밋)                              코드 (ability_6.cpp)
+out/lol_yasuo/weapon/yasuo_sword.*   python tools/yasuo_bake.py        assets/characters/yasuo/yasuo_sword.mesh      drawHand: loadModel(..., "yasuo_sword", true) + drawModel
+out/lol_yasuo/vfx/meshes/*.obj        (고를 파일은 스크립트 상수 표)    assets/characters/yasuo/vfx/*.mesh            drawEffects: 자체 가산 셰이더 (FX_VS/FX_FS)
+out/lol_yasuo/vfx/textures/*.png                                       assets/characters/yasuo/vfx/*.png             loadTexture2D
+```
+
+- 원본은 `tools/lol_champ_export.py`·`tools/weapon_from_obj.py` 결과(메인 체크아웃 `out/lol_yasuo/`). 다른 곳이면 `python tools/yasuo_bake.py <원본 폴더>`.
+- 검: 손잡이 가운데 원점, 날 끝 +Y. 손 공간에서 `SWORD_SCALE` 0.5 배, 휘두르기·찌르기·돌진은 `drawHand` 의 변환. 전신 모델·뼈대는 쓰지 않는다.
+- 효과는 공용 훅 `AbilityDef::drawEffects` (render.cpp `drawTransparent`, 불투명 다음·깊이 쓰기 없음)에서 `GL_ONE, GL_ONE` 가산으로 그린다.
+
+| 기술 | 원작 메쉬 | 원작 텍스처 |
+|---|---|---|
+| 좌클 베기 | `Yasuo_basic_attack_mesh_01` (호) | `Yasuo_Basic_attack_trail`, 맞은 자리 `Yasuo_base_Q_wind_hit_flash` |
+| E 찌르기 / 충전된 칼날 | 사각형 줄기 | `Yasuo_Q_sword` |
+| E 3타 회오리 | `yasuo_base_e_big_tonado_shape` 6겹 깔때기 | `Yasuo_base_Q_tonado_wind_cas`, `Yasuo_base_E_tonado`, `Yasuo_Q_tornado_blast` |
+| 우클 바람 장막 | `yasuo_w_windwall_mesh`, `_behind_mesh` | `Yasuo_W_windwall_main_02`, `Yasuo_w_wind_wall_mult`, 바닥 `Yasuo_base_W_windwall_groud_crack_alpha` |
+| Shift 돌진 | `yasuo_base_e_dash_afterimage` (잔상) | `Yasuo_base_E_dash_afterimage`, `Yasuo_base_E_dash_white`, `Yasuo_E_dash_flash` |
+| Q 공중 연속 베기 | `Yasuo_base_R_sword_wind2` 3줄 | `Yasuo_base_r_wind_blast`, `Yasuo_Base_R_land_exp_ring`, `Yasuo_base_R_hit_flash_tar_2` |
