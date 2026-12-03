@@ -24,15 +24,41 @@ static void climb(float x, float z, float r, float y0, float y1, float step, con
     }
 }
 
+// 철골 모델 (tools/room01_truss.py 가 코드로 만든 것): 12m 격자탑 6마디 (48m), 2.4m 기둥 16마디 (96m). 원점 = 바닥 가운데
+static Model *gantryM, *mastM;
+static const float GANTRY_H = 48.0f, MAST_H = 96.0f, TRUSS_W = 12.0f, MAST_W = 2.4f;
+// 쌓인 철골 모델을 y0~y1 에 늘여 놓는다 (가로 배율 sxz, 세로는 길이에 맞춤). 충돌은 따로 (속이 빈 탑이라)
+static void steel(Model* m, float x, float z, float y0, float y1, float sxz, float nominalH) {
+    addModel(m, glm::translate(glm::mat4(1.0f), { x, y0, z }) * glm::scale(glm::mat4(1.0f), { sxz, (y1 - y0) / nominalH, sxz }),
+             modelMaterial(glm::vec3(1.0f)), false);
+}
+static void hiddenBox(glm::vec3 c, glm::vec3 s) {
+    Box b{ c, s, M_DARK, true };
+    b.hidden = true;
+    localBoxes.push_back(b);
+}
+// 기둥: 격자 기둥 모델 (없으면 상자 기둥). 충돌은 기둥 굵기 상자
+static void mastCol(float x, float z, float y0, float y1, float w, const Material& m) {
+    if (!mastM) { bo::column(x, z, y0, y1, w, m); return; }
+    steel(mastM, x, z, y0, y1, w / MAST_W, MAST_H);
+    hiddenBox({ x, (y0 + y1) * 0.5f, z }, { w, y1 - y0, w });
+}
+
 // 철골 갠트리 탑 (참고 사진의 파란 불 철탑): 네 모서리 기둥 + 8m 마다 가로 띠 + 기둥 따라 파란 빛 줄. 가운데는 비어 있다
+// 모델이 있으면 H형강 기둥·X 가새·연결판 격자탑 모델 + 모서리 기둥 충돌 상자
 static void gantry(float x, float z, float y0, float y1, float w, const Material& m, const Material& glow) {
     float o = w * 0.5f - 0.6f;
+    Model* tm = gantryM;
+    int nStack = std::max(1, (int)roundf((y1 - y0) / GANTRY_H));     // 천장까지 가는 탑은 48m 모델을 넷 쌓는다
+    for (int k = 0; tm && k < nStack; ++k)
+        steel(tm, x, z, y0 + (y1 - y0) * k / nStack, y0 + (y1 - y0) * (k + 1) / nStack, w / TRUSS_W, GANTRY_H);
     for (int i = 0; i < 4; ++i) {
         float px = x + ((i & 1) ? o : -o), pz = z + ((i & 2) ? o : -o);
-        bo::column(px, pz, y0, y1, 1.2f, m);
+        if (tm) hiddenBox({ px, (y0 + y1) * 0.5f, pz }, { 1.2f, y1 - y0, 1.2f });
+        else bo::column(px, pz, y0, y1, 1.2f, m);
         bo::box({ px + ((i & 1) ? 0.65f : -0.65f), (y0 + y1) * 0.5f, pz }, { 0.15f, y1 - y0, 0.4f }, glow, false);
     }
-    for (float y = y0 + 8; y < y1; y += 8) {
+    for (float y = y0 + 8; !tm && y < y1; y += 8) {
         bo::box({ x, y, z - o }, { w, 0.6f, 0.6f }, m);
         bo::box({ x, y, z + o }, { w, 0.6f, 0.6f }, m);
         bo::box({ x - o, y, z }, { 0.6f, 0.6f, w }, m);
@@ -100,13 +126,14 @@ static void put(Model* m, glm::vec3 p, float yaw, float s = 1.0f, bool solid = t
 
 static void build() {
     preloadModels(DIR, { "capital_a", "capital_b", "fighter", "shuttle", "dock_ship", "courier", "container", "fuel_cart", "machine_a",
-                         "machine_b", "tug", "fuel_tanks", "crane_hoist", "ship_clamp", "holo_table", "console" });
+                         "machine_b", "tug", "fuel_tanks", "crane_hoist", "ship_clamp", "holo_table", "console", "truss_gantry", "mast" });
     capA = loadModel(DIR, "capital_a");      capB = loadModel(DIR, "capital_b");    fighterM = loadModel(DIR, "fighter");
     shuttleM = loadModel(DIR, "shuttle");    dockM = loadModel(DIR, "dock_ship");   courierM = loadModel(DIR, "courier");
     containerM = loadModel(DIR, "container"); cartM = loadModel(DIR, "fuel_cart");  machA = loadModel(DIR, "machine_a");
     machB = loadModel(DIR, "machine_b");     tugM = loadModel(DIR, "tug");          tanksM = loadModel(DIR, "fuel_tanks");
     hoistM = loadModel(DIR, "crane_hoist");  clampM = loadModel(DIR, "ship_clamp"); holoM = loadModel(DIR, "holo_table");
     consoleM = loadModel(DIR, "console");
+    gantryM = loadModel(DIR, "truss_gantry"); mastM = loadModel(DIR, "mast");
     const float QT = PI * 0.5f;
     addRoomShell({ 0.42f, 0.44f, 0.48f }, { 0.10f, 0.11f, 0.13f });   // 닫힌 방: 제국 회색 벽, 어두운 갑판
     std::mt19937 r(7919u * 1u + 101u);
@@ -246,7 +273,7 @@ static void build() {
             for (float z = -78; z <= 78; z += 13) bo::box({ s * (H - 0.3f), y + 5.5f, z }, { 0.2f, 1.0f, 4.5f }, pill, false);   // 벽 알약 빛
             for (float z = -84; z <= 84; z += 24) bo::box({ s * (GX + 0.2f), y - 1.2f, z }, { 0.6f, 0.4f, 3.0f }, pill, false); // 처마 밑 빛
         }
-        for (float z = -84; z <= 84; z += 12) bo::column(s * (GX + 0.6f), z, 0, 46, 1.0f, truss);   // 갤러리 기둥
+        for (float z = -84; z <= 84; z += 12) mastCol(s * (GX + 0.6f), z, 0, 46, 1.2f, truss);   // 갤러리 기둥
         // 긴 계단: 갤러리 앞 (x ±68.5) 바닥 → 14 → 30 → 46, z −44 에서 +z 로. 층마다 갤러리로 옆걸음
         bo::stairs({ s * 68.5f, 0, -44 }, { 0, 0, 1 }, 92, 0.5f, 0.8f, 3.0f, grate);
         for (float y : { 14.0f, 30.0f, 46.0f })                                                   // 갤러리에 줄지어 정박한 함선
@@ -308,7 +335,7 @@ static void build() {
         bo::box({ 0, 25, -82 }, { 12, 1.0f, 3 }, dark);
     }
     for (float x = -40; x <= 40; x += 16) if (fabsf(x) > 10) put(consoleM, { x, 24, -86 }, PI);
-    for (float x = -56; x <= 56; x += 16) bo::column(x, CZ + 1, 0, 23, 1.2f, truss);
+    for (float x = -56; x <= 56; x += 16) mastCol(x, CZ + 1, 0, 23, 1.2f, truss);
     for (int s = -1; s <= 1; s += 2) bo::stairs({ s * 30.0f, 0, -36 }, { 0, 0, -1 }, 48, 0.5f, 0.8f, 4.0f, grate);
     bo::light({ 0, 30, -80 }, goldL, 28.0f);
     bo::light({ 0, 18, -70 }, coolL, 30.0f);
@@ -374,7 +401,7 @@ static void build() {
         float t2 = capA ? B2 + msize(capA).y * S2 * 0.55f : 82.0f, t3 = capA ? B3 + msize(capA).y * S3 * 0.55f : 118.0f;
         for (glm::vec3 k : { glm::vec3(-48, t2, -14), glm::vec3(-48, t2, 18), glm::vec3(50, t3, -16), glm::vec3(50, t3, 10) }) {
             float ch = clampM ? msize(clampM).y : 3.0f;
-            bo::column(k.x, k.z, k.y + ch, TOP - 2, 2.0f, truss);                                   // 집게 기둥
+            mastCol(k.x, k.z, k.y + ch, TOP - 2, 2.4f, truss);                                   // 집게 기둥
             if (clampM) put(clampM, k, 0.0f);
             else bo::box({ k.x, k.y + 1.5f, k.z }, { 8, 3, 4 }, yellow);                             // 집게
             bo::box({ k.x, k.y + ch + 3, k.z }, { 3, 1, 3 }, red, false);
