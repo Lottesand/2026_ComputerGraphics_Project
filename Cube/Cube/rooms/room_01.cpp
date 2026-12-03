@@ -466,6 +466,17 @@ static void build() {
         for (float z = -72; z <= 72; z += 16) {
             if (fabsf(x) < 12 && fabsf(z) < 12) continue;
             bo::box({ x, TOP - 0.4f, z }, { 3, 0.3f, 1.2f }, pill, false);
+            // 빛줄기 (참고 스틸의 천장 빛 기둥): 등 하나 건너 하나, X자로 엇갈린 반투명 판 둘. room_01.frag 무늬 12 가
+            //   위는 좁고 밝게, 아래로 넓고 옅게 그린다. 깊이를 안 쓰는 반투명 패스라 충돌·그림자 없음
+            if ((int)((x + 78) / 12) % 2 == 0 && (int)((z + 72) / 16) % 2 == 0) {
+                const float BL = 150.0f, BW = 20.0f;
+                const Material beam{ { 0.62f, 0.80f, 1.0f }, 0.0f, 1.0f, 0.0f, 12 };
+                for (int k = 0; k < 2; ++k) {
+                    Box b{ { x, TOP - 1.0f - BL * 0.5f, z }, k ? glm::vec3(0.02f, BL, BW) : glm::vec3(BW, BL, 0.02f), beam, false };
+                    b.glassy = true;
+                    localBoxes.push_back(b);
+                }
+            }
         }
     for (int s = -1; s <= 1; s += 2) {
         glm::vec3 c{ s * 44.0f, 128, 58 };

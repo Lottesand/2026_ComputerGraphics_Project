@@ -44,14 +44,17 @@ float deckDetail(vec2 p, out float mark, out vec3 mcol)
     mcol = vec3(0.0);
     vec2 g = p / 4.0, id = floor(g), f = fract(g);
     vec2 e = min(f, 1.0 - f) * 4.0;                                       // 판 가장자리까지 (m)
+    float fw = length(fwidth(p));                                          // 픽셀 하나가 덮는 길이: 멀면 잔무늬를 지운다 (지글거림 방지)
+    float fine = 1.0 - smoothstep(0.012, 0.05, fw);
     float d = 0.85 + 0.25 * hash(id);
-    d *= mix(0.3, 1.0, smoothstep(0.012, 0.035, min(e.x, e.y)));         // 이음매
+    float sw = max(0.035, fw * 1.5);
+    d *= mix(1.0, mix(0.3, 1.0, smoothstep(sw - 0.023, sw, min(e.x, e.y))), mix(0.4, 1.0, fine));   // 이음매 (멀면 넓고 옅게)
     vec2 q = abs(f - 0.5) * 4.0 - 1.72;
     float bolt = length(q);
-    d *= 1.0 + 0.7 * smoothstep(0.055, 0.035, bolt) - 0.4 * smoothstep(0.075, 0.06, bolt) * smoothstep(0.05, 0.065, bolt);
+    d *= 1.0 + fine * (0.7 * smoothstep(0.055, 0.035, bolt) - 0.4 * smoothstep(0.075, 0.06, bolt) * smoothstep(0.05, 0.065, bolt));
     vec2 t = p * 5.0;                                                      // 마름모 무늬 (옅게)
     float dia = abs(fract(t.x + t.y) - 0.5) + abs(fract(t.x - t.y) - 0.5);
-    d *= 0.96 + 0.07 * smoothstep(0.55, 0.75, dia);
+    d *= 1.0 + fine * (0.07 * smoothstep(0.55, 0.75, dia) - 0.04);
     if (hash(id + 17.3) > 0.93) {                                          // 점검 뚜껑: 안쪽 테 + 노랑 모서리
         float in0 = min(e.x, e.y);
         d *= mix(1.0, 0.45, smoothstep(0.30, 0.32, in0) * smoothstep(0.36, 0.34, in0));
@@ -93,6 +96,22 @@ void main()
         float band = 0.5 + 0.5 * sin(p.y * 0.9 + noise(vec2(p.x * 0.05, p.y * 0.1)) * 6.0);
         c += vec3(0.37, 0.78, 1.0) * (0.04 + 0.05 * band + 0.10 * hex + 0.8 * exp(-edge * 0.6));
         outColor = vec4(c, 1.0);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
+    if (pattern == 12) {
+        // 빛줄기 판 (반투명 패스, 셰이더 알파로 섞인다): h 1 = 위(등). 위는 좁고 밝게, 아래로 넓고 옅게, 판 가장자리는 부드럽게
+        //   판을 옆에서 보면(시선과 나란) 지우고, 카메라가 빛줄기 안에 들어가면 가까운 부분은 지운다
+        float h = clamp(oPos.y / objScale.y + 0.5, 0.0, 1.0);
+        float lat = objScale.x > objScale.z ? oPos.x / (objScale.x * 0.5) : oPos.z / (objScale.z * 0.5);
+        float r = abs(lat) / mix(1.0, 0.15, h);
+        float core = pow(max(1.0 - r * r, 0.0), 2.0);
+        float vert = pow(h, 1.8) * smoothstep(0.0, 0.25, h) * smoothstep(1.0, 0.985, h);
+        vec3 N = normalize(wNormal), V = normalize(viewPos - wPos);
+        float face = smoothstep(0.1, 0.5, abs(dot(N, V)));
+        float near = smoothstep(4.0, 20.0, length(viewPos - wPos));
+        float drift = 0.85 + 0.15 * noise(vec2(lat * 3.0, oPos.y * 0.05 - viewPos.y * 0.0));   // 먼지 결
+        outColor = vec4(objColor * 2.2, clamp(core * vert * face * near * drift * 0.2, 0.0, 1.0));
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
