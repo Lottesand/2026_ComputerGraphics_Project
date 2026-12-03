@@ -554,4 +554,4 @@ static void build() {
 
 }  // namespace r20
 
-REGISTER_ROOM(RoomDef{ 20, "BIKINI", "rooms/room_20.frag", r20::build, r20::update, r20::draw, STYLE_TOON });
+REGISTER_ROOM(RoomDef{ 20, "BIKINI", "rooms/room_20.frag", r20::build, r20::update, r20::draw, STYLE_FLAT });   // 카툰 칠은 room_20.frag 가 다 한다 (엔진 외곽선·톤 보정 없이)
