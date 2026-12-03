@@ -191,21 +191,28 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 - 필요한 것: DataTool 로 `.oweffect` 까지 나오게 다시 뽑기 (`DataTool.exe --help extract-unlocks` 에서 효과 출력 옵션 확인), 파티클은 다른 도구가 있어야 한다.
 - 그래서 원작 이펙트는 아직 하나도 안 썼다. 새로 지어내지도 않았다. 이식 전부터 있던 질풍참 초록 띠와 불꽃(`spawnSparks`)만 남아 있다.
 
-### 소리 (공용 소리 모듈이 쓸 목록)
+### 소리 (연결됨, 오버워치 한국어판)
 
-경로 앞부분 `A` = `out/ow_genji_raw/Heroes/Genji/Skin/Overwatch/Overwatch/Models/00000000DBA6.00C/AnimationEffects`.
-폴더 하나에 같은 소리의 변형 여러 개가 있다 (원작은 무작위로 하나).
+변환: `python -E tools/sound_convert.py genji` (표의 genji 줄). 결과 `Cube/Cube/assets/sounds/genji/` 24개 1.1MB.
+대사 원본 `out/ow_voice_ko_genji/HeroVoice/겐지/<상황>/` (파일 이름이 대사), 효과음 원본 `out/ow_unlock_ko_genji/.../Models/00000000DBA6.00C/AnimationEffects/<1P 클립>/Sounds/`.
+대사는 한 번에 하나 (`say`: 말하는 중이면 버림, 궁극기 외침만 `sayWhenFree` 로 끝나길 기다림).
 
-| 순간 | 1P 클립 | 소리 폴더 | 개수 | 확실성 |
-|---|---|---|---|---|
-| 용검 뽑기 (Q) 외침 | 33F1 | `A/0000000033F1/Sounds/0000000016DC.02C/` | 31 | 클립에 붙어 있음 |
-| 용검 뽑기 칼 소리 | 33F1 | `A/0000000033F1/Sounds/000000002D92.02C/` | 6 | 클립에 붙어 있음 |
-| 질풍참 (Shift) 칼 뽑기·베기 | 249F | `A/00000000249F/Sounds/000000002D90.02C/`, `.../000000002D92.02C/` | 9, 6 | 클립에 붙어 있음 |
-| 튕겨내기 끝 (칼 넣기) | 3555 | `A/000000003555/Sounds/000000002D90.02C/`, `.../00000000FF84.02C/` | 9, 8 | 클립에 붙어 있음 |
-| 궁극기 외침 (음성) | — | `out/ow_genji_raw/HeroVoice/Genji/Ultimate/` | | 음성 분류 이름 |
-| 수리검 던지기, 부채꼴 | 242E, 3645 | 클립에 소리 없음. `…/Overwatch/Effects/*.00D/Sounds/` 92개 중 하나 | | `.oweffect` 없어 특정 불가 |
-| 튕겨내기 시작·막기 | 342C, 3576 | 클립에 소리 없음. 같은 `Effects/*.00D` 중 하나 | | 특정 불가 |
-| 용검 베기 | 1259, 125C | 클립에 소리 없음. 같은 `Effects/*.00D` 중 하나 | | 특정 불가 |
+| 순간 | 소리 이름 | 원본 | 대사 |
+|---|---|---|---|
+| 장착 (C) | `genji/equip` | HeroChange/BB1D | 겐지가 함께한다. |
+| 용검 (Q) 외침 | `genji/ult` | Ultimate/1FEDD | 龍神の剣をくらえ！(용신의 검을 받아라!) |
+| 용검 뽑기 칼 소리 | `genji/draw` 1-3 | 클립 33F1 의 2D92 | |
+| 용검 베기 (30%) | `genji/sword` 1-2 | Ultimate/63C24, 69811 | (칼싸움하는 소리) |
+| 질풍참 (Shift) | `genji/dash` 1-3 | 클립 249F 의 2D90 (2D92 와 같은 파일) | |
+| 튕겨내기 끝 | `genji/sheathe` 1-3 | 클립 3555 의 FF84 | |
+| 처치 (35%) | `genji/kill` 1-6 | Elimination/62FCF, 62FDC, 62FF6, 6303A, BA02, BA93 | 나를 얕보면 곤란하다 / 간단하군. 나의 승리다 / 바람이 이끄는 대로 / 너는 여기서 끝이다 / 鎌鼬！(돌풍처럼 벤다!) / 風の如く！(바람처럼!) |
+| 맞음 (40%) | `genji/pain` 1-3 | Pain/B9E4 외 | (신음) |
+| 죽음 | `genji/death` 1-2 | Death/BA1B 외 | (죽어가는 소리) |
+
+비어 있는 것: 수리검 던지기·부채꼴(클립 242E·3645), 튕겨내기 시작·막기(342C·3576), 용검 베기 칼 소리(1259·125C).
+한국어 추출본도 1P 클립에 붙은 소리 목록이 영어판과 같고(20개 클립), 이 클립들에는 소리가 없다. 나머지 효과음은 `Effects/*.00D` 에 있지만
+어느 효과인지 잇는 `.oweffect` 가 없어 고를 근거가 없다. 튕겨내기·질풍참 대사는 원작 HeroVoice 에 분류가 없다 (원작도 말하지 않음).
+다른 스킨 대사(백호·오니·전귀·음양·사이버 등)는 넣지 않았다.
 
 쓰지 않은 클립에 붙은 소리 (참고): 33F4 `16D2`(44), 24A2·24A3·344C·344D `2D10`(10), 3631·34D2·366D `2D90`·`2D92`.
 
@@ -356,7 +363,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
      `--audition <폴더> <저장소 밖 출력 폴더>` 로 전부 WAV(길이가 이름 앞에 붙음)로 풀어 들어 보고 고른다. 대사(`HeroVoice/...`)는 파일 이름에 대사가 있다.
    - `--lol-events out/lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk` 이벤트 이름 → .wem 목록 (이름은 FNV 해시를 추측해 맞춘다. 못 맞춘 건 `?`).
 
-지금 들어 있는 것 (46개, 3.5 MB): `tracer/` blink·recall·ult·boom (대사), `genji/` ult·ult_jp (대사)·sword1-2,
+지금 들어 있는 것 (46개, 3.5 MB): `tracer/` blink·recall·ult·boom (대사), `genji/` (한국어판) ult·sword1-2·equip·kill1-6·pain1-3·death1-2 (대사)·draw1-3·dash1-3·sheathe1-3,
 `steve/` sweep1-4·crit1-3·strong1-3·hurt1-3·explode1-2·fuse·bow·bowhit1-2, `yasuo/` attack1-3·attack_hit1-3·q1-3·q_hit1-2·q3_ready·q3_hit1-2·e1-2·w·crit1-2.
 트레이서 총소리, 겐지 수리검·질풍참 같은 오버워치 효과음은 아직 없다 (위 `--audition` 으로 골라 추가).
 

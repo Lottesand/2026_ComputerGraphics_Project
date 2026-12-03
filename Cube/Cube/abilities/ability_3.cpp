@@ -37,6 +37,54 @@ void playClip(Clip clip);
 void playSwing();
 void advanceAnimation(float dt);
 
+// ---- 소리 (assets/sounds/genji, tools/sound_convert.py 의 genji 줄. 대사는 오버워치 한국어판) ----
+// 대사는 한 번에 하나만: 말하는 중이면 새 대사는 버리고, 궁극기 외침만 끝날 때까지 기다렸다가 한다.
+float voiceUntil = 0.0f;                 // 이 시각(globalTime)까지 말하는 중
+const char* pendingVoice = nullptr;      // 기다리는 궁극기 외침
+float pendingLength = 0.0f, pendingUntil = 0.0f;
+float lastHurtT = 0.0f;
+bool wasDead = false;
+
+void say(const char* name, float length, float chance = 1.0f) {
+    if (globalTime < voiceUntil || frand(0.0f, 1.0f) > chance) return;
+    playSound(name);
+    voiceUntil = globalTime + length;
+}
+
+void sayWhenFree(const char* name, float length) {
+    if (globalTime >= voiceUntil) {
+        say(name, length);
+        return;
+    }
+    pendingVoice = name;
+    pendingLength = length;
+    pendingUntil = voiceUntil + 1.5f;    // 너무 늦어지면 버린다
+}
+
+void updateVoice() {
+    if (pendingVoice && globalTime >= voiceUntil) {
+        if (globalTime < pendingUntil) say(pendingVoice, pendingLength);
+        pendingVoice = nullptr;
+    }
+    // 맞음·죽음은 게임 공용 상태를 본다 (hurtPlayer 가 hurtT 를 1 로 올린다)
+    if (player.dead && !wasDead) {
+        pendingVoice = nullptr;
+        voiceUntil = 0.0f;
+        say("genji/death", 1.8f);
+    } else if (!player.dead && player.hurtT > lastHurtT + 0.5f) {
+        say("genji/pain", 0.6f, 0.4f);
+    }
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
+}
+
+// 적을 때리고, 그 한 방에 쓰러졌으면 처치 대사 (가끔)
+void hit(Enemy& enemy, float damage, glm::vec3 dir) {
+    const bool wasAlive = enemy.alive;
+    damageEnemy(enemy, damage, dir);
+    if (wasAlive && !enemy.alive) say("genji/kill", 2.0f, 0.35f);
+}
+
 struct Shuriken {
     glm::vec3 pos, dir;
     float life = SHURIKEN_LIFE;
@@ -77,6 +125,7 @@ void throwShuriken(glm::vec3 dir) {
 
 void slash() {
     playSwing();
+    if (bladeTime > 0.0f) say("genji/sword", 1.5f, 0.3f);   // (칼싸움하는 소리)
     const glm::vec3 forward = flatForward();
     const glm::vec3 eye = eyePosition();
     spawnSparks(eye + forward * 1.2f, glow.color, 8, 4.0f);
@@ -90,7 +139,7 @@ void slash() {
         const glm::vec3 target = enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f);
         if (segmentBlocked(eye, target)) continue;
         spawnSparks(target, glow.color, 5, 3.0f);
-        damageEnemy(enemy, 1.0f, forward);
+        hit(enemy, 1.0f, forward);
     }
 }
 
@@ -123,6 +172,8 @@ void activateBlade() {
     bladeTime = BLADE_TIME;
     burstLeft = 0;
     playClip(CLIP_ULT_DRAW);
+    playSound("genji/draw");
+    sayWhenFree("genji/ult", 2.4f);     // 龍神の剣をくらえ！(용신의 검을 받아라!)
 }
 
 void startDeflect() {
@@ -150,6 +201,7 @@ void startDash() {
     dashLeft = DASH_RANGE;
     dashSlashTime = DASH_SLASH_ANIMATION;
     playClip(CLIP_DASH);
+    playSound("genji/dash");
     grap.active = false;
     player.vel = glm::vec3(0.0f);
 }
@@ -199,7 +251,7 @@ void updateDash(float dt) {
             if (dashLeft < DASH_RANGE &&
                 segHitsCylinder(dashOrigin + height, start + height, enemy.pos, ENEMY_R + PLAYER_R, ENEMY_H)) continue;
             if (!segmentBlocked(end + height, enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f)))
-                damageEnemy(enemy, 1.0f, dashDir);
+                hit(enemy, 1.0f, dashDir);
         }
         spawnSparks(start + height, glow.color, 3, 1.5f);
         player.pos = end;
@@ -228,7 +280,7 @@ void updateShuriken(float dt) {
             }
         }
         if (nearest) {
-            damageEnemy(*nearest, SHURIKEN_DAMAGE, shot.dir);
+            hit(*nearest, SHURIKEN_DAMAGE, shot.dir);
             shot.life = 0.0f;
         } else if (wall) {
             spawnSparks(end, glow.color, 4, 2.0f);
@@ -273,6 +325,7 @@ void updateDoubleJump() {
 }
 
 void tick(float dt) {
+    updateVoice();
     if (player.dead) {
         reset();
         return;
@@ -477,11 +530,12 @@ void advanceAnimation(float dt) {
     fadeTime += dt;
     const Clip rest = restingClip();
     const bool deflecting = clipNow == CLIP_DEFLECT_IN || clipNow == CLIP_DEFLECT;
-    if (CLIP_LOOPS[clipNow]) {
-        if (clipNow == rest) return;
-        playClip(deflecting && rest == CLIP_IDLE ? CLIP_DEFLECT_OUT : rest);
-    } else if (clipTime >= clipLength(clipNow)) {
-        playClip(deflecting && rest == CLIP_IDLE ? CLIP_DEFLECT_OUT : rest);
+    if (CLIP_LOOPS[clipNow] ? clipNow == rest : clipTime < clipLength(clipNow)) return;
+    if (deflecting && rest == CLIP_IDLE) {
+        playClip(CLIP_DEFLECT_OUT);
+        playSound("genji/sheathe");      // 원작 튕겨내기 끝 클립(3555)에 붙은 칼 넣는 소리
+    } else {
+        playClip(rest);
     }
 }
 
@@ -638,7 +692,13 @@ AbilityDef definition() {
     ability.shift = startDash;
     ability.onHit = reflect;
     ability.update = tick;
-    ability.equip = reset;
+    ability.equip = [] {
+        reset();
+        wasDead = player.dead;
+        lastHurtT = player.hurtT;
+        for (const char* name : { "genji/ult", "genji/draw", "genji/dash", "genji/sheathe" }) preloadSound(name);
+        say("genji/equip", 1.4f);       // 겐지가 함께한다.
+    };
     ability.unequip = reset;
     ability.enterRoom = reset;
     ability.reset = reset;

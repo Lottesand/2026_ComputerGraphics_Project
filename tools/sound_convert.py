@@ -38,6 +38,8 @@ TRACER_VO = [(f"{k}{i + 1}", f"{d}/*-{line}.ogg", 1) for k, d, lines in [
     ("vo_kill", "Elimination", ["이거나 먹어라!", "하하. 누구보다 빠르게", "이 정도쯤이야", "맛이 어떠냐!", "끝내준다!", "하나 잡았고!", "잘 가!", "쉽다, 쉬워!", "언제나 너보다 앞서 있어!"]),
     ("vo_multi", "Multikill", ["하하하! 예!", "할 일 끝!", "야호, 신난다!"]),
 ] for i, line in enumerate(lines)] + [("vo_pain", "Pain/*.ogg", 4), ("vo_death", "Death/*.ogg", 3)]
+GVO = "ow_voice_ko_genji/HeroVoice/겐지/"
+GFX = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Models/00000000DBA6.00C/AnimationEffects/"
 SOUNDS = [
     # 능력 2 트레이서 (오버워치). 효과음 고른 근거는 ABILITIES.md "트레이서 소리" 표, 대사는 한국어판 (TRACER_VO 아래)
     ("tracer", "fire",       TR + "Entities/Gameplay3P/Effects/000000000079.00D/Sounds/000000000FDC.02C/*.ogg", dict(n=4, max=0.3)),
@@ -50,10 +52,21 @@ SOUNDS = [
     ("tracer", "bomb_fuse",  TR + "Entities/000000000045.003/Effects/00000000016E.00D/Sounds/0000000018AF.02C/*.ogg", dict(n=3, max=1.2)),
     ("tracer", "boom",       TR + "Entities/000000000045.003/Effects/000000000153.00D/Sounds/000000006040.02C/*.ogg", dict(n=2, max=2.5, rate=22050)),
 ] + [("tracer", name, TRV + pat, dict(VO, n=n)) for name, pat, n in TRACER_VO] + [
-    # 능력 3 겐지 (오버워치)
-    ("genji",  "ult",        "ow_genji_raw/HeroVoice/Genji/Ultimate/*The dragon becomes me*.ogg", VO),
-    ("genji",  "ult_jp",     "ow_genji_raw/HeroVoice/Genji/Ultimate/*Take the blade of the dragon god*.ogg", dict(VO, max=3.0)),
-    ("genji",  "sword",      "ow_genji_raw/HeroVoice/Genji/Ultimate/*(sword noises)*.ogg", dict(max=1.5, n=2)),
+    # 능력 3 겐지 (오버워치 한국어판). 대사는 파일 이름이 대사 (HeroVoice/겐지/<상황>), 효과음은 1인칭 클립에 붙은 소리
+    ("genji",  "ult",        GVO + "Ultimate/00000001FEDD*.ogg", dict(VO, max=3.0)),        # 龍神の剣をくらえ！(용신의 검을 받아라!)
+    ("genji",  "sword",      GVO + "Ultimate/*(칼싸움하는 소리).ogg", dict(VO, max=1.5, n=2)),
+    ("genji",  "equip",      GVO + "HeroChange/00000000BB1D*.ogg", VO),                     # 겐지가 함께한다.
+    ("genji",  "kill1",      GVO + "Elimination/000000062FCF*.ogg", VO),                    # 나를 얕보면 곤란하다
+    ("genji",  "kill2",      GVO + "Elimination/000000062FDC*.ogg", VO),                    # 간단하군. 나의 승리다
+    ("genji",  "kill3",      GVO + "Elimination/000000062FF6*.ogg", VO),                    # 바람이 이끄는 대로
+    ("genji",  "kill4",      GVO + "Elimination/00000006303A*.ogg", VO),                    # 너는 여기서 끝이다
+    ("genji",  "kill5",      GVO + "Elimination/00000000BA02*.ogg", VO),                    # 鎌鼬！(돌풍처럼 벤다!)
+    ("genji",  "kill6",      GVO + "Elimination/00000000BA93*.ogg", VO),                    # 風の如く！(바람처럼!)
+    ("genji",  "pain",       GVO + "Pain/*.ogg", dict(VO, max=1.2, n=3)),                   # (신음)
+    ("genji",  "death",      GVO + "Death/*.ogg", dict(VO, n=2)),                           # (죽어가는 소리)
+    ("genji",  "draw",       GFX + "0000000033F1/Sounds/000000002D92.02C/*.ogg", dict(max=1.0, n=3)),   # 용검 뽑기 클립
+    ("genji",  "dash",       GFX + "00000000249F/Sounds/000000002D90.02C/*.ogg", dict(max=1.0, n=3)),   # 질풍참 클립
+    ("genji",  "sheathe",    GFX + "000000003555/Sounds/00000000FF84.02C/*.ogg", dict(max=1.0, n=3)),   # 튕겨내기 끝 클립
     # 능력 4 스티브 (마인크래프트, 이름이 그대로 있음)
     ("steve",  "sweep",      "mc_assets/steve/sounds/entity/player/attack/sweep*.ogg", dict(n=4, max=1.0)),
     ("steve",  "crit",       "mc_assets/steve/sounds/entity/player/attack/crit*.ogg", dict(n=3, max=1.0)),
