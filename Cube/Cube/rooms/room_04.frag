@@ -3,7 +3,7 @@
 // 4번 방(인셉션, 큐브 도시): 해 질 녘 꿈속 파리. 무늬는 room_04.cpp initMats 가 정한다.
 //   1 방 바닥(shell) → 포석   8 오스만 석회석 (texScale = 건물이 선 면 번호 0~5: 그 면의 '위' 축으로 층·창을 그린다)
 //   9 아연 지붕  10 호텔 카펫  11 호텔 벽 패널  12 포석  18 인도 판석
-//   14 림보 콘크리트 (texScale = 면 번호)  15 대리석  16 림보 바다  17 눈  13 하늘 돔 (room_04.cpp draw, texScale = 시간)
+//   19 에셔 건물 사암 (texScale = 면 번호)  14 림보 콘크리트 (texScale = 면 번호)  15 대리석  16 림보 바다  17 눈  13 하늘 돔 (room_04.cpp draw, texScale = 시간)
 // 나머지(모델·적·발광·포털)는 sceneMain 그대로 + 이 방 안개
 
 const vec3 HAZE = vec3(0.80, 0.70, 0.62);
@@ -186,6 +186,37 @@ vec3 limbo(vec3 base)
     return mix(c, c * vec3(0.92, 0.98, 1.04), 0.5);
 }
 
+// 에셔 건물 사암: 마름돌 줄눈 + 층 띠 + 반원 아치 창 줄 (상자 높이 4m 넘는 벽에만. 계단 몸은 줄눈만)
+vec3 escherWall(vec3 base, inout float ks, inout float refl, inout vec3 emit)
+{
+    vec3 U = faceUp(texScale);
+    float H = dot(abs(U), objScale);
+    float h = dot(oPos, U) + H * 0.5;
+    vec3 Hax = abs(cross(U, oNormal));
+    float u = dot(oPos, Hax);
+    float row = floor(h / 0.5);
+    float joint = max(step(fract(h / 0.5), 0.06), step(fract(u / 0.9 + mod(row, 2.0) * 0.5), 0.04));
+    vec3 c = base * (0.86 + noise(vec2(u, h) * 0.7) * 0.18 + hash(vec2(floor(u / 0.9 + mod(row, 2.0) * 0.5), row)) * 0.08);
+    c *= 1.0 - 0.2 * joint;
+    if (abs(dot(oNormal, U)) > 0.5 || H < 4.0) return c;
+    // 층 4m: 0.9m 위에서 창 (폭 1.2, 기둥부 2.0 + 반원 지붕 반지름 0.6), 칸 3.5m. 띠 돌림은 층 바닥
+    float fl = floor(h / 4.0), fy = fract(h / 4.0) * 4.0;
+    if (fy < 0.22 && fl > 0.0) return c * 0.72;
+    float fx = fract(u / 3.5 + 0.5) * 3.5 - 1.75;
+    float y = fy - 0.9;
+    bool fits = (fl + 1.0) * 4.0 < H + 0.3;
+    float inWin = (abs(fx) < 0.6 && y > 0.0 && y < 2.0) || length(vec2(fx, y - 2.0)) < 0.6 ? 1.0 : 0.0;
+    float surround = (abs(fx) < 0.78 && y > -0.12 && y < 2.0) || (length(vec2(fx, y - 2.0)) < 0.78 && y >= 2.0) ? 1.0 : 0.0;
+    if (fits && surround > 0.5) c *= 1.12;                         // 창 둘레 밝은 돌 테
+    if (fits && inWin > 0.5) {
+        vec2 cell = vec2(floor(u / 3.5 + 0.5), fl);
+        c = vec3(0.06, 0.05, 0.05);
+        refl = 0.25; ks = 0.6;
+        emit = vec3(1.0, 0.68, 0.35) * step(0.72, hash(cell + 11.0)) * 0.5 * smoothstep(0.0, 1.5, y);
+    }
+    return c;
+}
+
 // 대리석: 흰 바탕 + 회청 결
 vec3 marble(vec3 base)
 {
@@ -202,7 +233,7 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
-    bool mine = pattern == 1 || (pattern >= 8 && pattern <= 12) || (pattern >= 14 && pattern <= 18);   // 1 = 방 바닥(shell)
+    bool mine = pattern == 1 || (pattern >= 8 && pattern <= 12) || (pattern >= 14 && pattern <= 19);   // 1 = 방 바닥(shell)
     float dist = length(viewPos - wPos);
     float fog = 1.0 - exp(-FOG_D * dist);
     // 안개는 그 방향 하늘색으로: 열린 방이 끝없이 이어 그리는 먼 도시 사본이 해 질 녘 하늘에 녹아든다
@@ -231,6 +262,7 @@ void main()
     else if (pattern == 12) base = cobbles(objColor);
     else if (pattern == 18) base = slabs(objColor);
     else if (pattern == 14) base = limbo(objColor);
+    else if (pattern == 19) base = escherWall(objColor, ks, refl, emit);
     else if (pattern == 15) { base = marble(objColor); ks = 0.6; shin = 90.0; refl = 0.18; }
     else if (pattern == 16) {      // 림보 바다: 물결 법선 + 하늘 반사
         vec2 q = planeUV();

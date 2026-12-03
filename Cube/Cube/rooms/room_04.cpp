@@ -59,7 +59,7 @@ float rf(float a, float b) { return std::uniform_real_distribution<float>(a, b)(
 
 // ---- 재질 (LAYOUT.md 팔레트) ----
 Material LIME, ZINC, IRON, ASPH, WALK, CREAM, BEIGE, WOOD, CARPET, CONC, CONC2, TEAL, MARBLE, SNOW, CANVAS_R, CANVAS_G, CAR_R, CAR_B, GLASS;
-Material LAMP, SCONCE, TERRA, MARBLE2, TRAV;
+Material LAMP, SCONCE, TERRA, MARBLE2, TRAV, SAND, DARKSTONE;
 const glm::vec3 WARM{ 2.2f, 1.7f, 1.1f }, COOL{ 1.4f, 1.7f, 2.1f };
 
 void initMats() {
@@ -86,11 +86,13 @@ void initMats() {
     SCONCE = bo::glow({ 1.0f, 0.82f, 0.55f }, 2.5f);
     MARBLE2 = bo::mat({ 0.36f, 0.39f, 0.45f }, TEX_TILE, 4.0f, 0.5f, 64.0f);  // 기둥·난간 회청 대리석
     TRAV = bo::mat({ 0.80f, 0.70f, 0.56f }, TEX_TILE, 4.0f, 0.4f, 48.0f);    // 계단 디딤판 트래버틴
+    SAND = bo::mat({ 0.80f, 0.66f, 0.48f }, TEX_CONCRETE, 4.0f);              // 에셔 건물 사암
+    DARKSTONE = bo::mat({ 0.36f, 0.31f, 0.27f }, TEX_CONCRETE, 4.0f);         // 처마·난간 갓돌
     TERRA = bo::mat({ 0.62f, 0.33f, 0.22f }, -1);                          // 굴뚝 테라코타 통
     // room_04.frag 무늬 (텍스처 대신 셰이더가 그린다)
     auto pat = [](Material& m, int p) { m.pattern = p; m.tex = -1; m.texScale = 0.0f; };
     pat(LIME, 8); pat(ZINC, 9); pat(CARPET, 10); pat(CREAM, 11); pat(BEIGE, 11); pat(ASPH, 12); pat(WALK, 18);
-    pat(CONC, 14); pat(CONC2, 14); pat(MARBLE, 15); pat(MARBLE2, 15); pat(TRAV, 15); pat(TEAL, 16); pat(SNOW, 17);
+    pat(CONC, 14); pat(CONC2, 14); pat(MARBLE, 15); pat(MARBLE2, 15); pat(TRAV, 15); pat(SAND, 19); pat(TEAL, 16); pat(SNOW, 17);
 }
 // 무늬 8·14 는 texScale 에 건물이 선 면 번호를 담는다 (그 면의 위 축으로 층·창을 그린다)
 Material onFace(Material m, const Face& f) { m.texScale = float(&f - FACE); return m; }
@@ -302,49 +304,45 @@ void districtD() {     // -z: 비르아켐 다리 + 설산 요새
     }
 }
 
-void districtE() {     // +x: 펜로즈 계단 아트리움 (에셔). 포털 둘레 사각 루프 (한 변 34, 폭 6), 변마다 4m 오르고 넷째 변 끝에서 끊긴다
+void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 포털 둘레 사각 건물 (한 변 34, 폭 6) 지붕 위를 도는 계단,
+                       //   변마다 4m 오르고 넷째 변 끝에서 끊긴다. 아래는 아치 창이 난 사암 벽 (무늬 19), 모서리마다 탑
     const Face& f = FACE[4];
     landPlate(f, MARBLE);
-    const float R = 17.0f, W = 6.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 층계참 6×6 사이에 디딤판 8개
+    const float R = 17.0f, W = 6.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 탑 6×6 사이에 계단 8칸
     const glm::vec2 corner[4] = { { -R, -R }, { R, -R }, { R, R }, { -R, R } };
-    // 디딤판 (두께 0.4, 아래는 비어 있다) + 앞 모서리 어두운 줄 + 바깥·안쪽 난간 + 두 칸마다 아치 기둥 둘
-    auto tread = [&](glm::vec2 c, glm::vec2 dir, glm::vec2 side, float top, float len, bool pillars) {
-        glm::vec2 sz = glm::abs(dir) * len + glm::abs(side) * W;
-        fbox(f, { c.x, top - 0.2f, c.y }, { sz.x, 0.4f, sz.y }, TRAV);
-        glm::vec2 nose = c - dir * (len * 0.5f - 0.05f);
-        glm::vec2 nsz = glm::abs(dir) * 0.1f + glm::abs(side) * W;
-        fbox(f, { nose.x, top - 0.03f, nose.y }, { nsz.x, 0.08f, nsz.y }, IRON, false);
-        for (int s = -1; s <= 1; s += 2) {
-            glm::vec2 rc = c + side * (s * (W * 0.5f - 0.1f));
-            glm::vec2 rsz = glm::abs(dir) * len + glm::abs(side) * 0.2f;
-            fbox(f, { rc.x, top + 0.5f, rc.y }, { rsz.x, 1.0f, rsz.y }, MARBLE2, false);                      // 난간 벽
-            fbox(f, { rc.x, top + 1.05f, rc.y }, { rsz.x + 0.1f * fabsf(dir.x), 0.12f, rsz.y + 0.1f * fabsf(dir.y) }, WOOD, false);   // 손잡이
-            if (pillars && top > 3.5f) {
-                glm::vec2 pc = c + side * (s * (W * 0.5f - 0.45f));
-                fbox(f, { pc.x, (2.0f + top - 0.4f) * 0.5f, pc.y }, { 0.8f, top - 2.4f, 0.8f }, MARBLE2);      // 아치 기둥
-                fbox(f, { pc.x, top - 0.7f, pc.y }, { 1.2f, 0.3f, 1.2f }, MARBLE, false);                     // 기둥 머리
-            }
-        }
+    Material wall = onFace(SAND, f);
+    auto box2 = [&](glm::vec2 c, glm::vec2 sz, float y0, float y1, const Material& m, bool solid = true) {
+        if (y1 - y0 < 0.01f) return;
+        fbox(f, { c.x, (y0 + y1) * 0.5f, c.y }, { sz.x, y1 - y0, sz.y }, m, solid);
     };
     for (int k = 0; k < 4; ++k) {
         glm::vec2 a = corner[k], b = corner[(k + 1) % 4], dir = glm::normalize(b - a), side(-dir.y, dir.x);
-        float L = 2.5f + 4.0f * k;                       // 이 변이 시작하는 층계참 높이
-        {                                                // 층계참 (모서리 6×6, 네 귀 기둥)
-            fbox(f, { a.x, L - 0.2f, a.y }, { W, 0.4f, W }, TRAV);
-            if (L > 3.0f)
-                for (int q = 0; q < 4; ++q) {
-                    glm::vec2 pc = a + glm::vec2(q & 1 ? 2.5f : -2.5f, q & 2 ? 2.5f : -2.5f);
-                    fbox(f, { pc.x, (2.0f + L - 0.4f) * 0.5f, pc.y }, { 0.8f, L - 2.4f, 0.8f }, MARBLE2);
-                }
-        }
+        glm::vec2 ad = glm::abs(dir), as = glm::abs(side);
+        float L = 2.5f + 4.0f * k;                         // 이 변이 시작하는 높이 (모서리 탑 꼭대기)
+        // 모서리 탑: 벽보다 조금 굵고, 꼭대기 처마 + 낮은 난간 네 귀
+        box2(a, glm::vec2(W + 0.6f), 2.0f, L, wall);
+        box2(a, glm::vec2(W + 1.2f), L - 0.35f, L - 0.05f, DARKSTONE, false);
+        box2(a, glm::vec2(W), L - 0.05f, L, TRAV);
+        // 변 아래 벽 (한 덩어리라 창 줄이 이어진다) + 그 위 처마 띠
+        glm::vec2 mid = a + dir * (W * 0.5f + RUN * 4.0f);
+        glm::vec2 wsz = ad * (RUN * 8.0f) + as * W;
+        box2(mid, wsz, 2.0f, L, wall);
+        box2(mid, wsz + as * 0.6f, L - 0.35f, L - 0.05f, DARKSTONE, false);
         for (int i = 0; i < 8; ++i) {
             glm::vec2 c = a + dir * (W * 0.5f + RUN * (i + 0.5f));
-            tread(c, dir, side, L + 0.5f * (i + 1), RUN, i % 2 == 1);
+            float top = L + 0.5f * (i + 1);
+            box2(c, ad * RUN + as * W, L, top - 0.12f, wall);                   // 계단 몸 (벽과 같은 돌)
+            box2(c, ad * RUN + as * W, top - 0.12f, top, TRAV);                 // 디딤판
+            glm::vec2 nose = c - dir * (RUN * 0.5f - 0.06f);
+            box2(nose, ad * 0.12f + as * (W + 0.1f), top - 0.16f, top - 0.02f, DARKSTONE, false);   // 앞 모서리 코
+            for (int s = -1; s <= 1; s += 2) {                                   // 양쪽 낮은 돌 난간 (칸마다 계단식)
+                glm::vec2 rc = c + side * (s * (W * 0.5f - 0.15f));
+                box2(rc, ad * RUN + as * 0.3f, top, top + 0.75f, wall, false);
+                box2(rc, ad * RUN + as * 0.45f, top + 0.75f, top + 0.9f, DARKSTONE, false);
+            }
         }
     }
-    // 끊긴 끝 (넷째 변 꼭대기 18.5 → 첫 층계참 2.5 위): 허공으로 뻗은 마지막 디딤판 아래 받침 없음 → 착시
-    for (glm::vec2 c : corner) fbox(f, { c.x * 1.5f, 2.0f + 15.0f, c.y * 1.5f }, { 2.0f, 30.0f, 2.0f }, MARBLE2);     // 아트리움 기둥
-    flight(f, { 0, 22, 0 }, COOL, 40.0f);
+    flight(f, { 0, 14, 0 }, WARM * 0.7f, 30.0f);
 }
 
 void districtF() {     // -x: 호텔 로비 / 엘리베이터 홀
