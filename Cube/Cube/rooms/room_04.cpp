@@ -34,6 +34,27 @@ void fspan(const Face& f, glm::vec3 a, glm::vec3 b, const Material& m, bool soli
 void flight(const Face& f, glm::vec3 l, glm::vec3 col, float range) { bo::light(P(f, l), col, range); }
 
 std::mt19937 rng;
+
+// ---------- Meshy 소품 (assets/rooms/04, bake_model --ground: 밑면 y 0) ----------
+const char* DIR = "assets/rooms/04/";
+Model *mSconce, *mDoor, *mCafeSet, *mCafeFront, *mLamp, *mKiosk, *mCar, *mColumn, *mElevDoor, *mCart, *mTop, *mHouse;
+// 면 좌표 (u, h, v) 에 모델을 세운다. 모델 +y = 면 위쪽, 앞(+z)은 면 위 (sin yaw, cos yaw) 쪽. 밑면 가운데가 그 점에 온다
+//   E·F 면은 (u, up, v) 가 거울 틀이라 셋째 축을 u × up 으로 바꿔 진짜 회전으로 쓴다
+glm::mat4 faceFrame(const Face& f, glm::vec3 l, float yaw) {
+    glm::vec3 w = glm::cross(f.u, f.up);
+    if (glm::dot(w, f.v) < 0.0f) yaw = PI - yaw;     // 모델 앞(+z)이 늘 면 좌표 (sin yaw, cos yaw) 쪽을 보게
+    glm::mat4 R(glm::vec4(f.u, 0), glm::vec4(f.up, 0), glm::vec4(w, 0), glm::vec4(P(f, l), 1));
+    return R * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
+}
+void putM(Model* m, const glm::mat4& T, bool solid, glm::vec3 tint = glm::vec3(1.0f), glm::vec3 scale = glm::vec3(1.0f)) {
+    if (!m) return;
+    glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+    addModel(m, T * glm::scale(glm::mat4(1.0f), scale) * glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), modelMaterial(tint), solid);
+}
+void fmodel(const Face& f, Model* m, glm::vec3 l, float yaw, bool solid = true, glm::vec3 tint = glm::vec3(1.0f), glm::vec3 scale = glm::vec3(1.0f)) {
+    if (fabsf(l.x) < 8.0f && fabsf(l.z) < 8.0f && l.y < 14.0f) return;     // 포털·시작 자리
+    putM(m, faceFrame(f, l, yaw), solid, tint, scale);
+}
 float rf(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
 
 // ---- 재질 (LAYOUT.md 팔레트) ----
@@ -90,24 +111,33 @@ void cafe(const Face& f, float u, float v, float g, bool alongU) {
     fbox(f, { u, g + 3.2f, v }, alongU ? glm::vec3(8, 0.3f, 3.5f) : glm::vec3(3.5f, 0.3f, 8), CANVAS_R, false);   // 차양
     for (int k = -1; k <= 1; ++k) {
         glm::vec3 o = alongU ? glm::vec3(k * 2.6f, 0, 0) : glm::vec3(0, 0, k * 2.6f);
-        fbox(f, { u + o.x, g + 0.4f, v + o.z }, { 1.0f, 0.8f, 1.0f }, WOOD);          // 테이블 덩어리 (낮은 엄폐)
+        fmodel(f, mCafeSet, { u + o.x, g, v + o.z }, (k + 1) * 0.9f);                   // 대리석 테이블 + 의자 둘 (낮은 엄폐)
     }
 }
 void kiosk(const Face& f, float u, float v, float g) {
-    fbox(f, { u, g + 1.6f, v }, { 2.6f, 3.2f, 2.6f }, CANVAS_G);
-    fbox(f, { u, g + 3.6f, v }, { 3.2f, 0.8f, 3.2f }, ZINC);
+    fmodel(f, mKiosk, { u, g, v }, 0.4f);
 }
 void car(const Face& f, float u, float v, float g, bool alongU, const Material& m) {
-    fbox(f, { u, g + 0.7f, v }, alongU ? glm::vec3(4.4f, 1.0f, 1.9f) : glm::vec3(1.9f, 1.0f, 4.4f), m);
-    fbox(f, { u, g + 1.55f, v }, alongU ? glm::vec3(2.2f, 0.7f, 1.7f) : glm::vec3(1.7f, 0.7f, 2.2f), GLASS);
+    fmodel(f, mCar, { u, g, v }, alongU ? PI * 0.5f : 0.0f, true, m.color * 1.6f);
 }
 void lampPost(const Face& f, float u, float v, float g, bool withLight) {
-    fbox(f, { u, g + 2.5f, v }, { 0.25f, 5.0f, 0.25f }, IRON);
-    fbox(f, { u, g + 5.2f, v }, { 0.6f, 0.6f, 0.6f }, LAMP, false);
+    fmodel(f, mLamp, { u, g, v }, 0.0f);
     if (withLight) flight(f, { u, g + 5.6f, v }, WARM, 22.0f);
 }
 
 // 바깥 링 블록 칸 (24m 격자, 가운데 전투 구역 |u|,|v| < 30 밖). skip 이 true 면 비운다
+// 블록의 전투장 쪽 면 1층에 카페 정면 (Meshy, 깊이 5m 라 반은 건물 속에 묻는다)
+void storefront(const Face& f, float u0, float u1, float v0, float v1, float g) {
+    float cu = (u0 + u1) * 0.5f, cv = (v0 + v1) * 0.5f;
+    if (fabsf(cu) >= fabsf(cv)) {
+        float su = cu > 0 ? -1.0f : 1.0f;
+        fmodel(f, mCafeFront, { (su > 0 ? u1 : u0) + su * 0.5f, g, cv }, su * PI * 0.5f);
+    } else {
+        float sv = cv > 0 ? -1.0f : 1.0f;
+        fmodel(f, mCafeFront, { cu, g, (sv > 0 ? v1 : v0) + sv * 0.5f }, sv > 0 ? 0.0f : PI);
+    }
+}
+
 template <class Skip> void ringBlocks(const Face& f, Skip skip, void (*build)(const Face&, float, float, float, float)) {
     for (int gu = -2; gu <= 2; ++gu)
         for (int gv = -2; gv <= 2; ++gv) {
@@ -124,7 +154,7 @@ template <class Skip> void ringBlocks(const Face& f, Skip skip, void (*build)(co
 void districtA() {     // 바닥: 파리 카페 거리
     const Face& f = FACE[0];
     ringBlocks(f, [](float u0, float u1, float, float v1) { return u1 > 16 && u0 < 46 && v1 > 34; },
-               [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 0.0f, rf(18, 23)); });
+               [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 0.0f, rf(18, 23)); storefront(f, u0, u1, v0, v1, 0.0f); });
     // 전투장: 카페 테라스 넷, 가판대, 세운 차, 가로등, 화단 턱
     cafe(f, -18, 14, 0, true);
     cafe(f, 20, -16, 0, true);
@@ -146,7 +176,7 @@ void districtB() {     // +z: 접혀 세워진 파리 지붕 (낮은 블록, 굴
     const Face& f = FACE[1];
     landPlate(f, ZINC);
     ringBlocks(f, [](float u0, float u1, float v0, float) { return u1 > 16 && u0 < 46 && v0 < -30; },
-               [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 2.0f, rf(8, 14)); });
+               [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 2.0f, rf(8, 14)); storefront(f, u0, u1, v0, v1, 2.0f); });
     for (int i = 0; i < 14; ++i) {     // 전투장: 굴뚝 무더기·옥탑·채광창
         float u = floorf(rf(-27, 27)), v = floorf(rf(-27, 27));
         if (fabsf(u) < 10 && fabsf(v) < 10) continue;
@@ -170,6 +200,9 @@ void limboTower(const Face& f, float u0, float u1, float v0, float v1) {
     }
     for (float yy = g + 4; yy < g + h - 2; yy += 4) fspan(f, { u0 - 0.2f, yy, v0 - 0.2f }, { u1 + 0.2f, yy + 0.5f, v1 + 0.2f }, ASPH, false);
 }
+int topIdx = -1;
+glm::mat4 topFrame(1.0f);
+float topSpin = 0.0f;
 void districtC() {     // 천장: 림보
     const Face& f = FACE[2];
     landPlate(f, CONC);
@@ -185,8 +218,9 @@ void districtC() {     // 천장: 림보
         fbox(f, { u, 2.0f + s * 0.4f, v }, { s * 1.3f, s * 0.8f, s }, i % 2 ? CONC : CONC2);
     }
     // 코브의 목조 집 (u 40, v 40)
-    fspan(f, { 34, 2.0f, 35 }, { 46, 8.0f, 45 }, WOOD);
-    for (int k = 0; k < 3; ++k) fspan(f, { 33 + k * 1.5f, 8.0f + k * 1.2f, 34 }, { 47 - k * 1.5f, 9.2f + k * 1.2f, 46 }, CANVAS_R);
+    fmodel(f, mHouse, { 40, 2.0f, 40 }, -PI * 0.75f);
+    // 거대한 팽이 토템 (높이 10m): update 가 돌린다
+    if (mTop) { topFrame = faceFrame(f, { 22, 2.0f, 40 }, 0.0f); topIdx = (int)localModels.size(); fmodel(f, mTop, { 22, 2.0f, 40 }, 0.0f); }
     flight(f, { 40, 12, 40 }, WARM, 20.0f);
     flight(f, { 0, 30, 0 }, COOL, 50.0f);
 }
@@ -203,7 +237,7 @@ void districtD() {     // -z: 비르아켐 다리 + 설산 요새
         fspan(f, { bu + s * 3 - 0.1f, 14.0f, -62 }, { bu + s * 3 + 0.1f, 15.1f, 62 }, IRON);
     }
     for (float v = -60; v <= 60; v += 8)
-        for (int s = -1; s <= 1; s += 2) fspan(f, { bu + s * 3.2f - 0.3f, 2.0f, v - 0.3f }, { bu + s * 3.2f + 0.3f, 13.4f, v + 0.3f }, IRON);
+        for (int s = -1; s <= 1; s += 2) fmodel(f, mColumn, { bu + s * 3.2f, 2.0f, v }, 0.0f, true, glm::vec3(1.0f), { 0.2f, 1.0f, 0.2f });     // 모델이 뭉툭해 옆으로 좁힌다
     for (float v : { -48.0f, -16.0f, 16.0f, 48.0f }) fspan(f, { bu - 6, 2.0f, v - 2 }, { bu + 6, 6.4f, v + 2 }, LIME);
     for (float v : { -40.0f, 0.0f, 40.0f }) flight(f, { bu, 12, v }, COOL, 26.0f);
     // 요새 (u -58~-28, v 30~58): 위로 갈수록 넓어지는 콘크리트, 띠창
@@ -247,7 +281,8 @@ void districtF() {     // -x: 호텔 로비 / 엘리베이터 홀
     for (int su = -1; su <= 1; su += 2)
         for (int sv = -1; sv <= 1; sv += 2) fbox(f, { su * 14.0f, 2.0f + 9.0f, sv * 14.0f }, { 1.6f, 18.0f, 1.6f }, CREAM);
     fspan(f, { -54, 2, -30 }, { -52, 10, 30 }, CREAM);                                    // 엘리베이터 벽
-    for (float v = -24; v <= 24; v += 8) fspan(f, { -52, 2, v - 1.5f }, { -51.6f, 7, v + 1.5f }, IRON, false);   // 엘리베이터 문
+    for (float v = -24; v <= 24; v += 8) fmodel(f, mElevDoor, { -51.7f, 2, v }, PI * 0.5f, false);                // 엘리베이터 문
+    for (glm::vec2 p : { glm::vec2(16, -6), glm::vec2(-16, 6), glm::vec2(6, 24), glm::vec2(-6, -24) }) fmodel(f, mCart, { p.x, 2, p.y }, p.x * 0.1f);   // 짐 카트
     fspan(f, { -26, 2, -8 }, { -24.8f, 3.2f, 8 }, WOOD);                                   // 프런트 데스크
     for (glm::vec2 p : { glm::vec2(12, -20), glm::vec2(-12, 20), glm::vec2(20, 10), glm::vec2(-18, -16) })
         fbox(f, { p.x, 2.6f, p.y }, { 3.2f, 1.2f, 1.4f }, CANVAS_R);                      // 소파
@@ -307,10 +342,23 @@ void corridor() {
             else { wall(k, x0, xm - hw, -2, 2, -0.04f, 0, CARPET, false); wall(k, xm + hw, x0 + 10, -2, 2, -0.04f, 0, CARPET, false); }
         }
         wall(k, -70, 70, 5.6f, 6.0f, -0.4f, 0, WOOD, false);
+        // 복도 바닥 k 의 틀: 위 = -N, 앞 = +T (l -6 벽에서 안쪽을 본다)
+        auto frame = [&](float x, float l, float h, glm::vec3 front) {
+            glm::vec3 up = -N[k];
+            return glm::mat4(glm::vec4(glm::cross(up, front), 0), glm::vec4(up, 0), glm::vec4(front, 0),
+                             glm::vec4(glm::vec3(x, CY, 0) + T[k] * l + N[k] * (6.0f - h), 1));
+        };
         for (float x = -67; x < 70; x += 6) {
             if (fabsf(x + 45) < 5) continue;
-            wall(k, x - 0.2f, x + 0.2f, -5.9f, -5.3f, -0.5f, 0, SCONCE, false);
+            putM(mSconce, frame(x, -5.63f, 2.0f, T[k]), false);
+            wall(k, x - 0.1f, x + 0.1f, -5.75f, -5.55f, -2.5f, -2.25f, SCONCE, false);     // 갓 속 불빛
         }
+        for (float x = -64; x < 70; x += 12) {                                            // 객실 문 (l -6 벽)
+            if (fabsf(x + 45) < 7) continue;
+            putM(mDoor, frame(x, -5.89f, 0.0f, T[k]), false);
+        }
+        for (float x : { k % 2 ? -5.0f : -25.0f, k % 2 ? 50.0f : 35.0f })                // 짐 카트 (엄폐)
+            putM(mCart, frame(x, 3.5f, 0.0f, glm::vec3(1, 0, 0)), true);
     }
     for (int s = -1; s <= 1; s += 2) {     // 양 끝 몰딩 테 (엘리베이터 홀 입구)
         float x = s * 70.0f;
@@ -387,6 +435,21 @@ void seams() {
 void build() {
     rng.seed(4044u);
     initMats();
+    preloadModels(DIR, { "sconce", "hotel_door", "cafe_set", "cafe_front", "paris_lamp", "kiosk", "car", "bir_column", "elevator_door",
+                         "luggage_cart", "spinning_top", "cobb_house" });
+    mSconce = loadModel(DIR, "sconce");
+    mDoor = loadModel(DIR, "hotel_door");
+    mCafeSet = loadModel(DIR, "cafe_set");
+    mCafeFront = loadModel(DIR, "cafe_front");
+    mLamp = loadModel(DIR, "paris_lamp");
+    mKiosk = loadModel(DIR, "kiosk");
+    mCar = loadModel(DIR, "car");
+    mColumn = loadModel(DIR, "bir_column");
+    mElevDoor = loadModel(DIR, "elevator_door");
+    mCart = loadModel(DIR, "luggage_cart");
+    mTop = loadModel(DIR, "spinning_top");
+    mHouse = loadModel(DIR, "cobb_house");
+    topIdx = -1;
     bo::shell({ 0.56f, 0.60f, 0.68f }, { 0.17f, 0.19f, 0.21f });
     districtA();
     districtB();
@@ -419,6 +482,13 @@ glm::mat3 nextRotation() {
 }
 void update(float dt) {
     if (lastCell != currentCell) { lastCell = currentCell; flipT = -1.0f; }
+    // 팽이 토템: 늘 천천히, 기울어지는 단계엔 빠르게 돈다
+    if (topIdx >= 0 && topIdx < (int)localModels.size() && localModels[topIdx].model == mTop) {
+        topSpin += dt * (flipT > 0.0f && flipT < TILT_T ? 14.0f : 1.5f);
+        glm::vec3 c = (mTop->bmin + mTop->bmax) * 0.5f;
+        localModels[topIdx].local = topFrame * glm::rotate(glm::mat4(1.0f), topSpin, glm::vec3(0, 1, 0)) *
+                                    glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, mTop->bmin.y, c.z));
+    }
     if (roomCleared[currentCell] || wave < 1 || player.dead) { flipT = -1.0f; return; }
     if (flipT < 0.0f) flipT = 25.0f;
     flipT -= dt;
