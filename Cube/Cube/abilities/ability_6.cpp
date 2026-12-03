@@ -370,6 +370,72 @@ int slashCycle = 0;
 glm::vec3 enemyCenter(const Enemy& enemy) { return enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0); }
 
 // ---------------------------------------------------------------------------
+// 소리: 원작 효과음과 한국어 보이스 (assets/sounds/yasuo/, tools/sound_convert.py 의 yasuo 줄)
+// 보이스는 한 번에 한 줄만: 말하는 중이면 새 대사를 건너뛴다. 변형은 여기서 골라 그 파일 길이만큼 기다린다.
+// ---------------------------------------------------------------------------
+constexpr float VOICE_GAP = 0.15f;          // 대사 사이 숨
+constexpr float KILL_VOICE_CHANCE = 0.35f;  // 원작 기본 스킨엔 처치 대사가 없어 공격 명령 대사를 가끔
+constexpr float GRUNT_CHANCE = 0.3f;        // 평타 기합
+double voiceUntil = 0.0;
+bool wasDead = false;
+std::map<std::string, std::vector<float>> voiceLengths;     // "vo_r" → 변형마다 길이 (초)
+
+// PCM WAV 길이: data 크기 / 초당 바이트
+float wavSeconds(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    char riff[12];
+    if (!file.read(riff, 12) || std::string(riff, 4) != "RIFF") return -1.0f;
+    uint32_t byteRate = 0;
+    char id[4];
+    uint32_t size = 0;
+    while (file.read(id, 4) && file.read((char*)&size, 4)) {
+        const std::string tag(id, 4);
+        if (tag == "fmt ") {
+            char fmt[16] = {};
+            file.read(fmt, std::min<uint32_t>(size, 16));
+            memcpy(&byteRate, fmt + 8, 4);
+            file.seekg(size > 16 ? size - 16 : 0, std::ios::cur);
+        } else if (tag == "data") {
+            return byteRate ? (float)size / byteRate : -1.0f;
+        } else file.seekg(size + (size & 1), std::ios::cur);
+    }
+    return -1.0f;
+}
+
+const std::vector<float>& voiceVariants(const std::string& base) {
+    auto found = voiceLengths.find(base);
+    if (found != voiceLengths.end()) return found->second;
+    std::vector<float> lengths;
+    for (int i = 1; i < 32; ++i) {
+        float seconds = -1.0f;
+        for (const char* root : {"", "Cube/"}) {
+            seconds = wavSeconds(std::string(root) + "assets/sounds/yasuo/" + base + std::to_string(i) + ".wav");
+            if (seconds > 0.0f) break;
+        }
+        if (seconds <= 0.0f) break;
+        lengths.push_back(seconds);
+    }
+    return voiceLengths[base] = lengths;
+}
+
+void voice(const std::string& base) {
+    const double now = glfwGetTime();
+    if (now < voiceUntil) return;
+    const auto& lengths = voiceVariants(base);
+    if (lengths.empty()) return;
+    const int pick = std::min((int)lengths.size() - 1, (int)frand(0.0f, (float)lengths.size()));
+    playSound("yasuo/" + base + std::to_string(pick + 1));
+    voiceUntil = now + lengths[pick] + VOICE_GAP;
+}
+
+// 피해 + 처치하면 가끔 한마디
+void strike(Enemy& enemy, float damage, glm::vec3 dir) {
+    const bool wasAlive = enemy.alive;
+    damageEnemy(enemy, damage, dir);
+    if (wasAlive && !enemy.alive && frand(0.0f, 1.0f) < KILL_VOICE_CHANCE) voice("vo_kill");
+}
+
+// ---------------------------------------------------------------------------
 // 기술
 // ---------------------------------------------------------------------------
 glm::vec3 flatForward() {
@@ -438,6 +504,8 @@ void slash() {
     slashCycle = slashCycle % 4 + 1;
     const std::string trail = "slash" + std::to_string(slashCycle), hitFx = "slash_hit" + std::to_string(slashCycle);
     fxPlay(trail.c_str(), player.pos, forward);
+    playSound("yasuo/attack");
+    if (frand(0.0f, 1.0f) < GRUNT_CHANCE) voice("vo_attack");
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 delta = enemy.pos - player.pos;
@@ -446,9 +514,10 @@ void slash() {
         if (dist > 2.95f || fabsf(delta.y) > 1.55f || glm::dot(flat, forward) < 0.62f * dist) continue;
         const glm::vec3 impact = enemy.pos + glm::vec3(0, ENEMY_H * 0.55f, 0);
         if (segmentBlocked(eye, impact)) continue;
-        damageEnemy(enemy, 0.8f, forward);
+        strike(enemy, 0.8f, forward);
         spawnSparks(impact, wind.color, 7, 3.0f);
         fxPlay(hitFx.c_str(), enemyCenter(enemy), forward);
+        playSoundAt("yasuo/attack_hit", impact);
     }
 }
 
@@ -464,6 +533,9 @@ void castThrust() {
         spawnSparks(storm.pos + storm.dir * 0.8f, wind.color, 12, 4.0f);
         if (stormFx) fxStop(stormFx);
         stormFx = fxPlay("tornado", storm.pos - glm::vec3(0, stormDrop, 0), storm.dir, 1.0f, true);
+        playSound("yasuo/q");
+        playSound("yasuo/q3_launch");
+        voice("vo_q3");
         return;
     }
 
@@ -472,13 +544,16 @@ void castThrust() {
     float stop;
     if (segmentBlocked(start, end, &stop)) end = glm::mix(start, end, stop);
     fxPlay(stacks == 1 ? "thrust2" : "thrust1", player.pos, flatForward());
+    playSound("yasuo/q");
+    voice(stacks == 1 ? "vo_qb" : "vo_qa");
     bool hit = false;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f ||
             !segHitsCylinder(start, end, enemy.pos, ENEMY_R + 0.11f, ENEMY_H)) continue;
-        damageEnemy(enemy, 0.65f, dir);
+        strike(enemy, 0.65f, dir);
         spawnSparks(enemy.pos + glm::vec3(0, ENEMY_H * 0.6f, 0), wind.color, 8, 3.0f);
         fxPlay("thrust_hit", enemy.pos, flatForward());
+        playSoundAt("yasuo/q_hit", enemyCenter(enemy));
         hit = true;
     }
     if (hit) {
@@ -501,9 +576,10 @@ void tickStorm(float dt) {
         enemy.windLiftUntil = globalTime + 1.0f;
         enemy.vy = std::max(enemy.vy, 8.8f);
         // 띄우기 전에 일반 적을 처치해 연계가 끊기지 않도록 한다.
-        damageEnemy(enemy, std::min(0.2f, std::max(0.0f, enemy.hp - 0.1f)), storm.dir);
+        strike(enemy, std::min(0.2f, std::max(0.0f, enemy.hp - 0.1f)), storm.dir);
         spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), wind.color, 15, 5.8f);
         fxPlay("tornado_hit", enemy.pos, storm.dir);
+        playSoundAt("yasuo/q3_hit", enemyCenter(enemy));
     }
     storm.pos = end;
     storm.distance = blocked ? 0.0f : storm.distance - step;
@@ -528,6 +604,8 @@ void castWall() {
     if (wallFx) fxStop(wallFx);
     wallFx = fxPlay("wall", wall.base, forward, WALL_FX_SCALE);
     fxPlay("wall_cast", player.pos, forward);
+    playSound("yasuo/w");
+    voice("vo_w");
 }
 
 float intercept(glm::vec3 start, glm::vec3 end) {
@@ -544,6 +622,7 @@ float intercept(glm::vec3 start, glm::vec3 end) {
     if (globalTime - lastBlockFx > 0.05f) {
         lastBlockFx = globalTime;
         fxPlay("wall_block", start + delta * t, wall.normal);
+        playSoundAt("yasuo/w_hit", start + delta * t);
     }
     return t;
 }
@@ -565,10 +644,13 @@ void dash() {
     dashTime = DASH_MOTION;
     const glm::vec3 from = player.pos;
     movePlayer(end, forward * 2.5f);
-    damageEnemy(*enemy, 0.45f, forward);
+    strike(*enemy, 0.45f, forward);
     if (dashFx) fxStop(dashFx);
     dashFx = fxPlay("dash", from, forward, 1.0f, true);
     fxPlay("dash_hit", enemyCenter(*enemy), forward);
+    playSound("yasuo/e");
+    playSoundAt("yasuo/e_hit", enemyCenter(*enemy));
+    voice("vo_e");
     for (int i = 0; i < 5; ++i)
         spawnSparks(glm::mix(from, end, i * 0.25f) + glm::vec3(0, 0.85f, 0), wind.color, 5, 2.8f);
 }
@@ -591,6 +673,9 @@ void finish() {
     fxPlay("r_tar", enemy->pos, forward);
     if (glowFx) fxStop(glowFx);
     glowFx = fxPlay("r_glow", glm::vec3(0), forward, 1.0f, true, true);
+    playSound("yasuo/r");
+    playSound("yasuo/r_combo");
+    voice("vo_r");
 }
 
 void tickFinish(float dt) {
@@ -607,10 +692,13 @@ void tickFinish(float dt) {
             const glm::vec3 offset = impact - finishCenter;
             const float length = glm::length(offset);
             if (length > 3.7f || segmentBlocked(eyePosition(), impact)) continue;
-            damageEnemy(enemy, damage, length > 0.001f ? offset / length : flatForward());
+            strike(enemy, damage, length > 0.001f ? offset / length : flatForward());
             spawnSparks(impact, wind.color, 12, 4.8f);
             fxPlay("r_hit", enemyCenter(enemy), flatForward());
-            if (finishCuts == 3) fxPlay("r_land", enemy.pos, flatForward());
+            if (finishCuts == 3) {
+                fxPlay("r_land", enemy.pos, flatForward());
+                playSoundAt("yasuo/r_land", enemy.pos);
+            }
         }
         spawnSparks(finishCenter, finishCuts == 3 ? bladeEdge.color : wind.color, 13, 6.0f);
     }
@@ -625,6 +713,12 @@ void clearRoom() {
     stacks = finishCuts = 0;
     stormFx = wallFx = dashFx = readyFx = glowFx = 0;
     fxClear();
+}
+
+void equip() {
+    clearRoom();
+    wasDead = player.dead;
+    voice("vo_equip");
 }
 
 void reset() {
@@ -647,7 +741,12 @@ void tick(float dt) {
         else fxStop(dashFx);
     }
     const bool ready = stacks == 2 && finishTime <= 0.0f;
-    if (ready && !readyFx) readyFx = fxPlay("q_ready", glm::vec3(0), glm::vec3(0, 0, -1), 1.0f, true, true);
+    if (ready && !readyFx) {
+        readyFx = fxPlay("q_ready", glm::vec3(0), glm::vec3(0, 0, -1), 1.0f, true, true);
+        playSound("yasuo/q3_ready");
+    }
+    if (player.dead && !wasDead) voice("vo_death");
+    wasDead = player.dead;
     if (!ready && readyFx) fxStop(readyFx);
     tickFx(dt);
 }
@@ -1031,7 +1130,7 @@ AbilityDef definition() {
     ability.e = castThrust;
     ability.shift = dash;
     ability.update = tick;
-    ability.equip = clearRoom;
+    ability.equip = equip;
     ability.unequip = clearRoom;
     ability.enterRoom = clearRoom;
     ability.reset = reset;

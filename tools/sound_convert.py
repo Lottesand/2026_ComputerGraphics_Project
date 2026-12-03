@@ -17,9 +17,10 @@
 원본 경로 적는 법 (SOUNDS 표의 세 번째 칸):
   "mc_assets/steve/sounds/entity/player/attack/sweep*.ogg"   out/ 기준 glob. 여러 개 맞으면 변형 1..N
   "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQW_OnCast"   롤 이벤트 이름 (.wem 은 같은 폴더 sfx/)
+  "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoR_cast3D"   tools/lol_sound_map.py 표 (한국어 보이스는 이것으로)
 옵션 (네 번째 칸, dict): max = 최대 초 (뒤를 잘라 페이드), n = 변형 최대 개수, rate = 22050/44100, gain = 정규화 뒤 배율, norm = False 면 원래 크기
 """
-import glob, os, struct, subprocess, sys, tempfile, wave
+import glob, json, os, struct, subprocess, sys, tempfile, wave
 import numpy as np
 
 # ---- 변환 표 ----------------------------------------------------------------
@@ -44,16 +45,32 @@ SOUNDS = [
     ("steve",  "fuse",       "mc_assets/tnt/sounds/random/fuse.ogg", dict(max=2.0)),
     ("steve",  "bow",        "mc_assets/bow/sounds/random/bow.ogg", dict(max=1.0)),
     ("steve",  "bowhit",     "mc_assets/bow/sounds/random/bowhit*.ogg", dict(n=2, max=1.0)),
-    # 능력 6 야스오 (롤 Wwise 이벤트 이름)
-    ("yasuo",  "attack",     "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoBasicAttack_OnCast", dict(n=3, max=1.0)),
-    ("yasuo",  "attack_hit", "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoBasicAttack_OnHit", dict(n=3, max=1.0)),
-    ("yasuo",  "q",          "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQW_OnCast", dict(n=3, max=1.2)),
-    ("yasuo",  "q_hit",      "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQ_hit", dict(n=2, max=1.2)),
-    ("yasuo",  "q3_ready",   "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQ3W_OnBuffActivate", dict(n=1, max=2.0)),
-    ("yasuo",  "q3_hit",     "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQ3W_hit", dict(n=2, max=1.5)),
-    ("yasuo",  "e",          "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoDashWrapper_cast", dict(n=2, max=1.2)),
-    ("yasuo",  "w",          "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoWMovingWall_OnCast", dict(n=1, max=2.0)),
-    ("yasuo",  "crit",       "lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoCritAttack_OnHit", dict(n=2, max=1.2)),
+    # 능력 6 야스오: 롤 이벤트 → .wem 은 tools/lol_sound_map.py 가 만든 표 (효과음 sound_map.json, 한국어 보이스 vo_ko_map.json)
+    ("yasuo",  "attack",     "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoBasicAttack_OnCast", dict(n=3, max=1.0)),
+    ("yasuo",  "attack_hit", "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoBasicAttack_OnHit", dict(n=3, max=1.0)),
+    ("yasuo",  "crit",       "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoCritAttack_OnHit", dict(n=2, max=1.2)),
+    ("yasuo",  "q",          "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoQW_OnCast", dict(n=3, max=1.2)),
+    ("yasuo",  "q_hit",      "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoQ_hit", dict(n=2, max=1.2)),
+    ("yasuo",  "q3_ready",   "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoQ3W_OnBuffActivate", dict(n=1, max=2.0)),
+    ("yasuo",  "q3_launch",       "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoQ3W_missilelaunch", dict(n=2, max=1.5)),
+    ("yasuo",  "q3_hit",     "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoQ3W_hit", dict(n=2, max=1.5)),
+    ("yasuo",  "w",          "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoWMovingWall_OnCast", dict(n=1, max=2.0)),
+    ("yasuo",  "w_hit",      "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoWMovingWall_hit", dict(n=2, max=1.0)),
+    ("yasuo",  "e",          "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoDashWrapper_cast", dict(n=2, max=1.2)),
+    ("yasuo",  "e_hit",      "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoDashWrapper_hit", dict(n=2, max=1.0)),
+    ("yasuo",  "r",          "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoRDummySpell_OnCast", dict(n=2, max=1.5)),
+    ("yasuo",  "r_combo",    "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoRKnockUpCombo_OnBuffActivate", dict(n=2, max=1.5)),
+    ("yasuo",  "r_land",     "map:lol_yasuo/sounds/sound_map.json:Play_sfx_Yasuo_YasuoRKnockUpCombo_hit_land", dict(n=2, max=1.5)),
+    ("yasuo",  "vo_qa",      "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoQ1_cast3D", dict(VO, n=4)),
+    ("yasuo",  "vo_qb",      "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoQ2_cast3D", dict(VO, n=2)),
+    ("yasuo",  "vo_q3",      "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoQ3Wrapper_cast3D", dict(VO, n=2)),
+    ("yasuo",  "vo_w",       "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoW_cast3D", dict(VO, n=3)),
+    ("yasuo",  "vo_e",       "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoEDash_cast3D", dict(VO, n=4)),
+    ("yasuo",  "vo_r",       "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoR_cast3D", dict(VO, n=3)),
+    ("yasuo",  "vo_attack",  "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoBasicAttack_cast3D", dict(VO, n=4, max=1.5)),
+    ("yasuo",  "vo_kill",    "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Attack2DGeneral", dict(VO, n=6, max=6.0)),
+    ("yasuo",  "vo_equip",   "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Move2DStandard", dict(VO, n=6, max=6.0)),
+    ("yasuo",  "vo_death",   "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Death3D", dict(VO, n=4, max=6.0)),
 ]
 RATE = 44100          # 효과음 기본. 대사는 VO 에서 22050
 MAX_SEC = 3.0         # 옵션에 max 가 없을 때
@@ -142,6 +159,13 @@ def sources(spec):
         ids = bnk_events(bnk).get(fnv1(name), [])
         sfx = os.path.join(os.path.dirname(bnk), "sfx")
         return [os.path.join(sfx, "%d.wem" % i) for i in ids if os.path.exists(os.path.join(sfx, "%d.wem" % i))]
+    if spec.startswith("map:"):      # tools/lol_sound_map.py 표: {이벤트 이름: [.wem 경로 (표 폴더 기준)]}
+        _, table, name = spec.split(":", 2)
+        table = os.path.join(SRC, table)
+        if not os.path.exists(table):
+            return []
+        files = json.load(open(table)).get(name, [])
+        return [os.path.join(os.path.dirname(table), f) for f in files if os.path.exists(os.path.join(os.path.dirname(table), f))]
     return sorted(glob.glob(os.path.join(SRC, spec)))
 
 
