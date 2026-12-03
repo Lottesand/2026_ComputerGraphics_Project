@@ -36,27 +36,28 @@ const Material LAMP = bo::glow({ 1.0f, 0.85f, 0.6f }, 3.0f);
 const Material EXIT = bo::glow({ 0.24f, 0.86f, 0.35f }, 2.5f);
 
 // 컨테이너: x, z, 돌림(도, 위에서 볼 때 +x 에서 +z(남) 쪽으로), 길이, 층(0 바닥, 1 한 단 위), 기울기(도, 로컬 +x 끝을 든다)
-struct Cont { float x, z, yaw, len; int level; float tilt; };
+// open: 0 꽉 찬 상자, 1 양 끝이 열린 통로, 2 남쪽(로컬 +z) 옆면에 문 구멍 (들여다보기). 속 빈 것은 판 다섯 장, 충돌도 판마다
+struct Cont { float x, z, yaw, len; int level; float tilt; int open = 0; };
 const Cont CONTS[] = {
-    { -13.8f, -15.5f, 0, LONG, 0, 0 },       // 5번: 북벽 앞 가로
+    { -13.8f, -15.5f, 0, LONG, 0, 0, 2 },    // 5번: 북벽 앞 가로, 남쪽 옆문
     { -27.4f, -10.8f, 35, LONG, 0, 0 },      // 서쪽 '>' 위
     { -27.4f, -4.4f, -35, LONG, 0, 0 },      // 서쪽 '>' 아래
     { -38.6f, 0.6f, 90, SHORT, 0, 0 },       // 6번: 꺾인 벽 꼭짓점 앞
-    { -29.3f, 11.8f, 90, LONG, 0, 0 },       // 7번
+    { -29.3f, 11.8f, 90, LONG, 0, 0, 1 },    // 7번: 통로
     { -16.6f, 17.4f, 0, LONG, 0, 0 },        // 9번: 남벽 앞 가로
-    { -15.5f, -2.6f, -53, LONG, 0, 0 },      // 가운데 서쪽 비스듬
+    { -15.5f, -2.6f, -53, LONG, 0, 0, 1 },   // 가운데 서쪽 비스듬: 통로
     { 3.7f, -12.3f, 52, LONG, 0, 0 },        // 3번 무더기 (두 개 나란히 + 위에 하나 엇갈려)
     { 12.6f, -3.2f, 55, LONG, 0, 0 },
     { 8.6f, -7.6f, 35, LONG, 1, 0 },        // 위 칸: 아래 둘에 양 끝을 걸침
     { -0.2f, 8.5f, 35, LONG, 0, 25 },        // 본통: 동쪽 끝을 들어 옆 컨테이너에 걸침
     { 6.6f, 6.4f, 90, SHORT, 0, 0 },
-    { 7.6f, 13.6f, 0, LONG, 0, 0 },          // 4번
+    { 7.6f, 13.6f, 0, LONG, 0, 0, 1 },       // 4번: 통로
     { 23.9f, 3.4f, 50, LONG, 0, 0 },         // 동쪽 비스듬
-    { 26.5f, -11.6f, 90, LONG, 0, 0 },       // 1번
+    { 26.5f, -11.6f, 90, LONG, 0, 0, 1 },    // 1번: 통로
     { 35.8f, 1.7f, 90, SHORT, 0, 0 },        // 블루 문 앞
-    { 27.8f, 17.4f, 0, LONG, 0, 0 },         // 2번: 남벽 앞 가로
+    { 27.8f, 17.4f, 180, LONG, 0, 0, 2 },    // 2번: 남벽 앞 가로, 옆문 (180 도라 문이 북쪽 홀로)
 };
-const glm::vec2 CRATES[] = { { -3.7f, -2.0f }, { 14.6f, -16.8f }, { 26.5f, 11.8f }, { 33.5f, 12.0f }, { -21.5f, 3.4f }, { -38.0f, -17.0f } };
+const glm::vec2 CRATES[] = { { -3.7f, -2.0f }, { 14.6f, -16.8f }, { 26.5f, 11.8f }, { 33.5f, 12.0f }, { -22.5f, 6.0f }, { -38.0f, -17.0f } };
 
 // +x -x +y -y +z -z. 트러스(x = -31.5 + 10.5k) 사이, 컨테이너(5.6m) 위
 const glm::vec3 PORTALS[6] = { { 37.5f, 10.0f, -8.0f }, { -40.5f, 10.5f, 0.0f }, { 5.25f, 18.5f, 0.0f },
@@ -96,6 +97,29 @@ void obox(glm::vec3 c, glm::vec3 s, float yaw, float tilt, const Material& m, bo
         Box b{ (lo + hi) * 0.5f, hi - lo, M_DARK, true };
         b.hidden = true;
         localBoxes.push_back(b);
+    }
+}
+
+// 속 빈 컨테이너: 바닥·지붕·옆면 둘 (+ open 2 는 끝면 둘, 남쪽 옆면에 3 x 3.2m 문 구멍). 판마다 돌린 상자, 충돌 조각 0.5m
+// shortcut: open 2 의 끝면은 돌리면 충돌 상자가 안쪽을 막는다, open 2 는 축 정렬(0·90도) 컨테이너에만 쓴다
+void hollow(const Cont& c, const Material& m) {
+    const float T = 0.15f, H = CH - 2 * T, DW = 3.0f, DH = 3.2f;
+    float a = glm::radians(c.yaw);
+    glm::vec3 base(c.x, CH * c.level, c.z), ux(cosf(a), 0, sinf(a)), uz(-sinf(a), 0, cosf(a));
+    auto panel = [&](float lx, float ly, float lz, glm::vec3 s, const Material& mm) {
+        obox(base + ux * lx + glm::vec3(0, ly, 0) + uz * lz, s, c.yaw, 0.0f, mm, true, std::max(1, (int)ceilf(s.x / 0.5f)));
+    };
+    float L = c.len, zs = CW * 0.5f - T * 0.5f;
+    panel(0, T * 0.5f, 0, { L, T, CW }, WOOD);
+    panel(0, CH - T * 0.5f, 0, { L, T, CW }, m);
+    panel(0, CH * 0.5f, -zs, { L, H, T }, m);
+    if (c.open == 2) {
+        float side = (L - DW) * 0.5f;
+        for (float s : { -1.0f, 1.0f }) panel(s * (DW + side) * 0.5f, CH * 0.5f, zs, { side, H, T }, m);
+        panel(0, T + DH + (H - DH) * 0.5f, zs, { DW, H - DH, T }, m);
+        for (float s : { -1.0f, 1.0f }) panel(s * (L * 0.5f - T * 0.5f), CH * 0.5f, 0, { T, H, CW - 2 * T }, m);
+    } else {
+        panel(0, CH * 0.5f, zs, { L, H, T }, m);
     }
 }
 
@@ -222,8 +246,10 @@ void build() {
         if (c.tilt != 0.0f) {
             float t = glm::radians(c.tilt);
             obox({ c.x, CH * 0.5f * cosf(t) + sinf(t) * c.len * 0.5f - 0.3f, c.z }, { c.len, CH, CW }, c.yaw, c.tilt, m, true, 12);
-        } else {
+        } else if (!c.open) {
             obox({ c.x, CH * 0.5f + CH * c.level, c.z }, { c.len, CH, CW }, c.yaw, 0.0f, m);
+        } else {
+            hollow(c, m);
         }
     }
     // 나무 상자 무더기 (2.4m, 두셋): 컨테이너 위로 오르는 발판
