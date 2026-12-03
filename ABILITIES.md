@@ -208,24 +208,27 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 - TNT 폭발은 원작 `textures/particle/explosion_0~15` 를 굽은 평면 16장 (씨앗이 8 틱 동안 틱마다 퍼프 6개, 퍼프 수명 6~9 틱, 폭 4→2 m).
   터지기 전 5 틱마다 흰색 75% 깜박임, 마지막 10 틱에 30% 까지 부풂.
 
-### 소리 (공용 소리 모듈이 생기면 연결. 경로는 `out/mc_assets/` 아래, 여러 개면 원작처럼 무작위 하나)
+### 소리 (연결됨, `assets/sounds/steve/`, 원본 `out/mc_assets/`, 변환 `tools/sound_convert.py steve`)
 
-| 순간 | 원작 이벤트 | 파일 |
-|---|---|---|
-| 검 휘두름 (안 맞음) | entity.player.attack.nodamage | `diamond_sword/sounds/entity/player/attack/weak1~4.ogg` |
-| 검으로 맞힘 | entity.player.attack.strong (여럿 맞으면 .sweep) | `diamond_sword/sounds/entity/player/attack/strong1~6.ogg`, `sweep1~7.ogg` |
-| 활 당기기 | (원작 소리 없음) | — |
-| 활 쏘기 | entity.arrow.shoot | `bow/sounds/random/bow.ogg` |
-| 화살이 적에 맞음 | entity.arrow.hit_player | `bow/sounds/random/successful_hit.ogg` |
-| 화살이 벽에 박힘 | entity.arrow.hit | `bow/sounds/random/bowhit1~4.ogg` |
-| 사과 먹는 중 (4 틱마다) | entity.generic.eat | `golden_apple/sounds/random/eat1~3.ogg` |
-| 사과 다 먹음 | entity.player.burp | `golden_apple/sounds/random/burp.ogg` |
-| TNT 놓기 | block.grass.place (TNT 블록 소리 = 풀) | `tnt/sounds/dig/grass1~4.ogg` |
-| TNT 점화 | entity.tnt.primed | `tnt/sounds/random/fuse.ogg` |
-| TNT 폭발 | entity.generic.explode | `tnt/sounds/random/explode1~4.ogg` |
-| 골렘 소환 | (원작 전용 소리 없음. 걸음 소리로 대신 가능) | `iron_golem/sounds/mob/irongolem/walk1~4.ogg` |
-| 골렘 공격 | entity.iron_golem.attack | `iron_golem/sounds/mob/irongolem/throw.ogg` |
-| 골렘이 맞음 / 사라짐 | entity.iron_golem.hurt / .death | `iron_golem/sounds/mob/irongolem/hit1~4.ogg` / `death.ogg` |
+음높이 흔들기는 원작 공식 `(rand - rand) * k + 1`. 변형이 여럿이면 `audio.cpp` 가 무작위 하나.
+
+| 순간 | 엔진 이름 | 원본 (원작 이벤트) | 재생 |
+|---|---|---|---|
+| 검 빗맞음 / 맞힘 / 여럿 / 떨어지며 | `weak` / `strong` / `sweep` / `crit` | `diamond_sword/.../attack/weak·strong·sweep·crit*.ogg` | 2D |
+| 활 당기기 | — | 원작 소리 없음 | — |
+| 활 쏘기 | `bow` | `bow/sounds/random/bow.ogg` (entity.arrow.shoot) | 2D, 음높이 1/(r*0.4+1.2) + 당김*0.5 |
+| 화살 꽂힘 (적·벽) | `bowhit` 1~4 | `bow/sounds/random/bowhit*.ogg` (entity.arrow.hit) | 3D, 1.2/(r*0.2+0.9) |
+| 사과 씹기 (7 틱째부터 4 틱마다) | `eat` 1~3 | `golden_apple/sounds/random/eat*.ogg` | 2D, 볼륨 0.5/1, ±0.2 |
+| 사과 다 먹음 | `burp` | `golden_apple/sounds/random/burp.ogg` | 2D, 0.5, 0.9~1 |
+| TNT 놓기 | `place` 1~4 | `tnt/sounds/dig/grass*.ogg` (block.grass.place) | 3D, 음높이 0.8 |
+| TNT 점화 | `fuse` | `tnt/sounds/random/fuse.ogg` (entity.tnt.primed) | 3D |
+| TNT 폭발 | `explode` 1~4 | `tnt/sounds/random/explode*.ogg` (entity.generic.explode) | 3D, ±0.2 × 0.7 |
+| 골렘 소환 | `golem_summon` + `golem_step` | `iron_golem/.../repair.ogg` + `walk*.ogg` (원작 전용 소리 없음, 쇠 소리로 대신) | 3D |
+| 골렘 공격 | `golem_attack` + `golem_step` | `iron_golem/.../throw.ogg` (entity.iron_golem.attack) | 3D |
+| 골렘 맞음 / 사라짐 | `golem_hurt` 1~4 / `golem_death` | `iron_golem/.../hit*.ogg` / `death.ogg` | 3D, ±0.2 |
+| 플레이어 피격 | `hurt` 1~3 | `steve/sounds/damage/hit*.ogg` | 2D, ±0.2 (체력 줄면) |
+
+HUD 글꼴이 대문자 영문·숫자뿐이라 한국어 이름은 아직 못 쓴다. `ko_kr.json` 은 jar 가 아니라 설치본 에셋 인덱스(`assets/indexes/17.json` → `minecraft/lang/ko_kr.json`)에 있으니 한글 글꼴이 생기면 거기서 가져올 것.
 
 ## 능력 6 야스오: 원작 에셋 파이프라인
 
@@ -337,7 +340,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
    - `--lol-events out/lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk` 이벤트 이름 → .wem 목록 (이름은 FNV 해시를 추측해 맞춘다. 못 맞춘 건 `?`).
 
 지금 들어 있는 것 (46개, 3.5 MB): `tracer/` blink·recall·ult·boom (대사), `genji/` ult·ult_jp (대사)·sword1-2,
-`steve/` sweep1-4·crit1-3·strong1-3·hurt1-3·explode1-2·fuse·bow·bowhit1-2, `yasuo/` attack1-3·attack_hit1-3·q1-3·q_hit1-2·q3_ready·q3_hit1-2·e1-2·w·crit1-2.
+`steve/` sweep1-4·crit1-3·strong1-3·weak1-4·hurt1-3·explode1-4·fuse·place1-4·bow·bowhit1-4·eat1-3·burp·golem_summon·golem_step1-4·golem_attack·golem_hurt1-4·golem_death, `yasuo/` attack1-3·attack_hit1-3·q1-3·q_hit1-2·q3_ready·q3_hit1-2·e1-2·w·crit1-2.
 트레이서 총소리, 겐지 수리검·질풍참 같은 오버워치 효과음은 아직 없다 (위 `--audition` 으로 골라 추가).
 
 **용량 기준**: 효과음 한 개 1.5초 이하(44.1kHz 모노 ≈ 130 KB), 대사 2.5초 이하(22kHz), 변형은 4개까지, 능력 하나에 1 MB 안쪽.
