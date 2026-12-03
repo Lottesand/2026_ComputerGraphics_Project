@@ -428,7 +428,7 @@ void neonFacade(const Facade& f) {
     // 1층 가게: 6m 칸마다 따뜻한 진열창 + 그 위 간판
     for (float a = f.a0; a + 5.0f < f.a1; a += 6.0f) {
         glm::vec3 win = glm::mix(glm::vec3(1.0f, 0.75f, 0.45f), glm::vec3(0.9f, 0.95f, 1.0f), N(0, 1) < 0.3f ? 1.0f : 0.0f);
-        F(a + 0.3f, a + 5.7f, f.y0, f.y0 + 3.4f, 0.0f, 0.15f, Material{ win * 0.8f, 0, 1, 0.55f, PAT_PLAIN });
+        F(a + 0.3f, a + 5.7f, f.y0, f.y0 + 3.4f, 0.0f, 0.15f, Material{ win, 0, 1, 0.75f, 26, -1, (float)(++signSeed) * 1.37f });
         F(a + 0.1f, a + 5.9f, f.y0 + 3.6f, f.y0 + 5.2f, 0.0f, 0.4f, signM(NEON[(int)N(0, 7.99f)], N(0, 1) < 0.6f ? 1 : 0, 2.2f));
         light(P(a + 3.0f, f.y0 + 3.0f, 2.5f), win, 1.0f, 10.0f);
         if (N(0, 1) < 0.4f) hcyl(P(a + 3.0f, f.y0 + 6.3f, 1.0f), !f.xPlane, 1.0f, 5.6f, Material{ NEON[(int)N(0, 7.99f)], 0, 1, 1.8f, 25, -1, (float)(++signSeed) * 1.37f });
