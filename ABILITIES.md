@@ -515,3 +515,18 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 
 확인: `Cube/Cube` 에서 `x64\Release\Cube.exe --soundtest` (창 없이 대표 소리 8개 → 40개 동시 → 왼쪽에서 오른쪽으로 움직이는 3D 반복, 끝에 `[soundtest] done`).
 `--soundtest steve/sweep yasuo/q` 처럼 이름을 주면 그것만 차례로.
+
+## 능력 7 마리오: 원작 에셋 파이프라인 (슈퍼 마리오 갤럭시)
+
+```
+원본 (git 밖)   사용자가 직접 덤프한 슈퍼 마리오 갤럭시(한국어판) ISO
+추출            python -E tools/smg_extract.py disc     ISO → out/smg/disc/files/ (wit: ext/wit/, wit.wiimm.de)
+                python -E tools/smg_extract.py arcs     .arc(Yaz0 RARC) → out/smg/arc/<이름>/ (tools/smg_lib.py 가 Yaz0·RARC·J3D·BTI·BCK 를 직접 읽음)
+굽기            python -E tools/smg_bake.py             → Cube/Cube/assets/characters/mario/ (약 0.5 MB)
+코드            abilities/ability_7.cpp (모델은 loadModel, 파이어볼·스타는 코드 안 셰이더 MARIO_VS/MARIO_FS, 이펙트는 mario_fx.txt 를 fxPlay 로 재생)
+```
+
+- 손: `MarioHandR/L.bdl` 손 모양 4가지(주먹, 편 손, 쥔 손, 쫙 편 손). 팔: `Mario.bdl` 아래팔(파이어 마리오 흰 셔츠). 팔·손은 같은 1인칭 팔 공간(팔꿈치 원점)에 굽는다.
+- 파이어볼 `MarioFireBall.bdl`, 레인보우 스타 `PowerUpInvincible.bdl`, 무적 손 `InvincibleMarioHand` 재질, 슈퍼 버섯 `Kinoko.bdl`. 재질 색은 원작 TEV 식을 셰이더로 옮겼다.
+- 이펙트: `ParticleData/Effect.arc` 의 `particles.jpc` 방출기 값을 그대로 재생 (`mario_fx.txt`, 게임 동작 → 이펙트 연결은 `autoeffectlist.bcsv`).
+- 소리: 코드는 `mario/*` 이름으로 부르지만 아직 WAV 가 없다 (갤럭시 소리는 `AudioRes` 의 AW·BAA 형식, 디코딩 전). 없는 소리는 조용히 넘어간다.
