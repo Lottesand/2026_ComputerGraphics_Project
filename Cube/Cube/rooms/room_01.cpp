@@ -153,11 +153,14 @@ static Model *capA, *capB, *fighterM, *shuttleM, *dockM, *courierM, *containerM,
     *clampM, *holoM, *consoleM;
 static glm::vec3 msize(Model* m) { return m->bmax - m->bmin; }
 // p = 놓을 자리의 바닥 가운데. s = 크기 배율. 충돌은 엔진이 돌린 모델을 감싸는 축 정렬 상자로 만든다
-static void put(Model* m, glm::vec3 p, float yaw, float s = 1.0f, bool solid = true) {
+// hull > 0: 함선 표시 (room_01.frag 가 선체 판·창·엔진 빛을 덧그린다). tex = 종류(1 큰 함선, 2 작은 배), texScale = 고물 쪽 끝 x (크기 반영)
+static void put(Model* m, glm::vec3 p, float yaw, float s = 1.0f, bool solid = true, int hull = 0) {
     if (!m) return;
     glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+    Material mat = modelMaterial(glm::vec3(1.0f));
+    if (hull) { mat.tex = hull; mat.texScale = m->bmax.x * s; }
     addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(s)) *
-                    glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), modelMaterial(glm::vec3(1.0f)), solid);
+                    glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), mat, solid);
 }
 
 static void build() {
@@ -221,7 +224,7 @@ static void build() {
         }
         bo::slab(p.x, p.y, 0.3f, 20, 20, grate, 0.3f);
         // 전투기 (육각 날개 변형): 공 조종석 + 양쪽 세운 날개판 + 날개 잇는 팔
-        if (fighterM) put(fighterM, { p.x, 0.3f, p.y }, QT);
+        if (fighterM) put(fighterM, { p.x, 0.3f, p.y }, QT, 1.0f, true, 2);
         else {
             bo::box({ p.x, 4.0f, p.y }, { 4.4f, 4.4f, 4.4f }, panel);
             bo::box({ p.x, 4.0f, p.y + 2.3f }, { 2.2f, 2.2f, 0.4f }, dark, false);
@@ -233,7 +236,7 @@ static void build() {
     // 셔틀 둘 (남서·남동, 큰 엄폐물): 몸통 + 솟은 꼬리 날개 + 접힌 날개
     for (int s = -1; s <= 1; s += 2) {
         float x = s * 54.0f, z = -30.0f;
-        if (shuttleM) { put(shuttleM, { x, 0, z }, QT); continue; }
+        if (shuttleM) { put(shuttleM, { x, 0, z }, QT, 1.0f, true, 2); continue; }
         bo::box({ x, 3.0f, z }, { 10, 6, 18 }, panel);
         bo::box({ x, 2.0f, z + 10.5f }, { 6, 4, 3 }, dark);
         bo::box({ x, 11.0f, z - 2 }, { 1.2f, 10, 10 }, panel);
@@ -319,7 +322,7 @@ static void build() {
         for (float y : { 14.0f, 30.0f, 46.0f })                                                   // 갤러리에 줄지어 정박한 함선
             for (float z = -70; z <= 70; z += 28) {
                 float x = s * 81.0f;
-                if (dockM) { put(dockM, { x, y, z }, (int)(z / 28) % 2 ? QT : -QT); continue; }
+                if (dockM) { put(dockM, { x, y, z }, (int)(z / 28) % 2 ? QT : -QT, 1.0f, true, 2); continue; }
                 bo::box({ x, y + 2.0f, z }, { 6, 3, 13 }, panel);
                 bo::box({ x, y + 2.6f, z + 7.5f }, { 3, 1.8f, 2 }, dark);
                 bo::box({ x, y + 1.6f, z - 2 }, { 16, 0.5f, 5 }, dark);
@@ -332,7 +335,7 @@ static void build() {
     // 서쪽 요람: 밀라노풍 소형 함선 (주황 몸통 + 파란 띠 + 조종석 유리), 갤러리 30 에서 팔로 붙잡음. 윗면은 발판
     {
         glm::vec3 c{ -58, 21, 4 };
-        if (courierM) put(courierM, { c.x, 20.5f, c.z }, QT);
+        if (courierM) put(courierM, { c.x, 20.5f, c.z }, QT, 1.0f, true, 2);
         else {
             bo::box(c, { 8, 4, 22 }, orange);
             bo::box(c + glm::vec3(0, 0.2f, -12.5f), { 5, 3, 3 }, orange);
@@ -396,7 +399,17 @@ static void build() {
     for (int i = 0; i < 4; ++i) {
         float x = (i & 1) ? PC : -PC, z = (i & 2) ? PC : -PC;
         gantry(x, z, 0, TOP, 12, truss, novaBlue);
-        for (float y = 20; y < TOP - 10; y += 40) bo::box({ x, y, z }, { 12.6f, 0.5f, 12.6f }, red, false);   // 빨간 경고 테 (드문드문)
+        // 경고 테: 판 대신 철골 네 면을 두르는 가는 빨강 빛 띠 둘 + 모서리 경광등 + 띠 사이 어두운 강판 받침 (안이 비어 철골이 보인다)
+        for (float y = 20; y < TOP - 10; y += 40) {
+            for (int f = 0; f < 4; ++f) {
+                glm::vec3 o = f < 2 ? glm::vec3(f ? 6.4f : -6.4f, 0, 0) : glm::vec3(0, 0, f == 3 ? 6.4f : -6.4f);
+                glm::vec3 sz = f < 2 ? glm::vec3(0.3f, 0.25f, 12.4f) : glm::vec3(12.4f, 0.25f, 0.3f);
+                bo::box(glm::vec3(x, y + 0.6f, z) + o, sz, red, false);
+                bo::box(glm::vec3(x, y - 0.6f, z) + o, sz, red, false);
+                bo::box(glm::vec3(x, y, z) + o * 1.01f, f < 2 ? glm::vec3(0.2f, 0.9f, 12.6f) : glm::vec3(12.6f, 0.9f, 0.2f), dark, false);
+            }
+            for (int k = 0; k < 4; ++k) bo::box({ x + ((k & 1) ? 6.5f : -6.5f), y, z + ((k & 2) ? 6.5f : -6.5f) }, { 0.7f, 1.6f, 0.7f }, red, false);
+        }
         bo::slab(x, z, 60, 22, 22, grate, 0.8f);                                                    // 기둥 갑판
         walkClimb(x, z, 0, 60, grate);                                                           // 나선 끝 = (x, z − 14)
         bo::box({ x, 59.6f, z - 12 }, { 3.4f, 0.8f, 4 }, grate);                                     // 나선 끝 → 갑판
@@ -418,7 +431,7 @@ static void build() {
         const Material hullB = bo::mat({ 0.30f, 0.32f, 0.36f }, TEX_PANEL, 6.0f, 0.35f, 32.0f);
         // N-01: 가운데 낮게 (몸통 y 30~42), 갠트리 탑 넷 (±26, ±28) 이 노랑 팔로 붙든다. 그 아래 y 0~30 이 전투 구역
         // 모델: N-01 = 날씬한 capital_b 를 100m 로 (폭 ±21.6, 갠트리 안쪽 기둥 22.6 바로 안), N-02·N-03 = 날개 넓은 capital_a 를 0.8·0.72배
-        if (capB) put(capB, { 0, 24, -2 }, QT, 100.0f / msize(capB).x);
+        if (capB) put(capB, { 0, 24, -2 }, QT, 100.0f / msize(capB).x, true, 1);
         else bigShip({ 0, 36, -2 }, 110, 32, 1, "N-01", hullM, dark, novaBlue, pill);
         for (int i = 0; i < 4; ++i) {
             float x = (i & 1) ? 26.0f : -26.0f, z = (i & 2) ? 28.0f : -28.0f;
@@ -432,10 +445,10 @@ static void build() {
         bo::light({ 0, 36, -56 }, glm::vec3(0.8f, 1.6f, 2.6f), 24.0f);
         // N-02: 서쪽 중간 (몸통 y 70~82), 캣워크 고리 위. 천장에서 내린 집게 기둥 둘이 붙든다. 뱃머리 남쪽
         const float S2 = 0.8f, S3 = 0.72f, B2 = 64.0f, B3 = 104.0f;   // 배율, 바닥 높이
-        if (capA) put(capA, { -48, B2, 2 }, -QT, S2);
+        if (capA) put(capA, { -48, B2, 2 }, -QT, S2, true, 1);
         else bigShip({ -48, 76, 2 }, 72, 24, -1, "N-02", hullB, dark, novaBlue, pill);
         // N-03: 동쪽 높이 (몸통 y 106~118), 남북 다리(y 100) 위. 뱃머리 북쪽
-        if (capA) put(capA, { 50, B3, -4 }, QT, S3);
+        if (capA) put(capA, { 50, B3, -4 }, QT, S3, true, 1);
         else bigShip({ 50, 112, -4 }, 64, 22, 1, "N-03", hullM, dark, warm, pill);
         // 집게: 모델이면 선체 등(높이 55%) 에 얹는다. 함교탑은 고물(뱃머리 반대) 쪽이라 집게는 몸통 가운데·앞쪽
         float t2 = capA ? B2 + msize(capA).y * S2 * 0.55f : 82.0f, t3 = capA ? B3 + msize(capA).y * S3 * 0.55f : 118.0f;
@@ -445,6 +458,14 @@ static void build() {
             if (clampM) put(clampM, k, 0.0f);
             else bo::box({ k.x, k.y + 1.5f, k.z }, { 8, 3, 4 }, yellow);                             // 집게
             bo::box({ k.x, k.y + ch + 3, k.z }, { 3, 1, 3 }, red, false);
+        }
+        // 엔진 불빛 (고물 뒤 파랑) + 등 위 빨강 경광등
+        const glm::vec3 engL(0.6f, 1.4f, 3.0f);
+        if (capA) {
+            bo::light({ -48, B2 + 12, 2 + 44 * S2 + 6 }, engL, 26.0f);
+            bo::light({ 50, B3 + 11, -4 - 44 * S3 - 6 }, engL, 24.0f);
+            for (glm::vec3 b : { glm::vec3(-48, B2 + msize(capA).y * S2, 2), glm::vec3(50, B3 + msize(capA).y * S3, -4) })
+                bo::box(b + glm::vec3(0, 0.4f, 0), { 0.8f, 0.8f, 0.8f }, red, false);
         }
         bo::light({ -48, 92, 2 }, coolL, 30.0f);
         bo::light({ 50, 126, -4 }, coolL, 30.0f);
@@ -481,7 +502,7 @@ static void build() {
     for (int s = -1; s <= 1; s += 2) {
         glm::vec3 c{ s * 44.0f, 128, 58 };
         if (dockM) {
-            put(dockM, { c.x, c.y - 4.5f, c.z }, -QT, 1.5f);
+            put(dockM, { c.x, c.y - 4.5f, c.z }, -QT, 1.5f, true, 2);
             bo::column(c.x, c.z, c.y - 4.5f + msize(dockM).y * 1.5f, TOP - 2, 0.4f, truss);
             continue;
         }

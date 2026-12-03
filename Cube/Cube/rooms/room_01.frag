@@ -82,6 +82,47 @@ float deckDetail(vec2 p, out float mark, out vec3 mcol)
     return d;
 }
 
+
+// 함선 선체 (모델 + tex 표시, room_01.cpp put 의 hull): 메쉬 텍스처 위에 물체 좌표(oPos = 모델 좌표 × 배율, 미터)로
+//   엇갈린 선체 판 + 판마다 밝기 차 + 이음선, 큰 함선은 옆면에 불 켜진 창 줄, 고물(+x 끝)은 파란 엔진 빛.
+//   kind 1 = 큰 함선, 2 = 작은 배. sx = 고물 끝 x. 돌려주는 값 = 곱할 색, glow = 더할 빛
+vec3 hullDetail(int kind, float sx, out vec3 glow)
+{
+    glow = vec3(0.0);
+    vec3 n = normalize(oNormal), an = abs(n);
+    vec2 p = an.y > 0.6 ? oPos.xz : (an.z > 0.6 ? oPos.xy : oPos.zy);
+    float sc = kind == 1 ? 1.0 : 0.45;                                   // 작은 배는 판도 작게
+    vec2 cell = vec2(4.0, 1.6) * sc;
+    float row = floor(p.y / cell.y);
+    vec2 q = vec2(p.x / cell.x + hash(vec2(row, 3.7)) * 0.9, p.y / cell.y);
+    vec2 id = floor(q), f = fract(q);
+    float fw = length(fwidth(p)) / sc;
+    float fine = 1.0 - smoothstep(0.03, 0.12, fw);                       // 멀면 잔무늬를 지운다 (지글거림 방지)
+    vec2 e = min(f, 1.0 - f) * cell;
+    float seam = 1.0 - smoothstep(0.02, 0.07 * sc, min(e.x, e.y));
+    float tone = 0.82 + 0.34 * hash(id + row * 1.3);
+    float big = 1.0 - (1.0 - smoothstep(0.05, 0.2 * sc, min(fract(p.x / (cell.x * 4.0)), 1.0 - fract(p.x / (cell.x * 4.0))) * cell.x * 4.0)) * 0.5;
+    vec3 m = vec3(mix(1.0, tone * (1.0 - 0.55 * seam) * big, fine));
+    // 고물 쪽: 그을음
+    float aft = smoothstep(sx * 0.6, sx, oPos.x);
+    m *= 1.0 - 0.35 * aft;
+    // 창 줄 (큰 함선 옆면): 2.4m 줄마다 2m 간격 창, 켜진 것만. 뱃머리·고물 끝은 비운다. 멀리서도 보이게 크게
+    if (kind == 1 && an.z > 0.35 && n.y < 0.5 && abs(oPos.x) < sx * 0.8) {
+        vec2 w = vec2(oPos.x / 2.0, oPos.y / 2.4);
+        vec2 wid = floor(w), wf = fract(w);
+        float onRow = step(0.5, hash(vec2(wid.y, 11.0)));
+        float lit = step(0.3, hash(wid + 5.1)) * onRow;
+        float box = smoothstep(0.32, 0.26, abs(wf.x - 0.5)) * smoothstep(0.2, 0.14, abs(wf.y - 0.5));
+        vec3 wc = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.72, 0.4), step(0.8, hash(wid + 9.3)));
+        glow += wc * box * lit * 1.6;
+        m *= 1.0 - box * (1.0 - lit) * 0.6;
+    }
+    // 엔진: 뒤를 향한 면의 맨 끝만 파랗게 탄다 (번져 하얗게 날아가지 않게 세기를 낮게)
+    float stern = smoothstep(sx * 0.86, sx * 0.98, oPos.x);
+    glow += vec3(0.25, 0.55, 1.3) * stern * smoothstep(0.3, 0.8, n.x) * 3.5;
+    return m;
+}
+
 void main()
 {
     if (pattern == 8) {
@@ -121,6 +162,13 @@ void main()
     float f0 = 1.0 - exp(-fogDensity * dist);
     vec3 c = (outColor.rgb - fogColor * f0) / max(1.0 - f0, 0.08);
     c *= 0.75;                                                             // 어둡게: 빛은 등·작업등이 낸다
+    float em = emissive;
+    if (pattern == 5 && texLayer > 0) {                                     // 함선 선체
+        vec3 hg;
+        c *= hullDetail(texLayer, texScale, hg) * 1.25;                    // 회색 선체를 조금 밝게 (판 무늬가 보이게)
+        c += hg;
+        em = max(em, clamp(max(hg.r, max(hg.g, hg.b)) * 0.8, 0.0, 1.0));
+    }
     float mark = 0.0;
     if (pattern == 11 && oNormal.y > 0.5) {                                 // 갑판: 강판 무늬 + 칠한 표시 (빛 세기는 바닥 밝기에서)
         vec3 mcol;
@@ -134,5 +182,5 @@ void main()
     float l = dot(c, vec3(0.299, 0.587, 0.114));
     // 바깥 벽(무늬 1, addRoomShell)은 엔진이 면마다 다른 색을 섞어서 채도를 다 뺀다
     vec3 cool = mix(vec3(l), c, pattern == 1 ? 0.0 : pattern == 11 ? 0.8 * mark : 0.4) * vec3(0.84, 0.93, 1.08) * 0.85;
-    outColor.rgb = mix(cool, c, clamp(emissive, 0.0, 1.0));
+    outColor.rgb = mix(cool, c, clamp(em, 0.0, 1.0));
 }
