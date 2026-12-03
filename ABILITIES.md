@@ -84,3 +84,18 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 - 빌드: Release x64 (`Cube/Cube.slnx`)
 - 게임 안: F1~F8 로 능력 N 을 휠에 넣고 C 로 장착, Z 로 해제
 - 자동 테스트: `Cube/Cube` 폴더에서 `x64\Release\Cube.exe --shot` → 마지막에 `[test] done`, `FAIL` 없음
+
+## 원작 에셋 파이프라인 — 4 스티브 (마인크래프트)
+
+```
+원본 (git 밖)  out/mc_assets/<그룹>/models/*.obj + textures/*.png  (tools/mc_assets_collect.py, mc_bedrock_geo_to_obj.py 결과)
+굽기          python tools/bake_mc_obj.py --src <out/mc_assets 경로>     (만들 목록은 스크립트 맨 위 JOBS 표)
+게임 파일      Cube/Cube/assets/characters/steve/<이름>.mesh + _color.jpg(속은 PNG, 무손실) + _orm.jpg + _normal.png
+코드          abilities/ability_4.cpp: loadModel(..., pinned) → 색 텍스처를 GL_NEAREST 로 바꿔 픽셀 그대로 → drawModel
+```
+
+- 굽기 도구는 OBJ 면을 **텍셀 한 칸 = 사각형 하나**로 잘라, 투명 텍셀(알파 < 128)은 버리고 UV 는 텍셀 가운데에 둔다.
+  그래서 셰이더에 알파 버림이 없어도 아이템 스프라이트·겉옷 층의 빈 칸이 뚫리고, nearest 로 봐도 가장자리가 번지지 않는다.
+- 몸(철 골렘, 스티브 팔)은 뼈 그룹(`g`)마다 따로 `.mesh` 를 만들고 원점을 그 뼈의 피벗(`*_bones.json`)에 둔다.
+  엔진에 뼈대 애니메이션이 없으므로 코드가 부위마다 피벗에서 회전시켜 움직인다.
+- 단위는 원작 그대로 1 블록 = 1 m, 앞 = -Z. 아이템(검·활·사과·화살·TNT)은 상자 가운데를 원점에.
