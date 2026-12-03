@@ -1,7 +1,7 @@
 // 18번 칸: 마블 스타크 타워 (프로토타입). 맨해튼 미드타운 그랜드 센트럴 일대를 실제 크기 1:1 로 (OpenStreetMap 건물 외곽선·높이).
 //   방은 직사각형 356 x 316m, 높이 하늘 (방 24 처럼 roomHalfLocal). 격자를 방 축에 맞춰 29도 돌렸다: 방 x = 동쪽, 방 z = 남쪽(다운타운).
 //   건물: tools/stark_export.py → assets/rooms/18/city.txt (건물 4천여 채: 방 안 300 채는 충돌, 그 밖은 배경). 크라이슬러는 OSM 부분 높이 그대로(319m).
-//   메트라이프 자리(200 Park Ave)에 영화의 스타크 타워를 손으로 세운다: 메트라이프식 팔각 몸통(세로 핀) → 꼭대기 둘레 STARK 빛 글자 띠,
+//   메트라이프 자리(200 Park Ave)에 영화의 스타크 타워를 손으로 세운다: 메트라이프식 팔각 몸통(세로 핀) → 꼭대기 둘레 빛 띠(어벤져스 로고),
 //   동쪽으로 내민 둥근 착륙장, 위로 좁아지는 유리 상층, 꼭대기 아크 리액터 → 하늘의 치타우리 포털까지 빛기둥.
 //   하늘·포털·창·글자는 room_18.frag. 참고 사진: assets/rooms/18/raw/refs (README.md)
 #include "blockout.h"
@@ -21,7 +21,7 @@ const glm::vec3 PORTAL_SKY(-70.0f, 900.0f, -95.0f);   // 하늘 포털 (셰이�
 
 // 무늬 (room_18.frag 와 같다)
 enum { P_BLD = 8, P_GCT = 9, P_CHRY = 10, P_GLASS = 11, P_STONE = 12, P_SKY = 13, P_FIN = 14, P_SGLASS = 15, P_RING = 16, P_PAD = 17,
-       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21 };
+       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23 };
 Material M(glm::vec3 c, int pat, float ks = 0.2f, float shin = 24.0f, float emis = 0.0f) { return Material{ c, ks, shin, emis, pat, -1, 1.0f }; }
 
 std::ifstream openAsset(const std::string& p) {
@@ -96,7 +96,7 @@ std::vector<glm::vec2> octo(glm::vec2 c, float hx, float hz, float cut) {
 }
 
 struct Group { std::vector<float> d; Mesh mesh; Material mat; };
-const int NG = 15;      // 13 흰 차선·횡단보도, 14 노란 중앙선
+const int NG = 17;      // 13 흰 차선·횡단보도, 14 노란 중앙선, 15 연기 기둥, 16 지붕 정원
 Group groups[NG];
 bool loaded = false;
 struct Car { int kind; glm::vec3 p; float yaw; };   // kind 0 택시, 1 승용차, 2 버스, 3 불탄 택시, 4 순찰차
@@ -161,6 +161,22 @@ void buildStark() {
         tri(ring, { p0.x, y0, p0.z }, { p1.x, y1, p1.z }, { p0.x, y1, p0.z }, n, s);
         tri(ring, { p0.x, y0, p0.z }, { p1.x, y1, p1.z }, { p1.x, y0, p1.z }, -n, s);    // 뒷면
         tri(ring, { p0.x, y0, p0.z }, { p0.x, y1, p0.z }, { p1.x, y1, p1.z }, -n, s);
+    }
+    // 어벤져스 로고 판: 띠 남쪽 가운데 앞에 세운 지름 20m 원판 (씨앗 999 = 셰이더가 로고를 그린다)
+    {
+        const glm::vec3 lc(c.x, SLAB_TOP + 5.0f, c.y + 25.0f + 1.6f);   // 경사 유리 띠(201m 까지) 위로
+        const int K = 40;
+        const float RR = 10.0f, TH = 1.4f;
+        for (int k = 0; k < K; ++k) {
+            float t0 = 2.0f * PI * k / K, t1 = 2.0f * PI * (k + 1) / K;
+            glm::vec3 e0(cosf(t0) * RR, sinf(t0) * RR, 0.0f), e1(cosf(t1) * RR, sinf(t1) * RR, 0.0f);
+            glm::vec3 f(0, 0, 0), bz(0, 0, -TH);
+            tri(ring, lc + f, lc + e0, lc + e1, glm::vec3(0, 0, 1), 999.0f);
+            tri(ring, lc + bz, lc + e1 + bz, lc + e0 + bz, glm::vec3(0, 0, -1), 999.0f);
+            glm::vec3 rn = glm::normalize(glm::vec3(cosf((t0 + t1) * 0.5f), sinf((t0 + t1) * 0.5f), 0.0f));
+            tri(ring, lc + e0, lc + e0 + bz, lc + e1 + bz, rn, 999.0f);
+            tri(ring, lc + e0, lc + e1 + bz, lc + e1, rn, 999.0f);
+        }
     }
     // 착륙장: 동쪽으로 내민 둥근 판 (반지름 13) + 받침 보
     glm::vec2 pc(c.x + 46.0f, c.y + 4.0f);
@@ -249,7 +265,11 @@ void placeProps(const std::vector<Foot>& foots, const std::vector<glm::vec4>& cr
         cen /= (float)f.p.size();
         glm::vec2 sz = f.hi - f.lo;
         if (sz.x < 14.0f || sz.y < 14.0f || !inside2(f.p, cen) || !inside2(f.p, cen + glm::vec2(3, 3)) || !inside2(f.p, cen - glm::vec2(3, 3))) continue;
-        if (count(M_WATER) < 10 && farFrom(cen, M_WATER, 30.0f)) props.push_back({ M_WATER, { cen.x, f.h, cen.y }, f.h * 0.37f });
+        bool covered = false;      // 더 높은 건물이 겹쳐 덮는 지붕이면 묻힌다
+        for (const Foot& o : foots)
+            if (o.h > f.h + 0.5f && cen.x > o.lo.x - 4.0f && cen.x < o.hi.x + 4.0f && cen.y > o.lo.y - 4.0f && cen.y < o.hi.y + 4.0f &&
+                (inside2(o.p, cen) || inside2(o.p, cen + glm::vec2(3, 3)) || inside2(o.p, cen - glm::vec2(3, 3)))) { covered = true; break; }
+        if (!covered && count(M_WATER) < 10 && farFrom(cen, M_WATER, 30.0f)) props.push_back({ M_WATER, { cen.x, f.h, cen.y }, f.h * 0.37f });
     }
     // 전투 흔적: 리바이어던 (42번가 파크 애비뉴 서쪽, 길 따라), 잔해 무더기, 전차
     props.push_back({ M_LEVI, { 40.0f, 0.0f, 87.0f }, PI * 0.5f + 0.12f });
@@ -289,9 +309,9 @@ void build() {
                                     M({ 0.30f, 0.38f, 0.44f }, P_GLASS, 0.8f, 128.0f), M({ 0.66f, 0.60f, 0.50f }, P_STONE),
                                     M({ 0.50f, 0.50f, 0.50f }, P_BLD), M({ 0.20f, 0.20f, 0.21f }, P_ROAD, 0.3f, 32.0f), M({ 0.50f, 0.49f, 0.47f }, P_WALK),
                                     M({ 0.24f, 0.20f, 0.16f }, P_FIN, 0.5f, 48.0f), M({ 0.45f, 0.58f, 0.66f }, P_SGLASS, 0.9f, 160.0f),
-                                    M({ 0.75f, 0.92f, 1.0f }, P_RING, 0.3f, 32.0f, 1.0f), M({ 0.42f, 0.42f, 0.44f }, P_PAD, 0.4f, 48.0f),
+                                    M({ 0.75f, 0.92f, 1.0f }, P_RING, 0.3f, 32.0f), M({ 0.42f, 0.42f, 0.44f }, P_PAD, 0.4f, 48.0f),
                                     M({ 0.30f, 0.26f, 0.22f }, P_DECK, 0.3f, 32.0f), M({ 0.80f, 0.80f, 0.76f }, P_MARK, 0.3f, 32.0f),
-                                    M({ 0.85f, 0.62f, 0.12f }, P_MARK, 0.3f, 32.0f) };
+                                    M({ 0.85f, 0.62f, 0.12f }, P_MARK, 0.3f, 32.0f), M({ 0.26f, 0.25f, 0.24f }, P_SMOKE, 0.0f, 1.0f), M({ 0.25f, 0.42f, 0.18f }, P_GREEN, 0.05f, 8.0f) };
         for (int g = 0; g < NG; ++g) groups[g].mat = mats[g];
         std::ifstream f = openAsset("assets/rooms/18/city.txt");
         std::string line;
@@ -318,6 +338,44 @@ void build() {
                 int g = inroom ? std::min(kind, 4) : 5;
                 if (kind == 2) g = 2;                      // 크라이슬러는 방 밖 부분도 같은 재질
                 prism(groups[g].d, p, tris, mh, h, seed);
+                // 지붕: 둘레 난간 벽 (1.1m, 인도 재질) + 기계실·실외기 상자 1~3개 (판 재질). 방 안 보통 건물만
+                if (inroom && kind != 1 && kind != 2 && h > 8.0f && h < 160.0f) {
+                    for (int i = 0; i < n; ++i) {
+                        glm::vec2 a = p[i], b = p[(i + 1) % n], e = b - a;
+                        if (glm::length(e) < 1.0f) continue;
+                        glm::vec2 in = glm::normalize(glm::vec2(-e.y, e.x));
+                        if (!inside2(p, (a + b) * 0.5f + in * 0.3f)) in = -in;
+                        prism(groups[7].d, { a, b, b + in * 0.4f, a + in * 0.4f }, {}, h, h + 1.1f, seed);
+                        if (h < 120.0f) prism(groups[7].d, { a - in * 0.7f, b - in * 0.7f, b, a }, {}, h - 1.5f, h - 0.4f, seed, true, true);   // 처마 돌림띠 (바깥으로 0.7m)
+                    }
+                    std::mt19937 rr((unsigned)(seed * 7919.0f) + 17u);
+                    auto U = [&rr](float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rr); };
+                    glm::vec2 lo = p[0], hi = p[0];
+                    for (auto& v : p) { lo = glm::min(lo, v); hi = glm::max(hi, v); }
+                    int want = 1 + (int)(U(0.0f, 2.99f));
+                    for (int t = 0, got = 0; t < 12 && got < want; ++t) {
+                        glm::vec2 c(U(lo.x, hi.x), U(lo.y, hi.y));
+                        float wx = U(1.5f, 4.5f), wz = U(1.5f, 4.0f), bh = U(1.8f, 4.5f);
+                        std::vector<glm::vec2> q = rectP(c.x - wx, c.y - wz, c.x + wx, c.y + wz);
+                        bool ok = glm::distance(c, cen) > 7.0f + std::max(wx, wz);   // 가운데는 물탱크 자리
+                        for (auto& v : q) ok = ok && inside2(p, v + glm::normalize(v - c) * 1.0f);    // 모서리 1m 바깥까지 지붕 안
+                        if (!ok) continue;
+                        prism(groups[11].d, q, {}, h, h + bh, seed + t);
+                        ++got;
+                    }
+                    // 지붕 정원 (셋에 하나): 잔디 판 + 나무·덤불 뭉치 (팔각 기둥을 잎 무늬로)
+                    if (U(0.0f, 1.0f) < 0.33f && h < 120.0f) {
+                        for (int t = 0, got = 0; t < 20 && got < 6; ++t) {
+                            glm::vec2 c(U(lo.x, hi.x), U(lo.y, hi.y));
+                            float r = U(1.0f, 2.6f);
+                            if (glm::distance(c, cen) < 6.0f + r || !inside2(p, c + glm::vec2(r + 1.0f, 0)) || !inside2(p, c - glm::vec2(r + 1.0f, 0)) ||
+                                !inside2(p, c + glm::vec2(0, r + 1.0f)) || !inside2(p, c - glm::vec2(0, r + 1.0f))) continue;
+                            if (got == 0) prism(groups[16].d, rectP(c.x - r * 2.0f, c.y - r * 1.5f, c.x + r * 2.0f, c.y + r * 1.5f), {}, h, h + 0.35f, seed);
+                            prism(groups[16].d, octo(c, r, r * U(0.7f, 1.0f), r * 0.4f), {}, h, h + U(1.2f, 4.5f), seed + t);
+                            ++got;
+                        }
+                    }
+                }
                 if (glm::length(cen) < 300.0f) {
                     Foot ft{ p, p[0], p[0], h, mh, inroom ? kind : -1 };
                     for (auto& v : p) { ft.lo = glm::min(ft.lo, v); ft.hi = glm::max(ft.hi, v); }
@@ -408,6 +466,21 @@ void build() {
         // 길 (땅 한 장, 방보다 넓게)
         prism(groups[6].d, rectP(-420.0f, -420.0f, 420.0f, 420.0f), {}, -0.5f, 0.0f, 0.0f);
         buildStark();
+        // 연기 기둥: 불난 자리마다 바람(동쪽)에 기울며 넓어지는 원기둥. 성긴 정도는 room_18.frag 가 점으로 뚫는다
+        {
+            const glm::vec2 src[] = { { -40, 84 }, { 10, 92 }, { 92, 60 }, { 92, -40 }, { 60, 118 }, { -150, 84 }, { 150, -120 }, { -110, -140 } };
+            for (int i = 0; i < 8; ++i) {
+                float top = 120.0f + 30.0f * (i % 3);
+                auto ring = [&](float y) {
+                    float r = 2.5f + y * 0.09f;
+                    glm::vec2 c = src[i] + glm::vec2(y * 0.22f, y * 0.08f);
+                    std::vector<glm::vec2> o;
+                    for (int k = 0; k < 10; ++k) o.push_back(c + r * glm::vec2(cosf(k * PI / 5.0f), sinf(k * PI / 5.0f)));
+                    return o;
+                };
+                for (float y = 0.0f; y < top; y += 15.0f) loft(groups[15].d, ring(y), y, ring(y + 15.0f), y + 15.0f, (float)i);
+            }
+        }
         for (auto& g : groups) {
             if (!g.d.empty()) g.mesh = uploadMesh(g.d);
             g.d.clear();
@@ -505,7 +578,11 @@ void draw() {
     GLboolean cull = glIsEnabled(GL_CULL_FACE);
     glEnable(GL_CULL_FACE);     // 삼각형은 법선 쪽이 앞면 (tri). 붙은 건물의 맞닿은 벽이 서로 비치지 않게
     for (int g = 0; g < NG; ++g)
-        if (groups[g].mesh.vao && !(shadowPass && (g == 5 || g == 6))) drawMesh(groups[g].mesh, W, groups[g].mat);
+        if (groups[g].mesh.vao && !(shadowPass && (g == 5 || g == 6 || g == 15))) {
+            if (g == 15) glDisable(GL_CULL_FACE);   // 연기는 안에서도 보이게
+            drawMesh(groups[g].mesh, W, groups[g].mat);
+            if (g == 15) glEnable(GL_CULL_FACE);
+        }
     if (!shadowPass) {
         // 빛기둥: 아크 리액터 → 하늘 포털 (가는 상자, 발광)
         glm::vec3 top = TOWER + glm::vec3(-16.0f, CROWN_TOP, -5.0f);
@@ -514,10 +591,34 @@ void draw() {
                  Material{ glm::vec3(0.75f, 0.93f, 1.0f), 0.0f, 1.0f, 4.0f, PAT_PLAIN });
         drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), top + glm::vec3(0, 1.5f, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(5.0f, 3.0f, 5.0f)),
                  Material{ glm::vec3(0.45f, 0.9f, 1.0f), 0.0f, 1.0f, 5.0f, PAT_PLAIN });
+        // 치타우리 전차 떼: 가까운 12대는 Meshy 모델로 타워 둘레를 돌고, 먼 40대는 포털 쪽 검은 점 (상자)
+        static Model* ch = nullptr;
+        if (!ch) ch = loadModel("assets/rooms/18/", "chariot_wreck");
+        for (int i = 0; i < 52; ++i) {
+            float h1 = fmodf(i * 0.618f, 1.0f), h2 = fmodf(i * 0.377f + 0.21f, 1.0f);
+            bool nearOne = i < 12;
+            float r = nearOne ? 60.0f + 110.0f * h1 : 120.0f + 260.0f * h1;
+            float y = nearOne ? 90.0f + 170.0f * h2 : 260.0f + 420.0f * h2;
+            float sp = (nearOne ? 0.10f : 0.04f) * (i % 2 ? 1.0f : -1.0f) * (0.7f + 0.6f * h2);
+            float a = globalTime * sp + i * 2.4f;
+            glm::vec3 c(TOWER.x + cosf(a) * r, y + 8.0f * sinf(globalTime * 0.7f + i), TOWER.z + sinf(a) * r);
+            glm::vec2 tg = glm::vec2(-sinf(a), cosf(a)) * (sp > 0.0f ? 1.0f : -1.0f);
+            float yaw = atan2f(-tg.y, tg.x);
+            glm::mat4 P = W * glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) *
+                          glm::rotate(glm::mat4(1.0f), 0.35f * (sp > 0.0f ? 1.0f : -1.0f), glm::vec3(1, 0, 0));
+            if (nearOne && ch) {
+                glm::vec3 mc = (ch->bmin + ch->bmax) * 0.5f;
+                drawModel(ch, P * glm::translate(glm::mat4(1.0f), -mc), modelMaterial(glm::vec3(0.7f)));
+                drawMesh(cubeMesh, P * glm::translate(glm::mat4(1.0f), glm::vec3(-2.8f, 0, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.6f, 0.5f, 1.2f)),
+                         Material{ glm::vec3(0.5f, 0.8f, 1.0f), 0.0f, 1.0f, 4.0f, PAT_PLAIN });      // 엔진 빛
+            } else {
+                drawMesh(cubeMesh, P * glm::scale(glm::mat4(1.0f), glm::vec3(5.0f, 1.2f, 2.2f)), Material{ glm::vec3(0.12f, 0.12f, 0.14f), 0.1f, 8.0f, 0.0f, PAT_PLAIN });
+            }
+        }
     }
     if (!cull) glDisable(GL_CULL_FACE);
 }
 
 }  // namespace r18
 
-REGISTER_ROOM(RoomDef{ 18, "STARK TOWER", "rooms/room_18.frag", r18::build, r18::update, r18::draw, STYLE_OW, r18::PORTALS });
+REGISTER_ROOM(RoomDef{ 18, "STARK TOWER", "rooms/room_18.frag", r18::build, r18::update, r18::draw, STYLE_OW, r18::PORTALS, "rooms/room_18_post.glsl" });
