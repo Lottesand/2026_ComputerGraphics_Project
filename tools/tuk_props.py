@@ -121,7 +121,7 @@ FIXED = [
     # 공학관 입구 (A-B·C-D 사이 VR: 벽에 붙은 계단 + 유리 지붕 캐노피), 벽에서 2m
     ("canopy", -29.0, 3.0, 0.0, 1), ("steps", -28.5, 3.0, 0.0, 1), ("canopy", -21.5, 28.0, 0.0, 1), ("steps", -22.0, 28.0, 0.0, 1),
     ("canopy", 74.5, 10.0, 0.0, 1), ("steps", 75.0, 10.0, 0.0, 1), ("canopy", 82.0, 25.0, 0.0, 1), ("steps", 81.5, 25.0, 0.0, 1),
-    ("noticeboard", 60.0, 30.0, math.pi / 2, 1), ("noticeboard", -25.0, 45.0, -math.pi / 2, 1), ("noticeboard", 110.0, -35.0, 0.0, 1),
+    ("noticeboard", 60.0, 30.0, math.pi / 2, 1), ("noticeboard", -25.0, 45.0, -math.pi / 2, 1),
 ]
 # 중앙광장 (KPUs VR 자리 둘레) 벤치·쓰레기통, 건물 입구 자전거 거치대
 PLAZA = (21.5, -14.3)
@@ -246,6 +246,60 @@ def to_room(i, j):
     return -HX + (j + 0.5) / PX, -HZ + (i + 0.5) / PX
 
 
+def deck_props():
+    """주차 데크 (tuk_procbld.deck): 옥상 주차 칸과 트인 두 층 칸 안에 세운 차 (칸의 절반쯤)"""
+    import tuk_procbld as PB
+    B = PB.KD; out = []
+    kinds = ["car_sedan", "car_sedan", "car_suv", "car_compact", "car_van"]
+    nz = int((B["Z1"] - B["Z0"]) / 2.5)
+    for xc in (-90.25, -79.25, -73.75, -60.25):                            # 옥상 주차 칸 줄 가운데 (칸 줄은 x 방향, 차 긴 축도 x)
+        for k in range(nz):
+            z = B["Z0"] + 1.25 + 2.5 * k
+            if random.random() < 0.5 or (-82.0 < xc < -71.0 and 34.0 < z < 52.0):   # 가운데 램프 지붕 자리는 비움
+                continue
+            out.append((random.choice(kinds), xc, B["H"], z, math.pi / 2 + (math.pi if random.random() < 0.5 else 0.0), 1))
+    C = [(B["X0"], B["Z0"]), (B["X1"], B["Z0"]), (B["X1"], B["Z1"]), (B["X0"], B["Z1"])]
+    for i in range(4):                                                     # 안쪽 칸: 벽에서 2.7m, 머리를 벽으로
+        a, b = np.array(C[i]), np.array(C[(i + 1) % 4]); L = np.linalg.norm(b - a); t = (b - a) / L; n = np.array([t[1], -t[0]])
+        for fy in B["FL"]:
+            for k in range(int((L - 2 * B["D"]) / 2.5)):
+                if random.random() < 0.45:
+                    continue
+                q = a + t * (B["D"] + 1.25 + 2.5 * k) - n * 2.7
+                out.append((random.choice(kinds), float(q[0]), fy + 0.02, float(q[1]), math.atan2(n[0], -n[1]), 1))
+    return out
+
+
+def e_props():
+    """공학관 E동 (드론 사진 webphotos/eng_e.jpg): 건물 앞 화단 띠 철쭉 (tuk_ground.ELOT STRIP), 지하 출입구 앞 볼라드, 옥상 태양광 판·실외기"""
+    out = []
+    for x in np.arange(131.5, 185.0, 2.6):
+        out.append(("azalea", float(x), 0.0, -9.6 if int(x) % 2 else -6.4, random.uniform(0, 2 * math.pi), 0))
+    for x in np.arange(118.0, 124.6, 1.6):
+        out.append(("bollard", float(x), 0.0, 1.8, 0.0, 1))
+    roof = 22.27                                                            # E동 지붕 (tuk_procbld footprint H 22.87 - 0.6)
+    for x in (169.0, 174.0, 179.0, 184.0):
+        for z in (-42.0, -36.0):
+            out.append(("solar", x, roof, z, 0.0, 1))
+    for x, z in ((131.0, -40.0), (136.0, -40.0)):
+        out.append(("solar", x, roof, z, 0.0, 1))
+    out += [("hvac_small", 130.0, roof, -24.5, math.pi / 2, 1), ("hvac_small", 134.0, roof, -24.5, math.pi / 2, 1), ("hvac_big", 140.0, roof, -25.0, 0.0, 1)]
+    return out
+
+
+def eg_props():
+    """G동 남쪽 관목 정원 (tuk_procbld.eg_garden): 생울타리 앞뒤 관목 밭 (철쭉 2m 격자), 정원 동쪽 길가 벤치 둘"""
+    out = []
+    for z in (-37.0, -35.0, -33.0, -31.2, -23.3, -21.5, -19.7):
+        for x in np.arange(83.0, 104.5, 2.0):
+            out.append(("azalea", float(x + random.uniform(-0.3, 0.3)), 0.0, z + random.uniform(-0.2, 0.2), random.uniform(0, 2 * math.pi), 0))
+    out += [("bench", 106.6, 0.0, z, math.pi / 2, 1) for z in (-34.0, -24.0)]
+    out += [("bench", x, 0.0, z, math.pi / 2, 1) for x, z in ((87.0, -28.9), (93.0, -25.1), (99.0, -28.9))]   # 아치 터널 안 벤치 (VR)
+    out += [("tree_zelkova", 113.3, 0.0, z, random.Random(int(-z * 10)).uniform(0, 2 * math.pi), 0, 0.5) for z in (-47.0, -40.5, -34.0, -27.5, -21.0, -14.5)]   # E동 앞 인도 가로수 (VR 정면: 어린 나무라 반 크기, 7번째 칸 = 배율)
+    out += [("lamp_campus", 113.3, 0.0, z, math.pi / 2, 1) for z in (-43.75, -24.25)]
+    return out
+
+
 def main():
     top = ortho_top().astype(np.float32)
     H, W = top.shape[:2]
@@ -341,6 +395,9 @@ def main():
     n0 = len(props)
     props += street_props(bld)
     props += roof_props()
+    props += deck_props()
+    props += e_props()
+    props += eg_props()
     props += interior_props()
     print("street + roof", len(props) - n0)
     # 확인용 그림
@@ -373,5 +430,5 @@ if __name__ == "__main__":
     with open(out, "w") as f:
         f.write("# 종류 x y z 방향(rad, 모델의 긴 축이 향함) 충돌. tools/tuk_props.py 가 만든다\n")
         for p in props:
-            f.write("%s %.2f %.2f %.2f %.4f %d\n" % p)
+            f.write("%s %.2f %.2f %.2f %.4f %d" % p[:6] + ("" if len(p) < 7 else " %.2f" % p[6]) + "\n")   # 7번째 = 크기 배율 (있을 때만)
     print("props", len(props), "->", out)
