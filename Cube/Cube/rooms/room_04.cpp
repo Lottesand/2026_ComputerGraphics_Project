@@ -59,7 +59,7 @@ float rf(float a, float b) { return std::uniform_real_distribution<float>(a, b)(
 
 // ---- 재질 (LAYOUT.md 팔레트) ----
 Material LIME, ZINC, IRON, ASPH, WALK, CREAM, BEIGE, WOOD, CARPET, CONC, CONC2, TEAL, MARBLE, SNOW, CANVAS_R, CANVAS_G, CAR_R, CAR_B, GLASS;
-Material LAMP, SCONCE;
+Material LAMP, SCONCE, TERRA;
 const glm::vec3 WARM{ 2.2f, 1.7f, 1.1f }, COOL{ 1.4f, 1.7f, 2.1f };
 
 void initMats() {
@@ -84,6 +84,7 @@ void initMats() {
     GLASS = bo::mat({ 0.30f, 0.38f, 0.45f }, TEX_GLASS, 3.0f, 0.8f, 64.0f);
     LAMP = bo::glow({ 1.0f, 0.85f, 0.6f }, 3.0f);
     SCONCE = bo::glow({ 1.0f, 0.82f, 0.55f }, 2.5f);
+    TERRA = bo::mat({ 0.62f, 0.33f, 0.22f }, -1);                          // 굴뚝 테라코타 통
     // room_04.frag 무늬 (텍스처 대신 셰이더가 그린다)
     auto pat = [](Material& m, int p) { m.pattern = p; m.tex = -1; m.texScale = 0.0f; };
     pat(LIME, 8); pat(ZINC, 9); pat(CARPET, 10); pat(CREAM, 11); pat(BEIGE, 11); pat(ASPH, 12); pat(WALK, 18);
@@ -100,16 +101,53 @@ void landPlate(const Face& f, const Material& m) {
     }
 }
 
-// 오스만 블록: 몸통 + 2층·5층 발코니 띠 + 처마 + 두 단 맨사드 지붕 + 굴뚝
+// 오스만 블록: 블록을 높이가 다른 건물 둘로 나눈다. 건물마다 튀어나온 석재 1층, 3층(étage noble)·맨 위층 발코니
+//   (석판 + 철 난간), 처마 두 단, 세 단 맨사드 아연 지붕 + 도머 창, 경계벽 굴뚝(테라코타 통). 창은 셰이더(무늬 8)가 그린다
+void haussmannOne(const Face& f, float u0, float u1, float v0, float v1, float g, float h, bool chimneyLo, bool chimneyHi) {
+    Material lime = onFace(LIME, f);
+    fspan(f, { u0, g, v0 }, { u1, g + h, v1 }, lime);
+    fspan(f, { u0 - 0.3f, g, v0 - 0.3f }, { u1 + 0.3f, g + 4.5f, v1 + 0.3f }, lime);                  // 석재 1층
+    fspan(f, { u0 - 0.45f, g + 4.3f, v0 - 0.45f }, { u1 + 0.45f, g + 4.6f, v1 + 0.45f }, LIME, false);  // 1층 띠 돌림
+    int floors = int((h - 4.5f) / 3.4f);
+    for (int fl : { 1, floors - 1 }) {          // 발코니 층: 3층과 맨 위층
+        if (fl < 1 || (fl == floors - 1 && floors < 3)) continue;
+        float y = g + 4.5f + 3.4f * fl;
+        const float o = 0.8f;
+        fspan(f, { u0 - o, y - 0.25f, v0 - o }, { u1 + o, y, v1 + o }, LIME, false);              // 석판
+        fspan(f, { u0 - o, y, v0 - o }, { u1 + o, y + 0.9f, v0 - o + 0.08f }, IRON, false);        // 철 난간 네 변
+        fspan(f, { u0 - o, y, v1 + o - 0.08f }, { u1 + o, y + 0.9f, v1 + o }, IRON, false);
+        fspan(f, { u0 - o, y, v0 - o }, { u0 - o + 0.08f, y + 0.9f, v1 + o }, IRON, false);
+        fspan(f, { u1 + o - 0.08f, y, v0 - o }, { u1 + o, y + 0.9f, v1 + o }, IRON, false);
+    }
+    fspan(f, { u0 - 0.25f, g + h - 1.2f, v0 - 0.25f }, { u1 + 0.25f, g + h - 0.9f, v1 + 0.25f }, LIME, false);   // 처마 아래 띠
+    fspan(f, { u0 - 0.7f, g + h - 0.5f, v0 - 0.7f }, { u1 + 0.7f, g + h, v1 + 0.7f }, LIME);                    // 처마
+    // 맨사드: 아래 두 단은 가파르게, 맨 위는 납작하게
+    fspan(f, { u0 + 0.5f, g + h, v0 + 0.5f }, { u1 - 0.5f, g + h + 1.6f, v1 - 0.5f }, ZINC);
+    fspan(f, { u0 + 1.1f, g + h + 1.6f, v0 + 1.1f }, { u1 - 1.1f, g + h + 3.0f, v1 - 1.1f }, ZINC);
+    fspan(f, { u0 + 2.4f, g + h + 3.0f, v0 + 2.4f }, { u1 - 2.4f, g + h + 3.7f, v1 - 2.4f }, ZINC);
+    // 도머 창: 네 변 맨사드 아래 단에서 3.2m 마다 (석회석 틀 + 어두운 유리)
+    auto dormer = [&](float u, float v, bool alongU, float out) {
+        glm::vec3 c(u, g + h + 1.6f, v);
+        fbox(f, c, alongU ? glm::vec3(1.3f, 2.0f, 1.2f) : glm::vec3(1.2f, 2.0f, 1.3f), LIME, false);
+        glm::vec3 gc = c + (alongU ? glm::vec3(0, -0.15f, out * 0.62f) : glm::vec3(out * 0.62f, -0.15f, 0));
+        fbox(f, gc, alongU ? glm::vec3(0.75f, 1.1f, 0.06f) : glm::vec3(0.06f, 1.1f, 0.75f), GLASS, false);
+        fbox(f, c + glm::vec3(0, 1.1f, 0), alongU ? glm::vec3(1.5f, 0.25f, 1.4f) : glm::vec3(1.4f, 0.25f, 1.5f), ZINC, false);   // 지붕
+    };
+    for (float u = u0 + 2.2f; u < u1 - 1.6f; u += 3.2f) { dormer(u, v0 + 0.9f, true, -1.0f); dormer(u, v1 - 0.9f, true, 1.0f); }
+    for (float v = v0 + 2.2f; v < v1 - 1.6f; v += 3.2f) { dormer(u0 + 0.9f, v, false, -1.0f); dormer(u1 - 0.9f, v, false, 1.0f); }
+    // 경계벽 굴뚝 (u 끝): 긴 석재 덩어리 + 테라코타 통 줄
+    for (int s = 0; s < 2; ++s) {
+        if (!(s ? chimneyHi : chimneyLo)) continue;
+        float u = s ? u1 - 0.6f : u0 + 0.6f, vc = (v0 + v1) * 0.5f;
+        fspan(f, { u - 0.6f, g + h, vc - 2.2f }, { u + 0.6f, g + h + 4.6f, vc + 2.2f }, lime);
+        for (int k = -2; k <= 2; ++k) fbox(f, { u, g + h + 4.9f, vc + k * 0.8f }, { 0.35f, 0.6f, 0.35f }, TERRA, false);
+    }
+}
 void haussmann(const Face& f, float u0, float u1, float v0, float v1, float g, float h) {
-    float cu = (u0 + u1) * 0.5f, cv = (v0 + v1) * 0.5f, w = u1 - u0, d = v1 - v0;
-    fspan(f, { u0, g, v0 }, { u1, g + h, v1 }, onFace(LIME, f));
-    for (float fl : { 4.5f, h - 3.5f }) fspan(f, { u0 - 0.6f, g + fl, v0 - 0.6f }, { u1 + 0.6f, g + fl + 0.25f, v1 + 0.6f }, IRON);
-    fspan(f, { u0 - 0.4f, g + h - 0.6f, v0 - 0.4f }, { u1 + 0.4f, g + h, v1 + 0.4f }, LIME);
-    fspan(f, { u0 + 1.0f, g + h, v0 + 1.0f }, { u1 - 1.0f, g + h + 2.5f, v1 - 1.0f }, ZINC);
-    fspan(f, { u0 + 2.5f, g + h + 2.5f, v0 + 2.5f }, { u1 - 2.5f, g + h + 4.0f, v1 - 2.5f }, ZINC);
-    for (int k = 0; k < 3; ++k)
-        fbox(f, { cu + (k - 1) * w * 0.3f, g + h + 4.0f + 1.0f, cv + (k % 2 ? 1.0f : -1.0f) * d * 0.25f }, { 1.2f, 2.0f, 2.6f }, LIME);
+    float um = (u0 + u1) * 0.5f + rf(-2.5f, 2.5f);
+    float h1 = h + rf(-3.4f, 3.4f), h2 = h + rf(-3.4f, 3.4f);
+    haussmannOne(f, u0, um, v0, v1, g, std::max(h1, 8.0f), false, true);
+    haussmannOne(f, um, u1, v0, v1, g, std::max(h2, 8.0f), h2 > h1 + 1.0f, false);   // 높은 쪽 경계에 굴뚝
 }
 
 // 파리 소품 (면 좌표, 바닥 높이 g)
