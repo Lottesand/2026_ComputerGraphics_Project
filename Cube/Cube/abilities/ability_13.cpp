@@ -6,7 +6,7 @@ using namespace abilityShapes;
 
 constexpr float ChargeTime = 0.70f, ShortReach = 4.0f, LongReach = 15.0f;
 constexpr float ThrustCooldown = 2.0f, StrikeTime = 0.70f, SwingHitTime = 0.32f;
-constexpr float GiantReach = 11.0f, GiantArc = 1.16f, CloudTime = 1.65f;
+constexpr float GiantReach = 17.5f, GiantArc = 1.16f, CloudTime = 1.65f;
 const Material shaft{{0.19f, 0.16f, 0.14f}, 0.57f, 38, 0, PAT_BRUSHED};
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
@@ -212,7 +212,7 @@ void staff(const glm::mat4& model, glm::vec3 a, glm::vec3 b, float diameter) {
     for (int side : {-1, 1}) {
         const glm::vec3 tip = side < 0 ? a : b;
         const glm::vec3 inward = -float(side) * direction;
-        rod(model, tip, tip + inward * collar, diameter * 1.20f, bronze);
+        rod(model, tip - inward * diameter * 0.035f, tip + inward * collar, diameter * 1.20f, bronze);
         for (float ratio : {0.12f, 0.42f, 0.88f}) {
             const glm::vec3 center = tip + inward * (collar * ratio);
             rod(model, center, center + inward * (collar * 0.10f), diameter * 1.36f, edge);
@@ -255,8 +255,11 @@ void drawWorld() {
         const float growth = glm::smoothstep(0.0f, 0.17f, age) * glm::smoothstep(0.0f, 0.09f, swingTime);
         const float arc = glm::mix(GiantArc, -GiantArc, glm::smoothstep(0.18f, 0.59f, age));
         const glm::vec3 heading = axe(arc);
-        const glm::vec3 a = swingOrigin + heading * glm::mix(0.50f, 1.40f, growth) - glm::vec3(0, 0.06f, 0);
-        const glm::vec3 b = clippedEnd(a, swingOrigin + heading * glm::mix(1.65f, GiantReach, growth));
+        const glm::vec3 a = swingOrigin + heading * glm::mix(0.50f, 1.40f, growth) +
+            sideOf(swingForward) * (0.32f * growth) - glm::vec3(0, 0.06f, 0);
+        const float rise = glm::mix(1.34f, -0.32f, glm::smoothstep(0.18f, 0.59f, age)) * growth;
+        const glm::vec3 b = clippedEnd(a, swingOrigin + heading * glm::mix(1.65f, GiantReach, growth) +
+            glm::vec3(0, rise, 0));
         staff(glm::mat4(1), a, b, glm::mix(0.105f, 0.86f, growth));
         if (!shadowPass && age > 0.25f && age < 0.64f) {
             for (int i = 0; i < 7; ++i) {
@@ -355,12 +358,13 @@ void test() {
     abilityUpdate(0.055f);
     testFrame("shot_ability_13_thrust.ppm");
     enemies.clear();
-    testTarget({-5, 0, -6}); testTarget({5, 0, -6}); testTarget({0, 0, 3});
+    testTarget({-5, 0, -6}); testTarget({5, 0, -6}); testTarget({0, 0, 3}); testTarget({0, 0, -16});
     abilityKey(AK_Q, true);
     abilityUpdate(0.2f);
     const bool windup = enemies[0].hp == 10;
     abilityUpdate(0.23f);
-    check(windup && enemies[0].hp < 7 && enemies[1].hp < 7 && enemies[2].hp == 10, "giant swing hits both sides after windup");
+    check(windup && enemies[0].hp < 7 && enemies[1].hp < 7 && enemies[2].hp == 10 && enemies[3].hp < 7,
+        "giant swing hits both sides and reaches farther than thrust after windup");
     testFrame("shot_ability_13_sweep.ppm");
     abilityUpdate(0.3f);
     enemies.clear();
