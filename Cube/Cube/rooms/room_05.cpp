@@ -18,14 +18,14 @@ const float CW = 5.6f, CH = 5.6f, LONG = 13.4f, SHORT = 9.5f;      // 컨테이�
 const float VW = 4.5f, VH = 3.0f;                                    // 개구 폭·높이
 
 // 무늬 번호는 room_05.frag: 8 콘크리트 · 9 벽돌 · 10 루버 · 11 골판 컨테이너 · 12 목재 · 13 나무 상자 · 14 채광창
-const Material FLOOR{ { 0.50f, 0.48f, 0.43f }, 0.08f, 12.0f, 0.0f, 8 };
+const Material FLOOR{ { 0.30f, 0.295f, 0.28f }, 0.08f, 12.0f, 0.0f, 8 };   // 원작 바닥은 컨테이너보다 확실히 어둡다
 const Material BRICK{ { 0.60f, 0.46f, 0.33f }, 0.06f, 10.0f, 0.0f, 9 };
 const Material BRICK_UP{ { 0.50f, 0.39f, 0.29f }, 0.06f, 10.0f, 0.0f, 9 };
 const Material LOUVER{ { 0.44f, 0.46f, 0.47f }, 0.25f, 24.0f, 0.0f, 10 };
 const Material WOOD{ { 0.26f, 0.18f, 0.12f }, 0.05f, 8.0f, 0.0f, 12 };
 const Material PLANK{ { 0.22f, 0.155f, 0.105f }, 0.05f, 8.0f, 0.0f, 12 };
-const Material CONT{ { 0.80f, 0.84f, 0.86f }, 0.3f, 24.0f, 0.0f, 11 };
-const Material CONT2{ { 0.72f, 0.77f, 0.80f }, 0.3f, 24.0f, 0.0f, 11 };
+const Material CONT{ { 0.66f, 0.72f, 0.77f }, 0.3f, 24.0f, 0.0f, 11 };     // 원작: 푸른 회색
+const Material CONT2{ { 0.58f, 0.64f, 0.70f }, 0.3f, 24.0f, 0.0f, 11 };
 const Material CRATE{ { 0.64f, 0.46f, 0.28f }, 0.05f, 8.0f, 0.0f, 13 };
 const Material GLASS{ { 0.6f, 0.68f, 0.75f }, 0.5f, 64.0f, 0.0f, 14 };
 const Material DUCT = bo::metal({ 0.30f, 0.33f, 0.36f });
@@ -67,12 +67,12 @@ Model cube;     // 돌린 상자용 (엔진 큐브 메쉬, 단위 크기)
 const char* DIR = "assets/rooms/05/";
 
 // Meshy 모델 하나: 바닥 가운데를 p 에, 위에서 yaw 도 돌림. 모델이 없으면 false (상자로 대신 그린다)
-bool put(Model* m, glm::vec3 p, float yaw, bool collide = true) {
+bool put(Model* m, glm::vec3 p, float yaw, bool collide = true, glm::vec3 tint = glm::vec3(1.0f)) {
     if (!m) return false;
     glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
     c.y = m->bmin.y;
     addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), glm::radians(-yaw), glm::vec3(0, 1, 0)) *
-                glm::translate(glm::mat4(1.0f), -c), modelMaterial(), collide);
+                glm::translate(glm::mat4(1.0f), -c), modelMaterial(tint), collide);
     return true;
 }
 
@@ -270,7 +270,7 @@ void build() {
     const float CRH = crate ? crate->bmax.y - crate->bmin.y : 2.4f;    // 상자 높이 (모델은 2.22m)
     for (glm::vec2 p : CRATES)
         for (glm::vec3 o : { glm::vec3(0, 0, 0), glm::vec3(2.5f, 0, 0.2f), glm::vec3(0.6f, CRH, 0.1f) })
-            if (!put(crate, { p.x + o.x, o.y, p.y + o.z }, 0.0f))
+            if (!put(crate, { p.x + o.x, o.y, p.y + o.z }, 0.0f, true, { 0.55f, 0.42f, 0.32f }))   // 원작 상자는 어두운 갈색
                 abox({ p.x + o.x - 1.2f, o.y, p.y + o.z - 1.2f }, { p.x + o.x + 1.2f, o.y + 2.4f, p.y + o.z + 1.2f }, CRATE);
 
     // ===== Meshy 소품 (assets/rooms/05, raw/ASSETS.md) =====
