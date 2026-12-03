@@ -80,7 +80,7 @@ void build() {
     std::map<std::string, Model*> M;
     for (const auto& n : names) M[n] = loadModel(DIR, n);
     const Material mat{ glm::vec3(0.85f), 0.12f, 16.0f, 0.0f, PAT_MODEL };     // 덜 번들거리게 (사진 건물보다 칙칙하지 않게 0.85)
-    // 줄: 종류 x y z 방향(긴 축이 향함) 충돌
+    // 줄: 종류 x y z 방향(긴 축이 향함) 충돌 [크기 배율, 없으면 1]
     std::ifstream pp = openAsset(std::string(DIR) + "props.txt");
     for (std::string line; std::getline(pp, line);) {
         if (line.empty() || line[0] == '#') continue;
@@ -89,11 +89,13 @@ void build() {
         float x, y, z, yaw;
         int col;
         if (!(q >> type >> x >> y >> z >> yaw >> col)) continue;
+        float sc;
+        if (!(q >> sc)) sc = 1.0f;
         Model* m = M[type];
         if (!m) continue;
         glm::vec3 ext = m->bmax - m->bmin;
         float phi = ext.x >= ext.z ? yaw - PI * 0.5f : yaw;      // 모델 x 가 긴 축이면 x 를, 아니면 z 를 그 방향으로
-        glm::mat4 L = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) * glm::rotate(glm::mat4(1.0f), phi, glm::vec3(0, 1, 0)) *
+        glm::mat4 L = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) * glm::rotate(glm::mat4(1.0f), phi, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(sc)) *
                       glm::translate(glm::mat4(1.0f), -glm::vec3((m->bmin.x + m->bmax.x) * 0.5f, m->bmin.y, (m->bmin.z + m->bmax.z) * 0.5f));
         addModel(m, L, mat, col != 0);
     }

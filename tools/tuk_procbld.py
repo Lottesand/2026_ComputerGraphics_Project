@@ -230,7 +230,7 @@ def textures():
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_ban1", "pd_ban2", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
 
 
 class Mesh:
@@ -393,6 +393,14 @@ def eg_garden(m):
         cyl(m, (108.7, z), 0.06, 0.0, 0.8, "pd_orange", k=8)
         for y in (0.55, 0.68):
             cyl(m, (108.7, z), 0.065, y, y + 0.07, "pd_wband", k=8)
+    # E동 앞 인도 가로수 사이 현수막 (VR 정면): 4.2 x 1.1m, 기둥 둘, 길 (서쪽) 을 본다. 뒷면은 흰 천
+    for zc, mat in ((-37.25, "pd_ban2"), (-30.75, "pd_ban1"), (-17.75, "pd_ban1")):
+        za_, zb2 = zc + 2.1, zc - 2.1
+        for zz in (za_, zb2):
+            bar(m, T(113.3, 0.0, zz), T(113.3, 2.1, zz), 0.06, "pd_steel")
+        q = [T(113.25, 0.9, za_), T(113.25, 0.9, zb2), T(113.25, 2.0, zb2), T(113.25, 2.0, za_)]
+        m.quad(q, [(1, 0), (0, 0), (0, 1), (1, 1)], mat, -X)                    # 길에서 보면 북쪽이 왼쪽
+        m.quad([p_ + 0.04 * X for p_ in q], [(0, 0), (1, 0), (1, 1), (0, 1)], "pd_wband", X)   # 뒷면 흰 천: 같은 면이면 앞 그림과 겹쳐 깜박이니 4cm 뒤로
 
 
 def e_west(m, a, b, H):
@@ -402,9 +410,11 @@ def e_west(m, a, b, H):
     X, Z, T = np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), lambda x, y, z: np.array([x, y, z])
     z0, z1 = min(a[1], b[1]) - 2.8, max(a[1], b[1]) + 6.7        # 차양 남북 끝 (-51 ~ -9)
     xe = max(a[0], b[0]) + 0.5                                    # 벽 안까지 (안 보인다)
-    m.box(T(xe, 0, (z0 + z1) / 2), Z, -X, z1 - z0, 1.0, xe - 113.0, "pe_step")
+    xs = 117.0                                                   # 단 서쪽 끝. 계단 밑 = 115, 그 앞은 가로수 인도 (tuk_ground EGD ESIDE)
+    assert xe > xs + 1.0, xe
+    m.box(T(xe, 0, (z0 + z1) / 2), Z, -X, z1 - z0, 1.0, xe - xs, "pe_step")
     for k in range(1, 6):                                        # 아래 단일수록 길 쪽으로
-        m.box(T(113.0, 0, (z0 + z1) / 2), Z, -X, z1 - z0, k / 6.0, (6 - k) * 0.4, "pe_step")
+        m.box(T(xs, 0, (z0 + z1) / 2), Z, -X, z1 - z0, k / 6.0, (6 - k) * 0.4, "pe_step")
     yb = 0.19 * H
     # 2층 직행 계단 (드론 사진 webphotos/eng_e.jpg, 사용자 확인): 벽 따라 남쪽으로 곧게 오르고 아래 끝만 살짝 굽는다.
     # 바깥은 난간이 아니라 벽돌 담(파란 갓 난간)으로 막혀 있고, 다 오르면 1층 유리 출입구 상자 지붕이 2층 테라스가 된다
@@ -1742,6 +1752,9 @@ def eg_tex():
     """E·G동 거리 (VR KPU_eg_e 서쪽 면): 게시판 게시물 면 (사진 그대로), 짙은 철골, 게시판 주황 기둥·파란 테두리, 차선규제봉 주황"""
     b = Image.open(os.path.join(VP.VR, "KPU_eg_e", "b.jpg")).convert("RGB")
     out = {"pd_board": b.crop((356, 736, 1564, 1280)).resize((512, 230))}
+    f = Image.open(os.path.join(VP.VR, "KPU_eg_e", "f.jpg")).convert("RGB")      # E동 앞 가로수 사이 현수막 둘
+    out["pd_ban1"] = f.crop((586, 1014, 1172, 1124)).resize((512, 96))
+    out["pd_ban2"] = f.crop((0, 880, 530, 994)).resize((512, 110))
     for n, c in (("pd_steel", (62, 72, 66)), ("pd_orange", (240, 112, 24)), ("pd_blue", (52, 150, 222)), ("pd_wband", (236, 236, 232))):
         out[n] = Image.new("RGB", (8, 8), c)
     return out

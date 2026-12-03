@@ -295,6 +295,8 @@ def eg_props():
             out.append(("azalea", float(x + random.uniform(-0.3, 0.3)), 0.0, z + random.uniform(-0.2, 0.2), random.uniform(0, 2 * math.pi), 0))
     out += [("bench", 106.6, 0.0, z, math.pi / 2, 1) for z in (-34.0, -24.0)]
     out += [("bench", x, 0.0, z, math.pi / 2, 1) for x, z in ((87.0, -28.9), (93.0, -25.1), (99.0, -28.9))]   # 아치 터널 안 벤치 (VR)
+    out += [("tree_zelkova", 113.3, 0.0, z, random.Random(int(-z * 10)).uniform(0, 2 * math.pi), 0, 0.5) for z in (-47.0, -40.5, -34.0, -27.5, -21.0, -14.5)]   # E동 앞 인도 가로수 (VR 정면: 어린 나무라 반 크기, 7번째 칸 = 배율)
+    out += [("lamp_campus", 113.3, 0.0, z, math.pi / 2, 1) for z in (-43.75, -24.25)]
     return out
 
 
@@ -428,5 +430,5 @@ if __name__ == "__main__":
     with open(out, "w") as f:
         f.write("# 종류 x y z 방향(rad, 모델의 긴 축이 향함) 충돌. tools/tuk_props.py 가 만든다\n")
         for p in props:
-            f.write("%s %.2f %.2f %.2f %.4f %d\n" % p)
+            f.write("%s %.2f %.2f %.2f %.4f %d" % p[:6] + ("" if len(p) < 7 else " %.2f" % p[6]) + "\n")   # 7번째 = 크기 배율 (있을 때만)
     print("props", len(props), "->", out)

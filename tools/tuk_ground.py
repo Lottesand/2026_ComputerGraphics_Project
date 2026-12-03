@@ -185,14 +185,15 @@ ELOT = dict(BOX=(116.0, 200.0, -16.0, 80.0), ROWS=(1.0, 11.0, 19.0, 29.0, 38.0, 
 
 # G동·D동·E동 사이 거리 (항공사진): G동 남쪽 길 옆 수직 주차 한 줄, 그 남쪽 관목 정원 블록 (가운데 다듬은 생울타리, tuk_procbld.eg_garden),
 # E동 서쪽 남북 길을 건너는 횡단보도
-EGD = dict(STALL=(82.0, 106.0, -44.5, -39.2), GARDEN=(81.5, 105.5, -38.5, -18.5), CROSS=(108.0, 117.0, -6.5, -2.5))
+EGD = dict(STALL=(82.0, 106.0, -44.5, -39.2), GARDEN=(81.5, 105.5, -38.5, -18.5), CROSS=(108.0, 117.0, -6.5, -2.5),
+           ESIDE=(112.0, 114.6, -51.0, -9.0))   # E동 서쪽 계단 앞 빨간 보도블록 인도 (VR KPU_eg_e 정면: 가로수·현수막 줄)
 
 
 def egd_masks(shape):
-    """(주차 칸 아스팔트, 흰 줄 (칸 경계·횡단보도), 정원 잔디) 마스크"""
+    """(주차 칸 아스팔트, 흰 줄 (칸 경계·횡단보도), 정원 잔디, E동 앞 빨간 인도) 마스크"""
     from PIL import ImageDraw
     P = lambda x, z: ((x + MX) * GPX, (z + MZ) * GPX)
-    ims = [Image.new("L", (shape[1], shape[0]), 0) for _ in range(3)]
+    ims = [Image.new("L", (shape[1], shape[0]), 0) for _ in range(4)]
     dr = [ImageDraw.Draw(i) for i in ims]
     R = lambda d, x0, x1, z0, z1: d.polygon([P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1)], fill=255)
     x0, x1, z0, z1 = EGD["STALL"]
@@ -205,6 +206,7 @@ def egd_masks(shape):
     for x in np.arange(cx0 + 0.25, cx1 - 0.4, 1.0):
         R(dr[1], x, x + 0.5, cz0, cz1)
     R(dr[2], *EGD["GARDEN"])
+    R(dr[3], *EGD["ESIDE"])
     dr[2].polygon([P(EGD["GARDEN"][0] + 1.4, -29.7), P(EGD["GARDEN"][1] + 0.3, -29.7), P(EGD["GARDEN"][1] + 0.3, -24.3), P(EGD["GARDEN"][0] + 1.4, -24.3)], fill=0)   # 아치 터널 밑 길 (보도, 동쪽 길로 이어짐)
     return tuple(np.asarray(i) > 0 for i in ims)
 
@@ -266,9 +268,9 @@ def surface_classes(out, top, bld, tree):
     stalls, strip, walk, isl, ebox = e_lot(out.shape[:2])
     grass = (grass & ~(ebox & asph)) | ((strip | isl) & ~bld)                     # E동 앞: 화단 띠·나무 화단만 잔디, 주차장 안 사진 잔디 조각은 아스팔트로
     asph = asph & ~strip & ~isl & ~walk
-    g_st, g_line, g_gar = egd_masks(out.shape[:2])
-    grass = (grass & ~g_st) | (g_gar & ~bld)
-    asph = (asph | (g_st & ~bld)) & ~g_gar
+    g_st, g_line, g_gar, g_red = egd_masks(out.shape[:2])
+    grass = ((grass & ~g_st) | (g_gar & ~bld)) & ~g_red
+    asph = (asph | (g_st & ~bld)) & ~g_gar & ~g_red
     pave = ~bld & ~grass & ~asph & ~pitch
     lum = out @ np.array([0.3, 0.59, 0.11], np.float32)
     det = np.clip(lum / np.maximum(TP.box_mean(lum, int(2 * GPX)), 1.0), 0.75, 1.25)
@@ -288,6 +290,8 @@ def surface_classes(out, top, bld, tree):
     # 보도: 사진 색은 버리고 고른 밝은 회색 (보도블록 결은 셰이더가 그림) 에 고운 밝기 차만 (0.94~1.06): 나무 메운 자리·그늘 얼룩이 안 남게
     pv = np.array([162.0, 160.0, 155.0], np.float32)[None, None, :] * np.clip(det, 0.97, 1.03)[..., None]
     res[pave] = pv[pave]
+    rv = np.array([160.0, 118.0, 104.0], np.float32)[None, None, :] * np.clip(det, 0.95, 1.05)[..., None]
+    res[g_red] = rv[g_red]                                           # E동 앞 빨간 보도블록 (채도가 높아 셰이더가 사진 색 그대로 둔다)
     # 육상 트랙 (OSM leisure=track 네모): 가장자리에서 안으로 7.3m 빨간 우레탄 띠, 1.22m 마다 흰 레인 줄 (드론 사진 tip.jpg 오른쪽 아래)
     rim = pitch & ~track & grow(track, 12.0)                                      # 트랙 바깥 ~ 축구장 OSM 경계 사이 얼룩진 사진 땅은 보도로
     res[rim] = pv[rim]; pave = pave | rim
