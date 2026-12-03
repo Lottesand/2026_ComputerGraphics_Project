@@ -79,6 +79,28 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
   꼭 필요한 만큼만, 커밋 메시지에 "공용 파일 수정"이라고 적는다. 새 훅이 필요하면 `AbilityDef` 에 칸을 추가하는 쪽으로.
 - 함수 이름 `update`, `reset` 같은 흔한 이름은 공용 함수와 겹칠 수 있다. 틀은 `tick` 을 쓴다.
 
+## 캐릭터 에셋 (게임에서 뽑은 모델)
+
+엔진에는 뼈대 애니메이션이 없다. 1인칭 손·무기는 원작 애니메이션 클립의 한 순간으로 **굳힌 모델**을 부위·재질별로 굽고,
+흔들림·반동·재장전·던지기 움직임은 능력 코드가 행렬로 붙인다. 원본(`assets/characters/<캐릭터>/raw/`)은 git 에 없다.
+
+능력 2 트레이서 (오버워치):
+
+```
+원본   raw/ow_tracer/anim/tracer_1p.glb (뼈대+클립, tools/ow_anim_to_glb.py)  +  raw/ow_tracer/tracer_1p.obj·.mtl·textures/ (tools/ow_hero_export.py)
+굽기   python -E tools/ow_viewmodel_bake.py <raw>/ow_tracer/anim/tracer_1p.glb --clip 000000000071 --time 0            --obj <raw>/ow_tracer/tracer_1p.obj --out Cube/Cube/assets/characters/tracer --name tracer
+       (--list: 클립마다 길이·총구 위치·움직임. 000000000071 = 대기 자세)
+게임   assets/characters/tracer/tracer_<l|r>_<arm|gun|gun_glow|lens|trim|trim_glow>.mesh + _color.jpg/_orm.jpg/_normal.png (약 3.5MB)
+코드   abilities/ability_2.cpp drawHand → loadModel(…, pinned) / drawModel. 좌표가 카메라 기준이라 invView 에 바로 곱한다.
+       굽기가 찍는 pivot(총구·손목)을 코드 상수 MUZZLE·WRIST 로 옮긴다
+```
+
+- 텍스처: GLB 재질 그림과 같은 원본 재질(.mtl)의 알베도·`_n` 노멀을 쓰고, 쓰는 UV 범위만 잘라 1024(노멀 512) 이하로 줄인다.
+  원본 `_pbr` 은 채널 뜻을 몰라 쓰지 않는다(ORM 상수). 알베도 알파도 버린다.
+- 발광: 셰이더에 발광 텍스처 칸이 없어서, `_e` 가 밝은 삼각형을 `*_glow` 모델로 떼어 발광 재질로 그린다 (총의 청록 띠).
+  팔의 `_e` 는 갈색 옷감을 덮고 있어 불빛이 아니므로 떼지 않는다 (`GLOW_PARTS`).
+- 소리는 엔진에 재생 기능이 없어 쓰지 않는다.
+
 ## 확인
 
 - 빌드: Release x64 (`Cube/Cube.slnx`)
