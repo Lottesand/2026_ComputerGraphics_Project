@@ -52,10 +52,19 @@ void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Mat
     int steps = (roof && H > 90.0f && T(0, 1) < 0.75f) ? (T(0, 1) < 0.5f ? 1 : 2) : 0;
     float yb = steps ? y1 - H * T(0.25f, 0.35f) : y1;
     if (h.on && h.y1 + 4.0f > yb) { steps = 0; yb = y1; }
+    // 몸통 모양: 아래 받침(포디움)은 꽉 찬 상자, 그 위 줄기(ys..yb)는 0 상자 1 모서리 홈 2 쌍둥이 3 세로 리브 4 엇갈린 층
+    //   광장 가까운 탑은 벽에 붙은 간판·실외기(y 76 까지)를 안 띄우려고 줄기를 y 80 위에서 시작
+    float w0 = x1 - x0, d0 = z1 - z0;
+    bool nearPlaza = std::max(fabsf(x0 + x1), fabsf(z0 + z1)) * 0.5f < 90.0f;
+    float ys = std::max(y0 + H * T(0.18f, 0.32f), nearPlaza ? 80.0f : -1000.0f);
+    if (h.on) ys = std::max(ys, h.y1 + 6.0f);
+    int shape = (yb - ys > 30.0f && std::min(w0, d0) >= 12.0f) ? (int)T(0, 4.99f) : 0;
+    if (shape == 2 && std::max(w0, d0) < 20.0f) shape = 1;
+    const float yl = shape ? ys : yb;      // 아래 꽉 찬 몸통 끝
     float a0 = h.alongX ? z0 : x0, a1 = h.alongX ? z1 : x1;
-    if (h.on && h.c - h.hw > a0 && h.c + h.hw < a1 && h.y0 > y0 && h.y1 < yb) {
+    if (h.on && h.c - h.hw > a0 && h.c + h.hw < a1 && h.y0 > y0 && h.y1 < yl) {
         B({ x0, y0, z0 }, { x1, h.y0, z1 }, body);
-        B({ x0, h.y1, z0 }, { x1, yb, z1 }, body);
+        B({ x0, h.y1, z0 }, { x1, yl, z1 }, body);
         if (h.alongX) {
             B({ x0, h.y0, z0 }, { x1, h.y1, h.c - h.hw }, body);
             B({ x0, h.y0, h.c + h.hw }, { x1, h.y1, z1 }, body);
@@ -63,7 +72,54 @@ void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Mat
             B({ x0, h.y0, z0 }, { h.c - h.hw, h.y1, z1 }, body);
             B({ h.c + h.hw, h.y0, z0 }, { x1, h.y1, z1 }, body);
         }
-    } else B({ x0, y0, z0 }, { x1, yb, z1 }, body);
+    } else B({ x0, y0, z0 }, { x1, yl, z1 }, body);
+    if (shape) B({ x0 - 0.6f, ys - 1.5f, z0 - 0.6f }, { x1 + 0.6f, ys, z1 + 0.6f }, ledge);     // 받침 위 띠
+    if (shape == 1) {           // 모서리 홈: 십자 평면 (네 귀를 깎아 팔각에 가깝게)
+        float n = std::min(w0, d0) * T(0.14f, 0.22f);
+        B({ x0, ys, z0 + n }, { x1, yb, z1 - n }, body);
+        B({ x0 + n, ys, z0 }, { x1 - n, yb, z1 }, body);
+        for (int c = 0; c < 4; ++c) {     // 홈 안 모서리에 세로 LED
+            float cx = c & 1 ? x1 - n : x0 + n - 0.3f, cz = c & 2 ? z1 - n : z0 + n - 0.3f;
+            B({ cx, ys, cz }, { cx + 0.3f, yb, cz + 0.3f }, led, false);
+        }
+    } else if (shape == 2) {    // 쌍둥이: 긴 축으로 둘로 갈라 가운데 4m 틈, 틈 안에 물린 코어와 12m 마다 다리
+        bool alongX = w0 >= d0;
+        float m = alongX ? (x0 + x1) * 0.5f : (z0 + z1) * 0.5f, g = 2.0f;
+        if (alongX) {
+            B({ x0, ys, z0 }, { m - g, yb, z1 }, body);
+            B({ m + g, ys, z0 }, { x1, yb, z1 }, body);
+            B({ m - g, ys, z0 + d0 * 0.3f }, { m + g, yb - 6.0f, z1 - d0 * 0.3f }, ledge);
+            for (float y = ys + 12.0f; y < yb - 4.0f; y += 12.0f) B({ m - g, y - 0.8f, z0 + 1.0f }, { m + g, y, z1 - 1.0f }, ledge);
+            B({ m - 0.2f, ys, z0 - 0.3f }, { m + 0.2f, yb - 6.0f, z0 }, led, false);
+            B({ m - 0.2f, ys, z1 }, { m + 0.2f, yb - 6.0f, z1 + 0.3f }, led, false);
+        } else {
+            B({ x0, ys, z0 }, { x1, yb, m - g }, body);
+            B({ x0, ys, m + g }, { x1, yb, z1 }, body);
+            B({ x0 + w0 * 0.3f, ys, m - g }, { x1 - w0 * 0.3f, yb - 6.0f, m + g }, ledge);
+            for (float y = ys + 12.0f; y < yb - 4.0f; y += 12.0f) B({ x0 + 1.0f, y - 0.8f, m - g }, { x1 - 1.0f, y, m + g }, ledge);
+            B({ x0 - 0.3f, ys, m - 0.2f }, { x0, yb - 6.0f, m + 0.2f }, led, false);
+            B({ x1, ys, m - 0.2f }, { x1 + 0.3f, yb - 6.0f, m + 0.2f }, led, false);
+        }
+    } else if (shape == 3) {    // 세로 리브: 몸통 + 4m 마다 0.7m 튀어나온 세로 지느러미 (그림자로 결이 생긴다)
+        B({ x0, ys, z0 }, { x1, yb, z1 }, body);
+        for (float x = x0 + 2.0f; x < x1 - 1.0f; x += 4.0f) {
+            B({ x - 0.25f, ys, z0 - 0.7f }, { x + 0.25f, yb, z0 }, ledge, false);
+            B({ x - 0.25f, ys, z1 }, { x + 0.25f, yb, z1 + 0.7f }, ledge, false);
+        }
+        for (float z = z0 + 2.0f; z < z1 - 1.0f; z += 4.0f) {
+            B({ x0 - 0.7f, ys, z - 0.25f }, { x0, yb, z + 0.25f }, ledge, false);
+            B({ x1, ys, z - 0.25f }, { x1 + 0.7f, yb, z + 0.25f }, ledge, false);
+        }
+    } else if (shape == 4) {    // 엇갈린 층: 15~20m 덩어리를 번갈아 앞뒤·좌우로 2m 밀어 쌓는다 (젠가)
+        float seg = T(15.0f, 20.0f);
+        int k = 0;
+        for (float y = ys; y < yb - 0.1f; y += seg, ++k) {
+            float top = std::min(y + seg, yb), ox = (k % 2 ? 1.0f : -1.0f) * 2.0f, oz = (k % 4 < 2 ? 1.0f : -1.0f) * 1.5f;
+            float sx = w0 * 0.08f, sz = d0 * 0.08f;
+            B({ x0 + sx + ox, y, z0 + sz + oz }, { x1 - sx + ox, top, z1 - sz + oz }, body);
+            B({ x0 + sx + ox, top - 0.5f, z0 + sz + oz }, { x1 - sx + ox, top, z1 - sz + oz }, led, false);
+        }
+    }
     if (!glassy) {
         float step = T(9.0f, 15.0f);
         for (float y = y0 + step; y < yb - 6.0f; y += step) {
@@ -98,8 +154,9 @@ void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Mat
         const float t = 0.35f;
         for (int c = 0; c < 4; ++c) {
             float cxp = c & 1 ? x1 : x0 - t, czp = c & 2 ? z1 : z0 - t;
-            if (h.on) { B({ cxp, y0, czp }, { cxp + t, h.y0, czp + t }, led, false); B({ cxp, h.y1, czp }, { cxp + t, yb, czp + t }, led, false); }
-            else B({ cxp, y0, czp }, { cxp + t, yb, czp + t }, led, false);
+            float ye = shape == 3 ? yb : yl;     // 리브 몸통은 모서리가 그대로라 위까지
+            if (h.on) { B({ cxp, y0, czp }, { cxp + t, h.y0, czp + t }, led, false); B({ cxp, h.y1, czp }, { cxp + t, ye, czp + t }, led, false); }
+            else B({ cxp, y0, czp }, { cxp + t, ye, czp + t }, led, false);
             if (steps) {
                 float sx = c & 1 ? ix1 : ix0 - t, sz = c & 2 ? iz1 : iz0 - t;
                 B({ sx, yb, sz }, { sx + t, y1, sz + t }, led, false);
