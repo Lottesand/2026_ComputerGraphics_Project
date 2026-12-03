@@ -301,10 +301,32 @@ sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.p
 - 붙는 뼈: 몸·적 뼈 대신 플레이어 발·적 가운데/발, 검 효과는 검 모델 공간. 1인칭이라 몸에 붙는 효과는 발 기준으로 놓는다.
 - 손가락 감기·손목 꺾기는 애니메이션이 아니라 굽기 단계의 고정 회전이다.
 
-### 원작 효과음 (아직 재생하지 않음)
+### 원작 효과음·한국어 보이스
 
-`python tools/lol_sound_map.py Yasuo` 가 bin 의 이벤트 이름과 `Yasuo_Base_SFX_events.bnk` 를 맞춰 `out/lol_yasuo/sounds/sound_map.json` 을 만든다.
-경로는 `out/lol_yasuo/sounds/` 기준. 한 이벤트에 여러 파일이면 원작은 그중 하나를 무작위로 고른다 (랜덤 컨테이너).
+`python tools/lol_sound_map.py Yasuo` (효과음) / `--vo` (한국어 보이스) 가 bin 의 이벤트 이름과 Wwise 은행을 맞춰
+`out/lol_yasuo/sounds/sound_map.json`, `vo_ko_map.json` 을 만들고, `tools/sound_convert.py yasuo` 가 그 표(`map:` 원본)대로
+`assets/sounds/yasuo/` 에 WAV 로 바꾼다 (효과음 44.1kHz, 보이스 22kHz, 모노).
+보이스는 한국어 WAD(`Yasuo.ko_KR.wad.client`) 의 기본 스킨 은행 `yasuo_base_vo_events.bnk` 와 `vo_ko/b8d559972c5f56f2/` (기본 스킨 wpk).
+
+게임에서 재생하는 것 (`ability_6.cpp`):
+
+| 순간 | 효과음 | 보이스 (원작 이벤트, 변형 수) |
+|---|---|---|
+| 장착 | | `vo_equip` ← `Move2DStandard` (이동 명령 대사, 20개 중 6) |
+| 좌클 베기 / 적중 | `attack` / `attack_hit` (적 위치 3D) | 30% `vo_attack` ← `YasuoBasicAttack_cast3D` (기합 4) |
+| E 찌르기 1·2타 / 적중 | `q` / `q_hit` | `vo_qa` ← `YasuoQ1_cast3D` (4), `vo_qb` ← `YasuoQ2_cast3D` (2) |
+| 2스택 (회오리 준비) | `q3_ready` | |
+| E 3타 회오리 / 적중 | `q` + `q3_launch` / `q3_hit` | `vo_q3` ← `YasuoQ3Wrapper_cast3D` (2) |
+| 우클 바람 장막 / 막음 | `w` / `w_hit` (막은 점 3D) | `vo_w` ← `YasuoW_cast3D` (3, bin 에 이름이 없어 해시로 찾음) |
+| Shift 돌진 | `e` + `e_hit` | `vo_e` ← `YasuoEDash_cast3D` (4) |
+| Q 공중 연속 베기 | `r` + `r_combo`, 마지막 베기 `r_land` | `vo_r` ← `YasuoR_cast3D` (3) |
+| 적 처치 | | 35% `vo_kill` ← `Attack2DGeneral` (공격 명령 대사, 15개 중 6) |
+| 죽음 | | `vo_death` ← `Death3D` (4) |
+
+- 보이스는 한 번에 한 줄: 말하는 동안(그 파일 길이 + 0.15초) 새 대사는 건너뛴다. 변형은 무작위 하나.
+- 원작 기본 스킨 은행엔 **처치·피격 대사가 없다** (이벤트 29개: 이동·공격 명령, 스킬, 평타 기합, 죽음, 농담·도발·웃음, 첫 만남). 처치는 공격 명령 대사로 대신, 피격은 넣지 않았다.
+
+원작 효과음 이벤트 전체 (경로는 `out/lol_yasuo/sounds/` 기준, 이벤트 이름 앞 `Play_sfx_Yasuo_` 는 줄임):
 
 | 기술 | 원작 이벤트 | 파일 |
 |---|---|---|
