@@ -111,6 +111,78 @@ static float rPine(float t) { float u = (t - 0.45f) / 0.62f; return std::max(3.0
 static float rRock(float t) { return 11.0f * sqrtf(std::max(0.0f, 1.0f - t * t)); }
 static float rDome(float t) { return 21.0f * sqrtf(std::max(0.0f, 1.0f - t * t)); }
 
+// ================= 물속 (이 방의 기믹) =================
+// 방 전체가 물: 부력으로 천천히 떨어지고, 떠오르는 거품, 셰이더(room_20.frag)에서 물빛 안개·코스틱·수면 물결·빛줄기
+static float t20 = 0.0f;
+static Mesh bubbleMesh;
+static const Material BUBBLE{ glm::vec3(0.80f, 0.95f, 1.0f), 1.0f, 128.0f, 0.1f, 8 };   // 무늬 8 = 거품 (frag)
+static const Material WATERDOME{ glm::vec3(0.2f, 0.6f, 0.8f), 0.0f, 1.0f, 0.0f, 9 };   // 무늬 9 = 열린 방 밖의 물 (frag)
+struct Bubble { glm::vec3 p; float r, speed, phase; };
+static std::vector<Bubble> bubbles;
+
+static void bubbleSetup() {
+    if (!bubbleMesh.vao) {
+        std::vector<float> v;
+        auto P = [](float th, float ph) { return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph)); };
+        const int LA = 6, LO = 10;
+        for (int i = 0; i < LA; ++i)
+            for (int j = 0; j < LO; ++j) {
+                float t0 = PI * i / LA, t1 = PI * (i + 1) / LA, p0 = 2 * PI * j / LO, p1 = 2 * PI * (j + 1) / LO;
+                glm::vec3 a = P(t0, p0), b = P(t1, p0), c = P(t1, p1), d = P(t0, p1);
+                pushVert(v, a, a); pushVert(v, c, c); pushVert(v, b, b);
+                pushVert(v, a, a); pushVert(v, d, d); pushVert(v, c, c);
+            }
+        bubbleMesh = uploadMesh(v);
+    }
+    bubbles.clear();
+    for (int i = 0; i < 90; ++i) bubbles.push_back({ { rf(-86, 86), rf(0, 176), rf(-86, 86) }, rf(0.4f, 1.1f), rf(1.5f, 4.0f), rf(0, 6.28f) });
+    // 거품 줄기: 파인애플 굴뚝 · 다시마 숲 · 해파리 동산 바닥 틈
+    for (const glm::vec3& s : { glm::vec3(58.6f, 36.5f, -45.6f), glm::vec3(-82, 0, -80), glm::vec3(82, 0, 20), glm::vec3(72, 0, 60), glm::vec3(-60, 0, 30) })
+        for (int i = 0; i < 12; ++i) bubbles.push_back({ s + glm::vec3(rf(-1, 1), rf(0, 176 - s.y), rf(-1, 1)), rf(0.35f, 0.7f), rf(3.0f, 5.0f), rf(0, 6.28f) });
+}
+
+// 부력: 엔진 중력(18) 중 10 을 되돌리고 가라앉는 속도를 6m/s 로 막는다. 줄에 매달렸을 땐 스윙이 죽지 않게 절반만, 물 저항도 빼고
+// shortcut: 방 update 는 worldDt 로 불려 집중 모드(느린 시간)에선 부력이 약해진다. 공용 updatePlayer 에 방별 중력 배율이 생기면 그쪽으로
+static void update(float dt) {
+    t20 += dt;
+    if (player.dead || player.onGround) return;
+    player.vel.y += (grap.active ? 5.0f : 10.0f) * dt;
+    player.vel.y = std::max(player.vel.y, -6.0f);
+    if (!grap.active) {
+        float drag = expf(-0.5f * dt);
+        player.vel.x *= drag;
+        player.vel.z *= drag;
+    }
+}
+
+static void draw() {
+    if (!shadowPass) {
+        GLint cur = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+        if ((GLuint)cur == sceneProg) {
+            glUniform1f(U(sceneProg, "roomTime"), t20);
+            glm::mat3 rr = glm::transpose(worldOrient);
+            glUniformMatrix3fv(U(sceneProg, "roomRot"), 1, GL_FALSE, glm::value_ptr(rr));
+            glUniform3fv(U(sceneProg, "roomC"), 1, glm::value_ptr(ROOM_C));
+        }
+    }
+    if (shadowPass || !bubbleMesh.vao) return;
+    // 방이 열려 있어(벽 없음) 엔진 하늘이 보이는 자리를 물로 덮는다: 카메라를 감싸는 뒤집힌 공
+    drawMesh(bubbleMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), WATERDOME);
+    glm::mat4 W = roomToWorld();
+    glm::vec3 eye = eyePosition();
+    for (const Bubble& b : bubbles) {
+        glm::vec3 p = b.p;
+        p.y = fmodf(p.y + t20 * b.speed, 176.0f);
+        p.x += sinf(t20 * 1.7f + b.phase) * 0.5f;
+        p.z += cosf(t20 * 1.3f + b.phase) * 0.5f;
+        float r = b.r * (1.0f + p.y / 176.0f * 0.6f);   // 올라갈수록 조금 커진다
+        glm::vec3 wp = glm::vec3(W * glm::vec4(p, 1.0f));
+        if (glm::length(wp - eye) > 45.0f) continue;     // 멀면 외곽선만 남아 검은 점이 되므로 가까운 것만
+        drawMesh(bubbleMesh, W * TRS(p, glm::vec3(r)), BUBBLE);
+    }
+}
+
 static void build() {
     rng.seed(20020u);
     // 원작 바닥은 노랗지 않은 밝은 회백 모래 (refs/conch_street)
@@ -405,8 +477,9 @@ static void build() {
     bo::light({ 72, 6, 60 }, sea(0.6f, 1.0f, 0.6f), 30.0f);
     bo::light({ 0, 12, -30 }, sea(0.9f, 0.95f, 1.0f), 40.0f);
     bo::light({ 0, 160, 0 }, sea(0.8f, 0.95f, 1.1f), 70.0f);   // 수면 햇빛
+    bubbleSetup();
 }
 
 }  // namespace r20
 
-REGISTER_ROOM(RoomDef{ 20, "BIKINI", nullptr, r20::build, nullptr, nullptr, STYLE_TOON });
+REGISTER_ROOM(RoomDef{ 20, "BIKINI", "rooms/room_20.frag", r20::build, r20::update, r20::draw, STYLE_TOON });
