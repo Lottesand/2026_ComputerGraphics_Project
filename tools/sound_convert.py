@@ -25,12 +25,31 @@ import numpy as np
 # ---- 변환 표 ----------------------------------------------------------------
 # (그룹, 이름, 원본, 옵션). 그룹 = 능력 이름 소문자. 이름 = 엔진에서 부르는 이름
 VO = dict(rate=22050, max=2.5, n=1)      # 대사: 한 줄, 22kHz
+TR = "ow_tracer_raw/Heroes/Tracer/Skin/Overwatch/Overwatch/"
+TRV = "ow_voice_ko_tracer/HeroVoice/트레이서/"      # 한국어 대사 (파일 이름 = 대사)
+# 트레이서 대사: (엔진 이름, 원본 glob, 개수). 이름 끝 숫자가 변형 번호 → playSound("tracer/vo_blink") 가 그중 하나
+TRACER_VO = [(f"{k}{i + 1}", f"{d}/*-{line}.ogg", 1) for k, d, lines in [
+    ("vo_hello", "HeroSelect", ["안녕, 친구들! 세상을 구할 시간이야!", "안녕, 친구들! 해결사가 왔어!"]),
+    ("vo_blink", "Blink", ["워우!", "예이!", "히히히!", "죽이는데!", "눈 깜짝할 새에!", "쌔앵!", "좋았어!"]),
+    ("vo_recall", "Recall", ["데자뷔 느껴본 적 있어_", "자, 어디까지 했더라_", "돌아가 볼까_", "다시 해 보자!", "역행 완료!", "다시 시작!", "과거로 돌아왔네!"]),
+    ("ult", "Ultimate", ["폭탄 받아!", "기다려 봐!", "시간 다 됐어!", "폭탄 날아갑니다!", "선물 받아!", "잡아보던가!"]),
+    ("vo_stuck", "Ultimate", ["딱 붙였어!", "폭탄 고정!", "정확히 명중!", "잡았다!", "딱 붙었네!", "완벽하게 붙였어!"]),
+    ("vo_bombkill", "Ultimate", ["쾅!", "콰앙!", "터져버렸네!", "제대로 터졌네!"]),
+    ("vo_kill", "Elimination", ["이거나 먹어라!", "하하. 누구보다 빠르게", "이 정도쯤이야", "맛이 어떠냐!", "끝내준다!", "하나 잡았고!", "잘 가!", "쉽다, 쉬워!", "언제나 너보다 앞서 있어!"]),
+    ("vo_multi", "Multikill", ["하하하! 예!", "할 일 끝!", "야호, 신난다!"]),
+] for i, line in enumerate(lines)] + [("vo_pain", "Pain/*.ogg", 4), ("vo_death", "Death/*.ogg", 3)]
 SOUNDS = [
-    # 능력 2 트레이서 (오버워치). 효과음 파일 이름은 해시라 --scan / --audition 으로 골라 아래에 추가할 것
-    ("tracer", "blink",      "ow_tracer_raw/HeroVoice/Tracer/Blink/*Whee!*.ogg", VO),
-    ("tracer", "recall",     "ow_tracer_raw/HeroVoice/Tracer/Recall/*.ogg", dict(VO, n=1)),
-    ("tracer", "ult",        "ow_tracer_raw/HeroVoice/Tracer/Ultimate/*Bomb's away!*.ogg", VO),
-    ("tracer", "boom",       "ow_tracer_raw/HeroVoice/Tracer/Ultimate/*-Boom!.ogg", VO),
+    # 능력 2 트레이서 (오버워치). 효과음 고른 근거는 ABILITIES.md "트레이서 소리" 표, 대사는 한국어판 (TRACER_VO 아래)
+    ("tracer", "fire",       TR + "Entities/Gameplay3P/Effects/000000000079.00D/Sounds/000000000FDC.02C/*.ogg", dict(n=4, max=0.3)),
+    ("tracer", "reload_a",   TR + "Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/000000000FE7.02C/*.ogg", dict(n=2, max=0.5)),
+    ("tracer", "reload_b",   TR + "Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/000000000FE8.02C/*.ogg", dict(n=2, max=0.9)),
+    ("tracer", "reload_c",   TR + "Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/000000000FE9.02C/*.ogg", dict(n=2, max=0.5)),
+    ("tracer", "blink",      TR + "Entities/Gameplay3P/Effects/000000000088.00D/Sounds/000000000FE1.02C/*.ogg", dict(n=2, max=0.8)),
+    ("tracer", "recall",     TR + "Entities/Gameplay3P/Effects/000000000094.00D/Sounds/000000000FF3.02C/*.ogg", dict(max=1.6)),
+    ("tracer", "throw",      TR + "Models/00000000D868.00C/AnimationEffects/0000000001BC/Sounds/0000000010A6.02C/*.ogg", dict(n=3, max=0.7)),
+    ("tracer", "bomb_fuse",  TR + "Entities/000000000045.003/Effects/00000000016E.00D/Sounds/0000000018AF.02C/*.ogg", dict(n=3, max=1.2)),
+    ("tracer", "boom",       TR + "Entities/000000000045.003/Effects/000000000153.00D/Sounds/000000006040.02C/*.ogg", dict(n=2, max=2.5, rate=22050)),
+] + [("tracer", name, TRV + pat, dict(VO, n=n)) for name, pat, n in TRACER_VO] + [
     # 능력 3 겐지 (오버워치)
     ("genji",  "ult",        "ow_genji_raw/HeroVoice/Genji/Ultimate/*The dragon becomes me*.ogg", VO),
     ("genji",  "ult_jp",     "ow_genji_raw/HeroVoice/Genji/Ultimate/*Take the blade of the dragon god*.ogg", dict(VO, max=3.0)),

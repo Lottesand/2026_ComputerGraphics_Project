@@ -109,7 +109,27 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
   점멸·역행 화면 연출(시야 넓힘·조임, 청록 번쩍임, 파란 색조, 역행 중 경로 되짚기·무적)은 원작에서도 화면 셰이더·게임 로직이라 코드로 했다.
   폭발 고리·불꽃은 원래 코드(상자) 그대로다.
 
-### 트레이서 소리 (공용 소리 모듈이 생기면 연결)
+### 트레이서 소리 (연결됨, `assets/sounds/tracer/`)
+
+`python -E tools/sound_convert.py tracer` 로 만든다 (모노, 효과음 원래 레이트 / 보이스 22kHz, 72개 3.6MB). 고를 파일은 `sound_convert.py` 의 `TR`·`TRACER_VO` 표.
+보이스는 한국어판 `out/ow_voice_ko_tracer/HeroVoice/트레이서/<상황>/` 에서 파일 이름의 대사로 골랐다.
+`ability_2.cpp` 의 `say()` 가 한 번에 한 대사만 낸다 (2.6초 잠금, 궁극기·역행·폭탄 처치·죽음은 끊고 들어감).
+
+| 순간 | 효과음 | 보이스 (확률) |
+|---|---|---|
+| 장착 | — | `vo_hello` 2줄 (항상) |
+| 사격 (두 발마다) | `fire` 4개 (음높이 ±6%) | — |
+| 재장전 | `reload_a` → `reload_b` (0.4초) → `reload_c` (0.75초) | — |
+| 점멸 | `blink` 2개 | `vo_blink` 7줄 (35%) |
+| 시간 역행 | `recall` | `vo_recall` 7줄 (70%) |
+| 펄스 폭탄 던지기 | `throw` 3개 | `ult` 6줄 (항상) |
+| 폭탄 붙음 | `bomb_fuse` 3개 (3D) | 적에 붙으면 `vo_stuck` 6줄 (80%) |
+| 폭발 | `boom` 2개 (3D) | 처치가 나면 `vo_bombkill` 4줄 |
+| 처치 | — | `vo_kill` 9줄 (40%), 4초 안 3킬이면 `vo_multi` 3줄 |
+| 피격 | — | `vo_pain` 4개 (60%, 4초 쿨다운, 역행 중 제외) |
+| 죽음 | — | `vo_death` 3개 (항상) |
+
+아래는 효과음 원본을 고를 때 쓴 근거표다.
 
 경로 기준 `out/ow_tracer_raw/Heroes/Tracer/Skin/Overwatch/Overwatch/` (3인칭 이펙트 소리는 `assets/characters/tracer/raw/sounds/gameplay_3p/` 에도 같은 폴더로 있다).
 파일 이름이 GUID 뿐이다. **확실** = 원본 구조상 그 대상에 묶여 있음, **추정** = 클립 움직임·길이로 짐작 (들어서 확인 필요).
