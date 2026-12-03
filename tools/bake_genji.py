@@ -53,7 +53,13 @@ CLIPS = [
     ("dash",        [("00000000249F", 0, None)], 1.0),   # 질풍참 (수리검 상태, 와키자시. 붙은 소리 2D90/2D92)
     ("dash_blade",  [("0000000034D2", 0, None)], 1.0),   # 질풍참 (용검 상태. 같은 소리)
     ("ult_end",     [("0000000034A2", 0, None)], 1.4),   # 용검 끝: 앞으로 내밀었다가 어깨 뒤로 넣고 수리검 손
+    ("climb_in",    [("0000000033F1", 0, 0.46)], 1.0),   # 벽 타기 시작: 수리검 대기 → 오른손부터 벽을 짚는다 (붙은 소리 16DC 손 짚기)
+    ("climb",       [("0000000033F1", 0.46, 1.07)], 1.0),   # 벽 타기 반복: 왼손·오른손이 번갈아 위를 짚는다 (끝 → 처음을 이어 반복)
+    ("climb_out",   [("0000000033F3", 0, None)], 1.0),   # 벽 타기 끝 → 수리검 대기
+    ("climb_out_b", [("00000000363E", 0, None)], 1.0),   # 벽 타기 끝 → 용검 대기
+    ("jump2",       [("0000000033F4", 0, None)], 1.0),   # 2단 점프: 두 손이 함께 올라갔다 내려온다 (붙은 소리 16D2)
 ]
+LOOP_CLOSE = {"climb"}   # 마지막 프레임 뒤에 첫 프레임으로 돌아가는 프레임을 붙여 반복 이음매를 없앤다
 SEAM_FRAMES = 4          # 이어 붙인 조각 사이를 섞는 프레임 수
 
 
@@ -183,6 +189,9 @@ def main():
                     seg[k] = last * (1 - w) + seg[k] * w
                 seg = seg[1:]
             mats += seg
+        if role in LOOP_CLOSE:
+            first, last = mats[0], mats[-1]
+            mats += [last * (1 - w) + first * w for w in ((k + 1) / SEAM_FRAMES for k in range(SEAM_FRAMES))]
         mats = np.asarray(mats, "<f4")
         blob += role.encode().ljust(16, b"\0") + struct.pack("<fI", FPS, len(mats)) + mats.tobytes()
         print(f"  clip {role:11s} {'+'.join(c[-4:] for c, _, _ in pieces)} x{speed} {(len(mats) - 1) / FPS:.2f}s {len(mats)} frames")
