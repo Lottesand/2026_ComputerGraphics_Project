@@ -34,14 +34,28 @@ struct Hole { bool on = false, alongX = true; float c = 0, hw = 0, y0 = 0, y1 = 
 Hole holeX(float z, float y0, float y1, float hw = 4.0f) { return { true, true, z, hw, y0, y1 }; }
 Hole holeZ(float x, float y0, float y1, float hw = 4.0f) { return { true, false, x, hw, y0, y1 }; }
 
-// 탑: 몸통(굴 하나까지) + 12m 마다 둘레 발코니 띠 + 옥상 기계실
+Material glowM(Material m, float e) { m.emissive = e; return m; }
+
+// 탑 (충칭 마천루): 몸통(굴 하나까지) + 높으면 위를 한두 번 물린 단 + 왕관(첨탑·계단 왕관·열린 틀·기계실과 안테나 중 하나)
+//   유리 탑: 발코니 띠 없이 커튼월, 모서리와 꼭대기 둘레에 LED 줄 (충칭 야경). 콘크리트 탑: 9~15m 마다 발코니 띠, 위쪽에 색 띠
+//   모양은 탑 자리로 정한 난수라 다른 배치(차·간판 등)의 난수 순서를 바꾸지 않는다
+const glm::vec3 LED[5] = { { 0.3f, 0.9f, 1.0f }, { 1.0f, 0.72f, 0.3f }, { 1.0f, 0.3f, 0.75f }, { 0.85f, 0.9f, 1.0f }, { 0.4f, 1.0f, 0.55f } };
 void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Material& bodyM, const Material& ledge, Hole h = {}, bool roof = true) {
+    std::mt19937 tr((unsigned)(x0 * 73.0f + z0 * 131.0f + y1 * 7.0f + 99991.0f));
+    auto T = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(tr); };
     Material body = bodyM;
     body.pattern = 20;      // room_11.frag: 밤 창불
+    const bool glassy = bodyM.ks > 0.5f;
+    const float TOP = ROOM_HALF + E - 5.0f, H = y1 - y0;
+    Material led{ LED[(int)T(0, 4.99f)], 0.0f, 1.0f, 2.2f, PAT_PLAIN };
+    // 물린 단: 높은 탑은 위 25~35% 를 한두 번 안으로
+    int steps = (roof && H > 90.0f && T(0, 1) < 0.75f) ? (T(0, 1) < 0.5f ? 1 : 2) : 0;
+    float yb = steps ? y1 - H * T(0.25f, 0.35f) : y1;
+    if (h.on && h.y1 + 4.0f > yb) { steps = 0; yb = y1; }
     float a0 = h.alongX ? z0 : x0, a1 = h.alongX ? z1 : x1;
-    if (h.on && h.c - h.hw > a0 && h.c + h.hw < a1 && h.y0 > y0 && h.y1 < y1) {
+    if (h.on && h.c - h.hw > a0 && h.c + h.hw < a1 && h.y0 > y0 && h.y1 < yb) {
         B({ x0, y0, z0 }, { x1, h.y0, z1 }, body);
-        B({ x0, h.y1, z0 }, { x1, y1, z1 }, body);
+        B({ x0, h.y1, z0 }, { x1, yb, z1 }, body);
         if (h.alongX) {
             B({ x0, h.y0, z0 }, { x1, h.y1, h.c - h.hw }, body);
             B({ x0, h.y0, h.c + h.hw }, { x1, h.y1, z1 }, body);
@@ -49,13 +63,85 @@ void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Mat
             B({ x0, h.y0, z0 }, { h.c - h.hw, h.y1, z1 }, body);
             B({ h.c + h.hw, h.y0, z0 }, { x1, h.y1, z1 }, body);
         }
-    } else B({ x0, y0, z0 }, { x1, y1, z1 }, body);
-    for (float y = y0 + 12.0f; y < y1 - 6.0f; y += 12.0f) {
-        if (h.on && y > h.y0 - 2.0f && y < h.y1 + 2.0f) continue;
-        B({ x0 - 1.0f, y - 0.5f, z0 - 1.0f }, { x1 + 1.0f, y, z1 + 1.0f }, ledge);
+    } else B({ x0, y0, z0 }, { x1, yb, z1 }, body);
+    if (!glassy) {
+        float step = T(9.0f, 15.0f);
+        for (float y = y0 + step; y < yb - 6.0f; y += step) {
+            if (h.on && y > h.y0 - 2.0f && y < h.y1 + 2.0f) continue;
+            B({ x0 - 1.0f, y - 0.5f, z0 - 1.0f }, { x1 + 1.0f, y, z1 + 1.0f }, ledge);
+        }
+    } else {    // 유리 탑: 아래 2층은 어두운 로비 띠, 30m 마다 얇은 설비층 띠
+        for (float y = y0 + 30.0f; y < yb - 10.0f; y += 30.0f) {
+            if (h.on && y > h.y0 - 2.0f && y < h.y1 + 2.0f) continue;
+            B({ x0 - 0.3f, y - 1.2f, z0 - 0.3f }, { x1 + 0.3f, y, z1 + 0.3f }, ledge);
+        }
     }
-    float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f, w = x1 - x0, d = z1 - z0;
-    if (roof && y1 < ROOM_HALF + E - 8.0f) B({ cx - w * 0.25f, y1, cz - d * 0.25f }, { cx + w * 0.15f, y1 + 4.0f, cz + d * 0.2f }, ledge);
+    // 위로 물린 단
+    float ix0 = x0, ix1 = x1, iz0 = z0, iz1 = z1, yy = yb;
+    for (int k = 0; k < steps; ++k) {
+        float iw = (ix1 - ix0) * T(0.1f, 0.2f), id = (iz1 - iz0) * T(0.1f, 0.2f);
+        B({ ix0, yy, iz0 }, { ix1, yy + 1.2f, iz1 }, ledge);                // 단 옥상 난간 띠
+        if (!glassy) B({ ix0, yy + 1.2f, iz0 }, { ix1, yy + 1.5f, iz1 }, led);   // 단 둘레 색 띠
+        ix0 += iw; ix1 -= iw; iz0 += id; iz1 -= id;
+        float top = k == steps - 1 ? y1 : yy + (y1 - yy) * T(0.45f, 0.6f);
+        B({ ix0, yy, iz0 }, { ix1, top, iz1 }, body);
+        yy = top;
+    }
+    // LED: 유리 탑은 네 모서리 세로 줄 (광장 높이 아래 땅부터 꼭대기까지), 모두 꼭대기 둘레
+    auto ring = [&](float ax0, float ax1, float az0, float az1, float y, float t) {
+        B({ ax0 - t, y - t, az0 - t }, { ax1 + t, y, az0 }, led, false);
+        B({ ax0 - t, y - t, az1 }, { ax1 + t, y, az1 + t }, led, false);
+        B({ ax0 - t, y - t, az0 }, { ax0, y, az1 }, led, false);
+        B({ ax1, y - t, az0 }, { ax1 + t, y, az1 }, led, false);
+    };
+    if (glassy) {
+        const float t = 0.35f;
+        for (int c = 0; c < 4; ++c) {
+            float cxp = c & 1 ? x1 : x0 - t, czp = c & 2 ? z1 : z0 - t;
+            if (h.on) { B({ cxp, y0, czp }, { cxp + t, h.y0, czp + t }, led, false); B({ cxp, h.y1, czp }, { cxp + t, yb, czp + t }, led, false); }
+            else B({ cxp, y0, czp }, { cxp + t, yb, czp + t }, led, false);
+            if (steps) {
+                float sx = c & 1 ? ix1 : ix0 - t, sz = c & 2 ? iz1 : iz0 - t;
+                B({ sx, yb, sz }, { sx + t, y1, sz + t }, led, false);
+            }
+        }
+    }
+    if (!roof || y1 >= TOP - 4.0f) return;
+    ring(ix0, ix1, iz0, iz1, y1 + 0.4f, 0.4f);
+    // 왕관
+    float cx = (ix0 + ix1) * 0.5f, cz = (iz0 + iz1) * 0.5f, w = ix1 - ix0, d = iz1 - iz0;
+    int kind = (int)T(0, 3.99f);
+    if (kind == 0) {            // 첨탑
+        float bh = std::min(6.0f, TOP - y1), sh = std::min(T(12, 26), TOP - y1 - bh);
+        B({ cx - w * 0.18f, y1, cz - d * 0.18f }, { cx + w * 0.18f, y1 + bh, cz + d * 0.18f }, ledge);
+        if (sh > 2.0f) {
+            B({ cx - 0.8f, y1 + bh, cz - 0.8f }, { cx + 0.8f, y1 + bh + sh * 0.6f, cz + 0.8f }, ledge);
+            B({ cx - 0.25f, y1 + bh + sh * 0.6f, cz - 0.25f }, { cx + 0.25f, y1 + bh + sh, cz + 0.25f }, ledge, false);
+            B({ cx - 0.5f, y1 + bh + sh - 0.8f, cz - 0.5f }, { cx + 0.5f, y1 + bh + sh, cz + 0.5f }, led, false);
+        }
+    } else if (kind == 1) {     // 계단 왕관 (세 단, 단마다 색 띠)
+        float y = y1;
+        for (int k = 1; k <= 3 && y + 4.0f < TOP; ++k) {
+            float f = 0.5f - k * 0.12f;
+            B({ cx - w * f, y, cz - d * f }, { cx + w * f, y + 4.0f, cz + d * f }, k == 2 ? body : ledge);
+            ring(cx - w * f, cx + w * f, cz - d * f, cz + d * f, y + 4.0f, 0.3f);
+            y += 4.0f;
+        }
+    } else if (kind == 2) {     // 열린 틀: 네 귀 기둥 + 위 테두리 (빛나는 왕관)
+        float fh = std::min(10.0f, TOP - y1);
+        for (int c = 0; c < 4; ++c) {
+            float px = c & 1 ? ix1 - 1.0f : ix0, pz = c & 2 ? iz1 - 1.0f : iz0;
+            B({ px, y1, pz }, { px + 1.0f, y1 + fh, pz + 1.0f }, ledge, false);
+        }
+        ring(ix0, ix1, iz0, iz1, y1 + fh, 0.8f);
+    } else {                    // 기계실 + 안테나 둘
+        B({ cx - w * 0.25f, y1, cz - d * 0.25f }, { cx + w * 0.15f, y1 + 4.0f, cz + d * 0.2f }, ledge);
+        for (float o : { -0.3f, 0.3f }) {
+            float ah = std::min(T(6, 14), TOP - y1);
+            B({ cx + w * o - 0.15f, y1, cz - 0.15f }, { cx + w * o + 0.15f, y1 + ah, cz + 0.15f }, ledge, false);
+            B({ cx + w * o - 0.3f, y1 + ah - 0.6f, cz - 0.3f }, { cx + w * o + 0.3f, y1 + ah, cz + 0.3f }, glowM({ { 1.0f, 0.1f, 0.05f }, 0, 1, 0, PAT_PLAIN }, 3.0f), false);
+        }
+    }
 }
 
 // 직선 계단 (from = 첫 칸 바닥 앞, dir = ±x/±z)
@@ -69,7 +155,6 @@ void stairs(glm::vec3 from, glm::vec3 dir, int n, float rise, float run, float w
 
 // 난간: 1.1m 기둥 2m 간격 + 윗대·중간대 (사이로 아래가 보이게). 충돌 없음: 어디서든 넘어 아래 겹으로 뛰어내릴 수 있게
 Material railM;
-Material glowM(Material m, float e) { m.emissive = e; return m; }
 void railing(glm::vec3 a, glm::vec3 b) {
     glm::vec3 d = b - a;
     float len = glm::length(d);

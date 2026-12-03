@@ -38,7 +38,7 @@ vec3 windows()
     vec3 wc = mix(vec3(1.0, 0.68, 0.38), vec3(0.8, 0.9, 1.0), step(0.72, hash(id.yx + seed)));
     vec3 near = wc * win * on * (0.55 + 0.6 * hash(id * 1.3 + seed));
     vec3 far = vec3(0.95, 0.75, 0.55) * (glassy ? 0.2 : 0.1);
-    float aa = clamp(max(fwidth(cell.x), fwidth(cell.y)) * 4.0 - 0.6, 0.0, 1.0);
+    float aa = clamp(max(fwidth(cell.x), fwidth(cell.y)) * 6.0 - 0.6, 0.0, 1.0);
     return mix(near, far, aa);
 }
 
