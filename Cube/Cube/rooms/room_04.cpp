@@ -487,18 +487,40 @@ void foldStreet(glm::mat3 R, glm::vec3 shift) {
         float z = 40.0f + 0.5f * k, top = 0.5f * (k + 1);
         B({ x0, 0, z }, { x1, top, z + 0.5f }, k % 8 == 7 ? WALK : ASPH);
     }
-    // 45° 인도 판 (그림만) + 기울어 선 건물 (그림만, 거리 면에 수직으로 선다)
+    // 45° 인도 판 (그림만) + 기울어 선 오스만 건물 (그림만, 거리 면에 수직으로 선다)
+    //   건물 틀: x 그대로, 위 n = (0, s2, -s2), 깊이 w = (0, s2, s2). 무늬 8 은 상자 위(+y) 축으로 층·창을 그린다
     const float s2 = 0.70710678f;
+    const glm::vec3 n(0, s2, -s2), wdir(0, s2, s2);
     for (int side = 0; side < 2; ++side) {
-        float xc = side ? x1 + 4.0f : x0 - 4.0f;
-        D({ xc, 24.0f, 64.0f }, { 8.0f, 0.4f, 48.0f * 1.41421f }, -PI * 0.25f, WALK);
-        for (int j = 0; j < 5; ++j) {
-            float s = 6.0f + j * 9.0f;     // 경사 따라 거리
-            glm::vec3 base(xc, s * s2, 40.0f + s * s2);
-            float h = rf(12, 26);
-            glm::vec3 n(0, s2, -s2);        // 거리 면 위 방향
-            D(base + n * (h * 0.5f), { 7.0f, h, 7.0f }, -PI * 0.25f, j % 2 ? LIME : CREAM);
-            D(base + n * (h + 1.2f), { 6.0f, 2.4f, 6.0f }, -PI * 0.25f, ZINC);
+        float sx = side ? 1.0f : -1.0f;                    // 거리 바깥쪽
+        float xc = side ? x1 + 4.6f : x0 - 4.6f;
+        D({ xc, 24.0f, 64.0f }, { 9.0f, 0.4f, 48.0f * 1.41421f }, -PI * 0.25f, WALK);
+        for (int j = 0; j < 6; ++j) {
+            float sl = 4.5f + j * 9.0f;                    // 경사 따라 거리
+            glm::vec3 base(xc, sl * s2, 40.0f + sl * s2);
+            float h = (j % 2 ? 17.0f : 21.0f) + rf(-1.5f, 1.5f), W = 8.8f, Dd = 8.6f;
+            auto Bx = [&](float lx, float ly, float lz, glm::vec3 sz, const Material& m) {     // 건물 틀 상자 (밑면 가운데 기준)
+                D(base + glm::vec3(lx, 0, 0) + n * ly + wdir * lz, sz, -PI * 0.25f, m);
+            };
+            Bx(0, h * 0.5f, 0, { W, h, Dd }, LIME);
+            Bx(0, 2.25f, 0, { W + 0.6f, 4.5f, Dd + 0.6f }, LIME);                               // 석재 1층
+            Bx(-sx * (W * 0.5f + 0.05f), 1.8f, 0, { 0.12f, 2.6f, 6.0f }, GLASS);               // 거리 쪽 가게 유리
+            Bx(-sx * (W * 0.5f + 0.6f), 3.6f, 0, { 1.2f, 0.25f, 6.6f }, j % 2 ? CANVAS_G : CANVAS_R);   // 차양
+            for (float fl : { 7.9f, h - 3.2f }) {                                               // 발코니 석판 + 철 난간
+                Bx(0, fl - 0.12f, 0, { W + 1.6f, 0.25f, Dd + 1.6f }, LIME);
+                Bx(-sx * (W * 0.5f + 0.76f), fl + 0.45f, 0, { 0.08f, 0.9f, Dd + 1.6f }, IRON);
+                Bx(sx * (W * 0.5f + 0.76f), fl + 0.45f, 0, { 0.08f, 0.9f, Dd + 1.6f }, IRON);
+            }
+            Bx(0, h - 0.25f, 0, { W + 1.4f, 0.5f, Dd + 1.4f }, LIME);                          // 처마
+            Bx(0, h + 0.8f, 0, { W - 1.0f, 1.6f, Dd - 1.0f }, ZINC);                           // 맨사드 세 단
+            Bx(0, h + 2.3f, 0, { W - 2.2f, 1.4f, Dd - 2.2f }, ZINC);
+            Bx(0, h + 3.35f, 0, { W - 4.8f, 0.7f, Dd - 4.8f }, ZINC);
+            for (int d = -1; d <= 1; d += 2) {                                                   // 거리 쪽 도머 둘
+                Bx(-sx * (W * 0.5f - 0.9f), h + 1.6f, d * 2.0f, { 1.2f, 2.0f, 1.3f }, LIME);
+                Bx(-sx * (W * 0.5f - 0.27f), h + 1.45f, d * 2.0f, { 0.06f, 1.1f, 0.75f }, GLASS);
+            }
+            Bx(sx * 1.5f, h + 3.0f, Dd * 0.5f - 0.7f, { 3.4f, 4.4f, 1.2f }, LIME);             // 경계벽 굴뚝 + 통
+            for (int k = -1; k <= 1; ++k) Bx(sx * 1.5f + k * 0.9f, h + 5.5f, Dd * 0.5f - 0.7f, { 0.35f, 0.6f, 0.35f }, TERRA);
         }
     }
     B({ x0 + 10.5f, 0.5f * 30, 40 + 0.5f * 29 }, { x0 + 11.5f, 0.5f * 30 + 5, 40 + 0.5f * 30 }, IRON);     // 경사 가로등 둘
@@ -564,11 +586,12 @@ void build() {
     foldStreet(glm::mat3(glm::vec3(-1, 0, 0), glm::vec3(0, -1, 0), glm::vec3(0, 0, -1)), glm::vec3(0.0f));
 }
 
-// ---------- 자동 중력 전환 + 그 앞 4초 기울어지는 단계 ----------
-//   기울어지는 단계: 다음 바닥 쪽으로 옆 힘이 0 → 중력만큼 커진다 (공중이면 진짜 45° 중력, 땅이면 걷기 마찰을 이기고 미끄러짐),
-//   화면은 새 중력 쪽으로 최대 45° 기운다. 그다음 기존 90° 회전 연출로 마무리
-const float TILT_T = 4.0f;
-float flipT = -1.0f;
+// ---------- 자동 중력 전환: 2초 흔들림 경고 → 3초 동안 끊김 없이 90° 회전 ----------
+//   회전 시작 순간 방을 실제로 돌리고(applyCubeToWorld: 중력·위치가 새 방향), 기존 회전 연출 값(rotAnimT)을 이 방이
+//   3초에 걸쳐 직접 올린다. 연출 중에도 게임은 멈추지 않으므로, 화면이 도는 동안 플레이어는 새 중력으로 비스듬히 떨어진다
+//   (= 대각선 중력). 엔진은 rotAnimActive 면 update 를 멈추므로 매 프레임 그리기(draw)에서 끄고 update 끝에서 다시 켠다
+const float WARN_T = 2.0f, ROT_T = 3.0f;
+float flipT = -1.0f, rotT = -1.0f;     // rotT: 회전 진행 (0~1, 음수면 안 도는 중)
 int lastCell = -1;
 // 다음 회전 (월드 기준): 방 x 축 둘레 90° (A→B→C→D). x 축이 세로면 z 축 둘레로
 glm::mat3 nextRotation() {
@@ -580,42 +603,42 @@ glm::mat3 nextRotation() {
     return R;
 }
 void update(float dt) {
-    if (lastCell != currentCell) { lastCell = currentCell; flipT = -1.0f; }
-    // 팽이 토템: 늘 천천히, 기울어지는 단계엔 빠르게 돈다
+    if (lastCell != currentCell) { lastCell = currentCell; flipT = -1.0f; rotT = -1.0f; }
+    bool warning = flipT > 0.0f && flipT < WARN_T;
+    // 팽이 토템: 늘 천천히, 경고·회전 중엔 빠르게 돈다
     if (topIdx >= 0 && topIdx < (int)localModels.size() && localModels[topIdx].model == mTop) {
-        topSpin += dt * (flipT > 0.0f && flipT < TILT_T ? 14.0f : 1.5f);
+        topSpin += dt * (warning || rotT >= 0.0f ? 14.0f : 1.5f);
         glm::vec3 c = (mTop->bmin + mTop->bmax) * 0.5f;
         localModels[topIdx].local = topFrame * glm::rotate(glm::mat4(1.0f), topSpin, glm::vec3(0, 1, 0)) *
                                     glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, mTop->bmin.y, c.z));
     }
+    if (rotT >= 0.0f) {               // 회전 연출 진행 (방을 깨거나 죽어도 끝까지)
+        rotT += dt / ROT_T;
+        if (rotT >= 1.0f) { rotT = -1.0f; rotAnimActive = false; }
+        else { rotAnimActive = true; rotAnimT = rotT; }
+        player.camRoll = 0.0f;
+        return;
+    }
     if (roomCleared[currentCell] || wave < 1 || player.dead) { flipT = -1.0f; return; }
     if (flipT < 0.0f) flipT = 25.0f;
     flipT -= dt;
-    glm::mat3 R = nextRotation();
-    if (flipT < TILT_T && flipT > 0.0f) {
-        float s = glm::smoothstep(0.0f, 1.0f, (TILT_T - flipT) / TILT_T);
-        glm::vec3 n = glm::transpose(R) * glm::vec3(0, -1, 0);     // 다음 바닥 쪽 (지금 월드에서 수평)
-        // 플레이어: 공중이면 옆 중력 18·s → 아래 중력과 합쳐 최대 45°. 땅이면 걷기 마찰(14/s)을 이겨 최대 약 9 m/s 로 미끄러진다
-        player.vel += n * (player.onGround ? 9.0f * 14.0f : 18.0f) * s * dt;
-        // 화면: 새 '위'(-g) 쪽으로 기울인다. 롤은 시선 축이라 다음 바닥이 옆에 있을수록 세게, 앞뒤에 있으면 약하게
-        glm::vec3 rightH(cosf(player.yaw), 0, sinf(player.yaw));
-        player.camRoll = -atanf(s) * glm::dot(n, rightH) + sinf(globalTime * 26.0f) * 0.03f * s;
-        // 적도 미끄러진다 (막히면 멈춤). 땅을 벗어나면 기존 중력으로 떨어진다
-        for (auto& e : enemies) {
-            if (!e.alive || e.drone) continue;
-            glm::vec3 d = n * 7.0f * s * dt, c = e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
-            if (!segmentBlocked(c, c + d * 4.0f, nullptr)) e.pos += d;
-        }
+    if (warning) {                    // 경고: 점점 세지는 화면 떨림
+        float s = (WARN_T - flipT) / WARN_T;
+        player.camRoll = sinf(globalTime * 23.0f) * 0.035f * s + sinf(globalTime * 9.0f) * 0.02f * s;
     }
     if (flipT > 0.0f) return;
     flipT = 40.0f;
-    cubies[currentCell].orient = R * cubies[currentCell].orient;
-    applyCubeToWorld();
+    player.camRoll = 0.0f;
+    cubies[currentCell].orient = nextRotation() * cubies[currentCell].orient;
+    applyCubeToWorld();               // 방·플레이어·적이 새 방향으로. rotAnimFrom 이 옛 방향을 기억한다
+    rotT = 0.0f;
+    rotAnimT = 0.0f;
 }
 
 // 하늘 돔 (room_04.frag 무늬 13: 해 질 녘 + 머리 위로 뒤집혀 걸린 먼 파리). 구조물 다음이라 깊이 검사를 켠 채 빈 곳만 채운다
 void draw() {
     if (shadowPass) return;
+    if (rotT >= 0.0f) rotAnimActive = false;     // 이번 화면의 시점은 이미 계산됨 → 다음 update 가 멈추지 않게 끈다 (update 끝에서 다시 켠다)
     static Mesh sphere;
     if (!sphere.vao) {
         std::vector<float> d;
