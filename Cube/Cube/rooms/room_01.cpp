@@ -163,10 +163,11 @@ static void put(Model* m, glm::vec3 p, float yaw, float s = 1.0f, bool solid = t
                     glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), mat, solid);
 }
 
-// 함교 비상 창: F 로 열면 유리가 위로 말려 올라가고, 함교 안의 것을 창 쪽으로 세게 빨아낸다
-static const float HATCH_TAG = 7777.0f;
-static bool hatchOpen = false, fWasDown = false, nearLever = false;
-static float hatchT = 0.0f;     // 0 닫힘 ~ 1 열림
+// 격납고 입구 개방: 레버(함교·바닥) 앞에서 F 로 북쪽 입구 힘장을 끄면 방 안의 것이 입구 쪽으로 빨려 나간다.
+//   플레이어가 입구 8m 안까지 끌려가거나 10초가 지나면 힘장이 저절로 다시 켜진다 (적은 입구에 닿으면 우주로 사라진다)
+static const glm::vec3 LEVERS[2] = { { 0, 121, -55.5f }, { 0, 1, 24 } };
+static bool doorOpen = false, fWasDown = false, nearLever = false;
+static float doorT = 0.0f, openFor = 0.0f;     // doorT: 0 힘장 켜짐 ~ 1 꺼짐
 
 static void build() {
     preloadModels(DIR, { "capital_a", "capital_b", "fighter", "shuttle", "dock_ship", "courier", "container", "fuel_cart", "machine_a",
@@ -202,7 +203,7 @@ static void build() {
     const Material line = bo::glow({ 0.90f, 0.70f, 0.16f }, 1.2f);                               // 바닥 유도선
     const Material red = bo::glow({ 0.85f, 0.20f, 0.16f }, 3.0f);                                // 경고 빨강 (조금만)
     const Material novaBlue = bo::glow({ 0.25f, 0.66f, 0.96f }, 2.5f);                           // 노바 하늘 #3FA9F5
-    const Material space{ { 1, 1, 1 }, 0.0f, 1.0f, 1.0f, 8 };                                // 무늬 8: 우주 + 힘장 (room_01.frag)
+    const Material space{ { 1, 1, 1 }, 0.0f, 1.0f, 1.0f, 8, -1, 1.0f };   // texScale = 힘장 세기 (update 가 바꾼다)                                // 무늬 8: 우주 + 힘장 (room_01.frag)
     const glm::vec3 coolL{ 1.7f, 1.9f, 2.3f }, fieldL{ 0.8f, 1.6f, 2.6f }, redL{ 2.2f, 0.4f, 0.3f }, goldL{ 2.2f, 1.7f, 0.9f };
 
     // ---------------- 북쪽: 격납고 입구 ----------------
@@ -419,16 +420,13 @@ static void build() {
         }
         bo::box({ 0, 121.35f, -51.1f }, { 80, 0.12f, 0.12f }, novaBlue, false);                   // 창턱 빛
         bo::box({ 0, 144.85f, -51.1f }, { 80, 0.12f, 0.12f }, novaBlue, false);
-        // 비상 개방 레버 (창 앞 가운데): F 로 창을 열고 닫는다. 받침 노랑, 버튼 빨강
-        bo::box({ 0, 120.6f, -55.5f }, { 1.4f, 1.2f, 1.4f }, yellow);
-        bo::box({ 0, 121.35f, -55.5f }, { 0.7f, 0.3f, 0.7f }, red, false);
-        // 창 유리: 움직이는 상자 (update 가 위 창틀로 말아 올린다). texScale = 표시
-        Box g{ { 0, 133.1f, -50.9f }, { 80, 23.8f, 0.3f }, Material{ { 0.55f, 0.75f, 0.95f }, 1.0f, 96.0f, 0.0f, 0, -1, HATCH_TAG }, true };
-        g.glassy = true;
-        g.moving = true;
-        localBoxes.push_back(g);
-        hatchOpen = false;
-        hatchT = 0.0f;
+        // 입구 개방 레버 (함교 창 앞 가운데 + 바닥 유도로): 받침 노랑, 버튼 빨강
+        for (glm::vec3 l : LEVERS) {
+            bo::box({ l.x, l.y - 0.4f, l.z }, { 1.4f, 1.2f, 1.4f }, yellow);
+            bo::box({ l.x, l.y + 0.35f, l.z }, { 0.7f, 0.3f, 0.7f }, red, false);
+        }
+        doorOpen = false;
+        doorT = 0.0f;
     }
 
     // ---------------- 네 모서리 반응로 기둥 + 나선 + 캣워크 고리 y 60 ----------------
@@ -583,65 +581,62 @@ static const float GRAVITY_KEEP = 0.4f, LOW_G_FALL = 14.0f;
 static glm::vec3 toLocal(glm::vec3 w) { return ROOM_C + glm::transpose(worldOrient) * (w - ROOM_C); }
 static glm::vec3 toWorld(glm::vec3 l) { return ROOM_C + worldOrient * (l - ROOM_C); }
 
-static void updateHatch(float worldDt, float pdt) {
-    // 레버 가까이서 F
+static void updateDoor(float worldDt, float pdt) {
     glm::vec3 pl = toLocal(player.pos + glm::vec3(0, 0.9f, 0));
-    bool near = !player.dead && glm::length(pl - glm::vec3(0, 121, -55.5f)) < 4.0f;
-    if (near && !nearLever) { bannerText = hatchOpen ? "F : CLOSE HATCH" : "F : EMERGENCY HATCH"; bannerT = 1.5f; }
+    bool near = false;
+    for (glm::vec3 l : LEVERS) near |= !player.dead && glm::length(pl - l) < 4.0f;
+    if (near && !nearLever) { bannerText = doorOpen ? "F : CLOSE HANGAR DOOR" : "F : OPEN HANGAR DOOR"; bannerT = 1.5f; }
     nearLever = near;
     bool fDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_F) == GLFW_PRESS;
-    if (near && fDown && !fWasDown) {
-        hatchOpen = !hatchOpen;
-        bannerText = hatchOpen ? "HULL BREACH" : "HATCH SEALED";
-        bannerT = 1.5f;
-    }
+    bool toggle = near && fDown && !fWasDown;
     fWasDown = fDown;
-    hatchT = glm::clamp(hatchT + (hatchOpen ? 1.0f : -1.0f) * worldDt / 1.2f, 0.0f, 1.0f);
-
-    // 유리: 아래부터 창 위틀(y 145)로 말려 올라간다
-    float hgt = 23.8f * (1.0f - hatchT) + 0.02f;
-    glm::vec3 lc(0, 145.0f - hgt * 0.5f, -50.9f), ls(80, hgt, 0.3f);
+    if (doorOpen) openFor += worldDt;
+    if (toggle || (doorOpen && (openFor > 10.0f || (doorT > 0.5f && pl.z > H - 8.0f)))) {
+        doorOpen = !doorOpen;
+        openFor = 0.0f;
+        bannerText = doorOpen ? "HULL BREACH" : "FIELD RESTORED";
+        bannerT = 1.8f;
+    }
+    doorT = glm::clamp(doorT + (doorOpen ? 1.0f : -1.0f) * worldDt / 0.8f, 0.0f, 1.0f);
     for (Box& b : boxes)
-        if (b.moving && b.mat.texScale == HATCH_TAG) {
-            b.center = toWorld(lc);
-            b.size = glm::abs(worldOrient * ls);
-        }
-    if (hatchT < 0.3f) return;
+        if (b.mat.pattern == 8) b.mat.texScale = 1.0f - doorT;     // room_01.frag 무늬 8 이 힘장을 이만큼 그린다
+    if (doorT < 0.2f) return;
 
-    // 빨아들임: 함교 안(창 앞 z −50 까지)은 세게, 창 밖 20m 까지는 점점 약하게. 창 가운데로 모이며 밖으로 던진다
-    const float pull = 70.0f * hatchT;
-    auto force = [&](glm::vec3 l) -> float {
-        if (fabsf(l.x) > 44.0f || l.y < 117.0f || l.y > 153.0f || l.z < -90.0f || l.z > -30.0f) return 0.0f;
-        return l.z < -50.5f ? 0.55f + 0.45f * glm::smoothstep(-90.0f, -52.0f, l.z) : glm::smoothstep(-30.0f, -50.0f, l.z);
+    // 빨아들임: 방 어디서나 입구 가운데(0, 38, H) 로. 입구에 가까울수록 세다
+    const glm::vec3 mouth(0, 38, H);
+    auto pullAt = [&](glm::vec3 l) {
+        glm::vec3 d = mouth - l;
+        d.x *= 0.6f;                                              // 입구 폭(±60)이 넓어 옆으로는 덜 모은다
+        float dist = glm::length(d);
+        return worldOrient * (d / std::max(dist, 0.001f)) * (25.0f + 75.0f * glm::smoothstep(180.0f, 10.0f, dist)) * doorT;
     };
-    auto dirAt = [&](glm::vec3 l) { return worldOrient * glm::normalize(glm::vec3(-l.x * 0.03f, (133.0f - l.y) * 0.06f, 1.0f)); };
     if (!player.dead) {
-        float k = force(pl);
-        if (k > 0.0f) {
-            player.vel += dirAt(pl) * pull * k * pdt;
-            if (player.onGround) { player.onGround = false; player.vel.y = std::max(player.vel.y, 4.0f); }   // 발이 떠서 끌려간다
-            float sp = glm::length(player.vel);
-            if (sp > 45.0f) player.vel *= 45.0f / sp;
-        }
+        player.vel += pullAt(pl) * pdt;
+        if (player.onGround) { player.onGround = false; player.vel.y = std::max(player.vel.y, 4.0f); }   // 발이 떠서 끌려간다
+        float sp = glm::length(player.vel);
+        if (sp > 42.0f) player.vel *= 42.0f / sp;
     }
     for (Enemy& e : enemies) {
         if (!e.alive) continue;
         glm::vec3 l = toLocal(e.pos);
-        float k = force(l);
-        if (k > 0.0f) e.pos += dirAt(l) * 16.0f * k * worldDt;
+        e.pos += pullAt(l) * 0.35f * worldDt;
+        if (l.z > H - 4.0f && fabsf(l.x) < 60.0f && l.y < 76.0f) {   // 입구에 닿으면 우주로
+            e.alive = false;
+            spawnSparks(e.pos, glm::vec3(0.7f, 0.85f, 1.0f), 12, 8.0f);
+        }
     }
-    // 바람 줄기: 함교 안 아무 데서나 창 쪽으로 날아가는 옅은 불티
+    // 바람 줄기: 방 곳곳에서 입구로 날아가는 옅은 불티
     static std::mt19937 rr(99u);
     std::uniform_real_distribution<float> u(0.0f, 1.0f);
-    for (int i = 0; i < (int)(10 * hatchT); ++i) {
-        glm::vec3 l(u(rr) * 76 - 38, 121 + u(rr) * 22, -88 + u(rr) * 36);
-        sparks.push_back(Spark{ toWorld(l), dirAt(l) * (30.0f + 20.0f * u(rr)), glm::vec3(0.7f, 0.85f, 1.0f), 0.5f + 0.4f * u(rr) });
+    for (int i = 0; i < (int)(24 * doorT); ++i) {
+        glm::vec3 l(u(rr) * 160 - 80, u(rr) * 90, u(rr) * 170 - 85);
+        sparks.push_back(Spark{ toWorld(l), glm::normalize(pullAt(l) + glm::vec3(0.0001f)) * (35.0f + 25.0f * u(rr)), glm::vec3(0.7f, 0.85f, 1.0f), 0.7f + 0.5f * u(rr) });
     }
 }
 
 static void update(float worldDt) {
     float pdt = timeScale < 0.001f ? 0.0f : worldDt / timeScale * (0.45f + 0.55f * timeScale);   // game.cpp update() 의 playerDt
-    updateHatch(worldDt, pdt);
+    updateDoor(worldDt, pdt);
     if (player.dead || player.onGround || timeScale < 0.001f) return;
     player.vel.y += 18.0f * (1.0f - GRAVITY_KEEP) * pdt;
     player.vel.y = std::max(player.vel.y, -LOW_G_FALL);

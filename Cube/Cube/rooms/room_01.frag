@@ -135,7 +135,9 @@ void main()
         vec2 g = abs(fract(h + vec2(0.5 * floor(mod(h.y, 2.0)), 0.0)) - 0.5);
         float hex = smoothstep(0.46, 0.5, max(g.x, g.y));
         float band = 0.5 + 0.5 * sin(p.y * 0.9 + noise(vec2(p.x * 0.05, p.y * 0.1)) * 6.0);
-        c += vec3(0.37, 0.78, 1.0) * (0.04 + 0.05 * band + 0.10 * hex + 0.8 * exp(-edge * 0.6));
+        float field = clamp(texScale, 0.0, 1.0);                           // room_01.cpp: 입구를 열면 0 (힘장 꺼짐)
+        c += vec3(0.37, 0.78, 1.0) * (0.04 + 0.05 * band + 0.10 * hex) * field + vec3(0.37, 0.78, 1.0) * 0.8 * exp(-edge * 0.6) * field;
+        c += vec3(1.0, 0.15, 0.08) * 0.9 * exp(-edge * 0.4) * (1.0 - field);   // 열림: 가장자리 빨간 경고 빛
         outColor = vec4(c, 1.0);
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
