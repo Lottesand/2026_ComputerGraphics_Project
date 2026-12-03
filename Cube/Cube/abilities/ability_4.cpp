@@ -12,7 +12,6 @@ constexpr float PLACE_RANGE = 7.0f;
 constexpr float ARM_HOLD = 0.5f;
 constexpr float FUSE = 3.0f;
 constexpr float BLAST_RADIUS = 6.0f;
-constexpr float BLAST_ANIMATION = 0.55f;
 constexpr float APPLE_TIME = 1.5f;
 constexpr float APPLE_COOLDOWN = 12.0f;
 constexpr float BOW_CHARGE = 1.0f;
@@ -30,9 +29,16 @@ struct Tnt {
     bool placed = false;
 };
 
+// 원작 폭발: 씨앗(explosion_emitter)이 8 틱 동안 틱마다 퍼프(explosion) 6개를 흩뿌린다
 struct Blast {
     glm::vec3 center;
     float age = 0.0f;
+    int spawned = 0;
+};
+
+struct Puff {
+    glm::vec3 pos;
+    float age, life, half, gray;
 };
 
 struct Arrow {
@@ -47,6 +53,7 @@ struct Surface {
 
 std::array<Tnt, TNT_LIMIT> charges;
 std::vector<Blast> blasts;
+std::vector<Puff> puffs;
 std::vector<Arrow> arrows;
 int stock = TNT_STOCK;
 float rightHold = 0.0f, appleHold = 0.0f, bowHold = 0.0f, slashT = 0.0f;
@@ -160,9 +167,6 @@ void placeCharge() {
 
 void applyBlast(glm::vec3 center) {
     blasts.push_back({center});
-    spawnSparks(center, amber.color, 56, 13.0f);
-    spawnSparks(center, red.color, 38, 9.0f);
-    spawnSparks(center, paper.color, 18, 7.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 target = enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
@@ -347,6 +351,7 @@ void tickArrows(float dt) {
 void clearRoom() {
     for (auto& charge : charges) if (charge.placed) removeCharge(charge);
     blasts.clear();
+    puffs.clear();
     arrows.clear();
     golemTime = golemSwing = golemWait = 0.0f;
     golemHp = 0;
@@ -367,14 +372,32 @@ void reset() {
     appleReadyAt = golemReadyAt = 0.0f;
 }
 
+void tickBlasts(float dt) {
+    constexpr float TICK = 0.05f;     // 원작 1 틱
+    for (auto& blast : blasts) {
+        blast.age += dt;
+        for (; blast.spawned < 8 && blast.age >= blast.spawned * TICK; ++blast.spawned) {
+            const float progress = blast.spawned / 8.0f;
+            for (int i = 0; i < 6; ++i) {
+                const glm::vec3 spread(frand(0, 1) - frand(0, 1), frand(0, 1) - frand(0, 1), frand(0, 1) - frand(0, 1));
+                const float life = (6 + (int)frand(0.0f, 3.999f)) * TICK;
+                puffs.push_back({blast.center + spread * 4.0f, 0.0f, life, 2.0f * (1.0f - progress * 0.5f), frand(0.4f, 1.0f)});
+            }
+        }
+    }
+    blasts.erase(std::remove_if(blasts.begin(), blasts.end(),
+        [](const Blast& blast) { return blast.spawned >= 8; }), blasts.end());
+    for (auto& puff : puffs) puff.age += dt;
+    puffs.erase(std::remove_if(puffs.begin(), puffs.end(),
+        [](const Puff& puff) { return puff.age >= puff.life; }), puffs.end());
+}
+
 void tick(float dt) {
     if (orientation != worldOrient) clearRoom();
     if (!roomWasCleared && roomCleared[currentCell]) stock = std::min(TNT_STOCK, stock + 1);
     roomWasCleared = roomCleared[currentCell];
     slashT = std::max(0.0f, slashT - dt);
-    for (auto& blast : blasts) blast.age += dt;
-    blasts.erase(std::remove_if(blasts.begin(), blasts.end(),
-        [](const Blast& blast) { return blast.age >= BLAST_ANIMATION; }), blasts.end());
+    tickBlasts(dt);
     for (auto& charge : charges) {
         if (!charge.placed || charge.fuse < 0.0f) continue;
         charge.fuse -= dt;
@@ -405,21 +428,20 @@ void tick(float dt) {
     tickArrows(dt);
 }
 
-void piece(const glm::mat4& pose, glm::vec3 pos, glm::vec3 size, const Material& material) {
-    drawMesh(cubeMesh, pose * TRS(pos, size), material);
-}
-
 // 원작 모델 (tools/bake_mc_obj.py → assets/characters/steve, ABILITIES.md). 단위 1 블록 = 1 m, 앞 = -Z
 enum McModel { MC_SWORD, MC_BOW0, MC_BOW1, MC_BOW2, MC_ARROW, MC_APPLE, MC_TNT, MC_ARM,
-    MC_GOLEM_BODY, MC_GOLEM_HEAD, MC_GOLEM_ARM0, MC_GOLEM_ARM1, MC_GOLEM_LEG0, MC_GOLEM_LEG1, MC_COUNT };
+    MC_GOLEM_BODY, MC_GOLEM_HEAD, MC_GOLEM_ARM0, MC_GOLEM_ARM1, MC_GOLEM_LEG0, MC_GOLEM_LEG1,
+    MC_EXPLOSION, MC_COUNT = MC_EXPLOSION + 16 };
 constexpr const char* MC_NAMES[MC_COUNT] = { "diamond_sword", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2",
     "arrow", "golden_apple", "tnt", "steve_arm",
-    "golem_body", "golem_head", "golem_arm0", "golem_arm1", "golem_leg0", "golem_leg1" };
+    "golem_body", "golem_head", "golem_arm0", "golem_arm1", "golem_leg0", "golem_leg1",
+    "explosion_0", "explosion_1", "explosion_2", "explosion_3", "explosion_4", "explosion_5", "explosion_6", "explosion_7",
+    "explosion_8", "explosion_9", "explosion_10", "explosion_11", "explosion_12", "explosion_13", "explosion_14", "explosion_15" };
 // 골렘 뼈 피벗 (iron_golem_bones.json). 각 부위 메쉬의 원점이 이 점이다
 const glm::vec3 GOLEM_TORSO(0.0f, 1.9375f, 0.0f), GOLEM_NECK(0.0f, 1.9375f, -0.125f);
 const glm::vec3 GOLEM_HIP0(0.25f, 0.8125f, 0.0f), GOLEM_HIP1(-0.3125f, 0.8125f, 0.0f);
 
-const Model* mc(McModel id) {
+const Model* mc(int id) {
     static std::array<Model*, MC_COUNT> models{};
     static bool loaded = false;
     if (!loaded) {
@@ -439,7 +461,7 @@ const Model* mc(McModel id) {
     return models[id];
 }
 
-void drawMc(McModel id, const glm::mat4& pose, const Material& material = modelMaterial()) {
+void drawMc(int id, const glm::mat4& pose, const Material& material = modelMaterial()) {
     drawModel(mc(id), pose, material);
 }
 
@@ -457,40 +479,31 @@ void drawItem(McModel id, const glm::mat4& pose, float size, glm::vec2 grip) {
 
 void drawTnt(const glm::mat4& pose, float fuse) {
     Material face = modelMaterial();
-    if (fuse >= 0.0f) {     // 원작처럼 터질 때가 다가오면 하얗게 깜박인다
-        const float urgency = 1.0f - fuse / FUSE;
-        const float flash = 0.5f + 0.5f * cosf(2.0f * PI * (2.0f * urgency + 7.0f * urgency * urgency));
-        face.color = glm::vec3(1.0f + 1.4f * flash);
-        face.emissive = 0.55f * flash;
+    glm::mat4 m = pose;
+    if (fuse >= 0.0f) {
+        // 원작 TntRenderer: 5 틱마다 흰색 덮개(75%)를 켰다 끄고, 마지막 10 틱 동안 30% 까지 부푼다
+        const float ticks = fuse * 20.0f;
+        if (((int)ticks / 5) % 2 == 0) {
+            face.color = glm::vec3(0.25f);
+            face.emissive = 3.0f;
+        }
+        float swell = glm::clamp(1.0f - (ticks + 1.0f) / 10.0f, 0.0f, 1.0f);
+        swell *= swell;
+        swell *= swell;
+        m = glm::scale(pose, glm::vec3(1.0f + swell * 0.3f));
     }
-    drawMc(MC_TNT, pose, face);
+    drawMc(MC_TNT, m, face);
 }
 
 void drawBlasts() {
-    if (blasts.empty()) return;
-    static const Mesh wave = [] {
-        std::vector<float> vertices;
-        for (int i = 0; i < 8; ++i) {
-            const float a = PI * (0.25f * i + 0.125f), b = a + PI * 0.25f;
-            const glm::vec3 p(cosf(a), 0, sinf(a)), q(cosf(b), 0, sinf(b));
-            pushQuad(vertices, p * 0.91f, q * 0.91f, q, p);
-            pushQuad(vertices, p, q, q * 0.91f, p * 0.91f);
-        }
-        return uploadMesh(vertices);
-    }();
-    for (const auto& blast : blasts) {
-        const float fade = blast.age / BLAST_ANIMATION;
-        const float size = std::max(0.15f, BLAST_RADIUS * (1.0f - (1.0f - fade) * (1.0f - fade)));
-        Material fire = amber;
-        fire.color *= 1.0f - 0.78f * fade;
-        fire.emissive = (1.0f - fade) * 3.0f;
-        drawMesh(wave, TRS(blast.center, {size, 1.0f, size}), fire);
-        const float inner = size * 0.74f;
-        drawMesh(wave, TRS(blast.center + glm::vec3(0, 0.27f, 0), {inner, 1.0f, inner}), fire);
-        if (fade < 0.35f) {
-            const float flash = 0.55f + 2.8f * fade;
-            piece(glm::mat4(1.0f), blast.center, {flash, flash * 1.4f, flash}, fire);
-        }
+    // 원작 explosion 스프라이트 16장: 나이에 따라 한 장씩, 카메라를 보는 빌보드. 밝기는 퍼프마다 회색 0.4~1
+    const glm::vec3 eye = eyePosition();
+    for (const auto& puff : puffs) {
+        const int frame = std::min(15, (int)(puff.age / puff.life * 16.0f));
+        Material mat = modelMaterial(glm::vec3(puff.gray));
+        mat.emissive = 0.35f;
+        const glm::mat4 pose = glm::translate(glm::mat4(1.0f), puff.pos) * orientTo(eye - puff.pos);
+        drawMc(MC_EXPLOSION + frame, glm::scale(pose, glm::vec3(2.0f * puff.half)), mat);
     }
 }
 
@@ -525,49 +538,79 @@ void drawWorld() {
     }
 }
 
+// 원작 1인칭 (ItemInHandRenderer, 모델 JSON display.firstperson_righthand). 길이 단위는 블록 = m, 각도는 도
+glm::mat4 turnDeg(glm::mat4 m, float deg, glm::vec3 axis) { return glm::rotate(m, glm::radians(deg), axis); }
+const glm::vec3 AX(1, 0, 0), AY(0, 1, 0), AZ(0, 0, 1);
+
+glm::mat4 itemArm(const glm::mat4& m) { return glm::translate(m, glm::vec3(0.56f, -0.52f, -0.72f)); }
+
+// item/generated · item/handheld · item/bow: rotation [0,-90,25], translation [1.13,3.2,1.13]/16, scale 0.68
+glm::mat4 heldItem(const glm::mat4& m) {
+    glm::mat4 r = glm::translate(m, glm::vec3(1.13f, 3.2f, 1.13f) / 16.0f);
+    r = turnDeg(turnDeg(r, -90.0f, AY), 25.0f, AZ);
+    return glm::scale(r, glm::vec3(0.68f));
+}
+
+// block/block: rotation [0,45,0], scale 0.4
+glm::mat4 heldBlock(const glm::mat4& m) { return glm::scale(turnDeg(m, 45.0f, AY), glm::vec3(0.4f)); }
+
+// 빈손 팔(renderPlayerArm)의 방향: Y45 · Z120 · X200 · Y-135, 자바 모델 → 베드락 메쉬 Z180
+glm::mat4 armTurn() {
+    glm::mat4 r = turnDeg(glm::mat4(1.0f), 45.0f, AY);
+    r = turnDeg(turnDeg(turnDeg(r, 120.0f, AZ), 200.0f, AX), -135.0f, AY);
+    return turnDeg(r, 180.0f, AZ);
+}
+
 void drawHand(const glm::mat4& view, float bx, float by) {
-    glm::vec3 grip(0.32f + bx, -0.32f - by, -0.66f);
-    const bool swordHeld = !holdingApple && !holdingBow && !holdingRight;
-    float swordSweep = 0.0f;
-    if (swordHeld && slashT > 0.0f) {
-        const float phase = 1.0f - slashT / 0.30f;
-        swordSweep = glm::smoothstep(0.0f, 0.44f, phase) *
-            (1.0f - glm::smoothstep(0.55f, 1.0f, phase));
-        grip += glm::vec3(-0.42f, 0.025f, -0.12f) * swordSweep;
-    }
+    glm::mat4 m = glm::translate(view, glm::vec3(bx, -by, 0.0f));
+    int id = MC_SWORD;
+    glm::vec2 grip(-0.34f, -0.34f);         // 주먹이 오는 점 (스프라이트 좌표, 가운데 원점, 한 변 1)
+    bool block = false;
     if (holdingApple) {
-        const float bite = fabsf(sinf(appleHold * 16.0f));
-        grip += glm::vec3(-0.09f, bite * 0.11f, bite * 0.07f);
-    }
-    if (holdingBow) grip.x -= 0.20f;
-    glm::mat4 hand = glm::translate(view, grip);
-    if (swordHeld)
-        hand = glm::rotate(hand, 1.48f * swordSweep, glm::vec3(0, 0, 1));
-    // 스티브 오른팔 (steve.png): 어깨는 화면 오른쪽 아래 밖, 주먹 끝이 grip 에 온다
-    {
-        constexpr float ARM_SCALE = 0.55f;
-        const glm::mat4 turn = rotated(glm::mat4(1.0f), 2.15f, 0.30f, 0.0f);
-        const glm::vec3 fist(0.0625f, -0.56f, 0.0f);      // 팔 메쉬 원점(어깨 피벗)에서 주먹까지
-        const glm::vec3 shift = glm::vec3(turn * glm::vec4(fist * ARM_SCALE, 0.0f));
-        drawMc(MC_ARM, glm::translate(hand, -shift) * turn * glm::scale(glm::mat4(1.0f), glm::vec3(ARM_SCALE)));
-    }
-    if (holdingApple) {
-        drawItem(MC_APPLE, rotated(glm::translate(hand, glm::vec3(-0.03f, 0.12f, -0.05f)), 0.0f, 0.35f, 0.0f),
-            0.30f, glm::vec2(0.0f, -0.2f));
+        // applyEatTransform (먹는 시간 32 틱)
+        const float f = (1.0f - appleHold / APPLE_TIME) * 32.0f, f1 = f / 32.0f;
+        if (f1 < 0.8f) m = glm::translate(m, glm::vec3(0.0f, fabsf(cosf(f / 4.0f * PI) * 0.1f), 0.0f));
+        const float f3 = 1.0f - powf(f1, 27.0f);
+        m = glm::translate(m, glm::vec3(f3 * 0.6f, f3 * -0.5f, 0.0f));
+        m = turnDeg(turnDeg(turnDeg(m, f3 * 90.0f, AY), f3 * 10.0f, AX), f3 * 30.0f, AZ);
+        m = itemArm(m);
+        id = MC_APPLE;
+        grip = glm::vec2(0.0f, -0.32f);
     } else if (holdingBow) {
-        // 원작 당김 단계 (0 / 0.65 / 0.9). 스프라이트의 화살 대각선(오른쪽 위)을 화면 가운데 쪽 앞으로
-        const float pull = bowHold / BOW_CHARGE;
-        const McModel stage = pull < 0.65f ? MC_BOW0 : (pull < 0.9f ? MC_BOW1 : MC_BOW2);
-        drawItem(stage, rotated(glm::translate(hand, glm::vec3(0.0f, 0.10f, -0.10f)), 0.0f, PI * 0.5f + 0.35f, -PI * 0.25f),
-            0.62f, glm::vec2(-0.12f, -0.12f));
-    } else if (holdingRight) {
-        drawTnt(rotated(glm::translate(hand, glm::vec3(0, 0.12f, -0.06f)), 0.0f, 0.75f, 0.0f) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.20f)), -1.0f);
+        // 활 당기기: 당김 단계 pull 0 / 0.65 / 0.9 (20 틱 = 1)
+        m = itemArm(m);
+        m = glm::translate(m, glm::vec3(-0.2785682f, 0.18344387f, 0.15731531f));
+        m = turnDeg(turnDeg(turnDeg(m, -13.935f, AX), 35.3f, AY), -9.785f, AZ);
+        const float ticks = bowHold * 20.0f, pull = ticks / 20.0f;
+        const float draw = std::min(1.0f, (pull * pull + pull * 2.0f) / 3.0f);
+        if (draw > 0.1f) m = glm::translate(m, glm::vec3(0.0f, sinf((ticks - 0.1f) * 1.3f) * (draw - 0.1f) * 0.004f, 0.0f));
+        m = glm::translate(m, glm::vec3(0.0f, 0.0f, draw * 0.04f));
+        m = glm::scale(m, glm::vec3(1.0f, 1.0f, 1.0f + draw * 0.2f));
+        m = turnDeg(m, -45.0f, AY);
+        id = pull < 0.65f ? MC_BOW0 : (pull < 0.9f ? MC_BOW1 : MC_BOW2);
+        grip = glm::vec2(-0.28f, 0.28f);    // 활 몸 모서리 (화살촉 쪽)
     } else {
-        // 다이아몬드 검: 손잡이(스프라이트 왼쪽 아래)를 쥐고 칼끝이 위·앞·안쪽으로
-        drawItem(MC_SWORD, rotated(glm::translate(hand, glm::vec3(-0.01f, 0.0f, -0.02f)), -0.15f, 2.05f, 0.0f),
-            0.62f, glm::vec2(-0.34f, -0.34f));
+        // 휘두르기 (6 틱): 앞쪽 이동 + applyItemArmAttackTransform
+        const float swing = slashT > 0.0f ? 1.0f - slashT / 0.30f : 0.0f, root = sqrtf(swing);
+        m = glm::translate(m, glm::vec3(-0.4f * sinf(root * PI), 0.2f * sinf(root * 2.0f * PI), -0.2f * sinf(swing * PI)));
+        m = itemArm(m);
+        const float f = sinf(swing * swing * PI), f1 = sinf(root * PI);
+        m = turnDeg(m, 45.0f + f * -20.0f, AY);
+        m = turnDeg(turnDeg(m, f1 * -20.0f, AZ), f1 * -80.0f, AX);
+        m = turnDeg(m, -45.0f, AY);
+        if (holdingRight) {
+            block = true;
+            grip = glm::vec2(0.0f, -0.5f);
+        }
     }
+    const glm::mat4 item = block ? heldBlock(m) : heldItem(m);
+    if (block) drawTnt(item, -1.0f);
+    else drawMc(id, item);
+    // 스티브 오른팔 (steve.png, 원작 크기): 빈손 팔 방향 그대로, 주먹 끝이 아이템 grip 에 온다
+    const glm::vec3 fistLocal(0.0625f, -0.56f, 0.0f);   // 팔 메쉬 원점(어깨 피벗)에서 주먹까지
+    const glm::vec3 fist = glm::vec3(item * glm::vec4(grip, 0.0f, 1.0f));
+    const glm::mat4 arm = glm::translate(glm::mat4(1.0f), fist) * glm::mat4(glm::mat3(view)) * armTurn();
+    drawMc(MC_ARM, glm::translate(arm, -fistLocal));
 }
 
 void hud(Batch2D& batch, int width, int height) {

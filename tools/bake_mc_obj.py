@@ -37,6 +37,8 @@ JOBS = [
     ("golem_arm1", "iron_golem/models/iron_golem.obj", ["arm1"], "pivot"),
     ("golem_leg0", "iron_golem/models/iron_golem.obj", ["leg0"], "pivot"),
     ("golem_leg1", "iron_golem/models/iron_golem.obj", ["leg1"], "pivot"),
+] + [  # TNT 폭발 파티클 (원작 explosion 스프라이트 16장). PNG 를 주면 앞면 한 장짜리 평면 (두께 없음, 빌보드용)
+    (f"explosion_{i}", f"tnt/textures/particle/explosion_{i}.png", None, "sprite") for i in range(16)
 ]
 
 
@@ -100,8 +102,15 @@ def bleed(im):
     return Image.fromarray(rgb.astype(np.uint8), "RGB")
 
 
+def flat_sprite(png):
+    """PNG 한 장 → XY 평면 0..1 사각형 하나 (앞 = +Z)"""
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    VT = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float)
+    return V, VT, [("", "img", [(k, k) for k in range(4)])], {"img": png}
+
+
 def bake(name, obj, groups, origin, out):
-    V, VT, faces, mats = read_obj(obj)
+    V, VT, faces, mats = flat_sprite(obj) if obj.suffix == ".png" else read_obj(obj)
     faces = [f for f in faces if groups is None or f[0] in groups]
     if not faces:
         sys.exit(f"{name}: 면 없음 ({groups})")
