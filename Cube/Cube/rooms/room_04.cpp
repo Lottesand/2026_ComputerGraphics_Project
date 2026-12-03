@@ -156,10 +156,15 @@ void haussmann(const Face& f, float u0, float u1, float v0, float v1, float g, f
 
 // 파리 소품 (면 좌표, 바닥 높이 g)
 void cafe(const Face& f, float u, float v, float g, bool alongU) {
-    fbox(f, { u, g + 3.2f, v }, alongU ? glm::vec3(8, 0.3f, 3.5f) : glm::vec3(3.5f, 0.3f, 8), CANVAS_R, false);   // 차양
     for (int k = -1; k <= 1; ++k) {
         glm::vec3 o = alongU ? glm::vec3(k * 2.6f, 0, 0) : glm::vec3(0, 0, k * 2.6f);
         fmodel(f, mCafeSet, { u + o.x, g, v + o.z }, (k + 1) * 0.9f);                   // 대리석 테이블 + 의자 둘 (낮은 엄폐)
+        // 테이블마다 파라솔 (기둥 + 두 단 갓): 빨강·초록 번갈아
+        const Material& c = k == 0 ? CANVAS_G : CANVAS_R;
+        fbox(f, { u + o.x, g + 1.5f, v + o.z }, { 0.08f, 3.0f, 0.08f }, IRON, false);
+        fbox(f, { u + o.x, g + 2.85f, v + o.z }, { 2.4f, 0.12f, 2.4f }, c, false);
+        fbox(f, { u + o.x, g + 3.0f, v + o.z }, { 1.3f, 0.2f, 1.3f }, c, false);
+        fbox(f, { u + o.x, g + 3.18f, v + o.z }, { 0.3f, 0.16f, 0.3f }, c, false);
     }
 }
 void kiosk(const Face& f, float u, float v, float g) {
@@ -236,11 +241,14 @@ void districtA() {     // 바닥: 오스만 블록 둘레
     cafeStreet(f, 0.0f, 0);
 }
 
+// 둘레 오스만 블록 (땅판 위 g 2): D·E·F 도 바닥이 되면 사방에 건물이 서 있게
+void ringHaussmann(const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 2.0f, rf(18, 23)); storefront(f, u0, u1, v0, v1, 2.0f); }
+
 void districtB() {     // +z: 접혀 세워진 파리 지붕 (낮은 오스만 블록 둘레)
     const Face& f = FACE[1];
     landPlate(f, ZINC);
     ringBlocks(f, [](float u0, float u1, float v0, float) { return u1 > 16 && u0 < 46 && v0 < -30; },
-               [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 2.0f, rf(8, 14)); storefront(f, u0, u1, v0, v1, 2.0f); });
+               [](const Face& f, float u0, float u1, float v0, float v1) { haussmann(f, u0, u1, v0, v1, 2.0f, rf(18, 23)); storefront(f, u0, u1, v0, v1, 2.0f); });
     cafeStreet(f, 2.0f, 1);
 }
 
@@ -298,6 +306,9 @@ void districtD() {     // -z: 비르아켐 다리 + 설산 요새
     for (float y : { 17.0f, 20.0f, 27.0f }) fspan(f, { -58.2f, y, 30.8f }, { -27.8f, y + 1.0f, 57.2f }, GLASS, false);
     fspan(f, { -28, 22, 42 }, { bu - 3.6f, 23, 46 }, CONC2);     // 요새 → 다리 위층 연결 다리
     flight(f, { -43, 10, 44 }, COOL, 24.0f);
+    ringBlocks(f, [](float u0, float u1, float v0, float v1) {
+        return u0 > 30 || v1 > 30 || (u1 > -46 && u0 < -16 && v0 < -30); },     // 다리, 요새·연결 다리, C 에서 오는 접힌 거리
+        ringHaussmann);
     cafeStreet(f, 2.0f, 3);
 }
 
@@ -305,6 +316,7 @@ void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 
                        //   변마다 4m 오르고 넷째 변 끝에서 끊긴다. 아래는 아치 창이 난 사암 벽 (무늬 19), 모서리마다 탑
     const Face& f = FACE[4];
     landPlate(f, MARBLE);
+    ringBlocks(f, [](float u0, float u1, float v0, float) { return v0 > 30 && u1 > -20 && u0 < 20; }, ringHaussmann);   // 펜로즈 건물 자리
     cafeStreet(f, 2.0f, 0);
     const float R = 12.0f, W = 5.0f, RUN = (2.0f * R - W) / 8.0f;     // 모서리 탑 사이 한 변 길이 = RUN × 8 (19m)
     const glm::vec2 O(0.0f, 44.0f);
@@ -362,6 +374,7 @@ void districtE() {     // +x: 에셔 '오르기와 내리기' 펜로즈 계단. 
 void districtF() {     // -x: 호텔 로비 / 엘리베이터 홀 (둘레 u < -30)
     const Face& f = FACE[5];
     landPlate(f, BEIGE);
+    ringBlocks(f, [](float u0, float, float, float) { return u0 < -40; }, ringHaussmann);     // 로비 (u < -30)
     cafeStreet(f, 2.0f, 1);
     fspan(f, { -62, 2, -34 }, { -32, 2.06f, 34 }, CARPET, false);                            // 로비 카펫
     for (float u : { -34.0f, -48.0f })
@@ -620,14 +633,14 @@ void update(float dt) {
         return;
     }
     if (roomCleared[currentCell] || wave < 1 || player.dead) { flipT = -1.0f; return; }
-    if (flipT < 0.0f) flipT = 25.0f;
+    if (flipT < 0.0f) flipT = 8.0f;
     flipT -= dt;
     if (warning) {                    // 경고: 점점 세지는 화면 떨림
         float s = (WARN_T - flipT) / WARN_T;
         player.camRoll = sinf(globalTime * 23.0f) * 0.035f * s + sinf(globalTime * 9.0f) * 0.02f * s;
     }
     if (flipT > 0.0f) return;
-    flipT = 40.0f;
+    flipT = 20.0f;
     player.camRoll = 0.0f;
     cubies[currentCell].orient = nextRotation() * cubies[currentCell].orient;
     applyCubeToWorld();               // 방·플레이어·적이 새 방향으로. rotAnimFrom 이 옛 방향을 기억한다
