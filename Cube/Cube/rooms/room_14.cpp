@@ -84,14 +84,14 @@ static void window(glm::vec3 p, glm::vec3 n, float s, const Material& frame, con
 static float levelY(int j) { return j == 0 ? 0.0f : 10.0f + 12.0f * (j - 1); }   // 층 바닥 (0 = 홀 바닥)
 
 static void build() {
-    addRoomShell({ 0.86f, 0.40f, 0.62f }, { 0.17f, 0.16f, 0.25f });   // 닫힌 방: 가벽 다섯 면 + 바닥 (room_14.frag 가 다시 칠함)
+    addRoomShell({ 0.92f, 0.50f, 0.56f }, { 0.26f, 0.26f, 0.29f });   // 닫힌 방: 가벽 다섯 면 + 바닥 (room_14.frag 가 다시 칠함)
     rng.seed(1414u);
-    // 무늬 8 = 무광 석고, 9 = 남색 고무 디딤판 (room_14.frag)
-    PINK = Material{ { 0.88f, 0.40f, 0.64f }, 0.05f, 8.0f, 0.0f, 8 };
-    PINK2 = Material{ { 0.78f, 0.24f, 0.50f }, 0.05f, 8.0f, 0.0f, 8 };
-    YEL = Material{ { 0.92f, 0.84f, 0.55f }, 0.05f, 8.0f, 0.0f, 8 };
-    CYAN = Material{ { 0.36f, 0.76f, 0.86f }, 0.05f, 8.0f, 0.0f, 8 };
-    NAVY = Material{ { 0.17f, 0.16f, 0.27f }, 0.10f, 12.0f, 0.0f, 9 };
+    // 세트장 사진 색: 연어빛 분홍·겨자빛 노랑·회청색, 회색 고무 디딤판. 무늬 8 = 무광 석고, 9 = 남색 고무 디딤판 (room_14.frag)
+    PINK = Material{ { 0.92f, 0.50f, 0.56f }, 0.05f, 8.0f, 0.0f, 8 };
+    PINK2 = Material{ { 0.82f, 0.33f, 0.42f }, 0.05f, 8.0f, 0.0f, 8 };
+    YEL = Material{ { 0.90f, 0.76f, 0.42f }, 0.05f, 8.0f, 0.0f, 8 };
+    CYAN = Material{ { 0.38f, 0.55f, 0.68f }, 0.05f, 8.0f, 0.0f, 8 };
+    NAVY = Material{ { 0.20f, 0.20f, 0.23f }, 0.10f, 12.0f, 0.0f, 9 };
     DARK = bo::mat({ 0.08f, 0.06f, 0.10f }, -1);
     RED = Material{ { 0.75f, 0.10f, 0.25f }, 0.05f, 8.0f, 0.0f, 8 };
     LAMP = bo::glow({ 1.0f, 0.86f, 0.66f }, 3.0f);
@@ -224,7 +224,7 @@ static void build() {
     // ---- 지붕: 천장 바로 아래 판 (가운데 16m 는 천장 포털 자리로 비움) + 천장등 ----
     {
         const float y0 = bo::TOP - 1.5f, y1 = bo::TOP;
-        const Material ceil{ { 0.90f, 0.62f, 0.74f }, 0.03f, 8.0f, 0.0f, 8 };
+        const Material ceil{ { 0.92f, 0.62f, 0.66f }, 0.03f, 8.0f, 0.0f, 8 };
         bo::span({ -H, y0, -H }, { -8, y1, H }, ceil);
         bo::span({ 8, y0, -H }, { H, y1, H }, ceil);
         bo::span({ -8, y0, -H }, { 8, y1, -8 }, ceil);

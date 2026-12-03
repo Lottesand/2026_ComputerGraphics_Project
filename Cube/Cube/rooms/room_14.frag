@@ -3,17 +3,18 @@
 // 14번 방: 오징어 게임 계단 아트리움. 렌더 사진처럼 무광 파스텔 석고 + 남색 고무 디딤판, 부드러운 실내광
 // 무늬: 8 석고(objColor 그대로) · 9 남색 디딤판 · 1 가벽(분홍 석고)·바닥(남색 고무)
 
-// 렌더 느낌의 부드러운 빛: 큰 하늘 채광 + 약한 햇빛 그림자 + 등
+// 세트장 사진 느낌: 위에서 쏟아지는 큰 채광(윗면 밝고 아랫면 어둡게) + 비스듬한 주광으로 면마다 다른 밝기 + 벽등
 vec3 softLight(vec3 N)
 {
-    float sky = 0.50 + 0.18 * N.y + 0.08 * abs(N.x);           // 벽마다 조금씩 다른 밝기 (렌더의 면 구분)
+    float hemi = mix(0.40, 1.0, pow(N.y * 0.5 + 0.5, 1.4));       // 위 1.0, 옆 ~0.7, 아래 0.4 (바닥 반사광)
+    float key = max(dot(N, normalize(vec3(0.55, 0.75, 0.35))), 0.0);
     float sun = max(dot(N, sunDir), 0.0) * shadowFactor(N, sunDir);
-    vec3 l = vec3(sky) + vec3(1.0, 0.96, 0.92) * sun * 0.28;
+    vec3 l = vec3(0.62 * hemi + 0.28 * key) + vec3(1.0, 0.95, 0.88) * sun * 0.22;
     for (int i = 0; i < numLights; ++i) {
         vec3 d = lightPos[i] - wPos;
         float dist = length(d);
         float fall = clamp(1.0 - pow(dist / lightRange[i], 2.0), 0.0, 1.0);
-        l += lightCol[i] * max(dot(N, d / dist), 0.0) * fall * fall * 0.35;
+        l += lightCol[i] * vec3(1.0, 0.92, 0.80) * max(dot(N, d / dist), 0.0) * fall * fall * 0.6;   // 따뜻한 벽등
     }
     return l;
 }
@@ -47,13 +48,20 @@ void main()
     vec3 N = normalize(wNormal);
     vec2 q = planar(N);
     vec3 col;
-    if (pattern == 9 || (pattern == 1 && N.y > 0.5)) col = rubber(pattern == 9 ? objColor : vec3(0.17, 0.16, 0.26), q, N);
-    else if (pattern == 1) col = plaster(vec3(0.86, 0.40, 0.62), q);
+    // 디딤판은 윗면만 회색 고무, 옆·아랫면은 세트장 계단처럼 분홍 석고
+    if ((pattern == 9 || pattern == 1) && N.y > 0.5) col = rubber(pattern == 9 ? objColor : vec3(0.17, 0.17, 0.19), q, N);
+    else if (pattern == 1 || pattern == 9) col = plaster(vec3(0.92, 0.50, 0.56), q);
     else col = plaster(objColor, q);
     col *= softLight(N);
+    // 접지 그늘: 옆면은 상자 아래 모서리(바닥·회랑에 닿는 곳)로 갈수록 어둡게 (값싼 AO)
+    if (abs(N.y) < 0.5) col *= mix(0.62, 1.0, smoothstep(0.0, 2.2, oPos.y + objScale.y * 0.5));
+    // 진한 색감: 채도 올리고 살짝 대비
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(lum), col, 1.15);
+    col = pow(max(col, 0.0), vec3(1.1)) * 1.04;
     col += objColor * emissive;
 
-    // 아주 옅은 분홍 공기 (먼 벽이 살짝 바래 보이게)
+    // 먼 곳만 아주 옅게 바랜다 (안개 거의 없음)
     float fog = 1.0 - exp(-0.0025 * length(viewPos - wPos));
-    outColor.rgb = mix(col, vec3(0.93, 0.80, 0.86), fog * 0.3);
+    outColor.rgb = mix(col, vec3(0.80, 0.66, 0.70), fog * 0.15);
 }
