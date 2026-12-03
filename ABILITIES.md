@@ -354,8 +354,8 @@ HUD 글꼴이 대문자 영문·숫자뿐이라 한국어 이름은 아직 못 �
 
 ```
 원본 (git 제외, 메인 체크아웃 out/lol_yasuo/)       굽기                                 게임 파일 (커밋, assets/characters/yasuo/)   코드 (ability_6.cpp)
-weapon/yasuo_sword.obj, yasuo_0.png                python tools/yasuo_bake.py           yasuo_sword.mesh + _color/_orm/_normal      drawHand: loadModel + drawModel
-yasuo.skn / yasuo.skl / textures/yasuo_0.png        (손: 오른손·아래팔만 잘라 손잡이에 감음)  yasuo_hand.mesh + _color/_orm/_normal       drawHand: 검과 같은 행렬
+rig/yasuo.skn .skl, rig/anim/*.anm, yasuo_0.png     python tools/yasuo_bake.py           skin_arm.bin, skin_sword.bin, yasuo_anim.bin drawHand: CPU 스키닝 (겐지와 같은 형식)
+  (tools/lol_anim.py 가 skl·skn·압축 anm 을 읽음)    (→ tools/yasuo_fp.py)                yasuo_hand/_sword _color/_orm/_normal        (메쉬는 자리표시)
 Yasuo.wad.client → tools/lol_vfx_dump.py            (SYSTEMS 표의 시스템만)               vfx/yasuo_fx.txt, vfx/*.mesh, vfx/*.png      원작 파티클 재생기 (fxPlay)
   → vfx/vfx_defs.json, vfx/meshes, vfx/textures
 sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.py Yasuo  (소리는 아직 안 넣음, 아래 표)
@@ -392,17 +392,31 @@ sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.p
 - 무시하는 필드: colorLookUpTypeY, 궤도 속도, isDirectionOriented, 지면 레이어·투영, fresnel, 소프트 파티클, 부모 회전 따라가기.
 - 붙잡은 재생(회오리·돌진·준비·검광)은 방출기 수명이 끝나면 되풀이한다. 원작은 미사일·버프 길이로 이어 준다.
 - 붙는 뼈: 몸·적 뼈 대신 플레이어 발·적 가운데/발, 검 효과는 검 모델 공간. 1인칭이라 몸에 붙는 효과는 발 기준으로 놓는다.
-- 손가락 감기·손목 꺾기는 애니메이션이 아니라 굽기 단계의 고정 회전이다.
 - 검은 알파 마스크 텍스처 31장: RGB 가 거의 검고 알파만 모양인 텍스처는 가산으로 그리면 안 보인다. 알파 가중 밝기가
   `DARK_TEXTURE_LUM`(40) 미만이면 RGB 를 흰색으로 바꿔 색 곡선만 입힌다 (`uMask`, 알파 블렌드 1·3 은 그대로). 원작 데이터가 아니라 근사.
 - 베기 호 앞쪽 돌리기: 원작 회전(XYZ 순서)으로 놓으면 베기(`slash*`, 적중 제외)·`r_cast` 메쉬 반이 플레이어 뒤를 향한다.
   메쉬의 x 축이 뒤(+z)로 가면 y 축으로 180° 돌린다 (`turnFront`).
 
-1인칭 손 자리 (`ability_6.cpp` 위쪽 상수): `HAND_GRIP`(주먹 위치, 화면 오른쪽 아래), `BLADE_DIR`(날이 왼쪽 위로),
-`FOREARM_DIR`(팔이 아래·조금 오른쪽·뒤로), `HAND_SCALE`, `ARM_END`(손 메쉬의 잘린 어깨 끝 가운데).
-손 메쉬는 원작 몸에서 오른손·아래팔·위팔(`R_Shoulder` 가중치까지)을 잘라 팔꿈치를 거의 편다 (`yasuo_bake.py` `ELBOW_BEND`, 손가락 감기 `CURL`).
-잘린 어깨 끝이 화면에 보이지 않게, 베기·찌르기·돌진·마무리 동작은 주먹이 아니라 어깨(`ARM_END`, 화면 밖)를 축으로 팔 전체를 돌린다.
-팔 방향·동작 폭을 바꿀 때는 모든 동작에서 팔 끝 정점이 화면(NDC ±1) 밖에 있는지 `--viewshot` 으로 다시 본다.
+1인칭 팔·검 = 원작 클립 자세 (`tools/yasuo_fp.py`). 원작 오른팔(어깨 아래)·검 메쉬와 뼈 가중치를 그대로 쓰고, 원작 클립을 30 fps 로 굳혀
+게임에서 시간에 맞춰 넘기고 클립이 바뀔 때 0.12 초 섞는다 (`ability_6.cpp` `FpClip`, CPU 스키닝).
+
+| 게임 동작 | 원작 클립 (`yasuo_<이름>.anm`) | 쓰는 구간 |
+|---|---|---|
+| 대기 (앞뒤로 되풀이) | `idle1` | 0~4 초 |
+| 좌클 베기 1~4 (순환) | `attack1`~`attack4` | 0~0.8 초 |
+| E 찌르기 1·2타 / 3타 회오리 | `spell1a`, `spell1b` / `spell1c` | 0~0.6 / 0~0.7 초 |
+| 우클 바람 장막 | `spell2` | 0~0.7 초 |
+| Shift 돌진 | `spell3` | 0~0.7 초 |
+| Q 공중 연속 베기 | `spell4` | 전체 1.37 초 |
+
+anm 파일 이름은 해시라 `assets/characters/yasuo/skins/base/animations/yasuo_<클립>.anm` 의 WAD 경로 해시로 맞췄다.
+LoL 클립은 3인칭이라 그대로 눈에서 보면 대기 때 손이 허리 뒤에 있어 화면에 안 들어온다. 그래서 1인칭에 맞춰 바꾼 것:
+- 카메라는 상체(Spine3) 에 붙은 눈 (`EYE`, `PITCH`). 루트 이동·몸 돌림은 빠지고 상체 기준 팔 움직임만 남는다.
+- 손(손가락·검 포함) 방향은 원작 그대로, 손목 위치는 원작 궤적을 0.35 배로 줄여 화면 오른쪽 아래(`ANCHOR_NDC`) 둘레에 둔다.
+- 위팔·아래팔은 화면 밖 어깨(`SHOULDER_CAM`) 에서 손목까지 2뼈 IK 로 다시 놓는다. 그래서 잘린 어깨 끝이 화면에 안 들어온다.
+- 클립마다 손목 둘레 고정 회전 RC 하나 (`CLIPS` 표). 날이 화면 안에 보이게 `python -E tools/yasuo_fp.py --fit` 으로 찾았고,
+  대기만 손으로 골랐다 (날이 왼쪽 위 안쪽으로 비스듬히).
+- 검에 붙는 효과는 굽은 마지막 뼈(검 틀: 손잡이 원점, +Y = 날 끝) 를 쓴다.
 
 화면 확인: `Cube/Cube` 에서 `..\x64\Release\Cube.exe --viewshot 6 <idle|lmb|rmb|q|e|e3|shift> <폴더>` →
 능력 장착, 앞에 적 3 (움직이지 않음), 1 초 뒤 키를 누르고 0.1·0.2·0.35 초 뒤 `viewshot_6_<동작>_0~2.ppm` 저장 후 끝 (`tests.cpp` `viewshotStep`).
