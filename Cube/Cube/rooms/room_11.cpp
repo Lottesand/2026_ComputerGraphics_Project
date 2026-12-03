@@ -35,7 +35,9 @@ Hole holeX(float z, float y0, float y1, float hw = 4.0f) { return { true, true, 
 Hole holeZ(float x, float y0, float y1, float hw = 4.0f) { return { true, false, x, hw, y0, y1 }; }
 
 // 탑: 몸통(굴 하나까지) + 12m 마다 둘레 발코니 띠 + 옥상 기계실
-void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Material& body, const Material& ledge, Hole h = {}, bool roof = true) {
+void tower(float x0, float x1, float z0, float z1, float y0, float y1, const Material& bodyM, const Material& ledge, Hole h = {}, bool roof = true) {
+    Material body = bodyM;
+    body.pattern = 20;      // room_11.frag: 밤 창불
     float a0 = h.alongX ? z0 : x0, a1 = h.alongX ? z1 : x1;
     if (h.on && h.c - h.hw > a0 && h.c + h.hw < a1 && h.y0 > y0 && h.y1 < y1) {
         B({ x0, y0, z0 }, { x1, h.y0, z1 }, body);
@@ -67,6 +69,7 @@ void stairs(glm::vec3 from, glm::vec3 dir, int n, float rise, float run, float w
 
 // 난간: 1.1m 기둥 2m 간격 + 윗대·중간대 (사이로 아래가 보이게). 충돌 없음: 어디서든 넘어 아래 겹으로 뛰어내릴 수 있게
 Material railM;
+Material glowM(Material m, float e) { m.emissive = e; return m; }
 void railing(glm::vec3 a, glm::vec3 b) {
     glm::vec3 d = b - a;
     float len = glm::length(d);
@@ -116,10 +119,12 @@ Model *mBay, *mEave, *mGate, *mLantern, *mCar, *mGondola, *mJfb, *mStall, *mScoo
 // 모델의 "앞" 이 원래 어느 쪽인지 (구운 뒤 확인한 값): 이 yaw 만큼 더 돌리면 앞이 -z 를 본다
 float FRONT_YAW_BAY = PI, FRONT_YAW_GATE = 0.0f, FRONT_YAW_STATION = 0.0f, FRONT_YAW_STALL = 0.0f;
 // 바닥 가운데를 p 에 두고 y 축으로 yaw
-void put(Model* m, glm::vec3 p, float yaw, bool solid = false, glm::vec3 scale = glm::vec3(1.0f)) {
+void put(Model* m, glm::vec3 p, float yaw, bool solid = false, glm::vec3 scale = glm::vec3(1.0f), float glow = 0.0f) {
     glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+    Material mat = modelMaterial();
+    mat.emissive = glow;
     addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), scale) *
-                    glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), modelMaterial(), solid);
+                    glm::translate(glm::mat4(1.0f), -glm::vec3(c.x, m->bmin.y, c.z)), mat, solid);
 }
 // 긴 축을 dir 쪽으로 돌리는 yaw (모델의 긴 축이 x 인지 z 인지 보고)
 float alongYaw(const Model* m, glm::vec3 dir) {
@@ -187,8 +192,34 @@ void update(float dt) {
     }
 }
 
+// 밤하늘 돔 (room_11.frag 무늬 13): 낮 하늘 위에, 구조물이 없는 곳만 덮는다
+void drawNightSky() {
+    static Mesh sphere;
+    if (!sphere.vao) {
+        std::vector<float> d;
+        const int RINGS = 16, SEGS = 24;
+        auto S = [&](int i, int j) {
+            float th = PI * i / RINGS, ph = 2.0f * PI * j / SEGS;
+            return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
+        };
+        for (int i = 0; i < RINGS; ++i)
+            for (int j = 0; j < SEGS; ++j) {
+                glm::vec3 a = S(i, j), b = S(i + 1, j), c = S(i + 1, j + 1), e = S(i, j + 1);
+                for (glm::vec3 q : { a, b, c, a, c, e }) d.insert(d.end(), { q.x, q.y, q.z, q.x, q.y, q.z, q.x, q.y, q.z });
+            }
+        sphere = uploadMesh(d);
+    }
+    glDepthMask(GL_FALSE);
+    drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(340.0f)),
+             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 13 });
+    glDepthMask(GL_TRUE);
+}
+
 void draw() {
+    if (!shadowPass) drawNightSky();
     glm::mat4 W = roomToWorld();
+    Material lit = modelMaterial();
+    lit.emissive = 0.3f;    // 열차·케이블카 창불
     auto box = [&](glm::vec3 c, glm::vec3 sz, const Material& m) { drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), sz), m); };
     for (int i = 0; i < 3; ++i) {
         const Line& l = LINES[i];
@@ -196,7 +227,7 @@ void draw() {
         float head = lineS(i);
         for (int k = 0; k < l.cars; ++k) {
             glm::vec3 c = l.base + l.dir * (head - k * CAR_L - CAR_L * 0.5f);
-            if (mCar) { drawModel(mCar, W * centerMat(mCar, c + glm::vec3(0, 1.8f, 0), l.dir, { 14.8f, 3.6f, 2.9f }), modelMaterial()); continue; }
+            if (mCar) { drawModel(mCar, W * centerMat(mCar, c + glm::vec3(0, 1.8f, 0), l.dir, { 14.8f, 3.6f, 2.9f }), lit); continue; }
             box(c + glm::vec3(0, 1.8f, 0), glm::abs(l.dir) * 14.8f + side * 2.9f + glm::vec3(0, 3.6f, 0), trainBody);
             box(c + glm::vec3(0, 0.95f, 0), glm::abs(l.dir) * 14.4f + side * 3.0f + glm::vec3(0, 0.7f, 0), stripes[i]);
             box(c + glm::vec3(0, 2.5f, 0), glm::abs(l.dir) * 13.6f + side * 3.0f + glm::vec3(0, 1.0f, 0), hangerM);    // 창 띠
@@ -204,7 +235,7 @@ void draw() {
     }
     for (int g = 0; g < 2; ++g) {
         glm::vec3 c = gondolaCenter(g);
-        if (mGondola) drawModel(mGondola, W * centerMat(mGondola, c + glm::vec3(0, -0.4f, 0), { 0, 0, 1 }, { 7.0f, 4.3f, 2.7f }), modelMaterial(g ? glm::vec3(0.45f, 0.6f, 1.3f) : glm::vec3(1.0f)));
+        if (mGondola) drawModel(mGondola, W * centerMat(mGondola, c + glm::vec3(0, -0.4f, 0), { 0, 0, 1 }, { 7.0f, 4.3f, 2.7f }), [&] { Material m = modelMaterial(g ? glm::vec3(0.45f, 0.6f, 1.3f) : glm::vec3(1.0f)); m.emissive = 0.3f; return m; }());
         else {
             box(c, G_SIZE, gondolaM[g]);
             box(c + glm::vec3(0, 0.6f, 0), G_SIZE + glm::vec3(0.1f, -4.4f, 0.1f), hangerM);      // 창 띠
@@ -346,7 +377,7 @@ void build() {
         float yaw = (float)(int)U(0, 3.99f) * PI * 0.5f;
         if (kind == 0 && mStall) {
             put(mStall, { x, 0, z }, yaw + FRONT_YAW_STALL, true);
-            if (mLantern) for (float dx : { -1.6f, 1.6f }) put(mLantern, glm::vec3(x, 2.0f, z) + glm::vec3(cosf(yaw) * dx, 0, -sinf(yaw) * dx), 0.0f);
+            if (mLantern) for (float dx : { -1.6f, 1.6f }) put(mLantern, glm::vec3(x, 2.0f, z) + glm::vec3(cosf(yaw) * dx, 0, -sinf(yaw) * dx), 0.0f, false, glm::vec3(1.0f), 2.5f);
         } else if (kind == 1 && mTree) {
             put(mTree, { x, 0, z }, yaw, true);
         } else if (kind == 2 && mScooter) {
@@ -375,8 +406,8 @@ void build() {
         B({ -P, GY, zf }, { 40, top, -P }, rock);
         float y0 = top - 7.5f;
         if (mBay) {     // 조각루 집 9채 (8m 간격, 폭 7 높이 7.4), 단 몸통에 반쯤 박아 앞면이 zf 보다 조금 앞. 처마 사이 홍등
-            for (int i = 0; i < 9; ++i) put(mBay, { -P + 4.0f + i * 8.0f, y0, zf - 0.8f }, FRONT_YAW_BAY + (i % 3 == 1 ? 0.06f : 0.0f), false, { 1.85f, 1.84f, 1.1f });
-            if (mLantern) for (int i = 0; i < 8; i += 2) put(mLantern, { -P + 8.0f + i * 8.0f, top - 2.6f, zf - 1.0f }, 0.0f);
+            for (int i = 0; i < 9; ++i) put(mBay, { -P + 4.0f + i * 8.0f, y0, zf - 0.8f }, FRONT_YAW_BAY + (i % 3 == 1 ? 0.06f : 0.0f), false, { 1.85f, 1.84f, 1.1f }, 0.45f);
+            if (mLantern) for (int i = 0; i < 8; i += 2) put(mLantern, { -P + 8.0f + i * 8.0f, top - 2.6f, zf - 1.0f }, 0.0f, false, glm::vec3(1.0f), 2.5f);
         } else
         for (float x = -P; x < 40.0f; x += 6.0f) {
             B({ x, y0, zf - 0.3f }, { x + 0.5f, top, zf }, wood, false);
@@ -388,6 +419,7 @@ void build() {
             B({ -P, top - 0.5f, zf - 3.0f }, { 41, top - 0.1f, zf }, roofTile, false);       // 처마 3m
             B({ -P, top - 0.65f, zf - 3.05f }, { 41, top - 0.45f, zf - 2.9f }, gold, false);
         }
+        for (float x : { -18.0f, 4.0f, 26.0f }) localLights.push_back({ { x, top - 3.0f, zf - 3.5f }, glm::vec3(1.0f, 0.62f, 0.28f) * 2.2f, 16.0f });
         // 계단: 아래 단(윗면 top-7.5)에서 이 단으로, 앞면에 붙어 x 방향
         bool east = k % 2 == 0;
         stairs({ east ? -26.0f : 34.0f, top - 7.5f, zf - 1.1f }, { east ? 1.0f : -1.0f, 0, 0 }, 15, 0.5f, 0.8f, 2.2f, stone);
@@ -410,7 +442,8 @@ void build() {
         for (float x = -E + 8; x < E; x += 20.0f) {
             B({ x - 0.12f, GY + 0.2f, -68.6f }, { x + 0.12f, GY + 8.0f, -68.36f }, steel);
             B({ x - 0.12f, GY + 7.8f, -70.4f }, { x + 0.12f, GY + 8.0f, -68.36f }, steel);
-            B({ x - 0.35f, GY + 7.5f, -70.6f }, { x + 0.35f, GY + 7.8f, -69.8f }, warm, false);
+            B({ x - 0.35f, GY + 7.5f, -70.6f }, { x + 0.35f, GY + 7.8f, -69.8f }, glowM(warm, 3.0f), false);
+            localLights.push_back({ { x, GY + 6.5f, -71.0f }, glm::vec3(1.0f, 0.75f, 0.45f) * 1.6f, 14.0f });
         }
         B({ -E, GY + 0.2f, -80.1f }, { E, GY + 1.2f, -79.9f }, steel);
     }
@@ -542,13 +575,19 @@ void build() {
         int side = i % 3;
         float a = U(-28, 28), y = U(6, 60), hgt = U(8, 16);
         const Material& m = i % 3 == 0 ? red : (i % 3 == 1 ? gold : blue);
-        if (side == 0) { a = (a < 0 ? -1.0f : 1.0f) * (16.0f + fabsf(a) * 0.8f); B({ 49.0f, y, a - 1.5f }, { 50.0f, y + hgt, a + 1.5f }, m, false); }
-        else if (side == 1) B({ -36.0f, y, a - 1.5f }, { -35.0f, y + hgt, a + 1.5f }, m, false);
-        else B({ a - 1.5f, y, 63.0f }, { a + 1.5f, y + hgt, 64.0f }, m, false);
+        const Material g = glowM(m, 1.6f);
+        glm::vec3 lp;
+        if (side == 0) { a = (a < 0 ? -1.0f : 1.0f) * (16.0f + fabsf(a) * 0.8f); B({ 49.0f, y, a - 1.5f }, { 50.0f, y + hgt, a + 1.5f }, g, false); lp = { 46.0f, y + hgt * 0.5f, a }; }
+        else if (side == 1) { B({ -36.0f, y, a - 1.5f }, { -35.0f, y + hgt, a + 1.5f }, g, false); lp = { -32.0f, y + hgt * 0.5f, a }; }
+        else { B({ a - 1.5f, y, 63.0f }, { a + 1.5f, y + hgt, 64.0f }, g, false); lp = { a, y + hgt * 0.5f, 60.0f }; }
+        localLights.push_back({ lp, m.color * 1.8f, 16.0f });
     }
-    localLights.push_back({ glm::vec3(0, 20, 0), glm::vec3(1.0f, 0.85f, 0.65f) * 1.2f, 70.0f });
+    for (float x : { -20.0f, 0.0f, 20.0f }) for (float z : { -18.0f, 18.0f }) localLights.push_back({ { x, 7.0f, z }, glm::vec3(1.0f, 0.8f, 0.55f) * 3.0f, 24.0f });
+    localLights.push_back({ { -13.0f, 4.0f, 13.0f }, glm::vec3(1.0f, 0.92f, 0.8f) * 2.5f, 30.0f });     // 해방비를 아래에서 비춤
+    localLights.push_back({ { 16.0f, 4.0f, OZ + 4.0f }, glm::vec3(1.0f, 0.5f, 0.25f) * 1.8f, 14.0f }); // 전망대 정자
+    for (float z : { 13.0f, -135.0f }) localLights.push_back({ { 80.0f, 47.0f, z }, glm::vec3(0.8f, 0.9f, 1.0f) * 1.6f, 18.0f });   // 케이블카 역
 }
 
 }  // namespace r11
 
-REGISTER_ROOM(RoomDef{ 11, "CHONGQING", nullptr, r11::build, r11::update, r11::draw, STYLE_REAL, r11::PORTALS });
+REGISTER_ROOM(RoomDef{ 11, "CHONGQING", "rooms/room_11.frag", r11::build, r11::update, r11::draw, STYLE_REAL, r11::PORTALS });
