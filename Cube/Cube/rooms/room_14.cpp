@@ -1,229 +1,232 @@
-// 14번 칸: 오징어 게임 "그 계단". 분홍·민트·청록·노랑 파스텔 벽으로 나뉜 방 5x5 (한 방 약 36m) 계단 미로 (디오라마 컨셉).
-// 컨셉·지도: assets/rooms/14/raw/refs/README.md (make_map_top.py 와 같은 규칙, 무작위 자리는 다름)
-// - 방 바닥 높이: 가운데 안뜰 0m, 둘레 6/12m, 바깥 12~24m (한 단 6m). 가운데 말고는 방마다 반쪽이 한 단 더 높고, 칸막이 가운데로 오르는 계단.
-// - 방 사이 벽(높은 쪽 바닥 + 9m)에 문 1~2개: 양쪽 높이가 같으면 문턱, 6m 차이면 낮은 쪽에서 문으로 오르는 계단, 그 이상이면
-//   낮은 쪽 벽 앞에 층계참(중2층) + 벽 따라 계단 + 층계참에서 문으로 계단. 자리가 겹치면 문을 막는다.
-// - 방마다 네모 덩어리 셋 + 위로 오르는 짧은 계단, 문 옆 벽등. 서·북은 높은 바깥 벽 (북벽에 네모 구멍), 동·남은 난간.
-// - 계단 한 칸 0.5m 이하 (STEP_H 0.6). 바닥 가운데 16m 는 비움 (bo::inSpawnHole).
+// 14번 칸: 오징어 게임 "그 계단" (보필 「라 무랄라 로하」 + 에셔). 회색 바닥 위에 높이가 제각각인(18~140m) 분홍·노랑·청회색·민트 탑.
+// - 탑 5x5 격자(가운데 칸은 낮은 벽 광장). 북서쪽일수록 높고, 높은 탑은 중간에 한 번 들어가(테라스) 위 몸통이 가늘다.
+// - 탑마다 계단: 네 면을 감아 오르는 계단(모서리 층계참) 또는 한 면에 두 줄로 지그재그 계단. 바깥쪽에 톱니 난간벽.
+// - 이웃 탑 지붕끼리 공중 계단(높이 차가 크면 높은 탑 벽의 발코니·문까지). 계단은 아래가 꽉 찬 덩어리 (보필식).
+// - 장식: 뾰족 지붕 문(집 모양), 튀어나온 네모 창틀, 벽등.
+// - 계단 한 칸 0.5m 이하 (STEP_H 0.6). 바닥 가운데 16m 는 비움 (bo::inSpawnHole). 벽면 가운데 칸 탑은 포털 높이 아래(70m)로.
 #include "blockout.h"
 
 namespace r14 {
 
-const int G = 5;
-const float H = bo::H, S = 2.0f * bo::H / G, T = 2.6f, STEP = 6.0f;
-static int L[G][G], col[G][G];
-static std::vector<glm::vec4> occ;   // 계단·덩어리 자리 (x0, z0, x1, z1)
+const float H = bo::H, CELL = 2.0f * bo::H / 5.0f, W = 3.0f;   // 계단 폭
+struct Rect { float x0, z0, x1, z1; };
+struct Tower { Rect lo, hi; float split, h; int c; bool alive; };
+static Tower tw[5][5];
 
-static float rx(int i) { return -H + i * S; }
-static float rz(int j) { return -H + j * S; }
-static bool split(int i, int j) { return !(i == 2 && j == 2); }
-static bool splitX(int i, int j) { return (i + j) % 2 == 1; }      // 동서로 나눔 (동쪽 반이 높다), 아니면 남북 (북쪽 반이 높다)
-static float cutAt(int i, int j) { return splitX(i, j) ? rx(i) + S * 0.55f : rz(j) + S * 0.55f; }
-// (x, z) 가 들어 있는 방 (i, j) 의 바닥 높이
-static float floorH(int i, int j, float x, float z) {
-    float h = L[i][j] * STEP;
-    if (split(i, j) && (splitX(i, j) ? x > cutAt(i, j) : z > cutAt(i, j))) h += STEP;
-    return h;
+static Material M[5], MD[5], DARK, LAMP;
+static std::mt19937 rng;
+static float U(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
+
+// 꽉 찬 계단: from 에서 dir 로 n 칸 (칸마다 run, rise). 칸은 from.y 부터 채운다. par = 난간 쪽 (+1 왼쪽, -1 오른쪽, 0 없음), 두 칸마다 톱니
+static void flight(glm::vec3 from, glm::vec3 dir, int n, float run, float rise, float width, const Material& m, int par) {
+    glm::vec3 side(-dir.z, 0, dir.x);
+    glm::vec3 ad = glm::abs(dir), as = glm::abs(side);
+    for (int t = 0; t < n; ++t) {
+        float top = from.y + rise * (t + 1);
+        glm::vec3 c = from + dir * (run * (t + 0.5f));
+        bo::box({ c.x, (from.y + top) * 0.5f, c.z }, ad * run + as * width + glm::vec3(0, top - from.y, 0), m);
+    }
+    if (!par) return;
+    for (int t = 0; t < n; t += 2) {
+        int k = std::min(2, n - t);
+        float top = from.y + rise * (t + k) + 1.1f;
+        glm::vec3 c = from + dir * (run * (t + k * 0.5f)) + side * (par * (width * 0.5f - 0.15f));
+        bo::box({ c.x, (from.y + top) * 0.5f, c.z }, ad * (run * k) + as * 0.3f + glm::vec3(0, top - from.y, 0), m);
+    }
 }
-static bool isFree(glm::vec4 r) {
-    for (const auto& o : occ)
-        if (r.x < o.z && r.z > o.x && r.y < o.w && r.w > o.y) return false;
-    return true;
+static void slabAt(float x0, float z0, float x1, float z1, float top, const Material& m) {
+    bo::span({ x0, top - 1.0f, z0 }, { x1, top, z1 }, m);
 }
-static glm::vec4 rectOf(glm::vec3 a, glm::vec3 b, float pad = 0.4f) {
-    return { std::min(a.x, b.x) - pad, std::min(a.z, b.z) - pad, std::max(a.x, b.x) + pad, std::max(a.z, b.z) + pad };
+// 집 모양 문 (벽면 p, 바깥 방향 n, 아래 높이 y)
+static void door(glm::vec3 p, glm::vec3 n, float y, const Material& frame) {
+    glm::vec3 a = glm::abs(glm::vec3(n.z, 0, n.x)), an = glm::abs(n);
+    auto part = [&](float w, float y0, float y1, float out, const Material& m) {
+        glm::vec3 c = p + n * (out * 0.5f);
+        bo::box({ c.x, y + (y0 + y1) * 0.5f, c.z }, a * w + an * out + glm::vec3(0, y1 - y0, 0), m, false);
+    };
+    part(3.4f, 0.0f, 4.2f, 0.4f, frame); part(2.4f, 4.2f, 5.0f, 0.4f, frame); part(1.2f, 5.0f, 5.8f, 0.4f, frame);
+    part(2.2f, 0.0f, 3.8f, 0.5f, DARK);  part(1.2f, 3.8f, 4.6f, 0.5f, DARK);
+    glm::vec3 l = p + n * 0.3f + a * 2.6f;   // 문 옆 벽등
+    bo::box({ l.x, y + 4.6f, l.z }, glm::vec3(0.5f), LAMP, false);
 }
-// 계단 한 갈래: from(바닥 높이 포함)에서 dir 로 length 만큼 가며 rise 오름. 한 칸 0.5m 이하
-static void flight(glm::vec3 from, glm::vec3 dir, float length, float width, float rise, const Material& m) {
-    int n = std::max(1, (int)ceilf(rise / 0.5f - 0.001f));
-    bo::stairs(from, dir, n, rise / n, length / n, width, m);
+static void window(glm::vec3 p, glm::vec3 n, float y, float s, const Material& frame, const Material& inner) {
+    glm::vec3 a = glm::abs(glm::vec3(n.z, 0, n.x)), an = glm::abs(n);
+    glm::vec3 c = p + n * 0.25f;
+    bo::box({ c.x, y, c.z }, a * (s + 1.0f) + an * 0.5f + glm::vec3(0, s + 1.0f, 0), frame, false);
+    c = p + n * 0.3f;
+    bo::box({ c.x, y, c.z }, a * s + an * 0.52f + glm::vec3(0, s, 0), inner, false);
 }
-// 계단 발자국 (from 에서 dir 로 length, 폭 width)
-static glm::vec4 flightRect(glm::vec3 from, glm::vec3 dir, float length, float width) {
-    glm::vec3 side = glm::abs(glm::vec3(dir.z, 0, dir.x)) * (width * 0.5f);
-    return rectOf(from - side, from + dir * length + side);
+
+// 네 면 감는 계단: 몸통 r 바깥 폭 W 띠를 반시계(남 +x → 동 +z → 북 -x → 서 -z)로 y0 → y1
+static void ring(const Rect& r, float y0, float y1, const Material& m) {
+    float y = y0;
+    slabAt(r.x0 - W, r.z0 - W, r.x0, r.z0, y0 + 0.01f, m);
+    for (int f = 0; y < y1 - 0.01f; f = (f + 1) % 4) {
+        glm::vec3 from, dir;
+        float len;
+        if (f == 0) { from = { r.x0, y, r.z0 - W * 0.5f }; dir = { 1, 0, 0 }; len = r.x1 - r.x0; }
+        else if (f == 1) { from = { r.x1 + W * 0.5f, y, r.z0 }; dir = { 0, 0, 1 }; len = r.z1 - r.z0; }
+        else if (f == 2) { from = { r.x1, y, r.z1 + W * 0.5f }; dir = { -1, 0, 0 }; len = r.x1 - r.x0; }
+        else { from = { r.x0 - W * 0.5f, y, r.z1 }; dir = { 0, 0, -1 }; len = r.z1 - r.z0; }
+        int nmax = (int)(len / 0.8f);
+        int n = std::min(nmax, (int)ceilf((y1 - y) / 0.5f - 0.001f));
+        float rise = n < nmax ? (y1 - y) / n : 0.5f;
+        flight(from, dir, n, len / n, rise, W, m, -1);
+        y += n * rise;
+        glm::vec3 e = from + dir * len;   // 다음 모서리 층계참
+        glm::vec3 side(-dir.z, 0, dir.x);
+        glm::vec3 a = e - side * (W * 0.5f), b = e + dir * W + side * (W * 0.5f);
+        slabAt(std::min(a.x, b.x), std::min(a.z, b.z), std::max(a.x, b.x), std::max(a.z, b.z), y, m);
+    }
+}
+// 한 면 지그재그: 몸통 r 의 n 쪽 면, 벽에서 W·2W 두 줄로 번갈아 오름, 양끝 층계참(2W)
+static void zigzag(const Rect& r, glm::vec3 n, float y0, float y1, const Material& m) {
+    glm::vec3 a(n.z, 0, -n.x);   // 면을 따라가는 방향
+    glm::vec3 fc((r.x0 + r.x1) * 0.5f, 0, (r.z0 + r.z1) * 0.5f);
+    float half = fabsf(n.x) > 0.5f ? (r.x1 - r.x0) * 0.5f : (r.z1 - r.z0) * 0.5f;
+    float L = fabsf(n.x) > 0.5f ? (r.z1 - r.z0) : (r.x1 - r.x0);
+    fc += n * half;   // 벽면 가운데
+    auto landing = [&](float e, float y) {
+        glm::vec3 c = fc + a * (e * (L * 0.5f - W * 0.5f)) + n * W;
+        glm::vec3 s = glm::abs(a) * W + glm::abs(n) * (2.0f * W);
+        slabAt(c.x - s.x * 0.5f, c.z - s.z * 0.5f, c.x + s.x * 0.5f, c.z + s.z * 0.5f, y, m);
+    };
+    float y = y0;
+    landing(-1.0f, y0 + 0.01f);
+    float len = L - 2.0f * W;
+    for (int k = 0; y < y1 - 0.01f; ++k) {
+        float o = (k % 2 == 0) ? W * 0.5f : W * 1.5f;
+        glm::vec3 dir = (k % 2 == 0) ? a : -a;
+        glm::vec3 from = fc + n * o - dir * (L * 0.5f - W);
+        from.y = y;
+        int nmax = (int)(len / 0.8f);
+        int cnt = std::min(nmax, (int)ceilf((y1 - y) / 0.5f - 0.001f));
+        float rise = cnt < nmax ? (y1 - y) / cnt : 0.5f;
+        glm::vec3 left(-dir.z, 0, dir.x);
+        flight(from, dir, cnt, len / cnt, rise, W, m, glm::dot(left, n) > 0 ? 1 : -1);
+        y += cnt * rise;
+        landing(k % 2 == 0 ? 1.0f : -1.0f, y);
+    }
 }
 
 static void build() {
-    bo::shell({ 0.92f, 0.42f, 0.58f }, { 0.95f, 0.66f, 0.75f });
-    occ.clear();
-    std::mt19937 rng(1414u);
-    auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
-
-    const glm::vec3 PALC[4] = { { 0.92f, 0.42f, 0.58f }, { 0.45f, 0.78f, 0.58f }, { 0.16f, 0.46f, 0.62f }, { 0.95f, 0.76f, 0.28f } };
-    const glm::vec3 FLOC[4] = { { 0.95f, 0.66f, 0.75f }, { 0.68f, 0.88f, 0.75f }, { 0.48f, 0.70f, 0.82f }, { 0.97f, 0.85f, 0.52f } };
-    Material wallM[4], floorM[4];
-    for (int k = 0; k < 4; ++k) {
-        wallM[k] = bo::mat(PALC[k], -1, 6.0f, 0.08f, 8.0f);
-        floorM[k] = bo::mat(FLOC[k], -1, 6.0f, 0.05f, 8.0f);
+    bo::shell({ 0.93f, 0.56f, 0.64f }, { 0.34f, 0.34f, 0.37f });
+    rng.seed(1414u);
+    const glm::vec3 PC[5] = { { 0.93f, 0.56f, 0.64f }, { 0.86f, 0.38f, 0.50f }, { 0.92f, 0.80f, 0.47f }, { 0.38f, 0.56f, 0.68f }, { 0.55f, 0.80f, 0.66f } };
+    for (int k = 0; k < 5; ++k) {
+        M[k] = bo::mat(PC[k], -1, 6.0f, 0.06f, 8.0f);
+        MD[k] = bo::mat(PC[k] * 0.82f, -1, 6.0f, 0.04f, 8.0f);
     }
-    const Material lamp = bo::glow({ 1.0f, 0.86f, 0.62f }, 3.0f);
-    const Material dark = bo::mat({ 0.08f, 0.08f, 0.10f }, -1);
+    DARK = bo::mat({ 0.10f, 0.09f, 0.11f }, -1);
+    LAMP = bo::glow({ 1.0f, 0.86f, 0.62f }, 3.0f);
+    auto pickColor = [&]() { float r = U(0, 1); return r < 0.45f ? 0 : r < 0.55f ? 1 : r < 0.78f ? 2 : r < 0.92f ? 3 : 4; };
 
-    for (int i = 0; i < G; ++i)
-        for (int j = 0; j < G; ++j) {
-            int r = std::max(std::abs(i - 2), std::abs(j - 2));
-            L[i][j] = r == 0 ? 0 : (r == 1 ? 1 + (i + 2 * j) % 2 : 2 + (3 * i + j) % 3);
-            col[i][j] = (i + 2 * j) % 4;
+    // ---- 탑 자리·높이 ----
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 5; ++j) {
+            Tower& t = tw[i][j];
+            t.alive = !(i == 2 && j == 2);
+            if (!t.alive) continue;
+            float cx = -H + CELL * (i + 0.5f) + U(-2, 2), cz = -H + CELL * (j + 0.5f) + U(-2, 2);
+            float w = U(13, 18), d = U(13, 18);
+            if (i == 0) cx = std::max(cx, -H + w * 0.5f + 7.0f);  // 바깥 계단 띠가 방 안에
+            if (i == 4) cx = std::min(cx, H - w * 0.5f - 7.0f);
+            if (j == 0) cz = std::max(cz, -H + d * 0.5f + 7.0f);
+            if (j == 4) cz = std::min(cz, H - d * 0.5f - 7.0f);
+            float f = 0.45f + 0.3f * ((2 - i) + (j - 2)) / 4.0f + U(-0.3f, 0.3f);
+            if (std::max(std::abs(i - 2), std::abs(j - 2)) == 1) f -= 0.15f;   // 광장 둘레는 낮게 → 가운데가 우물처럼
+            float h = std::clamp(18.0f + 125.0f * f, 18.0f, 140.0f);
+            bool edgeMid = (i == 2 && (j == 0 || j == 4)) || (j == 2 && (i == 0 || i == 4));
+            if (edgeMid) h = std::min(h, 70.0f);
+            t.h = roundf(h * 2.0f) * 0.5f;
+            t.lo = { cx - w * 0.5f, cz - d * 0.5f, cx + w * 0.5f, cz + d * 0.5f };
+            t.split = t.h > 65.0f ? roundf(t.h * 0.55f * 2.0f) * 0.5f : t.h;
+            t.hi = t.split < t.h ? Rect{ t.lo.x0 + 3.5f, t.lo.z0 + 3.5f, t.lo.x1 - 3.5f, t.lo.z1 - 3.5f } : t.lo;
+            t.c = pickColor();
         }
 
-    // ---- 방 바닥 + 반쪽 높은 단 + 칸막이(가운데 비움) + 칸막이로 오르는 계단 ----
-    for (int i = 0; i < G; ++i)
-        for (int j = 0; j < G; ++j) {
-            float x0 = rx(i), z0 = rz(j), x1 = x0 + S, z1 = z0 + S, y = L[i][j] * STEP;
-            if (y > 0.0f) bo::span({ x0, 0, z0 }, { x1, y, z1 }, floorM[col[i][j]]);
-            if (!split(i, j)) continue;
-            const Material& hiM = floorM[(col[i][j] + 1) % 4];
-            const Material& partM = wallM[(col[i][j] + 2) % 4];
-            float c = cutAt(i, j);
-            const float rail = STEP + 1.1f;
-            if (splitX(i, j)) {
-                bo::span({ c, y, z0 }, { x1, y + STEP, z1 }, hiM);
-                bo::span({ c - 1.2f, y, z0 + 1.5f }, { c + 1.2f, y + rail, z0 + S * 0.35f }, partM);
-                bo::span({ c - 1.2f, y, z0 + S * 0.65f }, { c + 1.2f, y + rail, z1 - 1.5f }, partM);
-                glm::vec3 from{ c - 1.2f - 13.0f, y, z0 + S * 0.5f };
-                flight(from, { 1, 0, 0 }, 13.0f, 4.0f, STEP, wallM[(col[i][j] + 3) % 4]);
-                occ.push_back(flightRect(from, { 1, 0, 0 }, 13.0f, 4.0f));
-                occ.push_back({ c - 3.0f, z0, c + 3.0f, z1 });
-            } else {
-                bo::span({ x0, y, c }, { x1, y + STEP, z1 }, hiM);
-                bo::span({ x0 + 1.5f, y, c - 1.2f }, { x0 + S * 0.35f, y + rail, c + 1.2f }, partM);
-                bo::span({ x0 + S * 0.65f, y, c - 1.2f }, { x1 - 1.5f, y + rail, c + 1.2f }, partM);
-                glm::vec3 from{ x0 + S * 0.5f, y, c - 1.2f - 13.0f };
-                flight(from, { 0, 0, 1 }, 13.0f, 4.0f, STEP, wallM[(col[i][j] + 3) % 4]);
-                occ.push_back(flightRect(from, { 0, 0, 1 }, 13.0f, 4.0f));
-                occ.push_back({ x0, c - 3.0f, x1, c + 3.0f });
+    int nLights = 0;
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 5; ++j) {
+            Tower& t = tw[i][j];
+            if (!t.alive) continue;
+            const Material& body = M[t.c];
+            bo::span({ t.lo.x0, 0, t.lo.z0 }, { t.lo.x1, t.split, t.lo.z1 }, body);
+            if (t.split < t.h) bo::span({ t.hi.x0, t.split, t.hi.z0 }, { t.hi.x1, t.h, t.hi.z1 }, body);
+            // 계단: 같은 색 70%
+            int sc = U(0, 1) < 0.7f ? t.c : pickColor();
+            float cx = (t.lo.x0 + t.lo.x1) * 0.5f, cz = (t.lo.z0 + t.lo.z1) * 0.5f;
+            glm::vec3 toC = fabsf(cx) > fabsf(cz) ? glm::vec3(cx > 0 ? -1.0f : 1.0f, 0, 0) : glm::vec3(0, 0, cz > 0 ? -1.0f : 1.0f);
+            if ((i + j) % 2 == 0) ring(t.lo, 0.0f, t.split, M[sc]);
+            else zigzag(t.lo, toC, 0.0f, t.split, M[sc]);
+            if (t.split < t.h) ring(t.hi, t.split, t.h, M[(sc + 2) % 5]);
+            // 문·창
+            const glm::vec3 nrm[4] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+            const Material& frameM = t.c == 3 ? M[0] : M[3];
+            for (const auto& n : nrm) {
+                const Rect& r = t.lo;
+                glm::vec3 fc((r.x0 + r.x1) * 0.5f + n.x * (r.x1 - r.x0) * 0.5f, 0, (r.z0 + r.z1) * 0.5f + n.z * (r.z1 - r.z0) * 0.5f);
+                glm::vec3 a(n.z, 0, -n.x);
+                float L = fabsf(n.x) > 0.5f ? r.z1 - r.z0 : r.x1 - r.x0;
+                if (n == toC || U(0, 1) < 0.3f) door(fc + a * U(-L * 0.25f, L * 0.25f), n, 0.0f, U(0, 1) < 0.5f ? M[2] : M[(t.c + 1) % 5]);
+                for (int k = 0; k < 3 && t.split > 14.0f; ++k)
+                    window(fc + a * U(-L * 0.3f, L * 0.3f), n, U(8.0f, t.split - 5.0f), U(2.2f, 3.4f), frameM, MD[t.c]);
+            }
+            if (nLights < 30) {
+                bo::light({ cx + toC.x * 14.0f, t.split * 0.6f, cz + toC.z * 14.0f }, glm::vec3(1.0f, 0.82f, 0.62f) * 1.3f, 26.0f);
+                ++nLights;
             }
         }
 
-    // ---- 방 사이 벽과 문 ----
-    int nLights = 0;
-    for (int i = 0; i < G; ++i)
-        for (int j = 0; j < G; ++j)
+    // ---- 이웃 탑 지붕 잇는 공중 계단 ----
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 5; ++j)
             for (int ax = 0; ax < 2; ++ax) {
                 int a = i + (ax == 0), b = j + (ax == 1);
-                if (a >= G || b >= G) continue;
-                bool alongZ = ax == 0;   // 동서 이웃이면 벽이 z 를 따라 선다
-                float wc = alongZ ? rx(a) : rz(b);                     // 벽 가운데 선
-                float s0 = alongZ ? rz(j) : rx(i);                     // 벽이 덮는 구간 시작
-                glm::vec3 nrm = alongZ ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);   // (i,j) → (a,b)
-                glm::vec3 lat = alongZ ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
-                float top = std::max(L[i][j], L[a][b]) * STEP + STEP + 3.0f;
-                const Material& wm = wallM[col[L[a][b] >= L[i][j] ? a : i][L[a][b] >= L[i][j] ? b : j]];
-                std::vector<float> doors;
-                for (int k = 0; k < 2; ++k) {
-                    if (k == 1 && U(0, 1) > 0.6f) continue;
-                    float off = s0 + S * (k == 0 ? 0.3f : 0.7f);
-                    glm::vec3 p = nrm * wc + lat * off;
-                    glm::vec3 pa = p - nrm * 2.0f, pb = p + nrm * 2.0f;
-                    float ha = floorH(i, j, pa.x, pa.z), hb = floorH(a, b, pb.x, pb.z);
-                    float lo = std::min(ha, hb), hi = std::max(ha, hb);
-                    glm::vec3 up = hb > ha ? nrm : -nrm;               // 낮은 쪽 → 높은 쪽
-                    glm::vec3 face = p - up * (T * 0.5f);              // 낮은 쪽 벽면
-                    bool ok = false;
-                    if (hi - lo < 0.1f) ok = true;
-                    else if (hi - lo < STEP + 0.1f) {
-                        // 가운데 안뜰 쪽은 짧게 (바닥 가운데 비움 자리를 피함)
-                        float len = (std::abs(face.x) < 20.0f && std::abs(face.z) < 20.0f) ? 8.0f : 13.0f;
-                        glm::vec3 from = face - up * len;
-                        from.y = lo;
-                        glm::vec4 r = flightRect(from, up, len, 4.2f);
-                        if (isFree(r)) {
-                            flight(from, up, len, 4.2f, STEP, wallM[(col[i][j] + 1) % 4]);
-                            occ.push_back(r);
-                            ok = true;
-                        }
-                    } else if (hi - lo < 2.0f * STEP + 0.1f) {
-                        // 층계참: 벽 앞 깊이 11m, 폭 10m, 높이 lo + 6. 층계참 옆으로 벽 따라 오르는 계단, 층계참에서 문으로 계단
-                        glm::vec3 c = face - up * 5.5f;
-                        glm::vec4 deck = rectOf(c - up * 5.5f - lat * 5.0f, c + up * 5.5f + lat * 5.0f);
-                        float sg = off < s0 + S * 0.5f ? 1.0f : -1.0f;      // 방 안쪽으로
-                        glm::vec3 sDir = lat * -sg;                         // 층계참 옆에서 시작해 층계참 쪽으로 오른다
-                        glm::vec3 sFrom = face - up * 8.0f + lat * (sg * 18.0f);
-                        sFrom.y = lo;
-                        glm::vec4 sr = flightRect(sFrom, sDir, 13.0f, 3.4f);
-                        if (isFree(deck) && isFree(sr)) {
-                            const Material& dm = wallM[(col[i][j] + 2) % 4];
-                            bo::span({ deck.x + 0.4f, lo, deck.y + 0.4f }, { deck.z - 0.4f, lo + STEP, deck.w - 0.4f }, dm);
-                            flight(sFrom, sDir, 13.0f, 3.4f, STEP, wallM[(col[i][j] + 3) % 4]);
-                            glm::vec3 dFrom = face - up * 10.0f;
-                            dFrom.y = lo + STEP;
-                            flight(dFrom, up, 10.0f, 3.4f, STEP, wallM[(col[i][j] + 1) % 4]);
-                            occ.push_back(deck);
-                            occ.push_back(sr);
-                            ok = true;
-                        }
-                    }
-                    if (!ok) continue;
-                    doors.push_back(off);
-                    // 문턱 (벽 두께만큼, 높은 쪽 높이) + 문 위 상인방 + 문 옆 벽등
-                    if (hi > 0.0f) bo::span(p - nrm * (T * 0.5f + 0.1f) - lat * 2.0f + glm::vec3(0, hi - 0.6f, 0),
-                                            p + nrm * (T * 0.5f + 0.1f) + lat * 2.0f + glm::vec3(0, hi, 0), wm);
-                    bo::span(p - nrm * (T * 0.5f) - lat * 2.0f + glm::vec3(0, hi + 4.5f, 0), p + nrm * (T * 0.5f) + lat * 2.0f + glm::vec3(0, top, 0), wm);
-                    for (float sgn : { -1.0f, 1.0f }) {
-                        glm::vec3 lp = p - up * (T * 0.5f + 0.15f) + lat * (sgn * 2.8f) + glm::vec3(0, lo + 3.2f, 0);
-                        bo::box(lp, glm::abs(up) * 0.3f + glm::abs(lat) * 0.5f + glm::vec3(0, 0.6f, 0), lamp, false);
-                    }
-                    if (nLights < 30 && U(0, 1) < 0.55f) {
-                        bo::light(p - up * 3.0f + glm::vec3(0, lo + 3.5f, 0), glm::vec3(1.0f, 0.8f, 0.6f) * 1.4f, 14.0f);
-                        ++nLights;
-                    }
+                if (a >= 5 || b >= 5 || !tw[i][j].alive || !tw[a][b].alive || U(0, 1) > 0.6f) continue;
+                Tower *A = &tw[i][j], *B = &tw[a][b];
+                const Rect &ra = A->hi, &rb = B->hi;
+                float lat0 = ax == 0 ? std::max(ra.z0, rb.z0) : std::max(ra.x0, rb.x0);
+                float lat1 = ax == 0 ? std::min(ra.z1, rb.z1) : std::min(ra.x1, rb.x1);
+                if (lat1 - lat0 < W + 2.0f) continue;
+                float lat = U(lat0 + W * 0.5f + 1.0f, lat1 - W * 0.5f - 1.0f);
+                float ea = ax == 0 ? ra.x1 : ra.z1, eb = ax == 0 ? rb.x0 : rb.z0;   // A 면 → B 면
+                float g = eb - ea;
+                if (g < 6.0f) continue;
+                bool aLow = A->h <= B->h;
+                Tower *lo = aLow ? A : B, *hi = aLow ? B : A;
+                glm::vec3 dir = ax == 0 ? glm::vec3(aLow ? 1.0f : -1.0f, 0, 0) : glm::vec3(0, 0, aLow ? 1.0f : -1.0f);
+                float startE = aLow ? ea : eb;
+                glm::vec3 from = ax == 0 ? glm::vec3(startE, lo->h, lat) : glm::vec3(lat, lo->h, startE);
+                float dh = hi->h - lo->h;
+                const Material& bm = M[U(0, 1) < 0.5f ? lo->c : hi->c];
+                if (dh < 0.3f) {
+                    glm::vec3 c = from + dir * (g * 0.5f);
+                    bo::box({ c.x, lo->h - 0.5f, c.z }, glm::abs(dir) * g + glm::abs(glm::vec3(dir.z, 0, dir.x)) * W + glm::vec3(0, 1, 0), bm);
+                    continue;
                 }
-                // 벽 몸통: 문 자리(폭 4m)를 비우고 나머지
-                std::sort(doors.begin(), doors.end());
-                float prev = s0;
-                doors.push_back(s0 + S + 2.0f);
-                for (float d : doors) {
-                    float e = std::min(d - 2.0f, s0 + S);
-                    if (e > prev + 0.1f) bo::span(nrm * (wc - T * 0.5f) + lat * prev, nrm * (wc + T * 0.5f) + lat * e + glm::vec3(0, top, 0), wm);
-                    prev = d + 2.0f;
+                int n = std::max(1, (int)(g / 0.8f));
+                float target = std::min(hi->h, lo->h + n * 0.5f);
+                n = std::min(n, (int)ceilf((target - lo->h) / 0.5f - 0.001f));
+                flight(from, dir, n, g / n, (target - lo->h) / n, W, bm, U(0, 1) < 0.5f ? 1 : -1);
+                if (target < hi->h - 0.1f) {   // 높은 탑 벽에 발코니 + 문 (에셔: 벽에서 끝나는 계단)
+                    glm::vec3 e = from + dir * g;
+                    glm::vec3 s = glm::abs(glm::vec3(dir.z, 0, dir.x));
+                    glm::vec3 p0 = e - s * 2.5f - dir * 3.0f, p1 = e + s * 2.5f;
+                    slabAt(std::min(p0.x, p1.x), std::min(p0.z, p1.z), std::max(p0.x, p1.x), std::max(p0.z, p1.z), target, bm);
+                    door(e, -dir, target, M[2]);
                 }
             }
 
-    // ---- 방마다 덩어리 셋 + 오르는 짧은 계단 (사진의 네모 기둥·턱) ----
-    for (int i = 0; i < G; ++i)
-        for (int j = 0; j < G; ++j) {
-            if (!split(i, j)) continue;
-            float x0 = rx(i), z0 = rz(j);
-            for (int placed = 0, tries = 0; placed < 3 && tries < 40; ++tries) {
-                float s = (float)(5 + (int)U(0, 2.99f));
-                float bx = x0 + U(5.0f + s * 0.5f, S - 5.0f - s * 0.5f), bz = z0 + U(5.0f + s * 0.5f, S - 5.0f - s * 0.5f);
-                const glm::vec3 dirs[4] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
-                glm::vec3 d = dirs[(int)U(0, 3.99f)];
-                glm::vec3 from = glm::vec3(bx, 0, bz) - d * (s * 0.5f + 8.0f);
-                glm::vec4 br = rectOf({ bx - s * 0.5f, 0, bz - s * 0.5f }, { bx + s * 0.5f, 0, bz + s * 0.5f }, 0.6f);
-                glm::vec4 fr = flightRect(from, d, 8.0f, 2.6f);
-                if (!isFree(br) || !isFree(fr)) continue;
-                if (fr.x < x0 + 1.5f || fr.z > x0 + S - 1.5f || fr.y < z0 + 1.5f || fr.w > z0 + S - 1.5f) continue;
-                float y = floorH(i, j, bx, bz);
-                if (floorH(i, j, from.x, from.z) != y || floorH(i, j, br.x, br.y) != y || floorH(i, j, br.z, br.w) != y) continue;
-                int k = (int)U(0, 3.99f);
-                bo::span({ bx - s * 0.5f, y, bz - s * 0.5f }, { bx + s * 0.5f, y + 4.0f, bz + s * 0.5f }, wallM[k]);
-                from.y = y;
-                flight(from, d, 8.0f, 2.6f, 4.0f, wallM[(k + 1) % 4]);
-                occ.push_back(br);
-                occ.push_back(fr);
-                ++placed;
-            }
+    // ---- 가운데 광장: 낮은 청회색 벽 (문 자리 비움) ----
+    for (float sx : { -1.0f, 1.0f })
+        for (float sz : { -1.0f, 1.0f }) {
+            bo::span({ sx * 9.0f, 0, sz * 9.0f }, { sx * 16.0f, 3.0f, sz * 9.6f }, M[3]);
+            bo::span({ sx * 9.0f, 0, sz * 9.0f }, { sx * 9.6f, 3.0f, sz * 16.0f }, M[3]);
         }
-
-    // ---- 바깥: 서·북 높은 벽 (북벽 네모 구멍), 동·남 난간 ----
-    const float OH = 48.0f;
-    bo::span({ -H, 0, -H }, { -H + 3.0f, OH, H }, wallM[1]);
-    bo::span({ -H, 0, H - 3.0f }, { -64.5f, OH, H }, wallM[0]);
-    bo::span({ -55.5f, 0, H - 3.0f }, { H, OH, H }, wallM[0]);
-    bo::span({ -64.5f, 0, H - 3.0f }, { -55.5f, 26.0f, H }, wallM[0]);
-    bo::span({ -64.5f, 35.0f, H - 3.0f }, { -55.5f, OH, H }, wallM[0]);
-    bo::span({ -64.5f, 26.0f, H - 0.4f }, { -55.5f, 35.0f, H }, dark, false);
-    for (int k = 0; k < G; ++k) {
-        float ye = floorH(G - 1, k, H - 1.0f, rz(k) + 1.0f);
-        bo::span({ H - 0.8f, 0, rz(k) }, { H, std::max(ye, floorH(G - 1, k, H - 1.0f, rz(k) + S - 1.0f)) + 1.1f, rz(k) + S }, wallM[1]);
-        float ys = std::max(floorH(k, 0, rx(k) + 1.0f, -H + 1.0f), floorH(k, 0, rx(k) + S - 1.0f, -H + 1.0f));
-        bo::span({ rx(k), 0, -H }, { rx(k) + S, ys + 1.1f, -H + 0.8f }, wallM[0]);
-    }
-    // 위에서 고르게 내리는 밝은 빛 (세트 조명)
-    for (float x : { -45.0f, 0.0f, 45.0f })
-        for (float z : { -45.0f, 45.0f }) bo::light({ x, 60.0f, z }, glm::vec3(1.0f, 0.95f, 0.95f) * 0.6f, 70.0f);
+    for (float x : { -50.0f, 0.0f, 50.0f })
+        for (float z : { -50.0f, 50.0f }) bo::light({ x, 120.0f, z }, glm::vec3(1.0f, 0.95f, 0.95f) * 0.7f, 90.0f);
+    bo::light({ 0, 8, 0 }, glm::vec3(1.0f, 0.85f, 0.7f) * 1.2f, 24.0f);
 }
 
 }  // namespace r14
