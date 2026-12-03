@@ -151,7 +151,9 @@ static float rDome(float t) { return 21.0f * sqrtf(std::max(0.0f, 1.0f - t * t))
 // ================= 물속 (이 방의 기믹) =================
 // 방 전체가 물: 부력으로 천천히 떨어지고, 떠오르는 거품, 셰이더(room_20.frag)에서 물빛 안개·코스틱·수면 물결·빛줄기
 static float t20 = 0.0f;
-static Mesh bubbleMesh;
+static Mesh bubbleMesh, domeMesh;
+static const Material DOMEGLASS{ glm::vec3(0.80f, 0.95f, 1.0f), 1.0f, 128.0f, 0.0f, 10 };   // 무늬 10 = 나무 돔 유리 (frag)
+static const glm::vec3 DOME_C(24.0f, 1.5f, 58.0f), DOME_S(31.5f, 33.0f, 31.5f);   // 다람이 나무 돔: 바닥 가운데, 반지름 (x, 높이, z)
 static const Material BUBBLE{ glm::vec3(0.80f, 0.95f, 1.0f), 1.0f, 128.0f, 0.1f, 8 };   // 무늬 8 = 거품 (frag)
 static const Material WATERDOME{ glm::vec3(0.2f, 0.6f, 0.8f), 0.0f, 1.0f, 0.0f, 9 };   // 무늬 9 = 열린 방 밖의 물 (frag)
 struct Bubble { glm::vec3 p; float r, speed, phase; };
@@ -170,6 +172,19 @@ static void bubbleSetup() {
                 pushVert(v, a, a); pushVert(v, d, d); pushVert(v, c, c);
             }
         bubbleMesh = uploadMesh(v);
+        // 매끈한 반구 (안팎 두 겹: 돔 안에서도 유리가 보이게)
+        v.clear();
+        const int DA = 16, DO = 48;
+        for (int i = 0; i < DA; ++i)
+            for (int j = 0; j < DO; ++j) {
+                float t0 = 0.5f * PI * i / DA, t1 = 0.5f * PI * (i + 1) / DA, p0 = 2 * PI * j / DO, p1 = 2 * PI * (j + 1) / DO;
+                glm::vec3 a = P(t0, p0), b = P(t1, p0), c = P(t1, p1), d = P(t0, p1);
+                pushVert(v, a, a); pushVert(v, c, c); pushVert(v, b, b);
+                pushVert(v, a, a); pushVert(v, d, d); pushVert(v, c, c);
+                pushVert(v, a, -a); pushVert(v, b, -b); pushVert(v, c, -c);
+                pushVert(v, a, -a); pushVert(v, c, -c); pushVert(v, d, -d);
+            }
+        domeMesh = uploadMesh(v);
     }
     bubbles.clear();
     for (int i = 0; i < 90; ++i) bubbles.push_back({ { rf(-86, 86), rf(0, 176), rf(-86, 86) }, rf(0.4f, 1.1f), rf(1.5f, 4.0f), rf(0, 6.28f) });
@@ -207,6 +222,7 @@ static void draw() {
     // 방이 열려 있어(벽 없음) 엔진 하늘이 보이는 자리를 물로 덮는다: 카메라를 감싸는 뒤집힌 공
     drawMesh(bubbleMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), WATERDOME);
     glm::mat4 W = roomToWorld();
+    drawMesh(domeMesh, W * TRS(DOME_C, DOME_S), DOMEGLASS);
     glm::vec3 eye = eyePosition();
     for (const Bubble& b : bubbles) {
         glm::vec3 p = b.p;
@@ -410,7 +426,9 @@ static void build() {
     gHide = false;
     B({ 0, 0.3f, 0 }, { 46, 0.6f, 40 }, grassD);
     B({ 0, 0.8f, 0 }, { 40, 0.4f, 34 }, grass);
-    roundStack(O.x, O.z, 1.0f * S, 10, 2.2f * S, rDome, domeGlass, domeGlass, S);   // 유리 돔 (셰이더에서 투명하게 할 자리)
+    gHide = true;   // 유리 돔은 draw() 의 매끈한 반구가 그린다. 상자 층은 충돌만
+    roundStack(O.x, O.z, 1.0f * S, 10, 2.2f * S, rDome, domeGlass, domeGlass, S);
+    gHide = false;
     gHide = mOak; model(mOak, O + glm::vec3(0, 1.2f, 0), 0.0f);
     B({ 0, 6.5f, 0 }, { 3.0f, 11.0f, 3.0f }, oak);
     B({ 0, 14.0f, 0 }, { 14, 6, 12 }, oakLeaf);

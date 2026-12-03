@@ -111,6 +111,17 @@ void main()
         base = objColor;
     }
 
+    if (pattern == 10) {
+        // 나무 돔 유리: 가운데는 비쳐 보이고(디더), 가장자리로 갈수록 하늘빛 유리 + 흰 반사 줄, 테두리는 남색 잉크
+        float rim = 1.0 - abs(dot(N, V));
+        if (bayer(gl_FragCoord.xy) > 0.18 + 0.82 * pow(rim, 1.5)) discard;
+        float glint = smoothstep(0.92, 0.97, abs(dot(reflect(-V, N), normalize(sunDir))));
+        vec3 g = mix(vec3(0.70, 0.92, 1.0), vec3(0.95, 1.0, 1.0), rim) + glint * 0.6;
+        g = mix(g, vec3(0.18, 0.32, 0.62), smoothstep(0.88, 0.95, rim));
+        outColor = vec4(toLinear(g), 1.0);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
     if (pattern == 8) {
         // 거품: 가운데는 디더로 비우고, 가장자리 하늘빛 + 위쪽 반짝
         float rim = pow(1.0 - max(dot(N, V), 0.0), 2.0);
