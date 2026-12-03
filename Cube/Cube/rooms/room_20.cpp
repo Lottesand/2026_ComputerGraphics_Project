@@ -1,7 +1,8 @@
-// 20번 칸: 스폰지밥 물 안 맵 — 비키니 시티 (모든 색에 바다색을 조금 섞는다)
-// 바닥: 모래 언덕(0.6m 층이라 걸어 오름), 파인애플 집·돌 집·이스터 머리 집(북쪽 동네), 집게리아(남동, 안이 비어 들어감), 보트카 엄폐물.
-// 중간: 다시마 숲(바닥~천장 가까이 솟은 녹색 기둥 + 잎), 산호 기둥, 떠 있는 산호초 섬, 해파리(분홍 빛). 계단탑 2개(남서 산호·북동 다시마) → 섬으로 다리.
-// 위: 큰 해파리 떼, 유령선 플라잉 더치맨 선체, 수면에 뜬 배 바닥.
+// 20번 칸: 스폰지밥 물속 맵 — 비키니 시티 (모든 색에 바다색을 조금 섞는다). 자료: assets/rooms/20/raw/refs/README.md
+// 바닥 배치는 사용자가 준 비키니 시티 지도대로 (북 = -z). 건물은 원작 비율로 짜서 1.5~1.8 배로 키운다.
+//   컨치 스트리트 (z = -22, 동서 관통) 북쪽에 서→동 집게리아 · 뚱이 돌 · 징징이 모아이 · 파인애플, 남쪽 집게리아 맞은편에 미끼식당.
+//   그 뒤 닻 길 (z = -74) 에 닻 집. 남쪽 나무 돔, 남서 산호 거리와 장갑 월드 롤러코스터, 남동 해파리 동산. 가장자리는 보라 산호 언덕 띠.
+// 중간: 다시마 숲, 산호 기둥, 계단탑 2개 → 떠 있는 산호초 섬, 해파리. 위: 꽃구름 발판, 큰 해파리, 유령선, 수면 배 바닥.
 #include "blockout.h"
 
 namespace r20 {
@@ -23,14 +24,6 @@ static void stairTower(float x, float z, float y0, int flights, const Material& 
     }
     for (int sx = -1; sx <= 1; sx += 2)
         for (int sz = -1; sz <= 1; sz += 2) bo::column(x + sx * 8.2f, z + sz * 3.4f, y0, y + 3.0f, 0.6f, post);
-}
-
-// 모래 언덕: 0.6m 씩 4층 (걸어서 오른다)
-static void dune(float x, float z, float w, const Material& sand) {
-    for (int i = 0; i < 4; ++i) {
-        float k = 1.0f - i * 0.22f;
-        bo::box({ x + i * 0.6f, 0.3f + i * 0.6f, z - i * 0.4f }, { w * k, 0.6f, w * 0.7f * k }, sand);
-    }
 }
 
 // 다시마: 녹색 줄기 + 12m 마다 잎 (줄 걸 데)
@@ -85,188 +78,313 @@ static void boatCar(float x, float z, bool alongX, const Material& body, const M
     bo::box(glm::vec3(x, 1.6f, z) + back, { 0.6f, 1.2f, 0.6f }, fin);
 }
 
+// 동그란 층 쌓기: 가운데 (x, z), 아래 y0, 층 높이 dy, 층마다 반지름 r(i) — 원형 건물을 상자로 흉내
+static void roundStack(float x, float z, float y0, int n, float dy, float (*r)(float), const Material& a, const Material& b, float rs = 1.0f) {
+    for (int i = 0; i < n; ++i) {
+        float t = (i + 0.5f) / n, rr = r(t) * rs;
+        const Material& m = i % 2 ? a : b;
+        bo::box({ x, y0 + dy * (i + 0.5f), z }, { rr * 2.0f, dy, rr * 1.2f }, m);   // 십자로 두 장 겹쳐 팔각에 가깝게
+        bo::box({ x, y0 + dy * (i + 0.5f), z }, { rr * 1.2f, dy, rr * 2.0f }, m);
+    }
+}
+
+// 꽃구름 발판: 가운데 원 + 꽃잎 5장 (납작, 밟을 수 있다)
+static void flowerCloud(float x, float y, float z, float s, const Material& petal, const Material& core) {
+    for (int k = 0; k < 5; ++k) {
+        float a = k * 2.0f * PI / 5.0f;
+        bo::box({ x + cosf(a) * 4.2f * s, y, z + sinf(a) * 4.2f * s }, { 4.2f * s, 0.8f, 4.2f * s }, petal);
+    }
+    bo::box({ x, y + 0.1f, z }, { 4.0f * s, 1.0f, 4.0f * s }, core);
+}
+
+// 산호 나무 (해파리 동산): 가는 줄기 + 둥근 꼭지 두세 개
+static void coralTree(float x, float z, float h, const Material& stem, const Material& top) {
+    bo::column(x, z, 0.0f, h, 0.6f, stem);
+    bo::box({ x, h + 1.0f, z }, { 4.0f, 2.0f, 4.0f }, top);
+    bo::box({ x, h + 2.2f, z }, { 2.6f, 1.0f, 2.6f }, top);
+    float ox = rf(-2.5f, 2.5f);
+    bo::column(x + ox, z + 1.5f, h * 0.5f, h * 0.75f, 0.4f, stem);
+    bo::box({ x + ox, h * 0.75f + 0.6f, z + 1.5f }, { 2.4f, 1.2f, 2.4f }, top);
+}
+
+static float rPine(float t) { float u = (t - 0.45f) / 0.62f; return std::max(3.0f, 9.0f * sqrtf(std::max(0.0f, 1.0f - u * u))); }
+static float rRock(float t) { return 11.0f * sqrtf(std::max(0.0f, 1.0f - t * t)); }
+static float rDome(float t) { return 21.0f * sqrtf(std::max(0.0f, 1.0f - t * t)); }
+
 static void build() {
     rng.seed(20020u);
-    bo::shell(sea(0.18f, 0.48f, 0.70f), sea(0.92f, 0.84f, 0.62f));
+    // 원작 바닥은 노랗지 않은 밝은 회백 모래 (refs/conch_street)
+    bo::shell(sea(0.30f, 0.78f, 0.85f), sea(0.80f, 0.84f, 0.72f));
 
-    Material sand = M(0.93f, 0.85f, 0.60f, TEX_CONCRETE, 10.0f);
-    Material sandD = M(0.80f, 0.70f, 0.48f, TEX_CONCRETE, 10.0f);
-    Material rock = M(0.55f, 0.50f, 0.48f, TEX_CONCRETE, 6.0f);
-    Material stalk = M(0.30f, 0.62f, 0.25f);
-    Material leaf = M(0.45f, 0.75f, 0.30f);
-    Material orange = M(1.0f, 0.62f, 0.12f, TEX_TILE, 3.0f);
-    Material orangeD = M(0.90f, 0.48f, 0.08f, TEX_TILE, 3.0f);
-    Material green = M(0.25f, 0.70f, 0.25f);
-    Material navy = M(0.15f, 0.25f, 0.55f);
-    Material window = bo::glow(sea(0.6f, 0.9f, 1.0f), 1.5f);
-    Material patrick = M(0.55f, 0.38f, 0.28f, TEX_CONCRETE, 4.0f);
-    Material moai = M(0.42f, 0.55f, 0.68f, TEX_CONCRETE, 5.0f);
-    Material moaiD = M(0.30f, 0.40f, 0.52f, TEX_CONCRETE, 5.0f);
-    Material planks = M(0.62f, 0.42f, 0.24f, TEX_PANEL, 3.0f);
-    Material planksD = M(0.42f, 0.28f, 0.16f, TEX_PANEL, 3.0f);
-    Material red = M(0.90f, 0.18f, 0.15f);
-    Material porthole = bo::glow(sea(0.9f, 0.85f, 0.5f), 1.8f);
-    Material jellyBell = bo::glow(sea(1.0f, 0.45f, 0.75f), 2.2f);
-    Material jellyTent = bo::glow(sea(1.0f, 0.65f, 0.85f), 1.2f);
+    Material sand = M(0.82f, 0.85f, 0.72f, TEX_CONCRETE, 10.0f);
+    Material road = M(0.33f, 0.37f, 0.40f, TEX_CONCRETE, 8.0f);
+    Material stone = M(0.70f, 0.72f, 0.68f, TEX_CONCRETE, 3.0f);
+    Material rock = M(0.55f, 0.52f, 0.56f, TEX_CONCRETE, 6.0f);
+    Material purpleHill = M(0.54f, 0.47f, 0.78f, TEX_CONCRETE, 8.0f);
+    Material grass = M(0.42f, 0.78f, 0.30f, TEX_CONCRETE, 8.0f);
+    Material grassD = M(0.30f, 0.62f, 0.24f, TEX_CONCRETE, 8.0f);
+    Material stalk = M(0.24f, 0.54f, 0.20f);
+    Material leaf = M(0.42f, 0.74f, 0.25f);
+    Material orange = M(0.97f, 0.64f, 0.15f, TEX_TILE, 3.0f);
+    Material orangeD = M(0.72f, 0.40f, 0.11f, TEX_TILE, 3.0f);
+    Material green = M(0.25f, 0.56f, 0.17f);
+    Material greenL = M(0.42f, 0.75f, 0.23f);
+    Material blueDoor = M(0.29f, 0.50f, 0.69f, TEX_METAL, 2.0f);
+    Material window = bo::glow(sea(0.55f, 0.85f, 1.0f), 1.2f);
+    Material patrick = M(0.55f, 0.35f, 0.28f, TEX_CONCRETE, 4.0f);
+    Material vane = M(0.82f, 0.66f, 0.41f);
+    Material moai = M(0.26f, 0.45f, 0.62f, TEX_CONCRETE, 5.0f);
+    Material moaiD = M(0.17f, 0.31f, 0.45f, TEX_CONCRETE, 5.0f);
+    Material planks = M(0.66f, 0.46f, 0.25f, TEX_PANEL, 3.0f);
+    Material planksD = M(0.42f, 0.27f, 0.14f, TEX_PANEL, 3.0f);
+    Material red = M(0.85f, 0.20f, 0.16f);
+    Material porthole = bo::glow(sea(0.45f, 0.75f, 0.90f), 1.4f);
+    Material bucket = bo::metal(sea(0.56f, 0.61f, 0.66f));
+    Material bucketD = bo::metal(sea(0.38f, 0.42f, 0.47f));
+    Material glove = M(0.30f, 0.32f, 0.70f);
+    Material chumSign = bo::glow(sea(0.95f, 0.25f, 0.18f), 1.2f);
+    Material steelCan = bo::metal(sea(0.62f, 0.66f, 0.70f));
+    Material steelCanD = bo::metal(sea(0.46f, 0.50f, 0.55f));
+    Material anchor = M(0.12f, 0.12f, 0.16f, TEX_METAL, 3.0f);
+    Material domeGlass = Material{ sea(0.75f, 0.95f, 1.0f), 1.0f, 96.0f, 0.15f, PAT_PLAIN };
+    Material oak = M(0.42f, 0.28f, 0.16f, TEX_PANEL, 3.0f);
+    Material oakLeaf = M(0.26f, 0.58f, 0.20f);
+    Material white = M(0.94f, 0.94f, 0.90f);
+    Material lhRed = M(0.86f, 0.18f, 0.16f);
+    Material cone = M(1.0f, 0.55f, 0.10f);
+    Material coaster = M(0.25f, 0.55f, 0.92f, TEX_METAL, 3.0f);
+    Material jellyBell = bo::glow(sea(1.0f, 0.50f, 0.78f), 2.0f);
+    Material jellyTent = bo::glow(sea(1.0f, 0.68f, 0.86f), 1.0f);
     Material ghost = bo::glow(sea(0.45f, 0.95f, 0.55f), 0.8f);
     Material hull = M(0.22f, 0.30f, 0.26f, TEX_PANEL, 4.0f);
     Material boatW = M(0.95f, 0.95f, 0.92f);
     Material boatB = M(0.30f, 0.55f, 0.95f);
-    Material pal[5] = { M(1.0f, 0.45f, 0.60f), M(1.0f, 0.60f, 0.30f), M(0.70f, 0.40f, 0.90f), M(1.0f, 0.85f, 0.35f), M(0.40f, 0.85f, 0.80f) };
+    Material pal[5] = { M(0.96f, 0.48f, 0.56f), M(0.96f, 0.64f, 0.29f), M(0.64f, 0.44f, 0.82f), M(0.96f, 0.82f, 0.30f), M(0.40f, 0.85f, 0.80f) };
+    Material petals[5] = { bo::glow(sea(0.62f, 0.92f, 0.88f), 0.5f), bo::glow(sea(0.92f, 0.92f, 0.56f), 0.5f), bo::glow(sea(0.95f, 0.66f, 0.82f), 0.5f),
+                           bo::glow(sea(0.63f, 0.85f, 0.95f), 0.5f), bo::glow(sea(0.75f, 0.62f, 0.90f), 0.5f) };
 
-    // ---------- 바닥 0~20m ----------
-    // 모래 언덕: 가장자리는 빽빽, 싸움터 안은 몇 개만
-    for (int i = 0; i < 46; ++i) {
-        float x = rf(-82, 82), z = rf(-82, 82);
-        bool inner = fabsf(x) < 27 && fabsf(z) < 27;
-        if (inner && (i % 4 != 0 || (fabsf(x) < 12 && fabsf(z) < 12))) continue;
-        dune(x, z, inner ? rf(6, 9) : rf(10, 22), i % 2 ? sand : sandD);
+    // 건물 한 채를 원래 크기로 짜고 s 배로 키워 (ox, oz) 에 놓는다
+    glm::vec3 O(0.0f); float S = 1.0f;
+    auto at = [&](float ox, float oz, float s) { O = { ox, 0.0f, oz }; S = s; };
+    auto B = [&](glm::vec3 c, glm::vec3 sz, const Material& m, bool solid = true) { bo::box(O + c * S, sz * S, m, solid); };
+    auto L = [&](glm::vec3 c, glm::vec3 col, float range) { bo::light(O + c * S, col, range * S); };
+
+    // ================= 바닥: 길 (지도대로) =================
+    bo::box({ 0, 0.04f, -22 }, { 176, 0.08f, 10 }, road);       // 컨치 스트리트 (동서 관통, 세 집 앞)
+    bo::box({ 34, 0.04f, -74 }, { 108, 0.08f, 8 }, road);       // 닻 길 (북, 닻 집 앞)
+    bo::box({ -28, 0.04f, 28.5f }, { 8, 0.08f, 91 }, road);     // 남북 길 (미끼식당 동쪽)
+    bo::box({ -55.5f, 0.04f, 74 }, { 65, 0.08f, 10 }, road);    // 산호 거리 (남서)
+    for (float x = -80; x <= 80; x += 8) bo::box({ x, 0.09f, -22 }, { 3.0f, 0.02f, 0.4f }, sand);   // 가운데 점선
+
+    // ================= 컨치 스트리트 북쪽: 세 집이 남쪽(+z)을 본다 (서→동: 뚱이 돌 · 징징이 · 파인애플) =================
+    // 뚱이 돌 집 ×1.8 (8, -48): 낮고 넓은 갈색 반구 + 화살표 풍향계
+    at(8, -48, 1.8f);
+    roundStack(O.x, O.z, 0.0f, 9, 1.0f * S, rRock, patrick, patrick, S);
+    B({ 0, 11.0f, 0 }, { 0.4f, 4.0f, 0.4f }, vane);
+    B({ 0, 13.2f, 0 }, { 6.0f, 0.5f, 0.5f }, vane);
+    B({ 3.2f, 13.2f, 0 }, { 1.2f, 1.2f, 0.5f }, vane);   // 화살촉
+
+    // 징징이 이스터 머리 집 ×1.8 (44, -44): 셋 중 가장 높다. 코·눈썹·귀, 눈 창 2개, 입 = 나무 문
+    at(44, -44, 1.8f);
+    B({ 0, 15.5f, 0 }, { 11, 31, 10 }, moai);
+    B({ 0, 31.5f, 0 }, { 10, 1, 9 }, moaiD);                         // 정수리
+    B({ 0, 23.0f, 5.4f }, { 10, 1.6f, 1.4f }, moaiD);                // 눈썹
+    B({ 0, 16.5f, 6.2f }, { 3.0f, 12, 2.6f }, moai);                 // 긴 코
+    B({ 0, 10.6f, 6.9f }, { 4.0f, 1.4f, 1.6f }, moaiD);              // 콧방울
+    for (int s = -1; s <= 1; s += 2) {
+        B({ s * 6.2f, 18.0f, 0 }, { 1.6f, 9, 3.0f }, moaiD);         // 귀
+        B({ s * 2.8f, 20.5f, 5.1f }, { 2.4f, 2.4f, 0.4f }, window);  // 눈 = 창
     }
-    // 바위와 조개
-    for (int i = 0; i < 24; ++i) {
-        float x = rf(-84, 84), z = rf(-84, 84);
-        if (fabsf(x) < 10 && fabsf(z) < 10) continue;
-        float s = rf(1.0f, 3.5f);
+    B({ 0, 3.0f, 5.1f }, { 3.4f, 6, 0.4f }, planks);                 // 입 = 나무 문
+    B({ 0, 6.6f, 5.4f }, { 5.0f, 1.0f, 1.0f }, moaiD);               // 윗입술
+    for (int i = 0; i < 4; ++i) B({ 0, 0.06f, 8.0f + i * 2.2f }, { 1.6f, 0.12f, 1.4f }, stone);
+    L({ 0, 6, 12 }, sea(0.8f, 0.95f, 1.1f), 18.0f);
+
+    // 스폰지밥 파인애플 집 ×1.6 (72, -44): 주황 몸 + 짙은 초록 잎 다발, 파란 둥근 문 · 창 둘 · 옆 굴뚝 관
+    at(72, -44, 1.6f);
+    roundStack(O.x, O.z, 0.0f, 12, 2.0f * S, rPine, orange, orangeD, S);
+    for (int d = 0; d < 8; ++d) {
+        float a = d * PI / 4.0f, ca = cosf(a), sa = sinf(a);
+        for (int k = 0; k < 3; ++k)
+            B({ ca * (1.0f + k * 1.7f), 25.5f + k * 2.6f, sa * (1.0f + k * 1.7f) }, { 1.6f, 3.2f, 1.6f }, k % 2 ? greenL : green);
+    }
+    B({ 0, 29.0f, 0 }, { 2.0f, 10.0f, 2.0f }, green);
+    B({ 0, 2.8f, 8.6f }, { 3.4f, 5.6f, 0.6f }, blueDoor);            // 둥근 철문
+    B({ -4.0f, 13.0f, 7.8f }, { 2.6f, 2.6f, 0.6f }, window);
+    B({ 4.4f, 8.0f, 7.6f }, { 2.2f, 2.2f, 0.6f }, window);
+    B({ -8.4f, 17.0f, -1.0f }, { 1.0f, 10.0f, 1.0f }, blueDoor);     // 굴뚝 관
+    B({ -8.4f, 22.4f, -1.0f }, { 2.0f, 0.8f, 2.0f }, blueDoor);
+    for (int i = 0; i < 4; ++i) B({ 0, 0.06f, 11.0f + i * 2.2f }, { 1.6f, 0.12f, 1.4f }, stone);
+    L({ 0, 8, 14 }, sea(1.2f, 0.9f, 0.5f), 22.0f);
+
+    // ================= 집게리아 ×1.6 (-50, -48): 컨치 스트리트 북서, 남쪽(+z) 문. 안이 비어 들어간다 =================
+    at(-50, -48, 1.6f);
+    {
+        const float W = 30, D = 22, Hh = 9;   // x 30 · z 22 → 48m × 35m × 14m
+        B({ 0, 0.15f, 0 }, { W, 0.3f, D }, planksD);
+        B({ 0, Hh / 2, -D / 2 }, { W, Hh, 0.8f }, planks);              // 뒷벽
+        for (int s = -1; s <= 1; s += 2) {
+            B({ s * W / 2, Hh / 2, 0 }, { 0.8f, Hh, D }, planks);        // 옆벽
+            B({ s * 8.5f, Hh / 2, D / 2 }, { 13.0f, Hh, 0.8f }, planks); // 앞벽 (가운데 문 4m)
+            B({ s * 9.0f, 5.0f, D / 2 + 0.45f }, { 2.4f, 2.4f, 0.2f }, porthole, false);   // 앞 둥근 창
+        }
+        B({ 0, Hh - 1.2f, D / 2 }, { 4.0f, 2.4f, 0.8f }, planks);       // 문 위
+        // 통발 살 (앞뒤) + 가로 띠
+        for (float x = -W / 2; x <= W / 2 + 0.1f; x += 3.0f)
+            for (int s = -1; s <= 1; s += 2) B({ x, Hh / 2 + 1, s * (D / 2 + 0.6f) }, { 0.4f, Hh + 2, 0.4f }, planksD);
+        for (float y : { 2.0f, 7.0f })
+            for (int s = -1; s <= 1; s += 2) B({ s * (W / 2 + 0.6f), y, 0 }, { 0.4f, 0.4f, D + 1.6f }, planksD);
+        // 위로 볼록한 통발 지붕 (x 축으로 긴 반원통)
+        for (int i = 0; i < 4; ++i) B({ 0, Hh + 1.8f + i * 1.6f, 0 }, { W + 2, 1.6f, D + 2 - i * 6.0f }, i % 2 ? planks : planksD);
+        for (int k = 0; k < 5; ++k) B({ -6 + k * 3.0f, Hh + 0.8f, D / 2 + 0.6f }, { 2.0f, 1.4f, 0.3f }, pal[k], false);   // 깃발 5개
+        for (int i = 0; i < 6; ++i) B({ -7 + (i % 3) * 7.0f, 1.0f, (i / 3 ? 4.0f : -1.0f) }, { 2.0f, 2.0f, 2.0f }, planksD);   // 통 탁자
+        B({ 0, 1.2f, -7 }, { 10.0f, 2.4f, 2.0f }, red);                 // 계산대
+        L({ 0, 6, 0 }, sea(1.2f, 0.95f, 0.6f), 22.0f);
+        L({ 0, 6, D / 2 + 6 }, sea(1.2f, 0.95f, 0.6f), 16.0f);
+    }
+    // 조개 간판 기둥 ×1.4 (-82, -30): 집게리아 서쪽 앞, 길을 본다
+    at(-82, -30, 1.4f);
+    B({ 0, 9.0f, 0 }, { 0.8f, 18.0f, 0.8f }, planksD);
+    B({ 0, 20.5f, 0 }, { 9, 5, 0.8f }, M(0.95f, 0.80f, 0.86f));
+    B({ 0, 20.5f, 0.5f }, { 7, 3, 0.2f }, chumSign, false);
+    L({ 0, 20, 4 }, sea(1.2f, 0.6f, 0.5f), 18.0f);
+
+    // ================= 미끼식당 ×1.6 (-50, 10): 컨치 스트리트 남쪽, 집게리아 맞은편. 북쪽(-z) 양문 =================
+    at(-50, 10, 1.6f);
+    roundStack(O.x, O.z, 0.0f, 8, 2.5f * S, [](float t) { return 8.0f + t * 2.0f; }, bucket, bucketD, S);
+    B({ 0, 20.5f, 0 }, { 21, 1.0f, 21 }, bucketD);                     // 테두리
+    B({ 0, 11.0f, -10.4f }, { 12.0f, 3.0f, 0.4f }, chumSign, false);   // CHUM BUCKET 띠
+    B({ 0, 3.0f, -9.4f }, { 5.0f, 6.0f, 1.0f }, steelCanD);            // 양문
+    for (int s = -1; s <= 1; s += 2) B({ s * 1.25f, 4.0f, -10.0f }, { 1.2f, 1.2f, 0.2f }, porthole, false);
+    for (int s = -1; s <= 1; s += 2) B({ s * 10.4f, 25.0f, 0 }, { 0.8f, 9.0f, 0.8f }, bucketD);   // 손잡이
+    B({ 0, 29.6f, 0 }, { 21.6f, 0.8f, 0.8f }, bucketD);
+    B({ 0, 30.0f, 0 }, { 7.0f, 5.0f, 6.0f }, glove);                   // 주먹 장갑
+    B({ 0, 34.0f, 0 }, { 4.0f, 3.0f, 4.0f }, glove);
+    L({ 0, 6, -14 }, sea(0.9f, 0.5f, 0.4f), 20.0f);
+
+    // ================= 집게 사장 닻 집 ×1.6 (5, -84): 닻 길 북쪽, 남쪽 문 =================
+    at(5, -84, 1.6f);
+    B({ 0, 15.0f, 0 }, { 4, 30, 4 }, anchor);                         // 몸대
+    B({ 0, 30.5f, 0 }, { 10, 2, 2.4f }, anchor);                      // 가로대
+    B({ 0, 33.5f, 0 }, { 4, 4, 1.6f }, anchor);                       // 고리
+    B({ 0, 3.0f, 0 }, { 22, 4, 5 }, anchor);                          // 아래 갈고리 몸
+    for (int s = -1; s <= 1; s += 2) {
+        B({ s * 11.0f, 7.0f, 0 }, { 4, 8, 5 }, anchor);               // 팔 끝 방
+        B({ s * 11.0f, 11.6f, 0 }, { 5, 1.4f, 6 }, red);              // 빨간 지붕
+        B({ s * 11.0f, 7.0f, 2.6f }, { 1.6f, 1.6f, 0.3f }, porthole, false);
+    }
+    B({ 0, 5.5f, 2.6f }, { 2.2f, 3.5f, 0.3f }, planks);               // 문
+    L({ 0, 8, 8 }, sea(1.0f, 0.6f, 0.5f), 18.0f);
+
+    // ================= 다람이 나무 돔 ×1.5 (24, 58): 남쪽, 풀 언덕 위 유리 돔 + 참나무, 북쪽(-z) 에어록 =================
+    at(24, 58, 1.5f);
+    B({ 0, 0.3f, 0 }, { 46, 0.6f, 40 }, grassD);
+    B({ 0, 0.8f, 0 }, { 40, 0.4f, 34 }, grass);
+    roundStack(O.x, O.z, 1.0f * S, 10, 2.2f * S, rDome, domeGlass, domeGlass, S);   // 유리 돔 (셰이더에서 투명하게 할 자리)
+    B({ 0, 6.5f, 0 }, { 3.0f, 11.0f, 3.0f }, oak);
+    B({ 0, 14.0f, 0 }, { 14, 6, 12 }, oakLeaf);
+    B({ 0, 17.5f, 0 }, { 9, 3, 8 }, oakLeaf);
+    for (int i = 0; i < 4; ++i) B({ 0, 2.6f, -(20.0f + i * 1.5f) }, { 4.4f, 4.4f, 1.5f }, i % 2 ? steelCan : steelCanD);   // 에어록 원통
+    L({ 0, 10, 0 }, sea(0.7f, 1.1f, 0.7f), 30.0f);
+
+    // ================= 남서: 장갑 월드 롤러코스터 (산호 거리 북쪽) =================
+    {
+        // 타원 궤도 (x -78..-44, z 50..62), 높이는 오르내린다. 1.6m 마다 레일 조각, 다섯 번째마다 받침 기둥
+        const float cx = -61, cz = 56, rx = 17, rz = 6;
+        for (int i = 0; i < 64; ++i) {
+            float a = i * 2.0f * PI / 64.0f;
+            float x = cx + cosf(a) * rx, z = cz + sinf(a) * rz, y = 12.0f + 7.0f * sinf(a * 2.0f) + 3.0f * cosf(a * 3.0f);
+            bo::box({ x, y, z }, { 2.2f, 0.6f, 2.2f }, coaster);
+            if (i % 5 == 0) bo::column(x, z, 0.0f, y - 0.3f, 0.5f, white);
+        }
+        for (int k = 0; k < 3; ++k) {   // 차 세 칸
+            float a = 0.3f + k * 0.1f, x = cx + cosf(a) * rx, z = cz + sinf(a) * rz, y = 12.0f + 7.0f * sinf(a * 2.0f) + 3.0f * cosf(a * 3.0f);
+            bo::box({ x, y + 1.0f, z }, { 2.0f, 1.4f, 2.0f }, k % 2 ? cone : lhRed);
+        }
+        // 입구 아치 (산호 거리 쪽) + 장갑 간판
+        for (int s = -1; s <= 1; s += 2) bo::column(-61 + s * 6.0f, 68, 0.0f, 9.0f, 1.0f, lhRed);
+        bo::box({ -61, 9.6f, 68 }, { 14, 1.6f, 1.2f }, white);
+        bo::box({ -61, 13.0f, 68 }, { 5.0f, 5.0f, 1.2f }, M(0.95f, 0.95f, 0.95f));   // 흰 장갑
+        bo::light({ -61, 14, 60 }, sea(1.2f, 0.9f, 0.6f), 26.0f);
+    }
+
+    // ================= 남동: 해파리 동산 (초록 둥근 언덕 + 산호 나무) =================
+    for (int i = 0; i < 7; ++i) {
+        float x = rf(62, 82), z = rf(38, 84), w = rf(14, 22);
+        for (int k = 0; k < 4; ++k) {
+            float s = 1.0f - k * 0.22f;
+            bo::box({ x, 0.3f + k * 0.6f, z }, { w * s, 0.6f, w * 0.8f * s }, k % 2 ? grass : grassD);
+        }
+    }
+    for (int i = 0; i < 9; ++i) coralTree(rf(60, 86), rf(36, 86), rf(5, 11), stalk, pal[i % 5]);
+    bo::column(58, 32, 0.0f, 4.5f, 0.5f, planksD);
+    bo::box({ 58, 4.8f, 32 }, { 6.0f, 2.4f, 0.4f }, planks);          // JELLYFISH FIELDS 간판
+
+    // ---- 광장 엄폐: 보트카 · 통 · 바위 (가운데 |x|,|z|<8 은 비움) ----
+    for (const glm::vec3& b : { glm::vec3(-18, 0, 4), glm::vec3(16, 1, 9), glm::vec3(-12, 1, 18), glm::vec3(22, 0, -20), glm::vec3(-14, 0, -24), glm::vec3(10, 1, 24) })
+        boatCar(b.x, b.z, b.y < 0.5f, (int)b.x % 3 ? boatW : boatB, window, red);
+    for (const glm::vec2& p : { glm::vec2(-20, 26), glm::vec2(26, 22), glm::vec2(-20, -8), glm::vec2(28, -6) }) {
+        bo::box({ p.x, 1.0f, p.y }, { 2.0f, 2.0f, 2.0f }, planksD);
+        bo::box({ p.x + 2.2f, 0.9f, p.y + 0.4f }, { 1.8f, 1.8f, 1.8f }, planks);
+    }
+    for (int i = 0; i < 20; ++i) {
+        float x = rf(-86, 86), z = rf(-86, 86);
+        if (fabsf(x) < 30 && fabsf(z) < 30) continue;
+        float s = rf(0.8f, 2.6f);
         bo::box({ x, s * 0.5f, z }, { s * 1.4f, s, s }, rock);
     }
-    // 보트카 엄폐물 (싸움터 안)
-    for (int i = 0; i < 8; ++i) {
-        float x = rf(-24, 24), z = rf(-24, 24);
-        if (fabsf(x) < 10 && fabsf(z) < 10) continue;
-        boatCar(x, z, i % 2 == 0, i % 3 ? boatW : boatB, window, red);
+
+    // ---- 지평선: 보라 산호 언덕 띠 (가장자리, 큰 건물 뒤는 비운다) ----
+    for (int i = 0; i < 28; ++i) {
+        float t = rf(-84, 84), w = rf(10, 22), h = rf(4, 12);
+        int side = i % 4;   // 0 북 1 남 2 서 3 동
+        if ((side == 0 && t > -24 && t < 34) || (side == 1 && t > -12 && t < 60) || (side == 3 && t > -64 && t < -24)) continue;
+        glm::vec3 c = side == 0 ? glm::vec3(t, h * 0.5f, -86) : side == 1 ? glm::vec3(t, h * 0.5f, 86) : side == 2 ? glm::vec3(-86, h * 0.5f, t) : glm::vec3(86, h * 0.5f, t);
+        bo::box(c, side < 2 ? glm::vec3(w, h, 6) : glm::vec3(6, h, w), purpleHill);
     }
 
-    // 파인애플 집 (-52, 45): 타원체 층 + 잎
-    {
-        float cx = -52, cz = 45, R = 9.0f;
-        for (int i = 0; i < 13; ++i) {
-            float yc = i * 2.0f + 1.0f, t = (yc - 10.0f) / 16.0f, r = std::max(2.5f, R * sqrtf(std::max(0.0f, 1.0f - t * t)));
-            bo::box({ cx, yc, cz }, { r * 2, 2.0f, r * 2 }, i % 2 ? orange : orangeD);
-        }
-        for (int d = 0; d < 8; ++d) {
-            float a = d * PI / 4.0f, ca = cosf(a), sa = sinf(a);
-            for (int k = 0; k < 3; ++k)
-                bo::box({ cx + ca * (1.0f + k * 1.8f), 27.0f + k * 2.5f, cz + sa * (1.0f + k * 1.8f) }, { 1.6f, 3.0f, 1.6f }, green);
-        }
-        bo::column(cx, cz, 26.0f, 36.0f, 2.0f, green);
-        bo::box({ cx + 7.6f, 2.6f, cz - 3.0f }, { 1.0f, 5.0f, 3.0f }, navy);      // 문 (+x 쪽)
-        bo::box({ cx + 9.0f, 12.0f, cz }, { 1.0f, 2.4f, 2.4f }, window);
-        bo::box({ cx, 16.0f, cz - 8.4f }, { 2.4f, 2.4f, 1.0f }, window);
-        bo::light({ cx + 12, 6, cz - 3 }, sea(1.2f, 0.9f, 0.5f), 22.0f);
-    }
-    // 돌 집 (-18, 64): 낮은 반구 + 안테나
-    {
-        float cx = -18, cz = 64, R = 10.0f;
-        for (int i = 0; i < 8; ++i) {
-            float t = (i + 0.5f) / 8.0f, r = R * sqrtf(1.0f - t * t);
-            bo::box({ cx, i + 0.5f, cz }, { r * 2, 1.0f, r * 1.8f }, patrick);
-        }
-        bo::column(cx + 1, cz, 8.0f, 16.0f, 0.3f, rock);
-        bo::box({ cx + 1, 16.2f, cz }, { 2.4f, 0.4f, 0.4f }, rock);
-    }
-    // 이스터 머리 집 (14, 60): 몸통 + 이마 + 긴 코(-z 쪽) + 귀 + 눈 창
-    {
-        float cx = 14, cz = 60;
-        bo::box({ cx, 11.0f, cz }, { 9, 22, 8 }, moai);
-        bo::box({ cx, 20.0f, cz - 0.5f }, { 10, 3, 9 }, moaiD);
-        bo::box({ cx, 12.0f, cz - 6.0f }, { 2.6f, 9, 4 }, moai);
-        bo::box({ cx, 8.2f, cz - 7.5f }, { 3.2f, 1.6f, 2.0f }, moai);
-        for (int s = -1; s <= 1; s += 2) {
-            bo::box({ cx + s * 5.2f, 12.0f, cz }, { 1.4f, 7, 2.4f }, moaiD);
-            bo::box({ cx + s * 2.4f, 16.0f, cz - 4.1f }, { 2.0f, 2.4f, 0.4f }, window);
-        }
-        bo::box({ cx, 2.5f, cz - 4.1f }, { 3, 5, 0.4f }, planksD);
-        bo::box({ cx, 6.0f, cz - 4.2f }, { 4, 0.8f, 0.6f }, moaiD);
-    }
-    // 집게리아 (48, -40): 바닷가재 통발 건물, 안이 비고 -x 쪽 문
-    {
-        float cx = 48, cz = -40, W = 30, D = 22, Hh = 9;
-        bo::box({ cx, 0.15f, cz }, { W, 0.3f, D }, planksD);
-        bo::box({ cx + W / 2, Hh / 2, cz }, { 0.8f, Hh, D }, planks);
-        for (int s = -1; s <= 1; s += 2) {
-            bo::box({ cx, Hh / 2, cz + s * D / 2 }, { W, Hh, 0.8f }, planks);
-            bo::box({ cx - W / 2, Hh / 2, cz + s * 6.5f }, { 0.8f, Hh, 9.0f }, planks);
-            for (float x = -W / 2 + 4; x < W / 2 - 2; x += 5.0f)
-                bo::box({ cx + x, 5.0f, cz + s * (D / 2 + 0.45f) }, { 2.0f, 2.0f, 0.2f }, porthole, false);
-        }
-        bo::box({ cx - W / 2, Hh - 1.2f, cz }, { 0.8f, 2.4f, 4.0f }, planks);   // 문 위
-        // 통발 살: 바깥 둘레 세로 살 + 가로 띠
-        for (float x = -W / 2; x <= W / 2 + 0.1f; x += 3.0f)
-            for (int s = -1; s <= 1; s += 2) bo::box({ cx + x, Hh / 2 + 1, cz + s * (D / 2 + 0.6f) }, { 0.4f, Hh + 2, 0.4f }, planksD);
-        for (float z = -D / 2 + 3; z < D / 2; z += 3.0f) bo::box({ cx + W / 2 + 0.6f, Hh / 2 + 1, cz + z }, { 0.4f, Hh + 2, 0.4f }, planksD);
-        for (float y : { 2.0f, 7.0f }) {   // 가로 띠 (문 쪽 -x 면은 비움)
-            for (int s = -1; s <= 1; s += 2) bo::box({ cx, y, cz + s * (D / 2 + 0.6f) }, { W + 1.6f, 0.4f, 0.4f }, planksD);
-            bo::box({ cx + W / 2 + 0.6f, y, cz }, { 0.4f, 0.4f, D + 1.6f }, planksD);
-        }
-        bo::slab(cx, cz, Hh + 1.0f, W + 2, D + 2, planksD, 1.0f);
-        bo::slab(cx, cz, Hh + 3.0f, W - 4, D - 4, planks, 2.0f);
-        bo::slab(cx, cz, Hh + 5.0f, W - 12, D - 10, planksD, 2.0f);
-        bo::column(cx + 8, cz, Hh + 5.0f, Hh + 12.0f, 1.5f, planksD);     // 굴뚝
-        // 안: 탁자(통) · 계산대 · 주방
-        for (int i = 0; i < 6; ++i) bo::box({ cx - 8 + (i % 3) * 6.0f, 1.0f, cz + (i / 3 ? 5.0f : -5.0f) }, { 2.0f, 2.0f, 2.0f }, planksD);
-        bo::box({ cx + 6, 1.2f, cz }, { 2.0f, 2.4f, 8.0f }, red);
-        bo::box({ cx + 12, 2.5f, cz }, { 4.0f, 5.0f, 16.0f }, planks);
-        bo::light({ cx, 6, cz }, sea(1.2f, 0.95f, 0.6f), 22.0f);
-        // 간판 기둥 + 빨간 간판
-        bo::column(cx - 22, cz - 14, 0.0f, 20.0f, 0.8f, planksD);
-        bo::box({ cx - 22, 21.5f, cz - 14 }, { 12, 5, 0.8f }, red);
-        bo::box({ cx - 22, 21.5f, cz - 13.5f }, { 10, 3, 0.2f }, porthole, false);
-        bo::light({ cx - 22, 21, cz - 11 }, sea(1.2f, 0.5f, 0.4f), 18.0f);
-    }
-
-    // ---------- 다시마 숲 (바닥 → 중간·위) ----------
+    // ================= 다시마 숲 (구석) · 산호 기둥 =================
     struct Grove { float x, z, r; int n; };
-    const Grove groves[] = { { -70, -62, 12, 7 }, { 68, 66, 12, 7 }, { -68, 20, 9, 6 }, { -25, -70, 9, 6 }, { 70, -20, 7, 5 },
-                             { -40, -18, 6, 4 }, { 40, 12, 6, 4 }, { 70, 30, 6, 3 }, { -70, 70, 8, 4 } };
+    const Grove groves[] = { { -82, -80, 6, 5 }, { 82, -80, 6, 5 }, { -82, 24, 6, 5 }, { 82, 20, 6, 5 }, { -50, 86, 4, 4 } };
     for (const Grove& g : groves)
         for (int i = 0; i < g.n; ++i) kelp(g.x + rf(-g.r, g.r), g.z + rf(-g.r, g.r), rf(40, 135), stalk, leaf);
+    for (const glm::vec2& p : { glm::vec2(-86, -8), glm::vec2(86, -12), glm::vec2(-10, 86), glm::vec2(50, -86), glm::vec2(-86, 86) })
+        coral(p.x, p.y, 0.0f, (int)rf(6, 11), pal, 5);
 
-    // 산호 기둥 (바닥 → 20~55m)
-    for (int i = 0; i < 12; ++i) {
-        float x = rf(-78, 78), z = rf(-78, 78);
-        if (fabsf(x) < 30 && fabsf(z) < 30) continue;
-        coral(x, z, 0.0f, (int)rf(5, 12), pal, 5);
-    }
-
-    // ---------- 중간 20~80m ----------
-    // 계단탑 S1 (산호, -30, -40): 0 → 36. 30m 참 (+x, x -22) → 섬 (5, -40), 36m 참 (-x, x -38) → 섬 (-56, -40)
-    stairTower(-30, -40, 0.0f, 6, pal[0], rock);
-    reefIsland(-56, -40, 36.0f, 16.0f, rock, pal, 5);
-    bo::bridge({ -37.5f, 36, -40 }, { -49, 36, -40 }, 3.0f, planks, 1.1f, &stalk);
-    reefIsland(6, -40, 30.0f, 14.0f, rock, pal, 5);
-    bo::bridge({ -22.5f, 30, -40 }, { 0, 30, -40 }, 3.0f, planks, 1.1f, &stalk);
-    // 계단탑 S2 (다시마, 35, 34): 0 → 42. 36m 참 (-x, x 27) → 섬 (14, 34), 42m 참 (+x, x 43) → 섬 (60, 34)
-    stairTower(35, 34, 0.0f, 7, stalk, leaf);
-    reefIsland(14, 34, 36.0f, 12.0f, rock, pal, 5);
-    bo::bridge({ 27.5f, 36, 34 }, { 19, 36, 34 }, 3.0f, planks, 1.1f, &stalk);
-    reefIsland(60, 34, 42.0f, 14.0f, rock, pal, 5);
-    bo::bridge({ 42.5f, 42, 34 }, { 54, 42, 34 }, 3.0f, planks, 1.1f, &stalk);
-    // 섬끼리 다리 (같은 높이)
-    reefIsland(60, -2, 42.0f, 12.0f, rock, pal, 5);
-    bo::bridge({ 60, 42, 30 }, { 60, 42, 1 }, 2.5f, planks, 1.1f, &stalk);
-    reefIsland(-56, 0, 36.0f, 12.0f, rock, pal, 5);
-    bo::bridge({ -56, 36, -35 }, { -56, 36, -3 }, 2.5f, planks, 1.1f, &stalk);
-    // 그 밖의 떠 있는 섬 (x, 윗면 높이, z, 폭)
-    const glm::vec4 isl[] = { { -20, 52, 10, 14 }, { -35, 22, 44, 12 }, { 20, -62, 48, 14 }, { 42, -10, 60, 12 },
-                              { -5, 8, 66, 16 }, { -62, 52, 58, 12 }, { 30, 62, 54, 14 }, { -40, -62, 64, 12 }, { 62, -60, 30, 12 } };
+    // ================= 중간 20~80m =================
+    // 계단탑 S1 (산호, -58, 40): 0 → 36. 30m 참 → 섬 (-22, 40), 36m 참 → 섬 (-80, 40)
+    stairTower(-58, 40, 0.0f, 6, pal[0], rock);
+    reefIsland(-22, 40, 30.0f, 14.0f, rock, pal, 5);
+    bo::bridge({ -50.5f, 30, 40 }, { -29, 30, 40 }, 3.0f, planks, 1.1f, &stalk);
+    reefIsland(-80, 40, 36.0f, 12.0f, rock, pal, 5);
+    bo::bridge({ -65.5f, 36, 40 }, { -74, 36, 40 }, 3.0f, planks, 1.1f, &stalk);
+    // 계단탑 S2 (다시마, 40, 2): 0 → 42. 36m 참 → 섬 (19, 2), 42m 참 → 섬 (65, 2)
+    stairTower(40, 2, 0.0f, 7, stalk, leaf);
+    reefIsland(19, 2, 36.0f, 12.0f, rock, pal, 5);
+    bo::bridge({ 32.5f, 36, 2 }, { 25, 36, 2 }, 3.0f, planks, 1.1f, &stalk);
+    reefIsland(65, 2, 42.0f, 14.0f, rock, pal, 5);
+    bo::bridge({ 47.5f, 42, 2 }, { 58, 42, 2 }, 3.0f, planks, 1.1f, &stalk);
+    // 지붕·잎 꼭대기에서 뛰어 닿는 섬
+    const glm::vec4 isl[] = { { -8, 50, -45, 12 }, { -40, 58, -20, 14 }, { 60, 60, -10, 12 }, { -20, 64, 62, 14 },
+                              { 40, 70, -62, 12 }, { -66, 66, -36, 12 }, { 20, 76, 58, 12 } };
     for (const glm::vec4& v : isl) reefIsland(v.x, v.z, v.y, v.w, rock, pal, 5);
-    // 해파리 떼 (중간 띠 격자에 흩어서)
     for (float gx = -60; gx <= 60; gx += 40)
         for (float gz = -60; gz <= 60; gz += 40)
             for (int k = 0; k < 2; ++k) jelly(gx + rf(-12, 12), rf(24, 78), gz + rf(-12, 12), rf(0.8f, 1.4f), jellyBell, jellyTent);
 
-    // ---------- 위 80m+ ----------
-    for (int i = 0; i < 12; ++i) {
-        float x = rf(-70, 70), z = rf(-70, 70);
-        jelly(x, rf(88, 150), z, rf(2.0f, 3.5f), jellyBell, jellyTent);
+    // ================= 위 80m+ : 꽃구름 발판 · 큰 해파리 · 유령선 · 수면 배 =================
+    for (int i = 0; i < 14; ++i) {
+        float x = rf(-72, 72), z = rf(-72, 72), y = rf(86, 140);
+        if (glm::length(glm::vec2(x, z - 50.0f)) < 48.0f) continue;   // 남쪽 위 하늘은 비워 위에서 바닥이 보이게
+        flowerCloud(x, y, z, rf(1.2f, 2.2f), petals[i % 5], petals[(i + 2) % 5]);
     }
-    // 유령선 플라잉 더치맨 (y 115, x 방향)
+    for (int i = 0; i < 10; ++i) jelly(rf(-70, 70), rf(88, 150), rf(-70, 70), rf(2.0f, 3.5f), jellyBell, jellyTent);
     {
-        float cy = 115, cz = 40;
+        float cy = 124, cz = -62;    // 플라잉 더치맨 (x 방향, 세 집 위)
         bo::box({ 0, cy - 4.0f, cz }, { 34, 3, 5 }, hull);
         bo::box({ 0, cy - 1.0f, cz }, { 44, 4, 10 }, hull);
         bo::box({ 0, cy + 1.5f, cz }, { 48, 1, 12 }, planksD);
-        bo::box({ -20, cy + 4.0f, cz }, { 8, 4, 12 }, hull);     // 고물 선실
+        bo::box({ -20, cy + 4.0f, cz }, { 8, 4, 12 }, hull);
         for (float mx : { -8.0f, 10.0f }) {
             bo::column(mx, cz, cy + 2.0f, cy + 28.0f, 1.0f, planksD);
             bo::box({ mx, cy + 16.0f, cz }, { 0.4f, 12, 14 }, ghost, false);
@@ -274,20 +392,18 @@ static void build() {
         }
         bo::light({ 0, cy + 8, cz }, sea(0.5f, 1.2f, 0.6f), 35.0f);
     }
-    // 수면에 뜬 배 바닥 (천장 근처 줄 걸 데)
-    for (const glm::vec3& p : { glm::vec3(-50, 168, -30), glm::vec3(40, 168, 55), glm::vec3(55, 168, -50), glm::vec3(-45, 168, 50) }) {
+    for (const glm::vec3& p : { glm::vec3(-50, 170, -30), glm::vec3(40, 170, 55), glm::vec3(55, 170, -50), glm::vec3(-45, 170, 50) }) {
         bo::box(p, { 14, 3, 6 }, boatW);
         bo::box(p + glm::vec3(0, -2.0f, 0), { 10, 1.5f, 3 }, boatB);
     }
 
-    // ---------- 빛 ----------
-    for (const glm::vec3& p : { glm::vec3(-40, 50, -40), glm::vec3(40, 55, 40), glm::vec3(0, 70, 0), glm::vec3(-50, 60, 40),
-                                glm::vec3(50, 45, -45), glm::vec3(-30, 120, -30), glm::vec3(35, 130, -20), glm::vec3(-20, 140, 45),
-                                glm::vec3(0, 30, -40), glm::vec3(-56, 40, -40), glm::vec3(60, 46, 34) })
+    // ================= 빛 =================
+    for (const glm::vec3& p : { glm::vec3(-40, 50, 40), glm::vec3(40, 55, -40), glm::vec3(0, 70, 0), glm::vec3(-50, 60, -40),
+                                glm::vec3(50, 45, 45), glm::vec3(-30, 120, -30), glm::vec3(35, 130, -20), glm::vec3(-20, 140, 45),
+                                glm::vec3(0, 30, 40), glm::vec3(65, 46, 2) })
         bo::light(p, sea(1.1f, 0.55f, 0.9f), 34.0f);
-    bo::light({ -60, 8, -60 }, sea(0.6f, 1.0f, 0.6f), 30.0f);
-    bo::light({ 60, 8, 60 }, sea(0.6f, 1.0f, 0.6f), 30.0f);
-    bo::light({ 0, 12, 60 }, sea(0.9f, 0.95f, 1.0f), 30.0f);
+    bo::light({ 72, 6, 60 }, sea(0.6f, 1.0f, 0.6f), 30.0f);
+    bo::light({ 0, 12, -30 }, sea(0.9f, 0.95f, 1.0f), 40.0f);
     bo::light({ 0, 160, 0 }, sea(0.8f, 0.95f, 1.1f), 70.0f);   // 수면 햇빛
 }
 
