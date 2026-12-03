@@ -151,6 +151,35 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 `ext/overtools/DataTool.exe <게임 폴더> extract-unlocks <out> "Tracer|skin=Overwatch"` 를 다시 돌려도 같은 결과이고,
 현재 판(2.25)에는 .oweffect·statescript 를 쓰는 옵션이 없다 (`DataTool.exe --help extract-unlocks` 로 확인).
 
+### 트레이서 이펙트 (VFX): .00D 를 직접 읽어 원작 텍스처·메쉬 연결
+
+DataTool 2.25 는 이펙트(.00D)를 파일로 쓰는 모드·옵션이 없다 (`DataTool.exe --help`, 모드 38개, `extract-*` 공통 플래그 확인.
+`extract-unlocks ... --raw` 는 "Cannot access a closed Stream" 으로 죽는다). 대신 같은 폴더의 DLL(TankLib·DataTool)로 저장소를 열어
+청크를 읽는 작은 C# 도구를 만들었다: `tools/ow_fx_dump/` (`dotnet build -c Release` 후 `ext/overtools` 의 DLL·`Static`·keyring 을 출력 폴더에 복사).
+
+```
+dotnet tools/ow_fx_dump/bin/Release/net10.0/fxdump.dll 000000000153.00D     # 입자(ECPR)→메쉬, 셰이더(ECSS)→재질 008→재질 데이터 0B3→텍스처 004
+python -E tools/ow_fx_bake.py                                               # 고른 텍스처·메쉬 → assets/characters/tracer/fx/ (171KB)
+```
+
+| 이펙트 | 묶인 곳 (확실) | 원작 구성 (.00D 청크) | 게임에서 |
+|---|---|---|---|
+| 0153 폭발 | 폭탄 엔티티 0045 | 고리 메쉬 D8EE·D8F1 + 띠 F7D8, 구 DBF + 흰색, 카드 0F5B + 빛 210FD·빛 기둥 20995·전기 1D113(8칸)·연기 2097D(32칸)·파란 불꽃 2097E(32칸)·섬광 183A7, 소리 603F·6040 | `drawBlastFx`: 층 전부 (구·고리 두 겹·빛·기둥·섬광 줄기 4·전기 3·불꽃 6·연기 5), 1.3초 |
+| 016E 붙음 | 폭탄 엔티티 0045 | 카드 + 빛 210FD·기둥 20995·섬광 183A7, 구 A1A(흰색)·085B, 소리 18AF 등 | `drawFuseFx`: 빛·기둥 + 박자마다 퍼지는 고리 (고리 메쉬는 0153 것) |
+| 0171 리본 | 폭탄 자식 엔티티 0164 | 리본 렌더러 075D + 흰색 1298 | `drawTrailFx`: 날아온 길 14점 띠 |
+
+- 입자 값(수명·크기·색 곡선)은 TankLib 이 풀지 못한다(EELB·ECAM·ECGP 등 청크가 null). 그래서 **층 구성·텍스처·메쉬는 원작, 움직임·시간은 코드**.
+- 이름이 해시인 텍스처(예 0000333E74A4)는 추출본에 없어 뺐다 (모든 재질에 붙는 같은 슬롯 = 엔진이 만드는 것으로 보임).
+- 가까이서 터지면 화면을 하얗게 덮어서 층 세기를 눈과의 거리로 줄인다 (2m 에서 약 0.3배).
+
+**못 찾은 것 (코드로 만듦)**
+- 점멸·역행 원작 이펙트: 0088/0089/008A·0094 는 소리 하나뿐(.00D 안에 입자 없음). Gameplay3P 이펙트 87개를 모두 읽었지만
+  점멸·역행에 묶였다고 할 근거(엔티티 연결)가 있는 입자 이펙트가 없다 (능력→이펙트 표 = statescript 를 DataTool·TankLib 이 안 연다).
+  → 점멸 잔상(`drawStreakFx`, 빛 줄기 + 빛 4개)·역행 궤적(`drawRewindFx`)은 폭탄 텍스처(빛·섬광·흰색)를 빌려 코드로 그린다.
+- 화면 연출(`drawScreenFx`, 원작은 화면 셰이더): 점멸 = 청록 번쩍임 + 가운데로 몰리는 빛 줄기 28개 + 시야 +16°,
+  역행 = 파란 색조 + 가장자리 어둡게 + 위로 흐르는 되감기 띠 + 거꾸로 1.5바퀴 도는 시계 바늘.
+- 시계 소리: 트레이서 소리 349 폴더를 세기 주기(80~600ms 반복)로 찾았지만 뚜렷한 똑딱(상관 0.55 이하)이 없고 역행에 묶인 것도 없어 넣지 않았다.
+
 ## 확인
 
 - 빌드: Release x64 (`Cube/Cube.slnx`)
