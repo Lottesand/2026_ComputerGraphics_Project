@@ -150,9 +150,16 @@ static void build() {
                 } else fbox(s, uS + 3.0f, uE - 3.0f, 3.6f, 4.0f, ly, ly + 1.1f, trim);
                 if (apt)   // 기둥 사이 노랑 발코니
                     for (float u = u0 + 4.5f; u < u1 - 2.0f; u += 5.0f) fbox(s, u - 1.4f, u + 1.4f, 1.2f, 2.6f, ly, ly + 1.6f, YEL, false);
-                // 문·창·벽등
-                if (!apt && !(mid && ly < 15.0f)) door(P(s, mid ? -12.0f : (g == 0 ? u1 - 3.0f : u0 + 3.0f), 0.0f, ly), SIDES[s].n, j % 3 == 0 ? CYAN : (j % 3 == 1 ? RED : YEL));
-                if (!apt && U(0, 1) < 0.7f) window(P(s, U(uS + 2.0f, uE - 2.0f), 0.0f, ly + 6.5f), SIDES[s].n, U(1.6f, 2.4f), *trims[(s + g + j) % 3], PINK2);
+                // 문·창 (세트장 사진처럼 회랑을 따라 촘촘히): 6m 칸마다 집 모양 문 또는 낮은 창, 그 위로 작은 창 한 줄
+                if (!apt && !(mid && ly < 15.0f)) {
+                    const Material* frames[4] = { &CYAN, &YEL, &PINK2, &RED };
+                    for (float u = u0 + 3.0f; u < u1 - 2.0f; u += 6.0f) {
+                        glm::vec3 w = P(s, u, 0.0f, ly);
+                        if (U(0, 1) < 0.6f) door(w, SIDES[s].n, *frames[(int)U(0, 3.99f)]);
+                        else window(w + glm::vec3(0, 2.6f, 0), SIDES[s].n, U(1.4f, 2.0f), *frames[(int)U(0, 3.99f)], DARK);
+                        if (U(0, 1) < 0.65f) window(P(s, u + 3.0f, 0.0f, ly + 8.0f), SIDES[s].n, U(1.2f, 1.8f), *trims[(int)U(0, 2.99f)], U(0, 1) < 0.5f ? PINK2 : DARK);
+                    }
+                }
                 if (nLights < 26 && (j % 2 == 1) && g != 1) {
                     bo::light(P(s, (uS + uE) * 0.5f, 6.0f, ly + 3.0f), glm::vec3(1.0f, 0.82f, 0.66f) * 1.2f, 22.0f);
                     ++nLights;

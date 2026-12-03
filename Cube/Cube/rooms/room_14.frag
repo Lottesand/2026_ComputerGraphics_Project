@@ -48,13 +48,14 @@ void main()
     vec3 N = normalize(wNormal);
     vec2 q = planar(N);
     vec3 col;
-    // 디딤판은 윗면만 회색 고무, 옆·아랫면은 세트장 계단처럼 분홍 석고
-    if ((pattern == 9 || pattern == 1) && N.y > 0.5) col = rubber(pattern == 9 ? objColor : vec3(0.17, 0.17, 0.19), q, N);
+    // 디딤판: 윗면과 챌판(계단 진행 방향 = 상자의 짧은 수평 축)은 회색 고무, 양옆·아랫면은 세트장 계단처럼 분홍 석고
+    bool riser = pattern == 9 && abs(N.y) < 0.5 && (abs(N.x) > 0.5 ? objScale.x < objScale.z : objScale.z < objScale.x);
+    if ((pattern == 9 || pattern == 1) && N.y > 0.5 || riser) col = rubber(pattern == 9 ? objColor : vec3(0.17, 0.17, 0.19), q, N);
     else if (pattern == 1 || pattern == 9) col = plaster(vec3(0.92, 0.50, 0.56), q);
     else col = plaster(objColor, q);
     col *= softLight(N);
-    // 접지 그늘: 옆면은 상자 아래 모서리(바닥·회랑에 닿는 곳)로 갈수록 어둡게 (값싼 AO)
-    if (abs(N.y) < 0.5) col *= mix(0.62, 1.0, smoothstep(0.0, 2.2, oPos.y + objScale.y * 0.5));
+    // 접지 그늘 (디딤판은 칸마다 줄무늬가 생겨 뺀다): 옆면은 상자 아래 모서리(바닥·회랑에 닿는 곳)로 갈수록 어둡게 (값싼 AO)
+    if (abs(N.y) < 0.5 && pattern != 9) col *= mix(0.62, 1.0, smoothstep(0.0, 2.2, oPos.y + objScale.y * 0.5));
     // 진한 색감: 채도 올리고 살짝 대비
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(lum), col, 1.15);
