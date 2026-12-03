@@ -6,6 +6,7 @@
 //   동쪽 벽에 노바 금·청 띠와 엠블럼. 남쪽 벽: 지휘 갤러리 (y 24, 계단 두 줄), 그 위 함교 (y 120~150)
 // 네 모서리 (±55, ±55): 갠트리 탑 (바닥 → 천장) + 둘레 나선 계단 → 탑 갑판 y 60 → 갑판끼리 캣워크 고리 y 60
 //   남쪽 두 탑은 나선이 y 120 까지 이어져 함교로 건너간다. 공중: 남북 다리 y 100 (x ±30), 천장 크레인 레일 y 162, 매달린 함선 둘
+// 저중력 (중력 40%, 낙하 속도 14 m/s): update 가 공중의 플레이어에 위쪽 힘을 준다
 // 바닥: 착륙장 둘 (전투기), 셔틀 둘, 전투 구역엔 낮은 컨테이너·연료 카트, 바깥은 8m 칸 정비 블록 도시 + 레일 길 (x ±34), 노랑 유도선
 #include "blockout.h"
 
@@ -371,4 +372,14 @@ static void build() {
     bo::light({ 40, 40, 50 }, coolL, 36.0f);
 }
 
-REGISTER_ROOM(RoomDef{ 1, "STAR HANGAR", "rooms/room_01.frag", build, nullptr, nullptr, STYLE_REAL });
+// 저중력: 우주 함선 안이라 중력을 40% 로. game.cpp 가 공중에서 매 프레임 18 m/s² 를 빼므로 그중 60% 를 되돌려 주고,
+// 떨어지는 속도도 14 m/s 로 묶는다 (기본 30). 플레이어 물리는 playerDt 로 돌아서 방 update 의 worldDt 를 거꾸로 환산한다
+static const float GRAVITY_KEEP = 0.4f, LOW_G_FALL = 14.0f;
+static void update(float worldDt) {
+    if (player.dead || player.onGround || timeScale < 0.001f) return;
+    float pdt = worldDt / timeScale * (0.45f + 0.55f * timeScale);     // game.cpp update() 의 playerDt
+    player.vel.y += 18.0f * (1.0f - GRAVITY_KEEP) * pdt;
+    player.vel.y = std::max(player.vel.y, -LOW_G_FALL);
+}
+
+REGISTER_ROOM(RoomDef{ 1, "STAR HANGAR", "rooms/room_01.frag", build, update, nullptr, STYLE_REAL });
