@@ -125,20 +125,37 @@ void haussmannOne(const Face& f, float u0, float u1, float v0, float v1, float g
     }
     fspan(f, { u0 - 0.25f, g + h - 1.2f, v0 - 0.25f }, { u1 + 0.25f, g + h - 0.9f, v1 + 0.25f }, LIME, false);   // 처마 아래 띠
     fspan(f, { u0 - 0.7f, g + h - 0.5f, v0 - 0.7f }, { u1 + 0.7f, g + h, v1 + 0.7f }, LIME);                    // 처마
-    // 맨사드: 아래 두 단은 가파르게, 맨 위는 납작하게
-    fspan(f, { u0 + 0.5f, g + h, v0 + 0.5f }, { u1 - 0.5f, g + h + 1.6f, v1 - 0.5f }, ZINC);
-    fspan(f, { u0 + 1.1f, g + h + 1.6f, v0 + 1.1f }, { u1 - 1.1f, g + h + 3.0f, v1 - 1.1f }, ZINC);
-    fspan(f, { u0 + 2.4f, g + h + 3.0f, v0 + 2.4f }, { u1 - 2.4f, g + h + 3.7f, v1 - 2.4f }, ZINC);
-    // 도머 창: 네 변 맨사드 아래 단에서 3.2m 마다 (석회석 틀 + 어두운 유리)
-    auto dormer = [&](float u, float v, bool alongU, float out) {
-        glm::vec3 c(u, g + h + 1.6f, v);
-        fbox(f, c, alongU ? glm::vec3(1.3f, 2.0f, 1.2f) : glm::vec3(1.2f, 2.0f, 1.3f), LIME, false);
-        glm::vec3 gc = c + (alongU ? glm::vec3(0, -0.15f, out * 0.62f) : glm::vec3(out * 0.62f, -0.15f, 0));
-        fbox(f, gc, alongU ? glm::vec3(0.75f, 1.1f, 0.06f) : glm::vec3(0.06f, 1.1f, 0.75f), GLASS, false);
-        fbox(f, c + glm::vec3(0, 1.1f, 0), alongU ? glm::vec3(1.5f, 0.25f, 1.4f) : glm::vec3(1.4f, 0.25f, 1.5f), ZINC, false);   // 지붕
+    // 맨사드: 네 변에 기운 아연 판 (72°, 높이 3) + 납작한 위 지붕. 판 뒤에는 보이지 않는 아연 속(충돌용)
+    const float LEAN = 0.32f, MH = 3.0f, TL = tanf(LEAN), top = g + h;
+    float uc = (u0 + u1) * 0.5f, vc = (v0 + v1) * 0.5f;
+    auto dec = [&](const glm::mat4& F, glm::vec3 c, float ax, float az, glm::vec3 sz, const Material& m) {
+        localDecor.push_back({ F * glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), ax, glm::vec3(1, 0, 0)) *
+                               glm::rotate(glm::mat4(1.0f), az, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), sz), m });
     };
-    for (float u = u0 + 2.2f; u < u1 - 1.6f; u += 3.2f) { dormer(u, v0 + 0.9f, true, -1.0f); dormer(u, v1 - 0.9f, true, 1.0f); }
-    for (float v = v0 + 2.2f; v < v1 - 1.6f; v += 3.2f) { dormer(u0 + 0.9f, v, false, -1.0f); dormer(u1 - 0.9f, v, false, 1.0f); }
+    const float in1 = 0.3f + MH * TL;     // 맨사드 꼭대기 안쪽 거리
+    fspan(f, { u0 + in1, top, v0 + in1 }, { u1 - in1, top + MH, v1 - in1 }, ZINC);
+    fspan(f, { u0 + in1 - 0.1f, top + MH, v0 + in1 - 0.1f }, { u1 - in1 + 0.1f, top + MH + 0.18f, v1 - in1 + 0.1f }, IRON, false);   // 꼭대기 테
+    fspan(f, { u0 + in1 + 1.2f, top + MH + 0.18f, v0 + in1 + 1.2f }, { u1 - in1 - 1.2f, top + MH + 0.55f, v1 - in1 - 1.2f }, ZINC);
+    struct Edge { glm::vec3 o; float yaw, len; };
+    const Edge edges[4] = { { { u1, top, vc }, PI * 0.5f, v1 - v0 }, { { u0, top, vc }, -PI * 0.5f, v1 - v0 },
+                            { { uc, top, v1 }, 0.0f, u1 - u0 }, { { uc, top, v0 }, PI, u1 - u0 } };
+    for (const Edge& e : edges) {
+        glm::mat4 F = faceFrame(f, e.o, e.yaw);     // 로컬: x 변 따라, y 위, z 바깥
+        dec(F, { 0, MH * 0.5f, -(0.45f + MH * 0.5f * TL) }, -LEAN, 0.0f, { e.len - 0.2f, MH / cosf(LEAN), 0.3f }, ZINC);
+        // 도머 창: 3.2m 마다. 석회석 몸 + 창틀·유리 + 작은 처마 + 박공 지붕 두 장
+        int nd = int((e.len - 2.4f) / 3.2f);
+        for (int k = 0; k < nd; ++k) {
+            float x = (k - (nd - 1) * 0.5f) * 3.2f;
+            dec(F, { x, 1.35f, -1.15f }, 0, 0, { 1.25f, 1.7f, 1.4f }, LIME);
+            dec(F, { x, 1.3f, -0.43f }, 0, 0, { 0.95f, 1.25f, 0.06f }, IRON);
+            dec(F, { x, 1.3f, -0.41f }, 0, 0, { 0.75f, 1.05f, 0.06f }, GLASS);
+            dec(F, { x, 1.3f, -0.40f }, 0, 0, { 0.06f, 1.05f, 0.07f }, IRON);                // 창 가운데 살
+            dec(F, { x, 2.22f, -0.42f }, 0, 0, { 1.45f, 0.14f, 0.22f }, LIME);               // 처마 돌림
+            for (int sd = -1; sd <= 1; sd += 2)
+                dec(F, { x + sd * 0.36f, 2.5f, -1.15f }, 0, -sd * 0.68f, { 0.92f, 0.09f, 1.6f }, ZINC);
+            dec(F, { x, 2.78f, -1.15f }, 0, 0, { 0.1f, 0.1f, 1.6f }, IRON);                  // 용마루
+        }
+    }
     // 경계벽 굴뚝 (u 끝): 긴 석재 덩어리 + 테라코타 통 줄
     for (int s = 0; s < 2; ++s) {
         if (!(s ? chimneyHi : chimneyLo)) continue;
@@ -401,10 +418,30 @@ void shaft(const Face& f, float g) {
             fspan(f, { u - 4.3f, h, s * 4 - 0.3f }, { u + 4.3f, h + 0.4f, s * 4 + 0.3f }, IRON);
             fspan(f, { u + s * 4 - 0.3f, h, -4.3f }, { u + s * 4 + 0.3f, h + 0.4f, 4.3f }, IRON);
         }
-    int n = (int)ceilf((top - g) / 0.55f);
+    // 나선 계단: 한 바퀴 16단, 단마다 0.45 이하로 오른다. 디딤판은 가운데 기둥에서 바깥으로 뻗은 나무판 (그림),
+    //   밟는 건 판 가운데 숨은 상자. 바깥 끝을 따라 철 난간 (단마다 손잡이 토막, 두 단마다 난간동자)
+    int n = (int)ceilf((top - g) / 0.45f);
+    const float STEP = PI / 8.0f;
+    auto at = [&](int i, float r, float dh) {
+        float a = i * STEP, hh = g + (top - g) * (i + 1) / n;
+        return P(f, { u + cosf(a) * r, hh + dh, sinf(a) * r });
+    };
     for (int i = 0; i < n; ++i) {
-        float a = i * (PI / 4.0f), h = g + (top - g) * (i + 1) / n;
-        fbox(f, { u + cosf(a) * 2.6f, h - 0.4f, sinf(a) * 2.6f }, { 1.9f, 0.8f, 1.9f }, WALK);
+        float a = i * STEP, hh = g + (top - g) * (i + 1) / n;
+        glm::mat4 F = faceFrame(f, { u + cosf(a) * 1.85f, hh, sinf(a) * 1.85f }, atan2f(cosf(a), sinf(a)));     // z: 바깥 (반지름)
+        localDecor.push_back({ F * glm::translate(glm::mat4(1.0f), { 0, -0.06f, 0 }) * glm::scale(glm::mat4(1.0f), { 1.05f, 0.12f, 2.6f }), WOOD });
+        localDecor.push_back({ F * glm::translate(glm::mat4(1.0f), { 0, -0.2f, 0.1f }) * glm::scale(glm::mat4(1.0f), { 0.12f, 0.16f, 2.4f }), IRON });   // 받침 철
+        fbox(f, { u + cosf(a) * 1.9f, hh - 0.06f, sinf(a) * 1.9f }, { 0.75f, 0.12f, 0.75f }, WOOD);                       // 밟는 상자
+        // 손잡이: 이 단 바깥 끝 → 다음 단 바깥 끝 (높이 +0.95)
+        glm::vec3 p0 = at(i, 3.0f, 0.95f), p1 = at(i + 1, 3.0f, 0.95f), z = p1 - p0;
+        float len = glm::length(z); z /= len;
+        glm::vec3 x = glm::normalize(glm::cross(f.up, z)), y = glm::cross(z, x);
+        glm::mat4 M(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4((p0 + p1) * 0.5f, 1));
+        localDecor.push_back({ M * glm::scale(glm::mat4(1.0f), { 0.08f, 0.08f, len + 0.04f }), IRON });
+        if (i % 2 == 0) {
+            glm::vec3 b = at(i, 3.0f, 0.0f);
+            localDecor.push_back({ glm::translate(glm::mat4(1.0f), b + f.up * 0.47f) * glm::scale(glm::mat4(1.0f), glm::abs(f.u) * 0.05f + glm::abs(f.up) * 0.95f + glm::abs(f.v) * 0.05f), IRON });
+        }
     }
     fbox(f, { u, (g + top) * 0.5f, 0 }, { 1.0f, top - g, 1.0f }, IRON);     // 가운데 기둥
 }
