@@ -7,6 +7,7 @@
 #include "blockout.h"
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 
 namespace r18 {
 
@@ -21,7 +22,7 @@ const glm::vec3 PORTAL_SKY(-70.0f, 900.0f, -95.0f);   // 하늘 포털 (셰이�
 
 // 무늬 (room_18.frag 와 같다)
 enum { P_BLD = 8, P_GCT = 9, P_CHRY = 10, P_GLASS = 11, P_STONE = 12, P_SKY = 13, P_FIN = 14, P_SGLASS = 15, P_RING = 16, P_PAD = 17,
-       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23, P_TRIM = 24, P_MFIN = 25, P_STEEL = 26 };
+       P_ROAD = 18, P_WALK = 19, P_DECK = 20, P_MARK = 21, P_SMOKE = 22, P_GREEN = 23, P_TRIM = 24, P_MFIN = 25, P_STEEL = 26, P_FIRE = 27 };
 Material M(glm::vec3 c, int pat, float ks = 0.2f, float shin = 24.0f, float emis = 0.0f) { return Material{ c, ks, shin, emis, pat, -1, 1.0f }; }
 
 std::ifstream openAsset(const std::string& p) {
@@ -602,21 +603,6 @@ void build() {
         // 길 (땅 한 장, 방보다 넓게)
         prism(groups[6].d, rectP(-420.0f, -420.0f, 420.0f, 420.0f), {}, -0.5f, 0.0f, 0.0f);
         buildStark();
-        // 연기 기둥: 불난 자리마다 바람(동쪽)에 기울며 넓어지는 원기둥. 성긴 정도는 room_18.frag 가 점으로 뚫는다
-        {
-            const glm::vec2 src[] = { { -40, 84 }, { 10, 92 }, { 92, 60 }, { 92, -40 }, { 60, 118 }, { -150, 84 }, { 150, -120 }, { -110, -140 } };
-            for (int i = 0; i < 8; ++i) {
-                float top = 120.0f + 30.0f * (i % 3);
-                auto ring = [&](float y) {
-                    float r = 2.5f + y * 0.09f;
-                    glm::vec2 c = src[i] + glm::vec2(y * 0.22f, y * 0.08f);
-                    std::vector<glm::vec2> o;
-                    for (int k = 0; k < 10; ++k) o.push_back(c + r * glm::vec2(cosf(k * PI / 5.0f), sinf(k * PI / 5.0f)));
-                    return o;
-                };
-                for (float y = 0.0f; y < top; y += 15.0f) loft(groups[15].d, ring(y), y, ring(y + 15.0f), y + 15.0f, (float)i);
-            }
-        }
         size_t triCity = 0;
         for (auto& g : groups) {
             triCity += g.d.size() / 27;
@@ -678,6 +664,81 @@ void build() {
 }
 
 void update(float) {}
+
+// ---------------- 불·연기 입자 (FX) ----------------
+// 불난 자리마다 카메라를 보는 사각 입자: 연기는 위로 오르며 커지고 바람(동쪽)에 기운다 (반투명, 먼 것부터),
+// 불꽃은 바닥에서 짧게 날름거린다 (더하기 섞기 → 블룸). 모양·명암은 room_18.frag 의 P_SMOKE / P_FIRE
+// 정점: 위치, "법선" 칸에 (사각 안 u, v, 나이 0~1), 색 칸 길이에 씨앗 (건물 메쉬와 같은 규칙)
+const glm::vec2 FX_SRC[] = { { -40, 84 }, { 10, 92 }, { 92, 60 }, { 92, -40 }, { 60, 118 }, { -150, 84 }, { 150, -120 }, { -110, -140 }, { 40, 87 } };
+const int FX_N = 9, SMOKE_PER = 56, FIRE_PER = 18;
+struct Puff { glm::vec3 p; float r, age, seed, d2; };
+float fxHash(float x) { float v = sinf(x * 12.9898f) * 43758.5453f; return v - floorf(v); }
+
+void drawFx(const glm::mat4& W) {
+    static Mesh smokeM, fireM;
+    const size_t SMOKE_V = (size_t)FX_N * SMOKE_PER * 6, FIRE_V = (size_t)FX_N * FIRE_PER * 6;
+    if (!smokeM.vao) {
+        smokeM = uploadMesh(std::vector<float>(SMOKE_V * 9, 0.0f));
+        fireM = uploadMesh(std::vector<float>(FIRE_V * 9, 0.0f));
+    }
+    glm::mat4 Wi = glm::inverse(W);
+    glm::vec3 eye = glm::vec3(Wi * glm::vec4(eyePosition(), 1.0f));
+    glm::vec3 fwd = glm::normalize(glm::vec3(Wi * glm::vec4(forwardDir(), 0.0f)));
+    glm::vec3 right = glm::cross(fwd, glm::vec3(0, 1, 0));
+    right = glm::length(right) < 1e-3f ? glm::vec3(1, 0, 0) : glm::normalize(right);
+    glm::vec3 up = glm::cross(right, fwd);
+    float t = globalTime;
+    std::vector<Puff> smoke, fire;
+    for (int i = 0; i < FX_N; ++i) {
+        float top = 110.0f + 30.0f * (i % 3), rate = 0.018f * (0.8f + 0.4f * fxHash(i + 0.5f));
+        for (int k = 0; k < SMOKE_PER; ++k) {
+            float sd = (float)(i * 100 + k);
+            float a = fmodf(t * rate + (k + fxHash(sd) * 0.7f) / SMOKE_PER + i * 0.37f, 1.0f);
+            float y = a * top;
+            float spread = (2.0f + y * 0.1f) * 0.7f, ang = fxHash(sd + 3.1f) * 6.2832f + t * 0.05f;
+            glm::vec3 p(FX_SRC[i].x + y * 0.22f + cosf(ang) * spread * fxHash(sd + 7.7f),
+                        2.0f + y, FX_SRC[i].y + y * 0.08f + sinf(ang) * spread * fxHash(sd + 7.7f));
+            smoke.push_back({ p, 2.5f + y * 0.16f + fxHash(sd + 1.3f) * 2.0f, a, sd, glm::dot(p - eye, p - eye) });
+        }
+        for (int k = 0; k < FIRE_PER; ++k) {
+            float sd = (float)(i * 100 + k + 50);
+            float a = fmodf(t * (0.55f + 0.3f * fxHash(sd)) + (float)k / FIRE_PER, 1.0f);
+            float ang = fxHash(sd + 2.2f) * 6.2832f, rr = 2.2f * fxHash(sd + 4.4f);
+            glm::vec3 p(FX_SRC[i].x + cosf(ang) * rr, 1.6f + a * 6.0f, FX_SRC[i].y + sinf(ang) * rr);   // 땅에 잘리지 않게 반지름만큼 띄운다
+            fire.push_back({ p, (1.2f + 0.9f * fxHash(sd + 6.6f)) * (1.0f - 0.55f * a), a, sd, 0.0f });
+        }
+    }
+    std::sort(smoke.begin(), smoke.end(), [](const Puff& x, const Puff& y) { return x.d2 > y.d2; });   // 먼 것부터
+    auto fill = [&](const std::vector<Puff>& ps, Mesh& m) {
+        std::vector<float> d;
+        d.reserve(ps.size() * 54);
+        for (const Puff& q : ps) {
+            const glm::vec2 c[6] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+            for (const glm::vec2& uv : c) {
+                glm::vec3 v = q.p + (right * uv.x + up * uv.y) * q.r;
+                d.insert(d.end(), { v.x, v.y, v.z, uv.x, uv.y, q.age, 1.0f + q.seed * 0.01f, 0.0f, 0.0f });
+            }
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, d.size() * sizeof(float), d.data());
+        m.count = (GLsizei)(d.size() / 9);
+    };
+    fill(smoke, smokeM);
+    fill(fire, fireM);
+    GLboolean blend = glIsEnabled(GL_BLEND);
+    glEnable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);    // 법선·깊이 버퍼는 그대로 (AO·외곽선이 입자를 벽으로 보지 않게)
+    glBlendFunc(GL_ONE, GL_ONE);
+    drawMesh(fireM, W, M({ 1.0f, 0.5f, 0.15f }, P_FIRE));
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawMesh(smokeM, W, M({ 0.3f, 0.29f, 0.28f }, P_SMOKE));
+    glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    if (!blend) glDisable(GL_BLEND);
+}
 
 void draw() {
     glm::mat4 W = roomToWorld();
@@ -754,6 +815,7 @@ void draw() {
             }
         }
     }
+    if (!shadowPass) drawFx(W);
     if (!cull) glDisable(GL_CULL_FACE);
 }
 

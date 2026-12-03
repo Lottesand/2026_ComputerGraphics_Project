@@ -153,24 +153,35 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
-    if (pattern == 22) {
-        // 연기 기둥: 위로 흐르는 덩어리 노이즈가 문턱보다 옅은 곳은 뚫는다 (뭉게뭉게한 불투명 뭉치). 위로 갈수록 성기다
-        vec3 sp = oPos * 0.05 - vec3(0.0, roomTime * 0.2, 0.0);
-        float dn = noise(sp.xz * 1.3 + sp.y) * 0.55 + noise(sp.xy * 2.7 + sp.z) * 0.3 + noise(vec2(oPos.y * 0.3, atan(oNormal.z, oNormal.x) * 3.0)) * 0.15;
-        float topY = 110.0 + 30.0 * mod(seedOf(), 3.0);
-        float thr = 0.33 + 0.4 * smoothstep(topY - 35.0, topY, oPos.y)              // 꼭대기에서 흩어진다
-                  + 0.6 * smoothstep(110.0, 50.0, length((viewPos - wPos) - normalize(roomUp) * dot(viewPos - wPos, normalize(roomUp))));   // 수평 거리라 기둥이 통째로 걷힌다          // 가까이 오면 걷힌다 (매끈한 원기둥이 보이지 않게)
-        if (dn < thr) discard;
-        float lit = 0.55 + 0.45 * max(dot(normalize(wNormal), normalize(sunDir)), 0.0);
-        float puff = smoothstep(thr, thr + 0.25, dn);              // 뭉치 가장자리는 밝고 속은 어둡다
-        vec3 col = mix(vec3(0.30, 0.29, 0.28), vec3(0.07, 0.065, 0.06), puff) * lit;
-        col += vec3(1.0, 0.45, 0.15) * (1.0 - smoothstep(0.0, 14.0, oPos.y)) * 0.6;    // 아래쪽 불빛
+    if (pattern == 22 || pattern == 27) {
+        // 불·연기 입자 (room_18.cpp drawFx): oNormal = (사각 안 u, v, 나이), 씨앗 = 정점 색 길이
+        vec2 q = oNormal.xy;
+        float age = oNormal.z, sdp = seedOf();
+        float r = length(q);
+        float n = noise(q * 2.3 + vec2(sdp * 1.7, age * 3.0)) * 0.6 + noise(q * 5.1 - vec2(age * 4.0, sdp)) * 0.4;
+        float shape = smoothstep(1.0, 0.45, r + (n - 0.5) * 0.7);       // 가장자리가 뭉게뭉게한 둥근 덩어리
+        if (shape < 0.01) discard;
+        vec3 Vv = normalize(viewPos - wPos), up = normalize(roomUp);
+        vec3 Rr = normalize(cross(up, Vv)), Uu = cross(Vv, Rr);
+        if (pattern == 27) {
+            // 불꽃: 아래 노랑 → 위 빨강, 나이 들수록 어두워지며 사라진다 (더하기 섞기라 알파 대신 밝기)
+            vec3 fc = mix(vec3(1.0, 0.85, 0.35), vec3(0.9, 0.25, 0.05), smoothstep(0.0, 0.7, age + q.y * 0.15));
+            float k = shape * shape * (1.0 - age) * smoothstep(0.0, 0.08, age) * (0.7 + 0.6 * n);
+            outColor = vec4(fc * k * 1.6, 1.0);
+            return;
+        }
+        // 연기: 구처럼 해 쪽이 밝고 반대쪽·속이 어둡다. 처음엔 짙은 검정(불 그을음) → 오르며 옅은 회색으로 퍼진다
+        vec3 Ns = normalize(q.x * Rr + q.y * Uu + sqrt(max(1.0 - r * r, 0.05)) * Vv + (vec3(noise(q * 3.0 + sdp), noise(q * 3.0 - sdp), 0.5) - 0.5) * 0.8);
+        float lit = max(dot(Ns, normalize(sunDir)), 0.0);
+        vec3 sm = mix(vec3(0.05, 0.045, 0.04), vec3(0.34, 0.33, 0.32), smoothstep(0.0, 0.6, age));
+        vec3 col = sm * (vec3(0.30, 0.33, 0.38) + SUN_C * lit * 0.9);
+        col += vec3(1.0, 0.42, 0.12) * (1.0 - smoothstep(0.0, 0.05, age)) * 0.35 * shape;   // 아래쪽은 불빛을 받는다
+        float a = shape * mix(0.92, 0.55, age) * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.75, 1.0, age));
         float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
-        outColor = vec4(mix(col, FOG_C, fog), 1.0);
-        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        outColor = vec4(mix(col, FOG_C, fog), a);
         return;
     }
-    bool mine = pattern >= 8 && pattern <= 26;
+    bool mine = (pattern >= 8 && pattern <= 26) || pattern == 5;   // 5 = Meshy 모델 (텍스처 sRGB 를 선형으로 풀어 방 조명으로)
     if (!mine) {
         sceneMain();
         float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
@@ -196,7 +207,15 @@ void main()
     float ks = Ks, shin = fShin, refl = 0.0;
     vec3 emit = vec3(0.0);
 
-    if (pattern == 8 || pattern == 12) {
+    if (pattern == 5) {
+        // Meshy 모델: 색 텍스처는 sRGB 라 선형으로 풀어야 제 색 (기본 셰이더는 그대로 써서 밝게 바랜다). ORM: R 가림, G 거칠기, B 금속
+        vec3 orm = texture(modelOrm, fUV).rgb;
+        N = modelNormalAt(N);
+        base = pow(texture(modelColor, fUV).rgb, vec3(2.2)) * objColor * mix(1.0, orm.r, 0.6) * 1.8;
+        ks = mix(0.12, 0.9, orm.b) * (1.0 - 0.7 * orm.g);
+        shin = mix(96.0, 12.0, orm.g);
+        refl = 0.18 * orm.b * (1.0 - orm.g);
+    } else if (pattern == 8 || pattern == 12) {
         // 일반 건물: 씨앗으로 석조·벽돌·콘크리트 띠 창·유리 중 하나
         float t = fract(sd * 0.6180339);       // room_18.cpp 의 styleT 와 같다 (기둥·띠·핀 모양과 맞춘다)
         base = bldColor(sd) * (pattern == 12 ? 1.05 : 1.0);
