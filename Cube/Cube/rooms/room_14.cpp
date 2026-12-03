@@ -3,6 +3,7 @@
 // - 홀을 보는 네 벽면은 각각 세 토막. 토막마다 층(10m, 그 위 12m 간격)마다 회랑, 회랑 앞으로 두 줄 지그재그 계단
 //   (남색 디딤판, 바깥쪽 톱니 난간). 남·북 가운데 토막은 분홍 기둥 + 하늘색 벽 + 노랑 발코니 (사진 안쪽 벽).
 // - 홀 안 분홍 기둥 넷(바람개비): 자기 벽 회랑 → 기둥 꼭대기 → 다음 벽 회랑으로 허공을 가로지르는 계단 (양쪽 톱니 난간, 끝에 둥근 링).
+// - 홀 네 구석 계단탑: 꺾인 계단 두 줄이 층마다 엇갈려 쌓이고, 층계참에서 벽 회랑으로 다리.
 // - 집 모양 문, 네모 창틀, 벽등. 계단 한 칸 0.5m 이하. 바닥 가운데 16m 비움, 벽면 가운데 토막은 포털 높이(83m) 아래.
 #include "blockout.h"
 
@@ -143,7 +144,10 @@ static void build() {
                 // 회랑 (층 j+1): 벽에서 4m, 끝 1m 비움. 난간은 계단 양끝 3m 를 비운 가운데만
                 float ly = y1;
                 fbox(s, u0 + 1.0f, u1 - 1.0f, 0.0f, 4.0f, ly - 0.8f, ly, trim);
-                fbox(s, uS + 3.0f, uE - 3.0f, 3.6f, 4.0f, ly, ly + 1.1f, trim);
+                if (g == 0) {   // 계단탑 다리(u -32~-29) 자리만 난간을 비운다
+                    fbox(s, uS + 3.0f, -32.0f, 3.6f, 4.0f, ly, ly + 1.1f, trim);
+                    fbox(s, -29.0f, uE - 3.0f, 3.6f, 4.0f, ly, ly + 1.1f, trim);
+                } else fbox(s, uS + 3.0f, uE - 3.0f, 3.6f, 4.0f, ly, ly + 1.1f, trim);
                 if (apt)   // 기둥 사이 노랑 발코니
                     for (float u = u0 + 4.5f; u < u1 - 2.0f; u += 5.0f) fbox(s, u - 1.4f, u + 1.4f, 1.2f, 2.6f, ly, ly + 1.6f, YEL, false);
                 // 문·창·벽등
@@ -190,6 +194,33 @@ static void build() {
         bo::light(pc + glm::vec3(0, py + 4.0f, 0), glm::vec3(1.0f, 0.85f, 0.75f) * 1.4f, 30.0f);
     }
 
+    // ---- 홀 네 구석 계단탑 (바람개비 방향): 두 줄 꺾인 계단이 층마다 엇갈려 쌓이고, 층계참마다 벽 회랑으로 다리 ----
+    // 벽 s 의 왼쪽(g=0) 토막 앞, u -32~-14, 벽에서 12.5~18.5m. 아래층 계단 위로 위층 계단이 겹쳐 보인다
+    for (int s = 0; s < 4; ++s) {
+        int top = 0;
+        while (levelY(top + 1) + 4.0f < segTop[s][0]) ++top;
+        top = std::min(top, 6);
+        const Material& t1 = *trims[(s + 2) % 3];
+        const Material& t2 = *trims[(s + 1) % 3];
+        for (int k = 0; k < top; ++k) {
+            float y0 = levelY(k), y1 = levelY(k + 1), ym = (y0 + y1) * 0.5f;
+            flightAB(P(s, -29.0f, 14.0f, y0), P(s, -17.0f, 14.0f, ym), 3.0f, t2, 2);
+            flightAB(P(s, -17.0f, 17.0f, ym), P(s, -29.0f, 17.0f, y1), 3.0f, t2, 2);
+            // 가운데 층계참 (먼 쪽 끝) + 끝 난간
+            fbox(s, -17.0f, -14.0f, 12.5f, 18.5f, ym - 0.8f, ym, t1);
+            fbox(s, -14.4f, -14.0f, 12.5f, 18.5f, ym, ym + 1.1f, t2);
+            // 층 층계참 (벽 쪽 끝) + 회랑으로 건너는 다리 + 바깥 난간
+            fbox(s, -32.0f, -29.0f, 12.5f, 18.5f, y1 - 0.8f, y1, t1);
+            fbox(s, -32.0f, -29.0f, 4.0f, 12.5f, y1 - 0.8f, y1, t1);
+            fbox(s, -32.0f, -29.0f, 18.1f, 18.5f, y1, y1 + 1.1f, t2);
+            for (float u : { -32.0f, -29.4f }) fbox(s, u, u + 0.4f, 5.0f, 12.0f, y1, y1 + 1.1f, t2);
+            if (k % 2 == 1) door(P(s, -30.5f, 18.5f, y1), SIDES[s].n, k % 4 == 1 ? RED : CYAN);   // 바깥 벽 없이 허공에 선 문틀
+        }
+        float yt = levelY(top);
+        for (float u : { -32.0f, -15.0f }) fbox(s, u, u + 1.0f, 17.5f, 18.5f, 0.0f, (u < -20.0f ? yt : yt - 6.0f) - 0.8f, PINK2);   // 가는 기둥
+        bo::light(P(s, -23.0f, 15.5f, yt + 4.0f), glm::vec3(1.0f, 0.85f, 0.75f) * 1.2f, 26.0f);
+    }
+
     // ---- 지붕: 천장 바로 아래 판 (가운데 16m 는 천장 포털 자리로 비움) + 천장등 ----
     {
         const float y0 = bo::TOP - 1.5f, y1 = bo::TOP;
@@ -206,8 +237,8 @@ static void build() {
     }
 
     // ---- 홀 바닥: 분홍 줄 + 신원 확인 키오스크 줄 ----
-    bo::box({ 0.0f, 0.02f, -27.0f }, { 56.0f, 0.04f, 0.4f }, bo::glow({ 0.95f, 0.35f, 0.6f }, 1.2f), false);
-    for (float x = -24.0f; x <= 24.1f; x += 8.0f) {
+    bo::box({ 0.0f, 0.02f, -27.0f }, { 40.0f, 0.04f, 0.4f }, bo::glow({ 0.95f, 0.35f, 0.6f }, 1.2f), false);
+    for (float x = -16.0f; x <= 16.1f; x += 8.0f) {   // 구석 계단탑을 피해 다섯 대
         bo::box({ x, 1.6f, -30.0f }, { 1.3f, 3.2f, 0.7f }, PINK);
         bo::box({ x, 2.2f, -29.6f }, { 0.9f, 0.7f, 0.1f }, bo::glow({ 0.55f, 0.75f, 0.70f }, 0.8f), false);
         bo::box({ x, 3.0f, -29.6f }, { 0.4f, 0.15f, 0.1f }, LAMP, false);
