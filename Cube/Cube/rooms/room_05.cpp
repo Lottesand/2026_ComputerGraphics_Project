@@ -18,7 +18,7 @@ const float CW = 5.6f, CH = 5.6f, LONG = 13.4f, SHORT = 9.5f;      // 컨테이�
 const float VW = 4.5f, VH = 3.0f;                                    // 개구 폭·높이
 
 // 무늬 번호는 room_05.frag: 8 콘크리트 · 9 벽돌 · 10 루버 · 11 골판 컨테이너 · 12 목재 · 13 나무 상자 · 14 채광창
-const Material FLOOR{ { 0.30f, 0.295f, 0.28f }, 0.08f, 12.0f, 0.0f, 8 };   // 원작 바닥은 컨테이너보다 확실히 어둡다
+const Material FLOOR{ { 0.40f, 0.39f, 0.37f }, 0.08f, 12.0f, 0.0f, 8 };   // 원작 바닥은 컨테이너보다 확실히 어둡다
 const Material BRICK{ { 0.60f, 0.46f, 0.33f }, 0.06f, 10.0f, 0.0f, 9 };
 const Material BRICK_UP{ { 0.50f, 0.39f, 0.29f }, 0.06f, 10.0f, 0.0f, 9 };
 const Material LOUVER{ { 0.44f, 0.46f, 0.47f }, 0.25f, 24.0f, 0.0f, 10 };
@@ -334,4 +334,4 @@ void build() {
 
 }  // namespace r05
 
-REGISTER_ROOM(RoomDef{ 5, "WAREHOUSE", "rooms/room_05.frag", r05::build, nullptr, nullptr, STYLE_OW, r05::PORTALS });   // 후처리: AO·블룸·ACES·FXAA
+REGISTER_ROOM(RoomDef{ 5, "WAREHOUSE", "rooms/room_05.frag", r05::build, nullptr, nullptr, STYLE_OW, r05::PORTALS, "rooms/room_05_post.glsl" });   // 후처리: AO·블룸·ACES·FXAA
