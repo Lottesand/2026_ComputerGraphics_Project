@@ -46,6 +46,21 @@ glm::mat4 faceFrame(const Face& f, glm::vec3 l, float yaw) {
     glm::mat4 R(glm::vec4(f.u, 0), glm::vec4(f.up, 0), glm::vec4(w, 0), glm::vec4(P(f, l), 1));
     return R * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
 }
+// 그림용 기운 상자: 면 위 점 o 에서 yaw (로컬 z = 바깥) 틀, 그 안 c 에 x 축 둘레 ax 기울여 크기 sz
+void fdec(const Face& f, glm::vec3 o, float yaw, glm::vec3 c, float ax, glm::vec3 sz, const Material& m) {
+    localDecor.push_back({ faceFrame(f, o, yaw) * glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), ax, glm::vec3(1, 0, 0)) *
+                           glm::scale(glm::mat4(1.0f), sz), m });
+}
+// 그림용 각재: 방 좌표 a → b, 굵기 t
+void beam(glm::vec3 a, glm::vec3 b, float t, const Material& m) {
+    glm::vec3 z = b - a;
+    float len = glm::length(z);
+    z /= len;
+    glm::vec3 x = glm::normalize(glm::cross(fabsf(z.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), z)), y = glm::cross(z, x);
+    localDecor.push_back({ glm::mat4(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4((a + b) * 0.5f, 1)) *
+                           glm::scale(glm::mat4(1.0f), { t, t, len + t }), m });
+}
+void fbeam(const Face& f, glm::vec3 a, glm::vec3 b, float t, const Material& m) { beam(P(f, a), P(f, b), t, m); }
 void putM(Model* m, const glm::mat4& T, bool solid, glm::vec3 tint = glm::vec3(1.0f), glm::vec3 scale = glm::vec3(1.0f)) {
     if (!m) return;
     glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
@@ -310,18 +325,84 @@ void districtD() {     // -z: 비르아켐 다리 + 설산 요새
     fspan(f, { bu - 3, 13.4f, -62 }, { bu + 3, 14.0f, 62 }, IRON);
     for (int s = -1; s <= 1; s += 2) {
         fspan(f, { bu + s * 5 - 0.1f, 7.0f, -62 }, { bu + s * 5 + 0.1f, 8.1f, 62 }, IRON);
-        fspan(f, { bu + s * 3 - 0.1f, 14.0f, -62 }, { bu + s * 3 + 0.1f, 15.1f, 62 }, IRON);
+        if (s > 0) fspan(f, { bu + s * 3 - 0.1f, 14.0f, -62 }, { bu + s * 3 + 0.1f, 15.1f, 62 }, IRON);
+        else {      // 서쪽 철로 난간은 트러스 다리 들머리 (v 42~46) 를 비운다
+            fspan(f, { bu - 3.1f, 14.0f, -62 }, { bu - 2.9f, 15.1f, 42 }, IRON);
+            fspan(f, { bu - 3.1f, 14.0f, 46 }, { bu - 2.9f, 15.1f, 62 }, IRON);
+        }
     }
     for (float v = -60; v <= 60; v += 8)
         for (int s = -1; s <= 1; s += 2) fmodel(f, mColumn, { bu + s * 3.2f, 2.0f, v }, 0.0f, true, glm::vec3(1.0f), { 0.2f, 1.0f, 0.2f });     // 모델이 뭉툭해 옆으로 좁힌다
     for (float v : { -48.0f, -16.0f, 16.0f, 48.0f }) fspan(f, { bu - 6, 2.0f, v - 2 }, { bu + 6, 6.4f, v + 2 }, LIME);
     for (float v : { -40.0f, 0.0f, 40.0f }) flight(f, { bu, 12, v }, COOL, 26.0f);
-    // 요새 (u -58~-28, v 30~58): 위로 갈수록 넓어지는 콘크리트, 띠창
-    fspan(f, { -50, 2, 38 }, { -36, 14, 50 }, CONC2);
-    fspan(f, { -55, 14, 34 }, { -31, 24, 54 }, CONC2);
-    fspan(f, { -58, 24, 31 }, { -28, 30, 57 }, CONC2);
-    for (float y : { 17.0f, 20.0f, 27.0f }) fspan(f, { -58.2f, y, 30.8f }, { -27.8f, y + 1.0f, 57.2f }, GLASS, false);
-    fspan(f, { -28, 22, 42 }, { bu - 3.6f, 23, 46 }, CONC2);     // 요새 → 다리 위층 연결 다리
+    // 설산 요새 (u -57~-29, v 31~57): 눈 쌓인 경사 기단 → 띠창 + 세로 핀 콘크리트 몸 → 위로 내민 전망층 (긴 유리 띠)
+    //   → 눈 덮인 지붕판, 통신 철탑, 접시 안테나, 계단탑. 동쪽(u -29) 3층 발코니에서 철제 다리 철로로 트러스 다리가 건너간다
+    fspan(f, { -57, 2, 31 }, { -29, 7, 57 }, CONC2);
+    struct Ed { glm::vec3 o; float yaw, len; };
+    for (Ed e : { Ed{ { -29, 2, 44 }, PI * 0.5f, 26 }, Ed{ { -57, 2, 44 }, -PI * 0.5f, 26 }, Ed{ { -43, 2, 57 }, 0.0f, 28 }, Ed{ { -43, 2, 31 }, PI, 28 } }) {
+        fdec(f, e.o, e.yaw, { 0, 2.5f, 0.75f }, -0.35f, { e.len + 3.6f, 5.3f, 0.3f }, CONC2);          // 기운 기단 벽
+        fdec(f, e.o, e.yaw, { 0, 0.6f, 2.4f }, -1.05f, { e.len + 6.0f, 2.6f, 0.5f }, SNOW);           // 바람에 쌓인 눈 둔덕
+    }
+    fspan(f, { -57.2f, 7, 30.8f }, { -28.8f, 7.35f, 57.2f }, SNOW, false);
+    fspan(f, { -53, 7, 35 }, { -33, 22, 53 }, CONC2);                                                   // 몸
+    for (float y : { 9.0f, 12.6f, 16.2f, 19.8f }) fspan(f, { -53.12f, y, 34.88f }, { -32.88f, y + 1.5f, 53.12f }, GLASS, false);
+    for (float t = -52.0f; t <= -34.0f; t += 2.5f)
+        for (float v : { 34.6f, 53.4f }) fbox(f, { t, 14.5f, v }, { 0.3f, 15.0f, 0.8f }, CONC, false);
+    for (float t = 36.5f; t <= 52.0f; t += 2.5f)
+        for (float u : { -53.4f, -32.6f }) fbox(f, { u, 14.5f, t }, { 0.8f, 15.0f, 0.3f }, CONC, false);
+    fspan(f, { -56, 21.6f, 33 }, { -31, 22.0f, 56 }, DARKSTONE, false);                                // 내민 층 밑면
+    fspan(f, { -56, 22, 33 }, { -31, 29, 56 }, CONC2);                                                  // 전망층
+    fspan(f, { -56.15f, 23.8f, 32.85f }, { -30.85f, 27.4f, 56.15f }, GLASS, false);
+    for (float t = -54.0f; t <= -33.0f; t += 3.0f)
+        for (float v : { 32.75f, 56.25f }) fbox(f, { t, 25.6f, v }, { 0.25f, 3.8f, 0.3f }, IRON, false);
+    for (float t = 35.0f; t <= 54.0f; t += 3.0f)
+        for (float u : { -56.25f, -30.75f }) fbox(f, { u, 25.6f, t }, { 0.3f, 3.8f, 0.25f }, IRON, false);
+    fspan(f, { -56.6f, 29, 32.4f }, { -30.4f, 29.6f, 56.6f }, CONC);                                  // 지붕판 + 눈
+    fspan(f, { -56.3f, 29.6f, 32.7f }, { -30.7f, 30.0f, 56.3f }, SNOW, false);
+    fspan(f, { -35, 2, 54 }, { -31, 33, 58 }, CONC2);                                                   // 계단탑
+    fspan(f, { -33.6f, 9, 58.05f }, { -32.4f, 30, 58.15f }, GLASS, false);
+    fspan(f, { -35.3f, 33, 53.7f }, { -30.7f, 33.4f, 58.3f }, SNOW, false);
+    // 통신 철탑 (높이 16, 세 기둥 + 가로대 + 꼭대기 경고등)
+    {
+        glm::vec3 b(-40, 30, 40);
+        glm::vec3 leg[3] = { b + glm::vec3(-1.4f, 0, -1.0f), b + glm::vec3(1.4f, 0, -1.0f), b + glm::vec3(0, 0, 1.6f) };
+        glm::vec3 tip = b + glm::vec3(0, 16, 0);
+        for (int i = 0; i < 3; ++i) {
+            fbeam(f, leg[i], tip, 0.18f, IRON);
+            for (float k : { 0.25f, 0.5f, 0.75f }) fbeam(f, glm::mix(leg[i], tip, k), glm::mix(leg[(i + 1) % 3], tip, k), 0.1f, IRON);
+            fbeam(f, glm::mix(leg[i], tip, 0.25f), glm::mix(leg[(i + 1) % 3], tip, 0.5f), 0.08f, IRON);
+        }
+        fbox(f, tip + glm::vec3(0, 3, 0), { 0.12f, 6.0f, 0.12f }, IRON, false);
+        fbox(f, tip + glm::vec3(0, 6.1f, 0), { 0.4f, 0.4f, 0.4f }, CANVAS_R, false);
+    }
+    // 접시 안테나 둘 (받침 + 기운 접시)
+    for (glm::vec2 d : { glm::vec2(-51, 50), glm::vec2(-51, 39) }) {
+        fbox(f, { d.x, 31.0f, d.y }, { 0.5f, 2.0f, 0.5f }, IRON, false);
+        fdec(f, { d.x, 32.6f, d.y }, PI * 0.5f, { 0, 0, 0 }, -0.8f, { 3.2f, 3.2f, 0.25f }, CONC);
+        fdec(f, { d.x, 32.6f, d.y }, PI * 0.5f, { 0, 0.3f, 0.9f }, -0.8f, { 0.12f, 0.12f, 1.8f }, IRON);
+    }
+    // 3층 발코니 (다리 들머리) + 문
+    fspan(f, { -33, 13.4f, 39 }, { -29, 14.0f, 49 }, CONC);
+    fspan(f, { -32.95f, 14.0f, 42 }, { -32.85f, 16.8f, 46 }, GLASS, false);
+    // 트러스 다리: 발코니(u -29) → 철로 상판(u 43), 상판 윗면 h 14. 양옆 난간(밟는 판정) + 워런 트러스 + 콘크리트 기둥 둘
+    const float tu0 = -29.0f, tu1 = bu - 3.0f;
+    fspan(f, { tu0, 13.4f, 42 }, { tu1, 14.0f, 46 }, WALK);
+    for (float v : { 42.0f, 46.0f }) {
+        fspan(f, { tu0, 14.0f, v - 0.1f }, { tu1, 15.1f, v + 0.1f }, IRON);
+        fbeam(f, { tu0, 17.0f, v }, { tu1, 17.0f, v }, 0.3f, IRON);
+        fbeam(f, { tu0, 13.7f, v }, { tu1, 13.7f, v }, 0.35f, IRON);
+        int nseg = int((tu1 - tu0) / 4.0f);
+        for (int i = 0; i < nseg; ++i) {
+            float ua = tu0 + (tu1 - tu0) * i / nseg, ub = tu0 + (tu1 - tu0) * (i + 1) / nseg;
+            fbeam(f, { ua, i % 2 ? 17.0f : 13.7f, v }, { ub, i % 2 ? 13.7f : 17.0f, v }, 0.16f, IRON);
+            fbeam(f, { ua, 13.7f, v }, { ua, 17.0f, v }, 0.12f, IRON);
+        }
+    }
+    for (float t = tu0; t <= tu1; t += 8.0f) fbeam(f, { t, 17.0f, 42 }, { t, 17.0f, 46 }, 0.12f, IRON);     // 윗 가로대
+    for (float t : { -8.0f, 16.0f }) {
+        fspan(f, { t - 0.7f, 2, 43.3f }, { t + 0.7f, 13.4f, 44.7f }, CONC2);
+        fspan(f, { t - 1.2f, 12.6f, 41.6f }, { t + 1.2f, 13.4f, 46.4f }, CONC2);
+    }
     flight(f, { -43, 10, 44 }, COOL, 24.0f);
     ringBlocks(f, [](float u0, float u1, float v0, float v1) {
         return u0 > 30 || v1 > 30 || (u1 > -46 && u0 < -16 && v0 < -30); },     // 다리, 요새·연결 다리, C 에서 오는 접힌 거리
@@ -597,8 +678,34 @@ void seams() {
             glm::vec3 a = R * (lo - glm::vec3(0, CY, 0)) + glm::vec3(0, CY, 0), b = R * (hi - glm::vec3(0, CY, 0)) + glm::vec3(0, CY, 0);
             bo::span(glm::min(a, b), glm::max(a, b), m);
         };
-        const Material& top = q == 0 ? LIME : q == 1 ? ZINC : q == 2 ? CONC : SNOW;
-        for (int j = 0; j < N; ++j) B({ -60, 0, z0 + run * j }, { 60, rise * (j + 1), z0 + run * (j + 1) }, j % 6 == 5 ? WALK : top);
+        const Material& top = q == 0 ? TRAV : q == 1 ? ZINC : q == 2 ? CONC : SNOW;
+        auto W = [&](glm::vec3 v) { return R * (v - glm::vec3(0, CY, 0)) + glm::vec3(0, CY, 0); };
+        for (int j = 0; j < N; ++j) {
+            float zf = z0 + run * j, yt = rise * (j + 1);
+            B({ -60, 0, zf }, { 60, yt, z0 + run * (j + 1) }, j % 13 == 12 ? WALK : top);
+            beam(W({ -60, yt - 0.05f, zf + 0.04f }), W({ 60, yt - 0.05f, zf + 0.04f }), 0.12f, DARKSTONE);     // 디딤판 코 (그림자 줄)
+        }
+        // 양옆 낮은 돌 난간벽 (경사 따라 단마다) + 가운데·옆 철 손잡이 (기둥 네 단마다) + 가로등 13 단마다
+        for (int j = 0; j < N; ++j) {
+            float zf = z0 + run * j, yt = rise * (j + 1);
+            for (float x : { -60.4f, 60.4f }) {
+                glm::vec3 a = W({ x - 0.4f, 0, zf }), b = W({ x + 0.4f, yt + 1.0f, zf + run });
+                bo::span(glm::min(a, b), glm::max(a, b), top);
+            }
+        }
+        for (float x : { -60.4f, 0.0f, 60.4f }) {
+            float hy = x == 0.0f ? 1.0f : 1.6f;
+            beam(W({ x, rise + hy, z0 }), W({ x, rise * N + hy, z0 + run * (N - 1) }), 0.12f, IRON);
+            for (int j = 0; j < N; j += 4) beam(W({ x, rise * (j + 1), z0 + run * (j + 0.5f) }), W({ x, rise * (j + 1) + hy, z0 + run * (j + 0.5f) }), 0.08f, IRON);
+        }
+        for (int j = 6; j < N; j += 13)
+            for (float x : { -60.4f, 60.4f }) {
+                float zc = z0 + run * (j + 0.5f), yb = rise * (j + 1) + 1.0f;
+                beam(W({ x, yb, zc }), W({ x, yb + 4.5f, zc }), 0.18f, IRON);
+                beam(W({ x, yb + 4.5f, zc }), W({ x * 0.985f, yb + 4.5f, zc }), 0.12f, IRON);
+                glm::vec3 lc = W({ x * 0.985f, yb + 4.2f, zc });
+                localDecor.push_back({ glm::translate(glm::mat4(1.0f), lc) * glm::scale(glm::mat4(1.0f), glm::vec3(0.45f)), LAMP });
+            }
         bo::light(R * (glm::vec3(0, 20, 80) - glm::vec3(0, CY, 0)) + glm::vec3(0, CY, 0), WARM * 0.7f, 30.0f);
     }
 }
