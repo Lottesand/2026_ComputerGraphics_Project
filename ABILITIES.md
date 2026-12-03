@@ -84,3 +84,25 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 - 빌드: Release x64 (`Cube/Cube.slnx`)
 - 게임 안: F1~F8 로 능력 N 을 휠에 넣고 C 로 장착, Z 로 해제
 - 자동 테스트: `Cube/Cube` 폴더에서 `x64\Release\Cube.exe --shot` → 마지막에 `[test] done`, `FAIL` 없음
+
+## 능력 3 겐지: 원작 에셋 파이프라인
+
+원본 → 굽기 → 게임 파일 → 코드. 원본은 git 에 없고, 굽은 결과만 커밋한다.
+
+| 단계 | 무엇 |
+|---|---|
+| 원본 | `out/ow_genji/` (메인 체크아웃, git 제외): `anim/genji_1p.glb`(1인칭 팔 + 무기 + 클립), `textures/`(알베도, `_n` 노멀, `_e` 발광 마스크) |
+| 굽기 | `python -E tools/bake_genji.py [원본 폴더]` — 자세·부위 표는 파일 맨 위 상수 (`POSES`, `PARTS`) |
+| 게임 파일 | `Cube/Cube/assets/characters/genji/` 약 7.8MB |
+| 코드 | `abilities/ability_3.cpp` 의 `models()`, `drawHand`, `drawWorld` |
+
+- 엔진에 뼈대 애니메이션이 없어서 `tools/ow_glb_pose.py` 가 GLB 클립 한 순간의 자세로 스키닝을 굳힌다.
+  자세 5개: `idle`(수리검 대기), `deflect`(칼 가로), `ult`(용검 대기), `swing_a`·`swing_b`(용검 베기 시작·가운데).
+  클립 이름이 GUID 라 `python -E tools/ow_glb_pose.py <glb>` 로 손목 위치를 찍어서 골랐다.
+- 던지기·베기·튕겨내기 움직임은 코드가 자세를 바꾸고 변환(밀기·회전)을 붙인다.
+- 부위(재질) 하나 = 텍스처 한 벌 (`arms`, `blade`, `star`). 자세마다 메쉬만 `<자세>_<부위>.mesh` 로 두고 `ability_3.cpp` 가
+  직접 읽어 `<부위>` 모델의 텍스처를 빌린다 (`<부위>.mesh` 는 삼각형 하나짜리 자리표시).
+- 발광: `_e` 마스크가 켜진 삼각형을 `<부위>_glow` 로 떼어 내고, 마스크를 색 텍스처로 써서 초록 발광 재질(`glowSkin`)로 그린다.
+- 날아가는 수리검 = `shot_star` (손에 든 수리검을 원점 중심, 판이 눕게).
+- 원본 `_pbr` 채널 뜻을 확인하지 않아 ORM 은 부위마다 상수. 알베도에 다른 채널을 곱하지 않는다.
+- 칼집(재질 2)과 작은 장식(재질 0)은 칼과 겹쳐 보일 수 있어 뺐다. 소리는 엔진에 재생 기능이 없어 없다.
