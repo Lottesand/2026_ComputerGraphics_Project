@@ -203,6 +203,29 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 - 몸(철 골렘, 스티브 팔)은 뼈 그룹(`g`)마다 따로 `.mesh` 를 만들고 원점을 그 뼈의 피벗(`*_bones.json`)에 둔다.
   엔진에 뼈대 애니메이션이 없으므로 코드가 부위마다 피벗에서 회전시켜 움직인다.
 - 단위는 원작 그대로 1 블록 = 1 m, 앞 = -Z. 아이템(검·활·사과·화살·TNT)은 상자 가운데를 원점에.
+- 손에 든 모습은 원작 1인칭 값 그대로 (1.21.1 jar 의 `models/item/generated·handheld·bow`, `block/block` 의 `display.firstperson_righthand`
+  + ItemInHandRenderer 의 팔 위치·휘두르기·먹기·활 당기기 변환). 팔은 원작 빈손 팔 방향으로 그리고 주먹을 아이템 손잡이에 붙인다.
+- TNT 폭발은 원작 `textures/particle/explosion_0~15` 를 굽은 평면 16장 (씨앗이 8 틱 동안 틱마다 퍼프 6개, 퍼프 수명 6~9 틱, 폭 4→2 m).
+  터지기 전 5 틱마다 흰색 75% 깜박임, 마지막 10 틱에 30% 까지 부풂.
+
+### 소리 (공용 소리 모듈이 생기면 연결. 경로는 `out/mc_assets/` 아래, 여러 개면 원작처럼 무작위 하나)
+
+| 순간 | 원작 이벤트 | 파일 |
+|---|---|---|
+| 검 휘두름 (안 맞음) | entity.player.attack.nodamage | `diamond_sword/sounds/entity/player/attack/weak1~4.ogg` |
+| 검으로 맞힘 | entity.player.attack.strong (여럿 맞으면 .sweep) | `diamond_sword/sounds/entity/player/attack/strong1~6.ogg`, `sweep1~7.ogg` |
+| 활 당기기 | (원작 소리 없음) | — |
+| 활 쏘기 | entity.arrow.shoot | `bow/sounds/random/bow.ogg` |
+| 화살이 적에 맞음 | entity.arrow.hit_player | `bow/sounds/random/successful_hit.ogg` |
+| 화살이 벽에 박힘 | entity.arrow.hit | `bow/sounds/random/bowhit1~4.ogg` |
+| 사과 먹는 중 (4 틱마다) | entity.generic.eat | `golden_apple/sounds/random/eat1~3.ogg` |
+| 사과 다 먹음 | entity.player.burp | `golden_apple/sounds/random/burp.ogg` |
+| TNT 놓기 | block.grass.place (TNT 블록 소리 = 풀) | `tnt/sounds/dig/grass1~4.ogg` |
+| TNT 점화 | entity.tnt.primed | `tnt/sounds/random/fuse.ogg` |
+| TNT 폭발 | entity.generic.explode | `tnt/sounds/random/explode1~4.ogg` |
+| 골렘 소환 | (원작 전용 소리 없음. 걸음 소리로 대신 가능) | `iron_golem/sounds/mob/irongolem/walk1~4.ogg` |
+| 골렘 공격 | entity.iron_golem.attack | `iron_golem/sounds/mob/irongolem/throw.ogg` |
+| 골렘이 맞음 / 사라짐 | entity.iron_golem.hurt / .death | `iron_golem/sounds/mob/irongolem/hit1~4.ogg` / `death.ogg` |
 
 ## 능력 6 야스오: 원작 에셋 파이프라인
 
