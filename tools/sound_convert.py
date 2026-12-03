@@ -41,6 +41,7 @@ TRACER_VO = [(f"{k}{i + 1}", f"{d}/*-{line}.ogg", 1) for k, d, lines in [
 ] for i, line in enumerate(lines)] + [("vo_pain", "Pain/*.ogg", 4), ("vo_death", "Death/*.ogg", 3)]
 GVO = "ow_voice_ko_genji/HeroVoice/겐지/"
 GFX = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Models/00000000DBA6.00C/AnimationEffects/"
+GEF = "ow_unlock_ko_genji/Heroes/겐지/Skin/오버워치/오버워치/Effects/"
 SOUNDS = [
     # 능력 2 트레이서 (오버워치). 효과음 고른 근거는 ABILITIES.md "트레이서 소리" 표, 대사는 한국어판 (TRACER_VO 아래)
     ("tracer", "fire",       TR + "Entities/Gameplay3P/Effects/000000000079.00D/Sounds/000000000FDC.02C/*.ogg", dict(n=4, max=0.3)),
@@ -65,8 +66,13 @@ SOUNDS = [
     ("genji",  "kill6",      GVO + "Elimination/00000000BA93*.ogg", VO),                    # 風の如く！(바람처럼!)
     ("genji",  "pain",       GVO + "Pain/*.ogg", dict(VO, max=1.2, n=3)),                   # (신음)
     ("genji",  "death",      GVO + "Death/*.ogg", dict(VO, n=2)),                           # (죽어가는 소리)
-    ("genji",  "draw",       GFX + "0000000033F1/Sounds/000000002D92.02C/*.ogg", dict(max=1.0, n=3)),   # 용검 뽑기 클립
+    # 효과음: 클립에 붙은 소리는 그 클립 (ABILITIES.md 겐지 1인칭 클립 표), 붙은 소리가 없는 순간은 Effects 에서 길이·세기·주파수로 골랐다
+    ("genji",  "throw",      GEF + "0000000017E4.00D/Sounds/000000002D8E.02C/*.ogg", dict(max=0.4, n=4, gain=0.7)),   # 짧은 쉭 (0.2~0.4초, 가장 시끄러운 잡음꼴)
+    ("genji",  "draw",       GEF + "000000005417.00D/Sounds/000000002D18.02C/*.ogg", dict(max=1.0, n=1)),             # 칼 금속 울림 3.7kHz, 천천히 차오름
+    ("genji",  "swing_a",    GFX + "000000001257/Sounds/000000005DA7.02C/*.ogg", dict(max=0.9, n=4)),   # 용검 베기 왼쪽 클립
+    ("genji",  "swing_b",    GFX + "00000000125A/Sounds/000000005DA6.02C/*.ogg", dict(max=0.9, n=4)),   # 용검 베기 오른쪽 클립
     ("genji",  "dash",       GFX + "00000000249F/Sounds/000000002D90.02C/*.ogg", dict(max=1.0, n=3)),   # 질풍참 클립
+    ("genji",  "deflect_hit", GFX + "0000000024A2/Sounds/000000002D10.02C/*.ogg", dict(max=0.7, n=3)),  # 튕겨내기 맞음 클립 (쇳소리 3.5kHz)
     ("genji",  "sheathe",    GFX + "000000003555/Sounds/00000000FF84.02C/*.ogg", dict(max=1.0, n=3)),   # 튕겨내기 끝 클립
     # 능력 4 스티브 (마인크래프트, 이름이 그대로 있음)
     ("steve",  "sweep",      "mc_assets/steve/sounds/entity/player/attack/sweep*.ogg", dict(n=4, max=1.0)),

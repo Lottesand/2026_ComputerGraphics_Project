@@ -36,20 +36,25 @@ GLOW_MIN = 0.25          # 발광 마스크가 이보다 밝은 꼭짓점이 하
 GLOW_TEX = 256
 FPS = 30.0
 
-# 역할 → GLB 클립 (genji_1p.glb). 순서 = ability_3.cpp 의 enum Clip
+# 역할 → GLB 클립 (genji_1p.glb). 순서 = ability_3.cpp 의 enum Clip. 근거는 ABILITIES.md "겐지 1인칭 클립 분류" 표
+# (클립마다 손목·칼끝·수리검 궤적을 카메라 공간에서 찍어 골랐다: 스크래치 classify 결과를 표로 옮김)
+# 한 줄 = (역할, [(클립, 시작초, 끝초 또는 None), ...], 재생 배속). 조각이 여럿이면 이어 붙이고 이음매를 몇 프레임 섞는다
 CLIPS = [
-    ("idle",        "000000002439"),   # 수리검 대기 (0.5초, 거의 정지, 반복)
-    ("throw",       "00000000242E"),   # 좌클 수리검 (손가락 튕김 0.27초)
-    ("fan",         "000000003645"),   # 우클 부채꼴 (같은 꼴, 손가락이 두 배 크게)
-    ("deflect_in",  "00000000342C"),   # 튕겨내기 시작: 수리검 손 → 와키자시 가로
-    ("deflect",     "000000003576"),   # 튕겨내기 유지 (반복)
-    ("deflect_out", "000000003555"),   # 튕겨내기 끝 (칼 넣는 소리 2D90 이 붙어 있다)
-    ("ult_draw",    "0000000033F1"),   # 용검 뽑기 (외침 16DC + 칼 소리 2D90/2D92)
-    ("ult_idle",    "00000000124B"),   # 용검 대기 (반복)
-    ("swing_a",     "000000001259"),   # 용검 베기: 왼쪽에서
-    ("swing_b",     "00000000125C"),   # 용검 베기: 오른쪽에서 (번갈아)
-    ("dash",        "00000000249F"),   # 질풍참: 대기 → 오른쪽으로 베고 → 대기 (소리 2D90/2D92)
+    ("idle",        [("000000002439", 0, None)], 1.0),   # 수리검 대기 (반복)
+    ("throw",       [("00000000242E", 0, None)], 1.0),   # 좌클 한 발: 손목을 짧게 튕긴다 (수리검 3cm, 원작도 작다)
+    ("fan",         [("000000003645", 0, None)], 1.0),   # 우클 부채꼴: 같은 꼴, 수리검 8cm
+    ("deflect_in",  [("00000000342C", 0, None)], 1.0),   # 튕겨내기 시작: 왼손이 와키자시를 앞으로
+    ("deflect",     [("000000003576", 0, None)], 1.0),   # 튕겨내기 유지 (반복)
+    ("deflect_out", [("000000003555", 0, None)], 1.0),   # 튕겨내기 끝: 와키자시를 넣는다 (붙은 소리 2D90, FF84)
+    ("ult_draw",    [("0000000012E6", 0, None)], 1.4),   # 용검 뽑기: 어깨 뒤 칼자루 → 앞으로 뽑아 → 돌려 → 용검 대기
+    ("ult_idle",    [("00000000124B", 0, None)], 1.0),   # 용검 대기 (반복)
+    ("swing_a",     [("000000001257", 0, 0.30), ("000000001259", 0, None)], 1.0),   # 용검 베기: 왼쪽으로 (붙은 소리 5DA7)
+    ("swing_b",     [("00000000125A", 0, 0.30), ("00000000125C", 0, None)], 1.0),   # 용검 베기: 오른쪽으로 (5DA6)
+    ("dash",        [("00000000249F", 0, None)], 1.0),   # 질풍참 (수리검 상태, 와키자시. 붙은 소리 2D90/2D92)
+    ("dash_blade",  [("0000000034D2", 0, None)], 1.0),   # 질풍참 (용검 상태. 같은 소리)
+    ("ult_end",     [("0000000034A2", 0, None)], 1.4),   # 용검 끝: 앞으로 내밀었다가 어깨 뒤로 넣고 수리검 손
 ]
+SEAM_FRAMES = 4          # 이어 붙인 조각 사이를 섞는 프레임 수
 
 
 def write_skin(path, P, N, UV, J, W, idx):
@@ -159,23 +164,33 @@ def main():
     flip = np.diag([-1.0, 1.0, -1.0, 1.0])     # OW 카메라 (+z 앞) → OpenGL 시선 (-z 앞), y 축 180°
     cam = node_of["Camera"]
     blob = b"CUBA" + struct.pack("<II", len(palette), len(CLIPS))
-    for role, clip in CLIPS:
-        a = glb.anims[clip]
-        dur = max(float(glb.acc(s["input"]).max()) for s in a["samplers"])
-        frames = max(2, int(round(dur * FPS)) + 1)
+    for role, pieces, speed in CLIPS:
         mats = []
-        for f in range(frames):
-            G = glb.globals(clip, min(f / FPS, dur))
-            V = flip @ np.linalg.inv(G[cam])
-            mats.append(np.stack([(V @ G[j] @ ibm)[:3, :4] for j, ibm in palette]))
+        for n, (clip, t0, t1) in enumerate(pieces):
+            a = glb.anims[clip]
+            dur = max(float(glb.acc(s["input"]).max()) for s in a["samplers"])
+            t1 = dur if t1 is None else min(t1, dur)
+            frames = max(2, int(round((t1 - t0) * FPS / speed)) + 1)
+            seg = []
+            for f in range(frames):
+                G = glb.globals(clip, min(t0 + f * speed / FPS, t1))
+                V = flip @ np.linalg.inv(G[cam])
+                seg.append(np.stack([(V @ G[j] @ ibm)[:3, :4] for j, ibm in palette]))
+            if mats:                      # 앞 조각의 마지막 자세에서 이 조각으로 몇 프레임에 걸쳐 넘어간다
+                last = mats[-1]
+                for k in range(min(SEAM_FRAMES, len(seg))):
+                    w = (k + 1) / (SEAM_FRAMES + 1)
+                    seg[k] = last * (1 - w) + seg[k] * w
+                seg = seg[1:]
+            mats += seg
         mats = np.asarray(mats, "<f4")
-        blob += role.encode().ljust(16, b"\0") + struct.pack("<fI", FPS, frames) + mats.tobytes()
-        print(f"  clip {role:11s} {clip} {dur:.2f}s {frames} frames")
+        blob += role.encode().ljust(16, b"\0") + struct.pack("<fI", FPS, len(mats)) + mats.tobytes()
+        print(f"  clip {role:11s} {'+'.join(c[-4:] for c, _, _ in pieces)} x{speed} {(len(mats) - 1) / FPS:.2f}s {len(mats)} frames")
     (OUT / "genji_anim.bin").write_bytes(blob)
     total += len(blob)
 
     # 날아가는 수리검: 손에 든 수리검(대기 자세)을 원점 중심, 가장 얇은 축 = z 로 돌린다
-    for name, mat, P, N, uv, idx in glb.posed_meshes(CLIPS[0][1], 0.0):
+    for name, mat, P, N, uv, idx in glb.posed_meshes(CLIPS[0][1][0][0], 0.0):
         if name == PARTS["star"]["node"]:
             c = (P.min(0) + P.max(0)) / 2
             _, _, vt = np.linalg.svd(P - c, full_matrices=False)
@@ -189,7 +204,7 @@ def main():
 
     # 코드의 기준점 확인용: 대기 자세의 손 수리검, 튕겨내기 자세의 와키자시 가운데 (카메라 공간)
     for clip_role, part in (("idle", "star"), ("deflect", "waki")):
-        clip = dict(CLIPS)[clip_role]
+        clip = {r: p[0][0] for r, p, _ in CLIPS}[clip_role]
         G = glb.globals(clip, 0.0)
         V = flip @ np.linalg.inv(G[cam])
         for name, mat, P, N, uv, idx in glb.posed_meshes(clip, 0.0):
