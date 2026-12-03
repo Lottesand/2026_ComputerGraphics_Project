@@ -152,7 +152,7 @@ void main()
         float face = smoothstep(0.1, 0.5, abs(dot(N, V)));
         float near = smoothstep(4.0, 20.0, length(viewPos - wPos));
         float drift = 0.85 + 0.15 * noise(vec2(lat * 3.0, oPos.y * 0.05 - viewPos.y * 0.0));   // 먼지 결
-        outColor = vec4(objColor * 2.2, clamp(core * vert * face * near * drift * 0.2, 0.0, 1.0));
+        outColor = vec4(objColor * 2.2, clamp(core * vert * face * near * drift * 0.09, 0.0, 1.0));
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
