@@ -22,6 +22,15 @@ const Material shell{ glm::vec3(0.72f, 0.71f, 0.64f), 0.5f, 45.0f, 0.0f, PAT_BRU
 const Material pulse{ glm::vec3(0.19f, 0.83f, 1.0f), 0.25f, 35.0f, 1.2f, PAT_PLAIN };
 const Material amber{ glm::vec3(1.0f, 0.5f, 0.10f), 0.4f, 28.0f, 0.75f, PAT_PLAIN };
 
+// 1인칭 손·펄스 쌍권총: 원작 대기 자세로 굳힌 모델 (tools/ow_viewmodel_bake.py, ABILITIES.md "캐릭터 에셋").
+// 카메라 기준 좌표(앞 -Z)로 구워져 있어 invView 에 바로 곱한다. 화면 왼쪽 l, 오른쪽 r
+const char* const HAND_DIR = "assets/characters/tracer/";
+enum HandPart { ARM, GUN, GUN_GLOW, LENS, TRIM, TRIM_GLOW, HAND_PARTS };
+const char* const HAND_PART_NAME[HAND_PARTS] = { "arm", "gun", "gun_glow", "lens", "trim", "trim_glow" };
+// 굽기가 찍은 기준점 (오른쪽, 왼쪽은 x 부호만 반대): 총구 끝, 손목 (반동·재장전 회전축)
+const glm::vec3 MUZZLE(0.1508f, -0.0640f, -0.6439f);
+const glm::vec3 WRIST(0.2000f, -0.1408f, -0.3234f);
+
 struct Snapshot {
     float time;
     glm::vec3 pos, vel;
@@ -99,7 +108,7 @@ Enemy* firstEnemy(glm::vec3 start, glm::vec3 end, float& hit, float minSpawn = 0
 }
 
 void firePistol(float side, glm::vec3 eye, glm::vec3 forward, glm::vec3 end) {
-    const glm::vec3 muzzle = safeRelease(fromView({side * 0.21f, -0.247f, -0.98f}));
+    const glm::vec3 muzzle = safeRelease(fromView({side * MUZZLE.x, MUZZLE.y, MUZZLE.z}));
     float wallTime;
     const glm::vec3 aimOffset = end - muzzle;
     if (glm::dot(aimOffset, forward) <= 0.0f) return;
@@ -477,7 +486,64 @@ void drawPistol(const glm::mat4& model, float flash) {
         drawMesh(cubeMesh, model * TRS({0, 0.013f, -0.409f}, {0.052f, 0.052f, 0.12f}), pulse);
 }
 
+// 처음 그릴 때 한 번 읽는다 (pinned: 방을 옮겨도 내리지 않는다). 하나라도 없으면 상자 모양으로 그린다
+bool handModels(const Model* (&parts)[2][HAND_PARTS]) {
+    static const Model* loaded[2][HAND_PARTS] = {};
+    static int state = 0;   // 0 아직, 1 다 읽음, 2 실패
+    if (state == 0) {
+        state = 1;
+        for (int side = 0; side < 2; ++side)
+            for (int part = 0; part < HAND_PARTS; ++part) {
+                const std::string name = std::string("tracer_") + (side ? "r_" : "l_") + HAND_PART_NAME[part];
+                loaded[side][part] = loadModel(HAND_DIR, name, true);
+                if (!loaded[side][part]) state = 2;
+            }
+    }
+    std::copy(&loaded[0][0], &loaded[0][0] + 2 * HAND_PARTS, &parts[0][0]);
+    return state == 1;
+}
+
+// 원작 모델 손 하나: 손목을 축으로 반동(총구가 들림)·재장전(총구를 내리고 안쪽으로 눕힘)·던지기(오른손을 앞으로)
+void drawModelHand(const glm::mat4& invView, const Model* const (&part)[HAND_PARTS], int gun, float bx, float by) {
+    const float side = gun == 0 ? -1.0f : 1.0f;
+    const glm::vec3 wrist(side * WRIST.x, WRIST.y, WRIST.z), muzzle(side * MUZZLE.x, MUZZLE.y, MUZZLE.z);
+    const float reload = reloadWait > 0.0f ? sinf(PI * reloadWait / RELOAD_TIME) : 0.0f;
+    const float rewind = recallMotion > 0.0f ? sinf(PI * recallMotion / 0.30f) : 0.0f;
+    const float recoil = kick[gun] / 0.095f;     // 쏜 순간 1 → 0
+    glm::vec3 offset(bx, -by - 0.12f * reload - 0.08f * rewind, 0.045f * recoil);
+    float pitch = 0.22f * recoil - 0.85f * reload - 0.25f * rewind;
+    float roll = side * 0.9f * reload;
+    if (gun == 1 && throwMotion > 0.0f) {
+        const float reach = sinf((1.0f - throwMotion / THROW_MOTION) * PI);
+        offset += glm::vec3(-0.07f, 0.10f, -0.18f) * reach;
+        pitch -= 0.55f * reach;
+        roll += 0.35f * reach;
+    }
+    glm::mat4 hand = glm::translate(invView, offset + wrist);
+    hand = glm::rotate(hand, pitch, glm::vec3(1, 0, 0));
+    hand = glm::rotate(hand, roll, glm::vec3(0, 0, 1));
+    hand = glm::translate(hand, -wrist);
+
+    const Material skin = modelMaterial();
+    Material glow = modelMaterial(pulse.color);
+    glow.emissive = 0.9f + 2.5f * recoil * recoil;     // 쏠 때 청록 띠가 번쩍
+    for (int p : { ARM, GUN, LENS, TRIM }) drawModel(part[p], hand, skin);
+    for (int p : { GUN_GLOW, TRIM_GLOW }) drawModel(part[p], hand, glow);
+    if (kick[gun] > 0.055f) {        // 총구 불꽃: 짧은 청록 섬광 두 겹
+        Material flash = pulse;
+        flash.emissive = 4.0f;
+        const glm::mat4 tip = glm::translate(hand, muzzle + glm::vec3(0.0f, 0.0f, -0.035f));
+        drawMesh(cubeMesh, glm::rotate(tip, frand(0.0f, PI), glm::vec3(0, 0, 1)) * TRS({}, {0.075f, 0.018f, 0.06f}), flash);
+        drawMesh(cubeMesh, tip * TRS({}, glm::vec3(0.03f)), flash);
+    }
+}
+
 void drawHand(const glm::mat4& invView, float bx, float by) {
+    const Model* parts[2][HAND_PARTS];
+    if (handModels(parts)) {
+        for (int gun = 0; gun < 2; ++gun) drawModelHand(invView, parts[gun], gun, bx, by);
+        return;
+    }
     const float reloadDip = reloadWait > 0.0f ? 0.25f * sinf(PI * reloadWait / RELOAD_TIME) : 0.0f;
     const float rewindDip = recallMotion > 0.0f ? 0.10f * sinf(PI * recallMotion / 0.30f) : 0.0f;
     for (int gun = 0; gun < 2; ++gun) {
