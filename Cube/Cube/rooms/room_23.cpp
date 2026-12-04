@@ -172,6 +172,7 @@ glm::vec3 coaster(float t) {
 //   코스터 침목·열차, 매달린 모노레일, 해적선·범퍼카, 들어가는 파라오 신전 (빨간 홀·큰 얼굴)·신밧드 동굴 (물길·궁전 창·등불), 지프·보트 왕복
 // ===================================================================
 Material M(glm::vec3 c, int tex = TEX_PANEL, float sc = 4.0f) { return bo::mat(c, tex, sc); }
+Material PT(Material m, int p) { m.pattern = p; return m; }    // room_23.frag 무늬: 8 나뭇잎 · 9 물 · 10 얼음 · 11 바위
 
 // 가게 하나의 정면: 바닥 y0, 정면 위치 f (법선 n 쪽으로 튀어나옴), 정면 가로 구간 [a, b] (가로축 alongX 면 x, 아니면 z)
 void shopFront(float y0, float f, float n, float a, float b, bool alongX, int k, bool gable) {
@@ -203,7 +204,7 @@ void shopFront(float y0, float f, float n, float a, float b, bool alongX, int k,
 }
 
 void tree(float x, float z, float h) {
-    const Material TRUNK = M({ 0.45f, 0.32f, 0.22f }, TEX_CONCRETE), LEAF = M({ 0.30f, 0.58f, 0.30f }, TEX_CONCRETE, 2.0f);
+    const Material TRUNK = M({ 0.45f, 0.32f, 0.22f }, TEX_CONCRETE), LEAF = PT(M({ 0.30f, 0.58f, 0.30f }, TEX_CONCRETE, 2.0f), 8);
     const Material POT = M({ 0.80f, 0.55f, 0.40f }, TEX_TILE);
     rbox(SH_CYL, { x, 0.5f, z }, { 2.6f, 1.0f, 2.6f }, POT);
     col(x, z, 1.0f, h * 0.6f, 0.5f, TRUNK);
@@ -867,8 +868,8 @@ void details() {
     //   보라·파랑 바위 동굴의 금빛 전사상과 항아리, 아라비아 궁전 벽 (분홍·청록·초록 뾰족 창) + 격자 난간, 벽돌 아치 천장 + 샹들리에 등불. 보트는 draw
     {
         const float X0 = 76.0f, X1 = 112.0f, ZF = 40.0f, ZB = 56.0f, H = 12.0f;
-        const Material ROCK = M({ 0.50f, 0.44f, 0.40f }, TEX_CONCRETE, 3.0f), ROCKD = M({ 0.30f, 0.26f, 0.30f }, TEX_CONCRETE, 3.0f), MOSS = M({ 0.30f, 0.50f, 0.28f }, TEX_CONCRETE, 2.0f);
-        const Material WATER = bo::mat({ 0.15f, 0.35f, 0.55f }, TEX_GLASS, 4.0f, 0.8f, 64.0f), BRICK = M({ 0.42f, 0.30f, 0.32f }, TEX_TILE, 1.5f);
+        const Material ROCK = PT(M({ 0.50f, 0.44f, 0.40f }, TEX_CONCRETE, 3.0f), 11), ROCKD = PT(M({ 0.30f, 0.26f, 0.30f }, TEX_CONCRETE, 3.0f), 11), MOSS = PT(M({ 0.30f, 0.50f, 0.28f }, TEX_CONCRETE, 2.0f), 8);
+        const Material WATER = PT(bo::mat({ 0.15f, 0.35f, 0.55f }, TEX_GLASS, 4.0f, 0.8f, 64.0f), 9), BRICK = M({ 0.42f, 0.30f, 0.32f }, TEX_TILE, 1.5f);
         const Material GOLDM = bo::metal({ 0.85f, 0.58f, 0.18f }), CLAY = M({ 0.72f, 0.45f, 0.28f }, TEX_TILE), TEAL = M({ 0.20f, 0.55f, 0.55f }, TEX_PANEL);
         const Material PURG = bo::glow({ 0.40f, 0.15f, 0.70f }, 0.35f), BLUG = bo::glow({ 0.12f, 0.30f, 0.75f }, 0.35f), REDG = bo::glow({ 1.0f, 0.20f, 0.12f }, 0.9f);
         const Material LAMPG = bo::glow({ 1.0f, 0.85f, 0.55f }, 1.6f), AMBER = bo::glow({ 1.0f, 0.55f, 0.25f }, 0.5f), DARKW = M({ 0.18f, 0.12f, 0.10f }, TEX_PANEL);
@@ -1182,8 +1183,8 @@ void details() {
     // 남쪽: 후룸라이드 (실제 지도 8번, 공룡 사는 정글 물길). 경기장 모양 물길 + 바위 둑 + 가운데 정글 섬 (공룡) + 서쪽 바위산 굴·폭포 + 동쪽 타는 곳.
     //   코스터가 섬 위 5.4m 까지 내려오므로 섬 위 것은 4.5m 아래. 큰 목 긴 공룡은 동쪽 끝 밖 (코스터 길에서 떨어진 곳)
     {
-        const Material ROCKF = M({ 0.55f, 0.45f, 0.36f }, TEX_CONCRETE, 3.0f), ROCKG = M({ 0.40f, 0.34f, 0.28f }, TEX_CONCRETE, 3.0f), MOSS = M({ 0.30f, 0.50f, 0.28f }, TEX_CONCRETE, 2.0f);
-        const Material WATERF = bo::mat({ 0.20f, 0.55f, 0.62f }, TEX_GLASS, 4.0f, 0.8f, 64.0f), LEAF = M({ 0.22f, 0.55f, 0.25f }, TEX_CONCRETE, 2.0f), TRUNK = M({ 0.45f, 0.32f, 0.20f }, TEX_PANEL);
+        const Material ROCKF = PT(M({ 0.55f, 0.45f, 0.36f }, TEX_CONCRETE, 3.0f), 11), ROCKG = PT(M({ 0.40f, 0.34f, 0.28f }, TEX_CONCRETE, 3.0f), 11), MOSS = PT(M({ 0.30f, 0.50f, 0.28f }, TEX_CONCRETE, 2.0f), 8);
+        const Material WATERF = PT(bo::mat({ 0.20f, 0.55f, 0.62f }, TEX_GLASS, 4.0f, 0.8f, 64.0f), 9), LEAF = PT(M({ 0.22f, 0.55f, 0.25f }, TEX_CONCRETE, 2.0f), 8), TRUNK = M({ 0.45f, 0.32f, 0.20f }, TEX_PANEL);
         const Material DINO = M({ 0.35f, 0.55f, 0.30f }, TEX_CONCRETE, 2.0f), DINO2 = M({ 0.62f, 0.48f, 0.30f }, TEX_CONCRETE, 2.0f), DINO3 = M({ 0.45f, 0.50f, 0.62f }, TEX_CONCRETE, 2.0f);
         const Material WH = M({ 0.95f, 0.93f, 0.88f }, -1), BLK = M({ 0.05f, 0.04f, 0.04f }, -1), WOOD = M({ 0.50f, 0.32f, 0.18f }, TEX_PANEL);
         const float zA = FL_ZC - FL_R, zB = FL_ZC + FL_R, HW = 1.2f;
@@ -1790,7 +1791,7 @@ void build() {
     for (int k = 0; k < MD_N; ++k) mdl[k] = loadModel("assets/rooms/23/", MD_NAME[k]);
 
     const Material FLOOR = bo::mat({ 0.70f, 0.40f, 0.32f }, TEX_TILE, 3.0f, 0.3f, 32.0f);      // 광장 테라코타 타일
-    const Material ICE = bo::mat({ 0.90f, 0.95f, 1.0f }, TEX_TILE, 8.0f, 0.6f, 64.0f);
+    const Material ICE = PT(bo::mat({ 0.90f, 0.95f, 1.0f }, TEX_TILE, 8.0f, 0.6f, 64.0f), 10);
     const Material WALL = bo::mat({ 0.93f, 0.88f, 0.78f }, TEX_PANEL, 8.0f);
     const Material SLAB = bo::mat({ 0.90f, 0.86f, 0.80f }, TEX_CONCRETE, 6.0f);
     const Material CEIL = bo::mat({ 0.30f, 0.32f, 0.40f }, TEX_PANEL, 6.0f);
@@ -2003,4 +2004,4 @@ void build() {
 
 }  // namespace r23
 
-REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", nullptr, r23::build, r23::update, r23::draw, STYLE_REAL, r23::PORTALS });
+REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", "rooms/room_23.frag", r23::build, r23::update, r23::draw, STYLE_REAL, r23::PORTALS });
