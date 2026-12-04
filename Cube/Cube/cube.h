@@ -113,6 +113,7 @@ struct Enemy {
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
     float enlargedUntil = 0.0f;
+    unsigned poRushHit = 0;
     bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
 };
 const float DRONE_Y = 1.0f;             // 드론 몸 가운데 높이 (pos 기준. 맞는 원기둥은 사람형과 같다)
@@ -486,7 +487,7 @@ struct AbilityDef {
     int id = 0;                         // 1~ITEM_COUNT (파일 이름 ability_N 과 같게)
     const char* name = "";              // 대문자 영문 (HUD 글꼴은 대문자만)
     const char* help = "";              // 장착 직후 뜨는 조작 설명. '\n' 으로 두 줄까지
-    bool ready = false;                 // true 여야 랜덤 인카운터에 나온다 (F1~F8 디버그 지급은 늘 됨)
+    bool ready = false;                 // true 여야 랜덤 인카운터에 나온다 (등록된 능력은 디버그 키로 지급 가능)
 
     // 키를 누른 순간. nullptr 인 키는 기본 플레이어 동작 그대로 (좌클 사격, 우클 웹스윙, Shift 불릿타임, Q·E 없음)
     float (*bodyScale)() = nullptr;
@@ -509,6 +510,8 @@ struct AbilityDef {
     void (*reset)() = nullptr;          // 새 판 시작 (장착 여부와 상관없이)
     // 플레이어가 맞기 직전. true 를 돌려주면 피해 없음. b = 날아온 총알(되쏘려면 b->fromPlayer 등을 바꾼다), 근접이면 nullptr
     bool (*onHit)(glm::vec3 incoming, Bullet* b) = nullptr;
+    bool (*damageImmune)() = nullptr;
+    bool (*onEnvironmentTick)() = nullptr;
     float (*enemyBulletBarrier)(glm::vec3 start, glm::vec3 end) = nullptr;
     float (*moveMul)() = nullptr;       // 이동 속도 배율
 
@@ -692,6 +695,7 @@ float enemyScale(const Enemy& e);
 glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
 void hurtPlayer();
+void hurtPlayerFromEnvironment();
 void firePlayer();
 void updatePlayer(float dt);
 void updateEnemies(float dt);

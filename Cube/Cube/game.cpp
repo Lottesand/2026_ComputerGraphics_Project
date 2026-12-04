@@ -498,8 +498,11 @@ void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
     if (e.hp <= 0.0f) killEnemy(e, hitDir);
 }
 
-void hurtPlayer() {
+static void applyPlayerDamage(bool environmental) {
     if (player.dead || player.hurtT > 0.5f) return;    // 맞은 직후 약 0.3초 무적 (여럿에게 한꺼번에 맞아 즉사하지 않게)
+    const AbilityDef* ability = curAbility();
+    if (ability && ability->damageImmune && ability->damageImmune()) return;
+    if (environmental && ability && ability->onEnvironmentTick && ability->onEnvironmentTick()) return;
     if (player.bonusHp > 0) --player.bonusHp;
     else --player.hp;
     player.hurtT = 1.0f;
@@ -509,6 +512,9 @@ void hurtPlayer() {
         player.deadT = 0.0f;
     }
 }
+
+void hurtPlayer() { applyPlayerDamage(false); }
+void hurtPlayerFromEnvironment() { applyPlayerDamage(true); }
 
 void firePlayer() {
     glm::vec3 eye = eyePosition(), fwd = forwardDir();

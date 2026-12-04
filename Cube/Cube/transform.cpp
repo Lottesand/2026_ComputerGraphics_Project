@@ -122,7 +122,7 @@ void startEncounter(int cell, int item) {
 
 // 방을 깰 때마다 절반 확률로, 다 만든(ready) 능력 중 아직 안 얻은 것 하나가 26칸 중 한 곳(지금 방 제외)에 나타난다
 void maybeStartEncounter() {
-    if (encounterCell >= 0) return;
+    if (encounterCell >= 0 || std::find(std::begin(invSlots), std::end(invSlots), -1) == std::end(invSlots)) return;
     std::vector<int> pool;
     for (int i = 0; i < ITEM_COUNT; ++i)
         if (!itemObtained[i] && findAbility(i) && findAbility(i)->ready) pool.push_back(i);
