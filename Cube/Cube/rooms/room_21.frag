@@ -145,37 +145,68 @@ vec3 bump(vec3 N, float h)
     return normalize(abs(det) * N - g);
 }
 
-// 거목 껍질: lp = 줄기 축 기준 좌표 (x, z 둘레, y 높이 m). 둘레당 골 수가 정수라 이음매가 없다
-//   굵은 골(26) → 가는 골(71) → 섬유 결(240) → 가로 잔금·이끼 점. 가는 무늬는 화면에서 한 픽셀보다 촘촘해지면 흐려 깜빡이지 않게
+// ---- 거목 껍질: 세로로 긴 껍질 판이 깊은 틈으로 갈라진다 (3D 보로노이라 둘레 이음매가 없다) ----
+vec3 hash3(vec3 p)
+{
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));                                       // sin 없는 싼 해시
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+// x = 가장 가까운 점까지, y = 판 가장자리까지 (F2 - F1), z = 판 번호
+vec3 voro(vec3 p)
+{
+    vec3 ip = floor(p), fp = fract(p);
+    float f1 = 8.0, f2 = 8.0, id = 0.0;
+    for (int k = -1; k <= 1; ++k)
+        for (int j = -1; j <= 1; ++j)
+            for (int i = -1; i <= 1; ++i) {
+                vec3 g = vec3(i, j, k), o = hash3(ip + g);
+                vec3 r = g + o * 0.85 - fp;
+                float d = dot(r, r);
+                if (d < f1) { f2 = f1; f1 = d; id = o.y; } else if (d < f2) f2 = d;
+            }
+    return vec3(sqrt(f1), sqrt(f2) - sqrt(f1), id);
+}
+
+// lp = 줄기 축 기준 좌표 (x, z 둘레, y 높이 m). 판 너비 ~1.2m, 길이 ~30m: 길게 이어진 세로 골이 굽이치며 갈라졌다 합쳐진다
 vec3 barkColor(inout vec3 N, vec3 lp)
 {
-    float r = max(length(lp.xz), 0.1);
-    float th = atan(lp.z, lp.x);
-    float y = lp.y;
-    float dth = length(viewPos - wPos) * PIX / r;                                     // 픽셀 하나가 덮는 각 (거리로 셈: fwidth 보다 훨씬 싸다)
-    vec2 cs = vec2(cos(th), sin(th)) * 6.0;                                            // 둘레를 도는 이음매 없는 좌표
-    float warp = noise(cs * 0.35 + vec2(y * 0.035, 0.0)) * 9.0 + noise(cs * 1.2 + vec2(0.0, y * 0.11)) * 2.5;   // 높이 따라 골이 굽이치고 꼬인다
-    float s1 = 0.5 + 0.5 * sin(th * 26.0 + warp + 0.8 * sin(y * 0.07 + th * 3.0));
-    float s2 = 0.5 + 0.5 * sin(th * 71.0 + warp * 2.1 + noise(vec2(th * 12.0, y * 0.2)) * 2.0);
-    float f2 = 1.0 - smoothstep(0.5, 1.2, dth * 71.0);
-    float s3 = 0.5 + 0.5 * sin(th * 240.0 + warp * 3.3 + noise(vec2(th * 40.0, y * 0.4)) * 3.0);
-    float f3 = 1.0 - smoothstep(0.5, 1.2, dth * 240.0);
-    float wid = 0.78 + 0.16 * noise(cs * 2.0 + vec2(y * 0.04, 1.0));
-    float crev = smoothstep(wid, 0.99, s1) + smoothstep(0.88, 1.0, s2) * 0.45 * noise(cs * 3.0 + vec2(0.0, y * 0.1)) * f2;
-    crev = min(crev, 1.0);
-    float ridge = 1.0 - s1;
-    float crack = smoothstep(0.78, 0.86, noise(vec2(th * 90.0, y * 1.2))) * (1.0 - crev) * f3;   // 등 위 가로 잔금
-    float fiber = (s3 - 0.5) * f3;
-    N = bump(N, (ridge * 0.3 - crev * 0.7 + fiber * 0.12 - crack * 0.1) * 0.6);
+    float dist = length(viewPos - wPos);
+    float pix = dist * PIX;                                                            // 픽셀 하나 (m)
+    // 골이 굽이치고 꼬이도록 비튼다 (lp 의 연속 함수라 이음매 없음)
+    vec3 q = lp;
+    q.xz += vec2(noise(vec2(lp.y * 0.05, lp.x * 0.05 + 1.0)), noise(vec2(lp.y * 0.05 + 5.0, lp.z * 0.05))) * 2.4 - 1.2;
+    vec3 v = voro(vec3(q.x / 1.2, q.y / 30.0, q.z / 1.2));
+    float edge = v.y * 1.2 * (0.7 + 0.6 * hash3(vec3(v.z * 91.0)).x);                 // 판 가장자리까지 (m). 틈 폭이 판마다 다르다
+    float fw = max(0.07, pix * 1.5);                                                   // 틈 너비: 멀어도 한 픽셀은 남긴다
+    float crev = 1.0 - smoothstep(fw * 0.4, fw * 1.6, edge);
+    float plate = smoothstep(0.0, 0.55, edge);                                         // 판 가운데로 갈수록 볼록
 
-    vec3 body = vec3(0.40, 0.36, 0.22), dark = vec3(0.09, 0.08, 0.05), top = vec3(0.58, 0.53, 0.32);
-    vec3 c = mix(body, top, ridge * ridge * 0.7);
-    c *= 1.0 + fiber * 0.22;
-    c = mix(c, vec3(0.30, 0.38, 0.17), smoothstep(0.55, 0.8, noise(cs * 0.6 + vec2(0.0, y * 0.03) + 3.0)) * 0.6);   // 이끼 띠
-    float spot = smoothstep(0.72, 0.8, noise(vec2(th * 30.0, y * 0.9) + 11.0)) * f2;  // 지의류 점
-    c = mix(c, vec3(0.62, 0.64, 0.48), spot * 0.5 * (1.0 - crev));
-    c = mix(c, dark * 1.4, crack * 0.6);
-    return mix(c, dark, crev);
+    // 판 안의 세로 결 (가는 골) + 잔 갈라짐 (가까울 때만)
+    float near = 1.0 - smoothstep(0.02, 0.06, pix);
+    float streak = noise(vec2(lp.x * 4.0 + lp.z * 1.3, lp.y * 0.25)) * noise(vec2(lp.z * 4.0 - lp.x * 1.3, lp.y * 0.25 + 9.0));
+    float crack = 0.0;
+    if (near > 0.0) {                                                                  // 가까울 때만 판 위 잔 갈라짐 (멀면 계산도 안 한다)
+        vec3 v2 = voro(vec3(q.x / 0.4, q.y / 4.0, q.z / 0.4) + 17.0);
+        crack = (1.0 - smoothstep(0.015, 0.05, v2.y * 0.4)) * near * plate;
+    }
+    float grain = (streak - 0.25) * (1.0 - smoothstep(0.02, 0.08, pix));
+
+    float h = plate * 0.35 - crev * 0.5 - crack * 0.08 + grain * 0.15;
+    N = bump(N, h);
+
+    // 판마다 다른 색: 올리브 갈색 ~ 회갈색 ~ 이끼 낀 초록
+    float id = v.z;
+    vec3 c = id < 0.45 ? mix(vec3(0.33, 0.28, 0.17), vec3(0.45, 0.40, 0.25), id / 0.45)
+                       : mix(vec3(0.45, 0.40, 0.25), vec3(0.52, 0.50, 0.36), (id - 0.45) / 0.55);
+    float moss = smoothstep(0.5, 0.75, noise(vec2((lp.x + lp.z) * 0.08, lp.y * 0.02) + id * 3.0));
+    c = mix(c, vec3(0.27, 0.36, 0.15), moss * 0.7);
+    c *= 0.82 + 0.4 * streak;                                                          // 세로 붓결
+    c *= mix(0.6, 1.0, smoothstep(0.0, 0.35, edge));                                   // 틈 가까이는 그늘 (AO)
+    c = mix(c, vec3(0.14, 0.12, 0.07), crack * 0.7);
+    float lichen = smoothstep(0.78, 0.86, noise(vec2(lp.x * 1.7 + lp.z * 0.9, lp.y * 0.6) + 3.0)) * plate * near;
+    c = mix(c, vec3(0.66, 0.68, 0.52), lichen * 0.5);
+    return mix(c, vec3(0.05, 0.045, 0.03), crev);
 }
 
 // 방 밖 배경 (무늬 9): 보는 방향 d (방 좌표)
@@ -232,7 +263,8 @@ void paint()
     vec3 base;
     vec2 q = abs(rn.y) > 0.5 ? rp.xz : (abs(rn.x) > 0.5 ? rp.zy : rp.xy);
     if (pattern == 11 || pattern == 12) {
-        vec3 lp = pattern == 12 ? fVColor : vec3(oPos.x, rp.y, oPos.z);
+        // 밑동(11)은 둘레 각도와 높이만 써서 골이 판뿌리를 따라 바깥으로 뻗게 한다 (반지름은 밑동 윗면 줄기 굵기로 고정: 위 줄기 관과 이어진다)
+        vec3 lp = pattern == 12 ? fVColor : vec3(normalize(oPos.xz + 1e-4) * 0.2 * objScale.x, rp.y).xzy;
         base = barkColor(N, lp);
         q = vec2(atan(oPos.z, oPos.x) * 8.0, oPos.y);
     } else if (pattern == 5) {

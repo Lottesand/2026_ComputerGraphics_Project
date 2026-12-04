@@ -136,11 +136,16 @@ static const Material TRUNKMAT{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 12 };
 static void tube(const Tree& t, float hs) {
     const int SEG = 40;
     float y0 = hs > 0.0f ? hs * 0.25f : 0.0f, ph1 = rf(0, 6.28f), ph2 = rf(0, 6.28f);
+    float R0 = hs > 0.0f ? STUMP_R[2] * SXZ * t.r : t.r;   // 밑동(무늬 11)과 같은 값이라 이음매에서 무늬가 이어진다
     std::vector<float> ys;
     for (float y = y0; y < bo::TOP; y += 2.5f) ys.push_back(y);
     ys.push_back(bo::TOP);
     auto P = [&](float y, float a) {
         float R = hs > 0.0f && y < hs ? STUMP_R[2] * SXZ * t.r : trunkR(t.r, y);
+        if (hs > 0.0f) {   // 밑동 윗면 테두리(턱)를 겨우 덮는 굵기로 밑동 위 끝에서 나와 위로 매끄럽게 줄기 굵기가 된다
+            float lip = 0.275f * SXZ * t.r, top = hs + 12.0f;   // 잰 값: 밑동 모델 위 20% 반지름 최대 0.27 (그 아래는 밑동이 더 굵어 관이 묻힌다)
+            if (y > hs * 0.8f && y < top) R = glm::mix(lip, trunkR(t.r, top), glm::smoothstep(hs, top, y));
+        }
         R *= 1.0f + 0.05f * sinf(3 * a + ph1 + y * 0.01f) + 0.03f * sinf(7 * a + ph2 - y * 0.02f);   // 둥근 기둥이 아니라 울퉁불퉁
         return glm::vec3(cosf(a) * R, y, sinf(a) * R);
     };
@@ -152,7 +157,9 @@ static void tube(const Tree& t, float hs) {
                 glm::vec3 du = P(y, a + 0.01f) - P(y, a - 0.01f), dv = P(y + 0.5f, a) - P(y - 0.5f, a);
                 glm::vec3 n = glm::normalize(glm::cross(dv, du));
                 glm::vec3 w = lp + glm::vec3(t.x, 0.0f, t.z);
-                trunkVerts.insert(trunkVerts.end(), { w.x, w.y, w.z, n.x, n.y, n.z, lp.x, lp.y, lp.z });
+                // 껍질 무늬 좌표: 둘레 각도와 높이만 (반지름은 고정 R0). 굵기가 바뀌어도 판이 비스듬히 잘려 벌집이 되지 않는다
+                glm::vec2 d = glm::normalize(glm::vec2(lp.x, lp.z)) * R0;
+                trunkVerts.insert(trunkVerts.end(), { w.x, w.y, w.z, n.x, n.y, n.z, d.x, lp.y, d.y });
             };
             float A[4] = { a0, a1, a1, a0 }, Y[4] = { ys[i], ys[i], ys[i + 1], ys[i + 1] };
             for (int j : { 0, 2, 1, 0, 3, 2 }) vert(q[j], A[j], Y[j]);
