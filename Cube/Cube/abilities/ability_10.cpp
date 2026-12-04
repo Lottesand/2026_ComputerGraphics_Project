@@ -242,8 +242,7 @@ void update(float dt) {
     for (auto& wave : stagWaves) wave.time -= dt;
     for (auto& hit : shieldHits) hit.life -= dt;
     std::erase_if(shieldHits, [](const ShieldHit& hit) { return hit.life <= 0.0f; });
-    // 충전 중 지팡이 끝 불티, 달리는 패트로누스 뒤로 은빛 가루
-    if (charging && frand(0.0f, 1.0f) < dt * 30.0f) spawnSparks(muzzle() + forwardDir() * 0.15f, {1.0f, 0.5f, 0.15f}, 1, 0.9f);
+    // 달리는 패트로누스 뒤로 은빛 가루
     if (!stagBlocked && stagTime < STAG_DURATION && frand(0.0f, 1.0f) < dt * 40.0f)
         spawnSparks(stagStart + stagDir * stagTravel + glm::vec3(frand(-0.4f, 0.4f), frand(-0.6f, 0.6f), 0), silver.color, 2, 1.2f);
     std::erase_if(stagWaves, [](const StagWave& wave) { return wave.time <= 0.0f; });
@@ -390,8 +389,9 @@ void main() {
         float t = vLocal.z + 0.5;
         float n = noise(vec3(vLocal.xy * 6.0, t * 5.0 - uTime * 14.0)) * 0.6 + noise(vec3(vLocal.xy * 13.0, t * 11.0 - uTime * 23.0)) * 0.4;
         float core = pow(facing, 1.5) * (0.6 + 0.8 * n);
-        vec3 c = mix(uEdge, uColor, smoothstep(0.3, 0.9, core)) * (0.5 + 2.8 * core);
-        frag = vec4(c, uAlpha * smoothstep(0.05, 0.35, core + n * 0.25));
+        vec3 c = mix(uEdge, uColor, smoothstep(0.35, 0.95, core)) * (0.45 + 1.7 * core);
+        float tongue = 1.0 - smoothstep(0.35, 1.0, t) * (0.5 + 0.8 * n);   // 앞쪽은 노이즈로 갈라져 혀처럼 끝난다
+        frag = vec4(c, uAlpha * smoothstep(0.05, 0.35, core + n * 0.25) * clamp(tongue, 0.0, 1.0));
     }
 }
 )";
@@ -488,10 +488,22 @@ void fxDraw(const Mesh& mesh, const glm::mat4& model) {
 void spellFlame(glm::vec3 from, glm::vec3 dir, float length, float width, float strength) {
     if (length <= 0.001f || strength <= 0.001f) return;
     const glm::mat4 axis = glm::translate(glm::mat4(1), from + dir * length * 0.5f) * orientTo(dir);
-    fxLook(2, {1.0f, 0.62f, 0.25f}, {1.0f, 0.16f, 0.05f}, 0.75f * strength);
+    fxLook(2, {1.0f, 0.55f, 0.18f}, {0.95f, 0.13f, 0.04f}, 0.6f * strength);
     fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width, width, length}));
-    fxLook(2, {1.0f, 0.95f, 0.75f}, {1.0f, 0.55f, 0.18f}, strength);
-    fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width * 0.42f, width * 0.42f, length * 0.92f}));
+    fxLook(2, {1.0f, 0.85f, 0.5f}, {1.0f, 0.45f, 0.12f}, 0.85f * strength);
+    fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width * 0.4f, width * 0.4f, length * 0.7f}) * glm::translate(glm::mat4(1), {0, 0, -0.2f}));
+}
+
+// 충전 중 지팡이 끝을 나선으로 돌며 앞으로 흘러가는 작은 불씨 (불꽃 셰이더)
+void chargeEmbers(glm::vec3 tip, glm::vec3 dir, float strength) {
+    const glm::mat4 axis = glm::translate(glm::mat4(1), tip) * orientTo(dir);
+    fxLook(2, {1.0f, 0.9f, 0.6f}, {1.0f, 0.4f, 0.1f}, strength);
+    for (int i = 0; i < 7; ++i) {
+        const float life = glm::fract(globalTime * 1.7f + i / 7.0f), angle = i * 2.4f + globalTime * 9.0f;
+        const float radius = 0.012f + 0.03f * life;
+        const glm::vec3 p(cosf(angle) * radius, sinf(angle) * radius, -0.03f + life * 0.13f);
+        fxDraw(sphereMesh(6, 8), axis * glm::translate(glm::mat4(1), p) * glm::scale(glm::mat4(1), glm::vec3(0.011f * (1.0f - life))));
+    }
 }
 
 // 팔 모델(arm_r): 주먹 자리 원점, 쥔 막대 축 -Z, 소매 +Z. side -1 = 왼손 (X 로 뒤집기)
@@ -519,7 +531,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
     const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.19f, -0.16f, -0.58f), aim);
-    const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.38f, 0.35f, -0.84f), glm::vec3(-0.25f, 0.22f, -1.0f), aim)
+    const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.38f, 0.35f, -0.84f), glm::vec3(-0.30f, 0.30f, -0.92f), aim)
         + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
     const glm::vec3 reach = glm::normalize(dir + ARM_BEND);
     drawModel(part("arm_r"), view * armPose(grip, reach, HAND_ROLL, 1.0f), robe);
@@ -531,9 +543,10 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     if (charging || trace > 0.0f) {
         const float flame = charging ? 0.38f + aim * 0.62f : trace / PRECISION_TRACE_TIME;
         const float flicker = 1.0f + 0.12f * sinf(globalTime * 37.0f);
-        spellFlame(tip - worldDir * 0.02f, worldDir, (0.08f + flame * 0.22f) * flicker, 0.07f + flame * 0.05f, flame);
+        spellFlame(tip - worldDir * 0.015f, worldDir, (0.06f + flame * 0.16f) * flicker, 0.035f + flame * 0.03f, flame);
+        if (charging) chargeEmbers(tip, worldDir, 0.4f + aim * 0.6f);
     } else if (kick > 0.0f) {
-        spellFlame(tip - worldDir * 0.02f, worldDir, 0.12f, 0.08f, kick / 0.15f);
+        spellFlame(tip - worldDir * 0.015f, worldDir, 0.1f, 0.045f, kick / 0.15f);
     }
 }
 
