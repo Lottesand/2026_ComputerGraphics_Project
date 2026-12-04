@@ -247,7 +247,18 @@ static void updateShield(float dt) {
 }
 
 // 매 프레임: 타이머, 가드(우클 누르는 동안), 좌클 누르고 있으면 연속 근접, 날아간 방패
+// 맞음·죽음 신음 (원작 breath). 게임 공용 상태를 본다: hurtPlayer 가 hurtT 를 1 로 올리고, 죽으면 player.dead
+static bool capWasDead = false;
+static float capLastHurtT = 0.0f;
+static void capVoice() {
+    if (player.dead && !capWasDead) playSound("captain/death");
+    else if (!player.dead && player.hurtT > capLastHurtT + 0.5f) playSound("captain/hurt", 1.0f, frand(0.95f, 1.05f));
+    capWasDead = player.dead;
+    capLastHurtT = player.hurtT;
+}
+
 static void capUpdate(float dt) {
+    capVoice();
     cap.meleeT = std::max(0.0f, cap.meleeT - dt);
     cap.meleeCd -= dt;
     cap.eCd = std::max(0.0f, cap.eCd - dt);
