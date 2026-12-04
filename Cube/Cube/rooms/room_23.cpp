@@ -61,7 +61,7 @@ glm::vec3 coaster(float t) { return { 110.0f * cosf(t), 12.0f + 6.0f * sinf(3.0f
 
 // ===================================================================
 // 세부 (블록만): 유럽 거리 가게 정면, 발코니 난간 기둥·등, 천장 보, 퍼레이드 가로등, 광장 소품,
-//   코스터 침목·열차, 매달린 모노레일, 해적선·파라오 신전·정글 바위산·범퍼카 (공원 구역 네 귀퉁이)
+//   코스터 침목·열차, 매달린 모노레일, 해적선·범퍼카, 들어가는 파라오 신전 (빨간 홀·큰 얼굴)·신밧드 동굴 (물길·궁전 창·등불), 지프·보트 왕복
 // ===================================================================
 Material M(glm::vec3 c, int tex = TEX_PANEL, float sc = 4.0f) { return bo::mat(c, tex, sc); }
 
@@ -467,32 +467,237 @@ void details() {
         }
 
     // ===== 공원 구역 네 귀퉁이 놀이기구 (코스터 궤도 밖: |x| 72~98, |z| 45~53) =====
-    // 북동: 파라오의 분노 신전 정면 (기둥 줄 + 계단식 피라미드 + 두 오벨리스크)
+    // 북동: 파라오의 분노 신전 (들어간다). 정면 연꽃 기둥 줄 + 지붕 계단 피라미드 + 오벨리스크 둘.
+    //   안은 빨간 빛 홀 (참고 c062): 연꽃 기둥 두 줄, 상형문자 띠, 별 천장, 안쪽 계단 제단 위 큰 파라오 얼굴, 금 화로, 자칼 석상, 지프 레일 (지프는 draw)
     {
-        const Material SAND = M({ 0.86f, 0.74f, 0.52f }, TEX_CONCRETE, 3.0f), BLUE = M({ 0.20f, 0.35f, 0.70f }, TEX_PANEL), GOLDM = bo::metal({ 0.92f, 0.74f, 0.32f });
-        bo::span({ 72.0f, 0.0f, -54.0f }, { 98.0f, 1.2f, -45.0f }, SAND);
+        const float X0 = 76.0f, X1 = 112.0f, ZB = -56.0f, ZF = -40.0f, H = 11.0f, cx = 94.0f;
+        const Material SAND = M({ 0.86f, 0.74f, 0.52f }, TEX_CONCRETE, 3.0f), SANDD = M({ 0.45f, 0.24f, 0.19f }, TEX_TILE, 2.0f), LINE = M({ 0.48f, 0.17f, 0.13f }, TEX_TILE, 2.0f);
+        const Material BLUE = M({ 0.15f, 0.30f, 0.65f }, TEX_PANEL), REDM = M({ 0.70f, 0.18f, 0.12f }, -1), GOLDM = bo::metal({ 0.92f, 0.74f, 0.32f });
+        const Material DARK = M({ 0.08f, 0.06f, 0.05f }, -1), NIGHT = M({ 0.06f, 0.08f, 0.22f }, -1), FACE = bo::metal({ 0.95f, 0.70f, 0.45f });
+        const Material REDG = bo::glow({ 1.0f, 0.15f, 0.12f }, 1.2f), FIRE = bo::glow({ 1.0f, 0.55f, 0.15f }, 2.0f);
+        // 바닥·벽·지붕 (앞벽 가운데 문 8 x 7)
+        bo::span({ X0, 0.0f, ZB }, { X1, 0.3f, ZF }, SANDD);
+        bo::span({ X0, 0.0f, ZB }, { X1, H, ZB + 1.0f }, SAND);
+        bo::span({ X0, 0.0f, ZB }, { X0 + 1.0f, H, ZF }, SAND);
+        bo::span({ X1 - 1.0f, 0.0f, ZB }, { X1, H, ZF }, SAND);
+        bo::span({ X0, 0.0f, ZF - 1.0f }, { cx - 4.0f, H, ZF }, SAND);
+        bo::span({ cx + 4.0f, 0.0f, ZF - 1.0f }, { X1, H, ZF }, SAND);
+        bo::span({ cx - 4.0f, 7.0f, ZF - 1.0f }, { cx + 4.0f, H, ZF }, SAND);
+        bo::span({ X0 - 0.5f, H, ZB }, { X1 + 0.5f, H + 0.8f, ZF + 0.5f }, SAND);
+        // 안벽은 어두운 붉은 흙빛 (사진처럼 빨간 홀)
+        bo::span({ X0 + 1.0f, 0.3f, ZB + 1.0f }, { X1 - 1.0f, H - 0.3f, ZB + 1.02f }, LINE, false);
+        bo::span({ X0 + 1.0f, 0.3f, ZB + 1.0f }, { X0 + 1.02f, H - 0.3f, ZF - 1.0f }, LINE, false);
+        bo::span({ X1 - 1.02f, 0.3f, ZB + 1.0f }, { X1 - 1.0f, H - 0.3f, ZF - 1.0f }, LINE, false);
+        bo::span({ X0 + 1.0f, 0.3f, ZF - 1.02f }, { cx - 4.0f, H - 0.3f, ZF - 1.0f }, LINE, false);
+        bo::span({ cx + 4.0f, 0.3f, ZF - 1.02f }, { X1 - 1.0f, H - 0.3f, ZF - 1.0f }, LINE, false);
         for (int j = 0; j < 5; ++j)
-            bo::span({ 75.0f + j * 2.2f, 1.2f + j * 2.2f, -54.0f + j * 0.8f }, { 95.0f - j * 2.2f, 3.4f + j * 2.2f, -50.0f }, SAND);
-        for (float x = 75.0f; x <= 95.0f; x += 4.0f) {
-            bo::column(x, -46.0f, 1.2f, 9.0f, 1.2f, SAND);
-            bo::box({ x, 8.0f, -46.0f }, { 1.5f, 0.6f, 1.5f }, BLUE, false);
+            bo::span({ X0 + 3.0f + j * 2.6f, H + 0.8f + j * 2.0f, ZB + 1.0f + j * 1.3f }, { X1 - 3.0f - j * 2.6f, H + 2.8f + j * 2.0f, ZF - 2.0f - j * 1.3f }, SAND);
+        bo::box({ cx, H + 11.4f, -48.5f }, { 2.0f, 1.2f, 2.0f }, GOLDM, false);
+        // 정면: 연꽃 기둥 줄 (문 자리 빼고) + 처마 + 날개 해 + 오벨리스크
+        for (float x = 78.0f; x <= 110.1f; x += 4.0f) {
+            if (fabsf(x - cx) < 1.0f) continue;
+            bo::column(x, ZF + 1.6f, 0.0f, 8.4f, 1.3f, SAND);
+            bo::box({ x, 2.0f, ZF + 1.6f }, { 1.4f, 0.3f, 1.4f }, BLUE, false);
+            bo::box({ x, 8.6f, ZF + 1.6f }, { 2.0f, 0.5f, 2.0f }, BLUE, false);
+            bo::box({ x, 8.9f, ZF + 1.6f }, { 2.2f, 0.2f, 2.2f }, GOLDM, false);
         }
-        bo::span({ 74.0f, 9.0f, -47.0f }, { 96.0f, 10.4f, -45.0f }, SAND);
-        bo::span({ 82.0f, 9.2f, -44.95f }, { 88.0f, 10.2f, -44.9f }, GOLDM, false);
-        for (float x : { 73.0f, 97.0f }) { bo::column(x, -44.0f, 0.0f, 12.0f, 1.0f, SAND); bo::box({ x, 12.4f, -44.0f }, { 0.6f, 0.8f, 0.6f }, GOLDM, false); }
-        bo::span({ 83.0f, 1.2f, -49.0f }, { 87.0f, 5.0f, -47.0f }, M({ 0.10f, 0.08f, 0.06f }, -1), false);   // 입구 어둠
+        bo::span({ X0, 9.0f, ZF }, { X1, 10.4f, ZF + 2.6f }, SAND);
+        bo::span({ cx - 6.0f, 9.2f, ZF + 2.6f }, { cx + 6.0f, 10.2f, ZF + 2.65f }, GOLDM, false);
+        bo::box({ cx, 9.7f, ZF + 2.7f }, { 3.0f, 0.8f, 0.1f }, BLUE, false);
+        for (float x : { cx - 6.5f, cx + 6.5f }) { bo::column(x, ZF + 4.0f, 0.0f, 13.0f, 1.0f, SAND); bo::box({ x, 13.4f, ZF + 4.0f }, { 0.6f, 0.8f, 0.6f }, GOLDM, false); }
+        // 별 천장
+        bo::span({ X0 + 1.0f, H - 0.3f, ZB + 1.0f }, { X1 - 1.0f, H, ZF - 1.0f }, NIGHT, false);
+        for (int i = 0; i < 70; ++i)
+            bo::box({ X0 + 2.0f + fmodf(i * 7.31f, 32.0f), H - 0.35f, ZB + 2.0f + fmodf(i * 3.77f, 12.0f) }, { 0.18f, 0.05f, 0.18f }, GOLDM, false);
+        // 상형문자 띠: a 에서 d 방향으로 cnt 칸, 세 줄. n 은 벽 바깥 방향 (글자는 벽 안쪽 면에 붙는다)
+        static const glm::vec3 GC[4] = { { 0.92f, 0.74f, 0.32f }, { 0.15f, 0.30f, 0.65f }, { 0.70f, 0.18f, 0.12f }, { 0.08f, 0.06f, 0.05f } };
+        auto glyphs = [&](glm::vec3 a, glm::vec3 d, glm::vec3 n, int cnt) {
+            for (int r = 0; r < 3; ++r)
+                for (int i = 0; i < cnt; ++i) {
+                    int k = (i * 7 + r * 3) % 5;
+                    if (k == 4) continue;
+                    glm::vec3 c = a + d * (i * 0.9f) + glm::vec3(0.0f, r * 1.6f, 0.0f) - n * 0.03f;
+                    bo::box(c, glm::abs(d) * 0.45f + glm::vec3(0.0f, k == 3 ? 0.9f : 0.55f, 0.0f) + glm::abs(n) * 0.06f, M(GC[k], -1), false);
+                }
+            bo::box(a + d * (cnt * 0.45f - 0.45f) + glm::vec3(0.0f, -0.8f, 0.0f) - n * 0.03f, glm::abs(d) * (cnt * 0.9f) + glm::vec3(0.0f, 0.15f, 0.0f) + glm::abs(n) * 0.06f, GOLDM, false);
+        };
+        glyphs({ X0 + 1.0f, 3.5f, ZB + 2.0f }, { 0, 0, 1 }, { -1, 0, 0 }, 14);
+        glyphs({ X1 - 1.0f, 3.5f, ZB + 2.0f }, { 0, 0, 1 }, { 1, 0, 0 }, 14);
+        glyphs({ X0 + 2.0f, 3.5f, ZB + 1.0f }, { 1, 0, 0 }, { 0, 0, -1 }, 10);
+        glyphs({ cx + 8.0f, 3.5f, ZB + 1.0f }, { 1, 0, 0 }, { 0, 0, -1 }, 10);
+        glyphs({ X0 + 2.0f, 3.5f, ZF - 1.0f }, { 1, 0, 0 }, { 0, 0, 1 }, 12);
+        glyphs({ cx + 5.0f, 3.5f, ZF - 1.0f }, { 1, 0, 0 }, { 0, 0, 1 }, 12);
+        // 안 연꽃 기둥 두 줄 (가운데는 얼굴이 보이게 비움)
+        for (float z : { ZF - 4.0f, ZB + 4.5f })
+            for (float x : { 80.0f, 86.0f, 102.0f, 108.0f }) {
+                bo::column(x, z, 0.3f, H - 1.2f, 1.4f, M({ 0.70f, 0.45f, 0.32f }, TEX_CONCRETE, 3.0f));
+                for (float y : { 1.5f, 3.0f, 6.0f }) bo::box({ x, y, z }, { 1.5f, 0.25f, 1.5f }, y == 3.0f ? REDM : BLUE, false);
+                bo::box({ x, H - 1.0f, z }, { 2.4f, 0.8f, 2.4f }, BLUE, false);
+                bo::box({ x, H - 0.5f, z }, { 2.0f, 0.3f, 2.0f }, GOLDM, false);
+            }
+        // 지프 레일 (홀 가로질러)
+        for (float z : { -48.3f, -46.7f }) bo::span({ X0 + 1.0f, 0.3f, z - 0.1f }, { X1 - 1.0f, 0.45f, z + 0.1f }, RAILM, false);
+        // 계단 제단 + 파라오 얼굴 (네메스 두건 파랑·금 줄무늬, 금 얼굴, 빨간 눈빛)
+        bo::span({ cx - 7.0f, 0.3f, ZB + 1.0f }, { cx + 7.0f, 1.0f, ZB + 6.0f }, SANDD);
+        bo::span({ cx - 5.5f, 1.0f, ZB + 1.0f }, { cx + 5.5f, 1.7f, ZB + 4.5f }, SANDD);
+        bo::span({ cx - 4.5f, 1.7f, ZB + 1.0f }, { cx + 4.5f, 2.4f, ZB + 3.0f }, SANDD);
+        const float hz = ZB + 2.0f;
+        bo::span({ cx - 4.2f, 2.4f, ZB + 1.0f }, { cx + 4.2f, 9.6f, hz + 0.8f }, BLUE);
+        bo::span({ cx - 3.2f, 9.6f, ZB + 1.0f }, { cx + 3.2f, 10.4f, hz + 0.6f }, BLUE, false);
+        for (float y = 2.8f; y < 9.4f; y += 0.8f)
+            for (float sx : { -1.0f, 1.0f }) bo::box({ cx + sx * 3.2f, y, hz + 0.82f }, { 1.8f, 0.4f, 0.05f }, GOLDM, false);
+        bo::span({ cx - 2.2f, 4.0f, hz + 0.8f }, { cx + 2.2f, 9.3f, hz + 2.2f }, FACE);
+        bo::box({ cx, 9.45f, hz + 1.6f }, { 4.6f, 0.3f, 1.4f }, GOLDM, false);       // 이마 띠
+        bo::box({ cx, 9.9f, hz + 2.1f }, { 0.5f, 1.1f, 0.4f }, GOLDM, false);        // 코브라
+        for (float sx : { -1.0f, 1.0f }) {
+            bo::box({ cx + sx * 1.0f, 7.6f, hz + 2.22f }, { 1.2f, 0.5f, 0.06f }, DARK, false);
+            bo::box({ cx + sx * 1.0f, 7.6f, hz + 2.26f }, { 0.4f, 0.3f, 0.05f }, REDG, false);
+            bo::box({ cx + sx * 1.0f, 8.15f, hz + 2.24f }, { 1.3f, 0.15f, 0.05f }, DARK, false);
+        }
+        bo::box({ cx, 6.6f, hz + 2.45f }, { 0.7f, 1.4f, 0.5f }, FACE, false);
+        bo::box({ cx, 5.2f, hz + 2.22f }, { 1.5f, 0.3f, 0.06f }, M({ 0.45f, 0.10f, 0.08f }, -1), false);
+        bo::span({ cx - 0.5f, 1.7f, hz + 1.4f }, { cx + 0.5f, 4.0f, hz + 2.0f }, GOLDM, false);   // 턱수염
+        bo::box({ cx, 1.85f, ZB + 4.6f }, { 6.0f, 0.15f, 0.15f }, REDG, false);                 // 밑에서 비추는 빨간 띠
+        // 금 화로 둘 + 자칼 석상 둘
+        for (float sx : { -1.0f, 1.0f }) {
+            float x = cx + sx * 6.2f;
+            bo::column(x, ZB + 4.0f, 1.0f, 2.6f, 0.5f, GOLDM);
+            bo::box({ x, 2.8f, ZB + 4.0f }, { 1.4f, 0.4f, 1.4f }, GOLDM, false);
+            bo::box({ x, 3.3f, ZB + 4.0f }, { 0.9f, 0.7f, 0.9f }, FIRE, false);
+            float jx = cx + sx * 10.5f, jz = ZB + 2.5f;
+            bo::box({ jx, 1.0f, jz }, { 2.0f, 2.0f, 3.0f }, SANDD);
+            bo::box({ jx, 3.2f, jz - 0.3f }, { 1.4f, 2.4f, 1.6f }, DARK);
+            bo::box({ jx, 4.0f, jz + 0.5f }, { 1.6f, 0.4f, 0.4f }, GOLDM, false);
+            bo::box({ jx, 4.9f, jz + 0.1f }, { 0.9f, 1.0f, 1.0f }, DARK, false);
+            bo::box({ jx, 4.8f, jz + 0.9f }, { 0.5f, 0.45f, 0.8f }, DARK, false);
+            for (float ex : { -0.3f, 0.3f }) bo::box({ jx + ex, 5.7f, jz }, { 0.2f, 0.8f, 0.3f }, DARK, false);
+        }
+        bo::light({ cx, 6.0f, -47.0f }, { 1.0f, 0.25f, 0.2f }, 24.0f);
+        bo::light({ cx, 4.0f, -51.0f }, { 1.0f, 0.6f, 0.3f }, 10.0f);
     }
-    // 남동: 정글 바위산 + 물길 (정글 탐험 보트)
+    // 남동: 정글 바위산 = 신밧드 동굴 보트 (들어간다). 바깥은 울퉁불퉁 이끼 바위산·폭포·연못, 안은 물길 따라 세 장면 (참고 c059·c065·c067·c069):
+    //   보라·파랑 바위 동굴의 금빛 전사상과 항아리, 아라비아 궁전 벽 (분홍·청록·초록 뾰족 창) + 격자 난간, 벽돌 아치 천장 + 샹들리에 등불. 보트는 draw
     {
-        const Material ROCK = M({ 0.55f, 0.48f, 0.40f }, TEX_CONCRETE, 3.0f), MOSS = M({ 0.30f, 0.50f, 0.28f }, TEX_CONCRETE, 2.0f);
-        const Material WATER = bo::mat({ 0.20f, 0.50f, 0.60f }, TEX_GLASS, 4.0f, 0.8f, 64.0f), BOAT = M({ 0.60f, 0.40f, 0.22f }, TEX_PANEL);
-        bo::span({ 72.0f, 0.0f, 45.0f }, { 98.0f, 0.4f, 48.0f }, WATER, false);
-        bo::span({ 72.0f, 0.0f, 44.6f }, { 98.0f, 0.7f, 45.0f }, ROCK);
-        for (int j = 0; j < 5; ++j)
-            bo::span({ 74.0f + j * 1.8f + (j & 1), 0.0f, 48.0f + j * 0.3f }, { 96.0f - j * 2.0f, 3.0f + j * 2.4f, 54.0f }, j & 1 ? MOSS : ROCK);
-        bo::span({ 82.0f, 0.4f, 46.0f }, { 86.0f, 1.2f, 47.5f }, BOAT, false);
-        bo::span({ 88.0f, 9.0f, 48.5f }, { 90.0f, 13.0f, 49.0f }, bo::glow({ 0.6f, 0.85f, 1.0f }, 0.8f), false);   // 폭포
-        tree(76.0f, 50.0f, 9.0f); tree(95.0f, 50.0f, 8.0f);
+        const float X0 = 76.0f, X1 = 112.0f, ZF = 40.0f, ZB = 56.0f, H = 12.0f;
+        const Material ROCK = M({ 0.50f, 0.44f, 0.40f }, TEX_CONCRETE, 3.0f), ROCKD = M({ 0.30f, 0.26f, 0.30f }, TEX_CONCRETE, 3.0f), MOSS = M({ 0.30f, 0.50f, 0.28f }, TEX_CONCRETE, 2.0f);
+        const Material WATER = bo::mat({ 0.15f, 0.35f, 0.55f }, TEX_GLASS, 4.0f, 0.8f, 64.0f), BRICK = M({ 0.42f, 0.30f, 0.32f }, TEX_TILE, 1.5f);
+        const Material GOLDM = bo::metal({ 0.85f, 0.58f, 0.18f }), CLAY = M({ 0.72f, 0.45f, 0.28f }, TEX_TILE), TEAL = M({ 0.20f, 0.55f, 0.55f }, TEX_PANEL);
+        const Material PURG = bo::glow({ 0.40f, 0.15f, 0.70f }, 0.35f), BLUG = bo::glow({ 0.12f, 0.30f, 0.75f }, 0.35f), REDG = bo::glow({ 1.0f, 0.20f, 0.12f }, 0.9f);
+        const Material LAMPG = bo::glow({ 1.0f, 0.85f, 0.55f }, 1.6f), AMBER = bo::glow({ 1.0f, 0.55f, 0.25f }, 0.5f), DARKW = M({ 0.18f, 0.12f, 0.10f }, TEX_PANEL);
+        // 껍데기: 벽 (앞 가운데 동굴 입구 8 x 7.5) + 지붕 + 위 계단 바위산
+        bo::span({ X0, 0.0f, ZB - 1.0f }, { X1, H, ZB }, ROCK);
+        bo::span({ X0, 0.0f, ZF }, { X0 + 1.0f, H, ZB }, ROCK);
+        bo::span({ X1 - 1.0f, 0.0f, ZF }, { X1, H, ZB }, ROCK);
+        bo::span({ X0, 0.0f, ZF }, { 86.0f, H, ZF + 1.0f }, ROCK);
+        bo::span({ 94.0f, 0.0f, ZF }, { X1, H, ZF + 1.0f }, ROCK);
+        bo::span({ 86.0f, 7.5f, ZF }, { 94.0f, H, ZF + 1.0f }, ROCK);
+        bo::span({ X0, H, ZF }, { X1, H + 1.0f, ZB }, ROCK);
+        for (int j = 0; j < 4; ++j)
+            bo::span({ X0 + 2.0f + j * 3.0f + (j & 1) * 2.0f, H + 1.0f + j * 2.0f, ZF + 1.0f + j * 1.5f }, { X1 - 3.0f - j * 3.0f, H + 3.0f + j * 2.0f, ZB - 1.0f - j * 1.0f }, (j & 1) ? MOSS : ROCK);
+        for (int i = 0; i < 11; ++i) {        // 앞벽 바위 덩이 (입구·폭포 자리 빼고)
+            float x = X0 + 1.5f + i * 3.3f, h = 4.0f + fmodf(i * 5.3f, 7.0f);
+            if ((x > 84.0f && x < 96.0f) || (x > 97.0f && x < 104.0f)) continue;
+            bo::box({ x, h * 0.5f, ZF - 0.6f }, { 2.6f + fmodf(i * 1.7f, 1.5f), h, 1.4f }, (i & 1) ? MOSS : ROCK);
+        }
+        bo::span({ 85.0f, 7.0f, ZF - 0.8f }, { 95.0f, 8.5f, ZF }, ROCK);       // 입구 위 바위 처마
+        bo::span({ 99.0f, 0.3f, ZF - 1.0f }, { 102.0f, H + 1.0f, ZF - 0.8f }, bo::glow({ 0.6f, 0.85f, 1.0f }, 0.8f), false);   // 폭포
+        bo::span({ 96.0f, 0.0f, ZF - 3.5f }, { 106.0f, 0.35f, ZF - 0.8f }, WATER, false);                                  // 연못
+        tree(80.0f, 37.5f, 9.0f); tree(108.0f, 37.0f, 8.0f);
+        // 안: 바닥, 걷는 길 (앞), 물길 (가운데, 보트), 장면 단 (뒤, 1.2m) + 격자 난간
+        bo::span({ X0 + 1.0f, 0.0f, ZF + 1.0f }, { X1 - 1.0f, 0.2f, ZB - 1.0f }, ROCKD);
+        bo::span({ X0 + 1.0f, 0.2f, ZB - 1.02f }, { X1 - 1.0f, H, ZB - 1.0f }, ROCKD, false);      // 안벽은 어두운 바위
+        bo::span({ X0 + 1.0f, 0.2f, ZF + 1.0f }, { X0 + 1.02f, H, ZB - 1.0f }, ROCKD, false);
+        bo::span({ X1 - 1.02f, 0.2f, ZF + 1.0f }, { X1 - 1.0f, H, ZB - 1.0f }, ROCKD, false);
+        bo::span({ X0 + 1.0f, 0.2f, ZF + 1.0f }, { 86.0f, H, ZF + 1.02f }, ROCKD, false);
+        bo::span({ 94.0f, 0.2f, ZF + 1.0f }, { X1 - 1.0f, H, ZF + 1.02f }, ROCKD, false);
+        bo::span({ X0 + 1.0f, H - 0.02f, ZF + 1.0f }, { X1 - 1.0f, H, ZB - 1.0f }, ROCKD, false);
+        bo::span({ X0 + 1.0f, 0.2f, 43.5f }, { X1 - 1.0f, 0.45f, 48.0f }, WATER, false);
+        bo::span({ X0 + 1.0f, 0.2f, 43.3f }, { X1 - 1.0f, 0.6f, 43.5f }, ROCKD, false);
+        bo::span({ X0 + 1.0f, 0.2f, 48.0f }, { X1 - 1.0f, 1.4f, ZB - 1.0f }, ROCKD);
+        for (float x = X0 + 1.3f; x < X1 - 1.0f; x += 0.5f) bo::box({ x, 1.85f, 48.2f }, { 0.12f, 0.9f, 0.12f }, DARKW, false);
+        bo::span({ X0 + 1.0f, 1.5f, 48.33f }, { X1 - 1.0f, 2.2f, 48.38f }, AMBER, false);
+        bo::span({ X0 + 1.0f, 2.3f, 48.1f }, { X1 - 1.0f, 2.45f, 48.3f }, DARKW, false);
+        // 장면 A (x 77~88): 보라·파랑 빛 바위 동굴 + 종유석 + 금빛 전사상 (쌍칼, 터번, 뒤 방패) + 항아리
+        for (int i = 0; i < 16; ++i) {
+            float sz = 1.8f + fmodf(i * 1.7f, 2.0f), x = 77.8f + fmodf(i * 4.7f, 10.0f), y = 1.4f + fmodf(i * 2.9f, 9.5f), z = ZB - 1.0f - sz * 0.4f;
+            bo::box({ x, y, z }, { sz, sz, sz * 0.8f }, i & 1 ? ROCK : ROCKD, false);
+            if (i % 3 != 2) bo::box({ x, y, z - sz * 0.4f - 0.02f }, { sz * 0.7f, sz * 0.6f, 0.04f }, i % 3 == 0 ? PURG : BLUG, false);
+        }
+        for (int i = 0; i < 40; ++i) {
+            float x = X0 + 2.0f + fmodf(i * 3.7f, 24.0f), z = ZF + 2.0f + fmodf(i * 2.3f, 13.0f), len = 0.8f + fmodf(i * 1.9f, 3.0f);
+            bo::box({ x, H - len * 0.5f, z }, { 0.6f, len, 0.6f }, ROCKD, false);
+        }
+        bo::box({ 82.5f, 1.7f, 52.0f }, { 3.0f, 0.6f, 2.4f }, CLAY);
+        for (float lx : { -0.45f, 0.45f }) bo::box({ 82.5f + lx, 2.9f, 52.0f }, { 0.45f, 1.8f, 0.5f }, GOLDM, false);
+        bo::box({ 82.5f, 4.6f, 52.0f }, { 1.3f, 1.8f, 0.8f }, GOLDM, false);
+        bo::box({ 82.5f, 5.9f, 52.0f }, { 0.7f, 0.75f, 0.7f }, GOLDM, false);
+        bo::box({ 82.5f, 6.45f, 52.0f }, { 0.95f, 0.55f, 0.95f }, M({ 0.95f, 0.92f, 0.85f }, -1), false);
+        for (float sx : { -1.0f, 1.0f }) {
+            beam({ 82.5f + sx * 0.75f, 5.2f, 52.0f }, { 82.5f + sx * 1.9f, 6.6f, 52.3f }, 0.35f, GOLDM, false);
+            beam({ 82.5f + sx * 1.9f, 6.6f, 52.3f }, { 82.5f + sx * 2.5f, 8.2f, 52.6f }, 0.15f, bo::metal({ 0.85f, 0.85f, 0.9f }), false);
+        }
+        bo::box({ 82.5f, 4.5f, 53.3f }, { 2.4f, 2.4f, 0.15f }, bo::metal({ 0.70f, 0.45f, 0.25f }), false);
+        for (int i = 0; i < 7; ++i) {
+            float h = 0.6f + fmodf(i * 0.37f, 0.6f), x = 78.0f + i * 1.4f + (i > 2 ? 2.5f : 0.0f), z = 49.5f + fmodf(i * 1.1f, 2.0f);
+            bo::box({ x, 1.4f + h * 0.5f, z }, { 0.7f, h, 0.7f }, CLAY, false);
+            bo::box({ x, 1.4f + h + 0.15f, z }, { 0.35f, 0.3f, 0.35f }, CLAY, false);
+        }
+        // 장면 B (x 89~101): 아라비아 궁전 벽돌 벽 + 뾰족 아치 창 셋 (빛나는 색 창살) + 청록 기둥 + 등 + 보물 상자 + 사람
+        bo::span({ 89.0f, 1.4f, ZB - 2.0f }, { 101.0f, H, ZB - 1.0f }, BRICK);
+        const Material WIN[3] = { bo::glow({ 1.0f, 0.45f, 0.75f }, 0.9f), bo::glow({ 0.30f, 0.90f, 0.85f }, 0.9f), bo::glow({ 0.55f, 0.95f, 0.40f }, 0.9f) };
+        for (int w = 0; w < 3; ++w) {
+            float x = 92.0f + w * 3.5f, z = ZB - 2.05f;
+            static const float AW[4] = { 1.6f, 1.1f, 0.6f, 0.2f };
+            bo::box({ x, 5.25f, z }, { 2.4f, 3.9f, 0.1f }, GOLDM, false);
+            bo::box({ x, 5.25f, z - 0.05f }, { 2.0f, 3.5f, 0.1f }, WIN[w], false);
+            for (int k = 0; k < 4; ++k) {
+                bo::box({ x, 7.2f + k * 0.4f, z }, { AW[k] + 0.4f, 0.4f, 0.1f }, GOLDM, false);
+                bo::box({ x, 7.2f + k * 0.4f, z - 0.05f }, { AW[k], 0.4f, 0.1f }, WIN[w], false);
+            }
+            for (float dx : { -0.5f, 0.0f, 0.5f }) bo::box({ x + dx, 5.8f, z - 0.12f }, { 0.06f, 4.6f, 0.05f }, DARKW, false);
+            for (float y : { 4.3f, 5.6f, 6.9f }) bo::box({ x, y, z - 0.12f }, { 2.0f, 0.06f, 0.05f }, DARKW, false);
+        }
+        for (float x : { 90.25f, 93.75f, 97.25f, 100.25f }) {
+            bo::column(x, ZB - 2.4f, 1.4f, 9.0f, 0.6f, TEAL);
+            bo::box({ x, 9.2f, ZB - 2.4f }, { 0.9f, 0.4f, 0.9f }, GOLDM, false);
+        }
+        bo::span({ 89.0f, H - 1.0f, 49.0f }, { 101.0f, H - 0.4f, 49.8f }, DARKW, false);   // 천장 보
+        bo::box({ 95.5f, 9.8f, 51.0f }, { 0.05f, 2.4f, 0.05f }, RAILM, false);
+        bo::box({ 95.5f, 8.3f, 51.0f }, { 0.6f, 0.9f, 0.6f }, GOLDM, false);
+        bo::box({ 95.5f, 8.3f, 51.0f }, { 0.45f, 0.6f, 0.65f }, LAMPG, false);
+        bo::box({ 94.0f, 1.9f, 51.0f }, { 1.6f, 1.0f, 1.0f }, DARKW);
+        bo::box({ 94.0f, 2.45f, 51.0f }, { 1.7f, 0.15f, 1.1f }, GOLDM, false);
+        bo::box({ 94.0f, 2.6f, 51.0f }, { 1.2f, 0.3f, 0.7f }, GOLDM, false);
+        static const glm::vec3 ROBE[3] = { { 0.70f, 0.15f, 0.25f }, { 0.20f, 0.35f, 0.75f }, { 0.90f, 0.80f, 0.40f } };
+        for (int i = 0; i < 3; ++i) {
+            float x = 91.5f + i * 3.6f, z = 52.5f;
+            bo::box({ x, 2.0f, z }, { 0.6f, 1.2f, 0.4f }, DARKW, false);
+            bo::box({ x, 3.2f, z }, { 0.85f, 1.3f, 0.5f }, M(ROBE[i], -1), false);
+            bo::box({ x, 4.1f, z }, { 0.45f, 0.5f, 0.45f }, M({ 0.80f, 0.60f, 0.45f }, -1), false);
+            bo::box({ x, 4.45f, z }, { 0.6f, 0.3f, 0.6f }, M(ROBE[(i + 1) % 3], -1), false);
+        }
+        // 장면 C (x 101~111): 벽돌 아치 천장 (물길 위) + 빨간 빛 띠 + 샹들리에 등불 둘
+        for (float x = 102.0f; x < 111.0f; x += 1.8f)
+            for (int k = 0; k <= 10; ++k) {
+                float a = PI * k / 10.0f;
+                bo::box({ x, 7.0f + sinf(a) * 4.5f, 48.0f + cosf(a) * 7.0f }, { 1.8f, 0.7f, 1.6f }, BRICK, false);
+            }
+        for (int k = 0; k <= 10; ++k) {
+            float a = PI * k / 10.0f;
+            bo::box({ 101.05f, 6.5f + sinf(a) * 4.5f, 48.0f + cosf(a) * 7.0f }, { 0.1f, 0.35f, 1.6f }, REDG, false);
+        }
+        for (glm::vec2 c : { glm::vec2(104.5f, 45.5f), glm::vec2(108.5f, 50.5f) }) {
+            bo::box({ c.x, 10.3f, c.y }, { 0.06f, 1.4f, 0.06f }, RAILM, false);
+            bo::box({ c.x, 9.5f, c.y }, { 1.8f, 0.12f, 1.8f }, DARKW, false);
+            for (int k = 0; k < 4; ++k) {
+                glm::vec2 o = glm::vec2(cosf(PI * 0.5f * k), sinf(PI * 0.5f * k)) * 0.75f;
+                bo::box({ c.x + o.x, 9.0f, c.y + o.y }, { 0.4f, 0.65f, 0.4f }, LAMPG, false);
+                bo::box({ c.x + o.x, 9.4f, c.y + o.y }, { 0.5f, 0.12f, 0.5f }, DARKW, false);
+            }
+        }
+        bo::light({ 82.5f, 6.0f, 49.0f }, { 0.6f, 0.35f, 1.0f }, 16.0f);
+        bo::light({ 95.5f, 6.0f, 49.0f }, { 1.0f, 0.5f, 0.7f }, 14.0f);
+        bo::light({ 106.5f, 7.0f, 47.0f }, { 1.0f, 0.75f, 0.45f }, 14.0f);
     }
     // 북서: 범퍼카 (낮은 천막 + 차)
     {
@@ -695,6 +900,28 @@ void draw() {
             part(F, { 0, 1.9f, 0 }, { 2.45f, 0.9f, 4.4f }, MW);
             part(F, { 0, 2.8f, 0 }, { 2.0f, 0.3f, 4.6f }, MROOF);
         }
+    }
+    // ----- 파라오 신전 지프 (홀 레일을 왔다 갔다) + 신밧드 동굴 보트 (물길을 왔다 갔다) -----
+    {
+        static const Material JEEP = bo::mat({ 0.42f, 0.45f, 0.28f }, TEX_METAL), TIRE = bo::mat({ 0.08f, 0.06f, 0.05f }, -1), BAR = bo::metal({ 0.3f, 0.3f, 0.3f });
+        static const Material BOAT = bo::mat({ 0.60f, 0.40f, 0.22f }, TEX_PANEL), SEAT = bo::mat({ 0.75f, 0.20f, 0.20f }, -1);
+        auto pingpong = [](float t, float a, float b, float& dir) {     // a~b 사이 왕복, dir 은 진행 방향 (+1/-1)
+            float u = fmodf(t, 2.0f * (b - a));
+            dir = u < b - a ? 1.0f : -1.0f;
+            return u < b - a ? a + u : b - (u - (b - a));
+        };
+        float d;
+        float jx = pingpong(t23 * 3.0f, 79.0f, 109.0f, d);
+        glm::mat4 F = W * glm::translate(glm::mat4(1.0f), glm::vec3(jx, 0.45f, -47.5f)) * glm::rotate(glm::mat4(1.0f), d * PI * 0.5f, glm::vec3(0, 1, 0));
+        part(F, { 0, 0.9f, 0 }, { 2.0f, 1.0f, 3.6f }, JEEP);
+        part(F, { 0, 2.1f, -0.3f }, { 2.0f, 0.12f, 0.12f }, BAR);
+        for (float sx : { -0.95f, 0.95f }) part(F, { sx, 1.6f, -0.3f }, { 0.12f, 1.1f, 0.12f }, BAR);
+        for (float sx : { -1.0f, 1.0f }) for (float sz : { -1.2f, 1.2f }) part(F, { sx, 0.4f, sz }, { 0.3f, 0.8f, 0.8f }, TIRE);
+        float bx = pingpong(t23 * 1.6f, 79.0f, 109.0f, d);
+        F = W * glm::translate(glm::mat4(1.0f), glm::vec3(bx, 0.35f, 45.75f)) * glm::rotate(glm::mat4(1.0f), d * PI * 0.5f, glm::vec3(0, 1, 0));
+        part(F, { 0, 0.3f, 0 }, { 1.9f, 0.6f, 4.2f }, BOAT);
+        part(F, { 0, 0.7f, 2.3f }, { 1.0f, 0.5f, 0.6f }, BOAT);
+        for (float sz : { -1.0f, 0.4f }) part(F, { 0, 0.75f, sz }, { 1.6f, 0.4f, 0.5f }, SEAT);
     }
     // ----- 풍차 날개 (남동 마을 집) -----
     {
