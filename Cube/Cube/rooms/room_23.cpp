@@ -960,6 +960,12 @@ const float COASTER_V = 14.0f;     // 열차 속도 (m/s)
 const float MONO_W = 0.11f;        // 모노레일 각속도 (rad/s, 약 5m/s)
 const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
 const float TAG = 1000.0f;
+const int NBUMP = 8, BUMP_ID = NB * 2;      // 움직이는 상자 번호: 풍선 0~15, 범퍼카 16~23
+const float BUMP_TOP = 1.2f;                // 범퍼카 충돌 상자 윗면 (바닥 0.3 위, 올라타는 자리)
+glm::vec2 bumpPos(int i, float t) {         // 범퍼카 i 의 자리: 바닥 안에서 제각각 리사주 길
+    float a = 0.31f + 0.07f * i, b = 0.43f + 0.05f * ((i * 3) % 7);
+    return BUMP_C + glm::vec2((BUMP_H.x - 1.8f) * sinf(a * t + i * 1.7f), (BUMP_H.y - 1.8f) * sinf(b * t + i * 2.3f));
+}
 void movingBox(int id, glm::vec3 c, glm::vec3 s) {
     Box b{ c, s, HIDDEN, true };
     b.hidden = true;
@@ -974,8 +980,10 @@ void update(float dt) {
     for (Box& b : boxes) {
         if (!b.moving) continue;
         int id = (int)(b.mat.texScale - TAG + 0.5f);
-        if (id < 0 || id >= NB * 2) continue;
-        glm::vec3 p = balloonPos(id / 2, t23) + glm::vec3(0, id % 2 ? -11.5f : -7.0f, 0);
+        if (id < 0 || id >= BUMP_ID + NBUMP) continue;
+        glm::vec3 p;
+        if (id >= BUMP_ID) { glm::vec2 q = bumpPos(id - BUMP_ID, t23); p = { q.x, (0.3f + BUMP_TOP) * 0.5f, q.y }; }
+        else p = balloonPos(id / 2, t23) + glm::vec3(0, id % 2 ? -11.5f : -7.0f, 0);
         glm::vec3 lo = b.bmin(), hi = b.bmax();
         glm::vec3 d = ROOM_C + worldOrient * (p - ROOM_C) - b.center;
         b.center += d;
@@ -1130,16 +1138,12 @@ void draw() {
             part(H, { 1.8f, 2.6f, 0 }, { 0.06f, 3.6f, 0.06f }, GOLD);
         }
     }
-    // ----- 범퍼카 8대: 바닥 안에서 제각각 리사주 길로 돌아다닌다 (방향은 움직이는 쪽) -----
+    // ----- 범퍼카 8대: 바닥 안에서 제각각 리사주 길로 돌아다닌다 (방향은 움직이는 쪽). 충돌 상자는 update 가 옮긴다 (올라타기) -----
     {
         static const Material CC[4] = { bo::mat({ 0.90f, 0.20f, 0.20f }, -1), bo::mat({ 0.20f, 0.50f, 0.90f }, -1), bo::mat({ 0.95f, 0.80f, 0.20f }, -1), bo::mat({ 0.30f, 0.80f, 0.40f }, -1) };
         static const Material RUB = bo::mat({ 0.10f, 0.10f, 0.12f }, -1), POLE = bo::metal({ 0.80f, 0.68f, 0.40f });
-        auto at = [](int i, float t) {
-            float a = 0.31f + 0.07f * i, b = 0.43f + 0.05f * ((i * 3) % 7);
-            return BUMP_C + glm::vec2((BUMP_H.x - 1.8f) * sinf(a * t + i * 1.7f), (BUMP_H.y - 1.8f) * sinf(b * t + i * 2.3f));
-        };
-        for (int i = 0; i < 8; ++i) {
-            glm::vec2 p = at(i, t23), v = at(i, t23 + 0.05f) - p;
+        for (int i = 0; i < NBUMP; ++i) {
+            glm::vec2 p = bumpPos(i, t23), v = bumpPos(i, t23 + 0.05f) - p;
             float yaw = atan2f(v.x, v.y);
             glm::mat4 F = W * glm::translate(glm::mat4(1.0f), glm::vec3(p.x, 0.3f, p.y)) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
             part(F, { 0, 0.25f, 0 }, { 1.9f, 0.35f, 2.3f }, RUB);
@@ -1338,6 +1342,10 @@ void build() {
     for (int i = 0; i < NB; ++i) {          // 풍선은 draw 에서 그리고, 충돌은 따라 움직이는 숨은 상자 (몸통·바구니)
         movingBox(i * 2, balloonPos(i, 0.0f) + glm::vec3(0, -7.0f, 0), { 6.0f, 6.0f, 6.0f });
         movingBox(i * 2 + 1, balloonPos(i, 0.0f) + glm::vec3(0, -11.5f, 0), { 2.2f, 1.6f, 2.2f });
+    }
+    for (int i = 0; i < NBUMP; ++i) {        // 범퍼카 위에 올라탄다 (윗면 1.2m, 차는 draw 에서 그린다)
+        glm::vec2 q = bumpPos(i, 0.0f);
+        movingBox(BUMP_ID + i, { q.x, (0.3f + BUMP_TOP) * 0.5f, q.y }, { 1.9f, BUMP_TOP - 0.3f, 2.1f });
     }
 
     // ===== 회전목마 (카멜롯, 지름 20m): 받침·가운데 기둥 고정, 말·지붕은 draw 에서 돈다. 지붕 충돌은 숨은 상자 =====
