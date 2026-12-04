@@ -237,7 +237,8 @@ static float tubeR(const Tree& t, float hs, float y) {
     }
     return R;
 }
-static void tube(const Tree& t, float hs) {
+static void roundHit(glm::vec3 c, float Rc, float h);
+static void tube(const Tree& t, float hs, const std::vector<float>& bands) {
     const int SEG = 40;
     float y0 = hs > 0.0f ? hs * 0.25f : 0.0f, ph1 = rf(0, 6.28f), ph2 = rf(0, 6.28f);
     float R0 = hs > 0.0f ? STUMP_R[2] * SXZ * t.r : t.r;   // 밑동(무늬 11)과 같은 값이라 이음매에서 무늬가 이어진다
@@ -263,6 +264,29 @@ static void tube(const Tree& t, float hs) {
             float A[4] = { a0, a1, a1, a0 }, Y[4] = { ys[i], ys[i], ys[i + 1], ys[i + 1] };
             for (int j : { 0, 2, 1, 0, 3, 2 }) vert(q[j], A[j], Y[j]);
         }
+    // 충돌: 띠마다 둘레 24방향의 실제 반지름 (울퉁불퉁 포함, 띠 위·가운데·아래 중 가장 가는 값).
+    //   가장 가는 방향까지는 둥근 기둥, 불룩 나온 방향은 그 겉까지 상자를 하나씩 더한다 (불룩한 곳에 박혀도 뚫리지 않게)
+    const int NA = 24;
+    for (int b = 0; b + 1 < (int)bands.size(); ++b) {
+        float b0 = bands[b], b1 = bands[b + 1], ym = (b0 + b1) * 0.5f, h = b1 - b0 + 0.05f;
+        float Rj[NA], Rmin = 1e9f;
+        for (int j = 0; j < NA; ++j) {
+            float a = j * 2.0f * PI / NA;
+            Rj[j] = 1e9f;
+            for (float y : { b0 + 0.01f, ym, b1 - 0.01f }) Rj[j] = std::min(Rj[j], glm::length(glm::vec2(P(y, a).x, P(y, a).z)));
+            Rmin = std::min(Rmin, Rj[j]);
+        }
+        float core = Rmin * 0.98f;
+        roundHit({ t.x, ym, t.z }, core, h);
+        for (int j = 0; j < NA; ++j) {
+            if (Rj[j] < core + 0.35f) continue;
+            float a = j * 2.0f * PI / NA, w = glm::clamp(2.0f * PI * Rj[j] / NA * 1.1f, 1.2f, 3.0f);
+            glm::vec3 d(cosf(a), 0.0f, sinf(a));
+            float rc = Rj[j] * 0.97f - w * 0.5f;
+            hid(glm::vec3(t.x, ym, t.z) + d * rc, { w, h, w });
+            if (rc - w * 0.5f > core) hid(glm::vec3(t.x, ym, t.z) + d * ((core + rc - w * 0.5f) * 0.5f + 0.1f), { w, h, w });   // 기둥과 사이 틈
+        }
+    }
 }
 
 // 둥근 기둥 충돌: 상자 다섯으로 반지름 Rc 원을 채운다
@@ -301,16 +325,10 @@ static void trunk(const Tree& t, const Mats& M) {
         put(mStump, { t.x, 0.0f, t.z }, 0.0f, { SXZ * t.r, SY * t.r, SXZ * t.r }, false, glm::vec3(1.0f), true);
         bands = { hs * 0.8f };   // 밑동 아래는 stumpHit 이 잰 모양대로 채운다
         for (float y = hs * 0.8f + 3.0f; y < 40.0f; y += 3.0f) bands.push_back(y);   // 턱·굵기가 빨리 바뀌는 곳은 촘촘히
-        for (float y = 40.0f; y < bo::TOP - 1.0f; y += 12.0f) bands.push_back(y);
+        for (float y = 40.0f; y < bo::TOP - 1.0f; y += 15.0f) bands.push_back(y);
         bands.push_back(bo::TOP);
     }
-    tube(t, hs);
-    for (int b = 0; b + 1 < (int)bands.size(); ++b) {
-        float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, h = y1 - y0 + 0.05f;
-        float Rb = tubeR(t, hs, y0 + 0.01f), Rt = tubeR(t, hs, y1 - 0.01f);
-        float Rc = std::min(Rb, Rt) * 0.96f;   // 가는 쪽에 맞추되 울퉁불퉁(±8%) 안쪽까지만
-        roundHit({ t.x, ym, t.z }, Rc, h);
-    }
+    tube(t, hs, bands);   // 줄기 관 메쉬 + 띠마다 충돌
     if (hs > 0.0f) stumpHit(t);
 }
 
