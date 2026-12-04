@@ -1158,6 +1158,90 @@ void shotScript(int frame, int w, int h) {
             poCheck(player.hp == 1, "roll absorbs only one environment tick");
         }
         globalTime = poTestTime;
+        const auto harryCheck = [](bool ok, const char* label) {
+            std::cout << "[test] harry " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        enemies.clear();
+        bullets.clear();
+        player.pos = glm::vec3(0.0f);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        debugGiveItem(9);
+        equipItem(9);
+        const AbilityDef* harry = curAbility();
+        harryCheck(harry && harry->id == 10 && std::size(invSlots) == 8, "slot ten equips on eight-slot wheel");
+        if (harry && harry->id == 10) {
+            addEnemy({0.0f, 0.0f, -40.0f});
+            enemies.front().hp = 10.0f;
+            enemies.front().shootCd = 0.0f;
+            abilityKey(AK_RMB, true);
+            abilityUpdate(0.16f);
+            abilityKey(AK_RMB, false);
+            harryCheck(enemies.front().hp == 10.0f, "early release does not fire");
+            abilityKey(AK_RMB, true);
+            abilityUpdate(0.34f);
+            const bool heldUntilRelease = enemies.front().hp == 10.0f;
+            abilityKey(AK_RMB, false);
+            harryCheck(heldUntilRelease && enemies.front().hp < 9.0f && enemies.front().shootCd >= 1.4f,
+                "charge releases long-range attack and delays enemy fire");
+            enemies.clear();
+            addEnemy({0.0f, 0.0f, -5.0f});
+            abilityKey(AK_LMB, true);
+            abilityUpdate(0.12f);
+            harryCheck(enemies.front().hp < 1.0f, "Stupefy bolt hits");
+            addEnemy({0.7f, 0.0f, -11.0f});
+            addEnemy({0.0f, 0.0f, -75.0f});
+            addEnemy({3.3f, 0.0f, -5.0f});
+            abilityKey(AK_Q, true);
+            const bool waitingForStag = enemies.front().alive && enemies[1].alive;
+            abilityUpdate(0.16f);
+            const bool hitNearFirst = !enemies.front().alive && enemies[1].alive && !enemies[3].alive;
+            abilityUpdate(0.17f);
+            harryCheck(waitingForStag && hitNearFirst && !enemies[1].alive && enemies[2].alive, "Patronus hits in travel order and splashes off-path enemies");
+            abilityUpdate(2.1f);
+            harryCheck(!enemies[2].alive, "Patronus continues beyond the former 65 meter limit");
+            const float beforeWallTest = globalTime;
+            globalTime += 12.1f;
+            enemies.clear();
+            addEnemy({0.0f, 0.0f, -12.0f});
+            addEnemy({0.0f, 0.0f, -29.0f});
+            boxes.push_back({{0, 2, -20}, {8, 4, 1}, M_DARK, true});
+            abilityKey(AK_Q, true);
+            abilityUpdate(0.65f);
+            boxes.pop_back();
+            abilityUpdate(0.4f);
+            harryCheck(!enemies[0].alive && enemies[1].alive, "Patronus stops when it reaches an obstacle");
+            globalTime = beforeWallTest;
+            abilityKey(AK_E, true);
+            abilityUpdate(6.9f);
+            const glm::vec3 from(0, 0.9f, 16.5f);
+            const glm::vec3 incomingVelocity(0, 0, -20.0f);
+            bullets.push_back({{0, 0.9f, 19.0f}, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.1f);
+            harryCheck(bullets.size() == 1 && bullets.front().alive, "Protego leaves shots outside its 15 meter radius");
+            bullets.clear();
+            bullets.push_back({from, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.2f);
+            const bool blockedAtDistance = bullets.empty();
+            bullets.push_back({from, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.2f);
+            harryCheck(blockedAtDistance && bullets.empty(),
+                "Protego still intercepts multiple rear projectiles at 15 meters after 6.9 seconds");
+            bullets.clear();
+            abilityUpdate(0.11f);
+            bullets.push_back({from, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.2f);
+            harryCheck(bullets.size() == 1 && bullets.front().alive, "Protego expires after seven seconds");
+            bullets.clear();
+            abilityKey(AK_SHIFT, true);
+            glm::vec3 velocity(0);
+            harry->flightVelocity(0.2f, {1, 0, 0}, velocity);
+            harryCheck(!player.onGround && velocity.x > 10.0f, "broom enables independent movement");
+            abilityKey(AK_SHIFT, true);
+            velocity.y = -12.0f;
+            harry->flightVelocity(0.2f, {}, velocity);
+            harryCheck(velocity.y == -4.0f, "broom dismount softens descent");
+        }
         for (int item = 8; item < ITEM_COUNT; ++item) {
             if (const AbilityDef* ability = findAbility(item); ability && ability->test) ability->test();
         }

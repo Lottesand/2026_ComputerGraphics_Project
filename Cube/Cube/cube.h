@@ -112,6 +112,7 @@ struct Enemy {
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
+    unsigned patronusHit = 0;
     float enlargedUntil = 0.0f;
     unsigned poRushHit = 0;
     bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
@@ -497,6 +498,7 @@ struct AbilityDef {
     void (*rmb)() = nullptr;
     void (*q)() = nullptr;
     glm::vec2 (*groundVelocity)(float dt, glm::vec2 wish, glm::vec2 adjusted) = nullptr;
+    void (*flightVelocity)(float dt, glm::vec3 wish, glm::vec3& velocity) = nullptr;
     void (*e)() = nullptr;
     void (*shift)() = nullptr;
     void (*release)(AbilityKey k) = nullptr;     // 키를 뗀 순간 (위에서 가져간 키만 온다)
