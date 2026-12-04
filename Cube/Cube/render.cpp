@@ -344,6 +344,7 @@ static Mesh buildTorus(int seg, int side, float tube) {
 }
 
 const float PORTAL_R = 4.2f;    // castPortal·updatePortals 의 4.2m 판정과 같은 크기
+const float PORTAL_FILM = 1.45f; // 막 원판은 고리보다 크다: 바깥으로 도는 호·불꽃 혀까지 그린다 (portal_fragment.glsl RIM)
 
 // 막에 비출 방 그림 27장 (assets/portal_thumbs/NN.jpg, tools/portal_thumbs.py). 처음 그릴 때 한 번 읽는다. 없는 칸은 has[] = false
 static GLuint portalThumbs(bool has[27]) {
@@ -413,7 +414,7 @@ void drawPortals(bool films) {
             drawMesh(torus, M, rim);
             continue;
         }
-        glUniformMatrix4fv(U(prog, "mvp"), 1, GL_FALSE, glm::value_ptr(sceneVP * M));
+        glUniformMatrix4fv(U(prog, "mvp"), 1, GL_FALSE, glm::value_ptr(sceneVP * M * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_FILM))));
         glUniform3fv(U(prog, "color"), 1, glm::value_ptr(col));
         int to = portalTarget(D);
         glUniform1f(U(prog, "layer"), hasThumb[to] ? (float)to : -1.0f);
@@ -586,6 +587,11 @@ void uploadLights(glm::vec3 eye) {
                 if (i == 0) cand.push_back({ glm::vec3(C * glm::vec4(CAR_LEN * 0.5f + 1.8f, -0.4f, 0, 1)), glm::vec3(1.0f, 0.93f, 0.78f) * 3.0f, 13.0f });
                 if (i == tracks[k].cars - 1) cand.push_back({ glm::vec3(C * glm::vec4(-CAR_LEN * 0.5f - 0.9f, -0.4f, 0, 1)), glm::vec3(1.0f, 0.12f, 0.07f) * 2.0f, 7.0f });
             }
+    // 열린 포털은 면 색 빛으로 둘레를 물들인다 (벽 포털은 방 안쪽으로 조금 띄운 자리에서)
+    if (portalsOn() && roomCleared[currentCell] && !thumbShot)
+        for (const auto& D : FACE_DIRS)
+            if (portalTarget(D) >= 0)
+                cand.push_back({ portalWorldPos(D) - D * 2.0f, portalColor(D) * 4.0f, 18.0f });
     if (arrow.active) cand.push_back({ arrow.pos, glm::vec3(1.0f, 0.15f, 0.08f) * 3.0f, 9.0f });
     if (arrowPickupActive) cand.push_back({ arrowPickupPos + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.15f, 0.08f) * 2.0f, 6.0f });
     if (encounterPlaced) cand.push_back({ encounterPos + glm::vec3(0, 1.6f, 0), glm::vec3(1.0f, 0.25f, 0.9f) * 3.0f, 11.0f });

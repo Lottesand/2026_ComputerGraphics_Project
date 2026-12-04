@@ -373,7 +373,7 @@ void restartRun() {
 
 void updatePortals() {
     if (!portalsOn() || player.dead) return;
-    // 열린 포털: 고리 둘레에서 면 색 불꽃이 접선 방향으로 튀어 떨어진다
+    // 열린 포털: 둘레의 면 색 입자가 가운데로 빨려 든다. 수명이 끝날 때 딱 가운데에 닿도록 중력만큼 위로 더 던진다
     if (roomCleared[currentCell])
         for (const auto& D : FACE_DIRS) {
             if (portalTarget(D) < 0 || frand(0, 1) > 0.6f) continue;
@@ -381,10 +381,11 @@ void updatePortals() {
             glm::vec3 ea(0.0f), eb(0.0f);
             ea[(n + 1) % 3] = 1.0f;
             eb[(n + 2) % 3] = 1.0f;
-            float th = frand(0.0f, 6.2832f);
-            glm::vec3 radial = ea * cosf(th) + eb * sinf(th), tangent = -ea * sinf(th) + eb * cosf(th);
-            sparks.push_back({ portalWorldPos(D) + radial * 4.2f, tangent * frand(4.0f, 8.0f) + radial * frand(0.0f, 1.5f),
-                               glm::mix(portalColor(D), glm::vec3(1.0f), frand(0.0f, 0.4f)), frand(0.3f, 0.7f) });
+            float th = frand(0.0f, 6.2832f), life = frand(0.6f, 1.1f);
+            glm::vec3 radial = ea * cosf(th) + eb * sinf(th), P = portalWorldPos(D);
+            glm::vec3 from = P + radial * frand(6.5f, 11.0f) - D * frand(0.5f, 4.0f);
+            sparks.push_back({ from, (P - from) / life + glm::vec3(0, 4.9f * life, 0),
+                               glm::mix(portalColor(D), glm::vec3(1.0f), frand(0.0f, 0.5f)), life });
         }
     bool custom = portalCustom();
     bool inside = false;

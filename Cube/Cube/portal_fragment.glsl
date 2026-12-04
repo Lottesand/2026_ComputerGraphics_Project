@@ -1,51 +1,100 @@
 #version 330 core
-// 포털 막. 열림: 가운데에 건너편 방 그림(썸네일)이 비치고 둘레는 면 색 소용돌이가 돈다. 잠김: 멈춘 어두운 결계(육각 격자)
+// 애니풍 포털 막 (원판 하나로 고리 바깥까지 그린다. 고리 반지름 = 1, 원판은 RIM 배 크기)
+//   안쪽: 중심에서 멀수록 더 비튼 소용돌이 + 흐르는 노이즈를 색 5단계로 끊는다. 가운데에 건너편 방 그림
+//   고리 바깥: 서로 다른 속도로 도는 얇은 호 3겹 + 제각각 출렁이는 뾰족한 불꽃 혀 30개
+//   잠김: 호와 혀가 멈추고 어두워지며, 안쪽은 멈춘 육각 결계
 // 섞기는 미리 곱한 알파 (GL_ONE, GL_ONE_MINUS_SRC_ALPHA): rgb 는 더해지는 빛, a 는 뒤를 가리는 정도
 in vec2 lp;
 layout (location = 0) out vec4 outColor;
-uniform vec3 color;     // 테두리와 같은 큐브 면 색
+uniform vec3 color;     // 테두리 고리와 같은 큐브 면 색
 uniform float open;     // 0 잠김, 1 열림
 uniform float flash;    // 열리는 순간 1 → 0
 uniform float time;
 uniform sampler2DArray thumbs;
 uniform float layer;    // 건너편 칸 번호 (썸네일이 없으면 -1)
+const float RIM = 1.45; // render.cpp PORTAL_FILM 과 같다
+const float TAU = 6.2831853;
+
+float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+}
+
+// 색 5단계: 어두운 면 색 → 면 색 → 밝은 면 색 → 흰빛
+vec3 ramp(float v)
+{
+    float s = floor(clamp(v, 0.0, 0.999) * 5.0) / 4.0;
+    vec3 c = mix(color * 0.15, color, smoothstep(0.0, 0.5, s));
+    c = mix(c, mix(color, vec3(1.0), 0.3) * 1.3, smoothstep(0.5, 0.75, s));
+    return mix(c, mix(color, vec3(1.0), 0.6) * 1.6, smoothstep(0.75, 1.0, s));
+}
 
 void main()
 {
-    float r = length(lp), a = atan(lp.y, lp.x);
-    if (r > 1.0) discard;
-    float edge = smoothstep(1.0, 0.9, r);
+    vec2 q = lp * RIM;
+    float r = length(q), a = atan(q.y, q.x);
+    if (r > RIM) discard;
+    float run = open;                       // 잠기면 멈춘다
+    float t = time * run;
 
-    // 건너편 방 그림: 가장자리로 갈수록 소용돌이 쪽으로 비틀린다. 보는 쪽에서 오른쪽이 -x 라 좌우를 뒤집는다
-    float twist = (0.6 + 0.15 * sin(time * 1.3)) * r * r;
-    vec2 tw = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * lp;
-    vec3 thumb = layer >= 0.0 ? texture(thumbs, vec3(0.5 - 0.5 * tw.x, 0.5 - 0.5 * tw.y, layer)).rgb : vec3(0.0);
-    thumb = pow(thumb, vec3(2.2));      // 찍은 화면색(감마 뒤) → 장면 버퍼의 선형 값. 안 바꾸면 감마가 두 번 걸려 허옇게 뜬다
-    float hasThumb = layer >= 0.0 ? 1.0 : 0.0;
+    vec4 c = vec4(0.0);
+    if (r < 1.0) {
+        float edge = smoothstep(1.0, 0.94, r);
+        // 소용돌이: 멀수록 더 돌린 극좌표에 노이즈를 흘린다
+        float tw = a + r * 4.5 - t * 2.2;
+        vec2 pc = vec2(cos(tw), sin(tw)) * r;
+        float n = vnoise(pc * 3.5 + vec2(0.0, -t * 1.5)) * 0.6 + vnoise(pc * 7.0 - vec2(t * 2.0, 0.0)) * 0.4;
+        float arms = 0.5 + 0.5 * sin(tw * 3.0 + n * 3.0);
+        float v = clamp(arms * 0.55 + n * 0.45 + (1.0 - r) * 0.35, 0.0, 1.0);
+        vec3 swirlCol = ramp(v);
 
-    // 열림: 로그 나선 두 겹이 반대로 돈다. 썸네일이 있으면 가운데는 그림, 둘레만 소용돌이
-    float s1 = sin(a * 3.0 + log(r + 0.02) * 6.0 - time * 4.0);
-    float s2 = sin(a * 5.0 - log(r + 0.02) * 9.0 + time * 2.5);
-    float swirl = 0.5 + 0.35 * s1 + 0.15 * s2;
-    float core = exp(-r * r * 5.0);
-    vec3 swirlCol = color * (0.1 + 0.8 * swirl * swirl) + vec3(1.0) * core * 0.45;
-    float rim = mix(1.0, smoothstep(0.55, 0.95, r), hasThumb);
-    vec3 openCol = mix(thumb * 0.95, swirlCol, rim);
-    vec4 o = vec4(openCol * edge, mix(0.95, 0.55, rim) * edge);    // 그림은 뒤를 거의 가리고, 소용돌이는 반만
+        // 건너편 방 그림: 가운데에 비틀려 비친다. 보는 쪽에서 오른쪽이 -x 라 좌우를 뒤집는다
+        float twist = (0.6 + 0.15 * sin(time * 1.3)) * r * r;
+        vec2 tq = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * q;
+        vec3 thumb = layer >= 0.0 ? texture(thumbs, vec3(0.5 - 0.5 * tq.x, 0.5 - 0.5 * tq.y, layer)).rgb : vec3(0.0);
+        thumb = pow(thumb, vec3(2.2));      // 찍은 화면색(감마 뒤) → 장면 버퍼의 선형 값
+        float showThumb = layer >= 0.0 ? 1.0 - smoothstep(0.35, 0.62, r) : 0.0;
+        vec4 o = vec4(mix(swirlCol, thumb, showThumb) * edge, mix(0.6, 0.95, showThumb) * edge);
 
-    // 잠김: 육각 격자 결계, 멈춰 있고 아주 느리게 숨쉰다. 뒤로 건너편 방이 어둡게 비친다
-    vec2 q = lp * 6.0;
-    q.x *= 1.1547;
-    q.y += mod(floor(q.x), 2.0) * 0.5;
-    vec2 f = abs(fract(q) - 0.5);
-    float cell = max(f.x * 1.5 + f.y, f.y * 2.0);
-    float line = smoothstep(0.9, 0.98, cell);
-    float breathe = 0.75 + 0.25 * sin(time * 1.2);
-    vec3 lockCol = color * (0.08 + 0.5 * line * breathe) + vec3(0.6, 0.05, 0.05) * 0.15 * smoothstep(0.6, 1.0, r)
-                 + vec3(dot(thumb, vec3(0.3, 0.59, 0.11))) * 0.18 * (1.0 - line);
-    vec4 l = vec4(lockCol * edge, 0.78 * edge);
+        // 잠김: 육각 격자 결계, 아주 느리게 숨쉰다. 뒤로 건너편 방이 어둡게 비친다
+        vec2 h = q * 6.0;
+        h.x *= 1.1547;
+        h.y += mod(floor(h.x), 2.0) * 0.5;
+        vec2 f = abs(fract(h) - 0.5);
+        float line = smoothstep(0.9, 0.98, max(f.x * 1.5 + f.y, f.y * 2.0));
+        float breathe = 0.75 + 0.25 * sin(time * 1.2);
+        vec3 lockCol = color * (0.08 + 0.5 * line * breathe) + vec3(dot(thumb, vec3(0.3, 0.59, 0.11))) * 0.18 * (1.0 - line);
+        vec4 l = vec4(lockCol * edge, 0.78 * edge);
+        c = mix(l, o, open);
+    }
 
-    vec4 c = mix(l, o, open);
-    c.rgb += vec3(1.0) * flash * 4.0 * edge;
+    // 고리 바깥 (r 1 ~ RIM): 더하기만 한다 (a = 0)
+    float u = a / TAU + 0.5;
+    // 얇은 호 3겹: 반지름·개수·속도·방향이 다르다
+    vec3 add = vec3(0.0);
+    for (int i = 0; i < 3; ++i) {
+        float fi = float(i);
+        float rr = 1.07 + fi * 0.09;
+        float band = 1.0 - smoothstep(0.008, 0.02, abs(r - rr));
+        float segs = 2.0 + fi * 2.0;
+        float spin = (fi == 1.0 ? -1.0 : 1.0) * (0.25 + fi * 0.18);
+        float on = step(fract(u * segs + time * spin * run + fi * 0.37), 0.55 - fi * 0.08);
+        add += mix(color * 0.5, mix(color, vec3(1.0), 0.5) * 2.0, open) * band * on;
+    }
+    // 불꽃 혀 30개: 고리에서 뾰족하게 솟고 길이가 제각각 출렁인다
+    float k = floor(u * 30.0), w = fract(u * 30.0) - 0.5;
+    float len = (0.2 + 0.16 * hash1(k)) * (0.8 + 0.35 * sin(time * (3.0 + 4.0 * hash1(k + 7.0)) + hash1(k + 3.0) * TAU));
+    len = mix(0.1 + 0.04 * hash1(k), len, open);              // 잠기면 짧게 멈춘다
+    float d = r - 1.0;
+    float tongue = step(0.0, d) * (1.0 - smoothstep(len * (1.0 - 2.0 * abs(w)) - 0.01, len * (1.0 - 2.0 * abs(w)), d));
+    float heat = 1.0 - clamp(d / max(len, 1e-3), 0.0, 1.0);   // 뿌리는 희고 끝은 면 색
+    add += mix(color * 0.35, mix(color, vec3(1.3), heat * 0.5) * 1.8, open) * tongue;
+
+    c.rgb += add;
+    c.rgb += vec3(1.0) * flash * 4.0 * (1.0 - smoothstep(0.9, 1.1, r));
     outColor = c;
 }
