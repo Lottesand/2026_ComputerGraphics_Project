@@ -328,19 +328,28 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
             glm::mix(glm::vec3(-0.05f, -0.30f, -0.70f), center + glm::vec3(-0.09f, 0.05f, 0.01f), pull), -1.0f);
         return;
     }
-    const float lift = reloadT > 0 ? -0.13f * sinf(PI * reloadT / 1.75f) : 0.0f;
-    const float kick = 0.09f * glm::smoothstep(0.62f, 0.86f, boltT);
+    // 배그 1인칭처럼: 총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래, 개머리 쪽은 화면 오른쪽 아래 끝
+    const float reloadK = reloadT > 0 ? sinf(PI * reloadT / 1.75f) : 0.0f;
+    const float kick = 0.07f * glm::smoothstep(0.62f, 0.86f, boltT);
     const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
-    const glm::vec3 shift(-0.30f * ads, 0.205f * ads + lift, kick);
-    // 노리쇠를 당기는 동안 총을 오른쪽으로 살짝 눕힌다
-    const auto rifle = glm::translate(view, glm::vec3(0.30f, -0.37f, -0.70f) + shift)
-        * glm::rotate(glm::mat4(1), -0.095f * (1.0f - ads), {0, 1, 0})
-        * glm::rotate(glm::mat4(1), -0.22f * boltMove * (1.0f - ads), {0, 0, 1});
+    const float hip = 1.0f - ads;
+    const glm::vec3 shift(-0.085f * ads, 0.115f * ads - 0.06f * reloadK, kick + 0.05f * ads);
+    // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
+    const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.28f, -0.50f) + shift)
+        * glm::rotate(glm::mat4(1), 0.035f * hip, {0, 1, 0})
+        * glm::rotate(glm::mat4(1), 0.03f * hip - 0.06f * kick / 0.07f, {1, 0, 0})
+        * glm::rotate(glm::mat4(1), -(0.22f * boltMove + 0.55f * reloadK) * hip, {0, 0, 1});
+    const glm::mat4 rifle = view * local;
+    const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
     // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 조준경 가운데를 y 0.166 에
     drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.05f, -0.17f})
-        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f)), modelMaterial());
-    drawArm(view, {0.56f, -0.63f, -0.34f}, glm::vec3(0.31f, -0.42f, -0.62f + 0.11f * boltMove) + shift, 1.0f);
-    drawArm(view, {-0.23f, -0.67f, -0.43f}, glm::vec3(0.32f, -0.43f, -1.0f) + shift, -1.0f, 0.4f);
+        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f)), modelMaterial(glm::vec3(2.0f)));   // Meshy 텍스처가 어두워 나무색이 보이게 2배
+    // 오른손: 개머리 목을 쥐고, 노리쇠를 당길 때는 오른쪽 위 노리쇠 손잡이로 올라가 뒤로 당긴다
+    const glm::vec3 grip = glm::mix(glm::vec3(0.0f, -0.07f, 0.04f), glm::vec3(0.07f, 0.06f, 0.10f), glm::min(1.0f, boltMove * 1.6f))
+        + glm::vec3(0, 0, 0.10f * boltMove);
+    drawArm(view, {0.34f, -0.66f, -0.02f}, onRifle(grip), 1.0f, 0.2f);
+    // 왼손: 총열 아래 나무 덮개를 받친다
+    drawArm(view, {-0.08f, -0.80f, -0.78f}, onRifle({0.0f, -0.05f, -0.60f}), -1.0f, 0.5f);
     drawMuzzleFlash(rifle, {0, 0.07f, -0.86f});
 }
 
