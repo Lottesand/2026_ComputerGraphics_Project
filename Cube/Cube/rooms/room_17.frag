@@ -173,8 +173,8 @@ void main()
             float joint = max(step(fract(roomY / 0.25), 0.12), step(fract(u / 0.6 + mod(row, 2.0) * 0.5), 0.06));
             base = objColor * (0.85 + noise(vec2(u, roomY) * 0.8) * 0.25) * (1.0 - 0.4 * joint) * (0.9 + 0.2 * hash(vec2(floor(u / 0.6), row)));
             base *= 1.0 - 0.35 * smoothstep(3.0, 0.0, v) - 0.25 * noise(vec2(u * 0.3, roomY * 0.05));   // 아래 빗물 얼룩
-            ks = 0.08;
-            shin = 20.0;
+            ks = 0.2;      // 가로등 흰 반사광이 붉은 벽돌의 빨강을 지워 회색 구멍을 만든다 (보는 각도 따라 이동)
+            shin = 24.0;
             // 창: 3m 칸마다 1.5m, 층 4m 에서 1.0~3.0m. 1층(가게)은 비움
             float fy = fract(roomY / 4.0) * 4.0, fx = fract(u / 3.0) * 3.0;
             if (roomY > 4.5 && fx > 0.75 && fx < 2.25 && fy > 1.0 && fy < 3.0) {

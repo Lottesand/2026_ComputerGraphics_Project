@@ -37,6 +37,11 @@ void main()
 
     vec3 col = hdr + bloom * 0.9;
     float red = max(redness(hdr), redness(bloom) * smoothstep(0.05, 0.3, bloom.r));
+    // 원래 느와르 판정 (기본 합성 셰이더 그대로): 기본 톤에서 빨강이 0.35 넘고 초록·파랑의 1.8 배를 넘으면 딱 잘라 빨강.
+    // 가로등 받은 붉은 벽돌이 빨간 원이 되고, 흰 반사광 자리는 회색 구멍으로 남아 보는 각도를 따라 옮겨 가며, 경계는 작은 도트로 깜빡인다
+    vec3 o = aces((hdr + bloom * 0.7) * 1.1);
+    float oldRed = (o.r > 0.35 && hdr.r > hdr.g * 1.45 && hdr.r > hdr.b * 1.6) ? 1.0 : 0.0;     // 색 비율은 톤 보정 전 값으로 (밝은 가운데가 하얗게 타도 빨강 유지)
+    float oldInk = smoothstep(0.1, 0.75, dot(o, vec3(0.299, 0.587, 0.114)));
     col = aces(col * 2.0);
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     // 잉크 곡선: 0.012 아래는 검정, 위쪽은 빨리 하얗게. 4 단계 계조를 35% 섞어 만화 느낌
@@ -45,6 +50,7 @@ void main()
     vec3 outc = vec3(ink);
     vec3 redC = vec3(1.0, 0.06, 0.05) * clamp(ink * 1.5 + 0.12, 0.0, 1.0);
     outc = mix(outc, redC, red);
+    outc = mix(outc, vec3(oldInk * 1.1, oldInk * 0.15, oldInk * 0.12), oldRed * (1.0 - red));
 
     // 빗줄기: 가까운 굵은 것 + 먼 가는 것. 어두운 곳에선 희미하고 빛 앞에서 밝다
     float rain = rainLayer(uv, 70.0, 0.09, 1.9, 0.10, 1.0) * 0.55 + rainLayer(uv, 160.0, 0.05, 1.4, 0.14, 9.0) * 0.35;

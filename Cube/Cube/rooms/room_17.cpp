@@ -37,7 +37,7 @@ static void build() {
                Material{ { 0.05f, 0.05f, 0.05f }, 1.0f, 200.0f, 0.0f, 10, -1, (float)q }, false);
 
     // 벽돌 공동주택: room_17.frag 무늬 8 (창 격자). texScale = 상자 바닥 높이 (건물은 모두 땅에서 선다)
-    const Material bricks[3] = { Material{ { 0.36f, 0.22f, 0.19f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
+    const Material bricks[3] = { Material{ { 0.42f, 0.20f, 0.16f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
                                  Material{ { 0.30f, 0.26f, 0.24f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
                                  Material{ { 0.50f, 0.44f, 0.36f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f } };
     const Material cloth = bo::mat({ 0.75f, 0.74f, 0.70f }, -1);
