@@ -47,6 +47,8 @@ float meleeReady = 0, thrustReady = 0, slamReady = 0, cloneReady = 0, cloudReady
 float meleePose = 0, thrustPose = 0, slamAge = -1, splitAge = -1, cloneTime = 0, cloudTime = 0;
 float charge = 0, trailWait = 0;
 bool charging = false;
+bool wasDead = false;
+float lastHurtT = 0;
 glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamBase{}, slamForward{}, cloneAim{}, cloudDir{};
 float cloneAttack = 0;
 
@@ -279,11 +281,22 @@ void clearRoom() {
     slamAge = splitAge = -1;
     charging = false;
     poofs.clear();
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
 }
 
 void reset() { clearRoom(); meleeReady = thrustReady = slamReady = cloneReady = cloudReady = 0; }
 
+// 맞음·죽음 소리: 공용 상태를 본다 (hurtPlayer 가 hurtT 를 1 로 올리고, 죽으면 player.dead)
+void voice() {
+    if (player.dead && !wasDead) playSound("wukong/death");
+    else if (!player.dead && player.hurtT > lastHurtT + 0.5f) playSound("wukong/hurt", 0.9f, 0.95f + 0.1f * rnd());
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
+}
+
 void tick(float dt) {
+    voice();
     for (Poof& p : poofs) { p.age += dt; p.pos += p.drift * dt; p.drift *= expf(-2.5f * dt); }
     poofs.erase(std::remove_if(poofs.begin(), poofs.end(), [](const Poof& p) { return p.age >= p.life; }), poofs.end());
     const bool hadClones = cloneTime > 0;
