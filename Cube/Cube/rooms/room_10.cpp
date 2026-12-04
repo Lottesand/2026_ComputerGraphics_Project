@@ -3,7 +3,7 @@
 //   -z 벽 장미창·깃발, ±x 벽 뾰족 아치 창 5개 + 벽난로 4개, +z 벽 참나무 정문, y 62 나무 트러스, 떠 있는 촛불.
 // - 2층 (y 62~140): 네 벽 돌 회랑 3층(y 62/100/138), 초상화, 벽 포털 앞 착지대(y 83), 떠 있는 계단참 6개를 잇는 계단.
 //   아래 계단참 4곳의 나가는 계단은 6초 머물고 4초 동안 90도 돈다 (update). 촛불은 위아래로 떠다니고 줄을 걸 수 있다.
-// - 3층 (y 145~179): 둥근 유리 돔 (쇠살, 유리 너머 밤하늘). 시계는 +z 벽 y 100~138 회랑 사이, 둘레에 톱니바퀴.
+// - 3층 (y 145~179): 닫힌 유리 돔 (쇠살, 유리 너머 밤하늘, 돔 뒤는 막힘). 포털 6개는 방 안에 뜬 고리 (PORTALS). 시계는 +z 벽 y 100~138 회랑 사이, 둘레에 톱니바퀴.
 #include "blockout.h"
 
 namespace r10 {
@@ -64,49 +64,50 @@ static glm::vec3 stepPos(const Swing& s, int i, float a) {   // 칸 i 가운데 
     return s.pivot + glm::vec3(cosf(a) * r, 0.5f * (i + 1) - SW_T * 0.5f, sinf(a) * r);
 }
 
-// 유리 돔: 벽 위 y 145 에서 솟아 천장(179.4)에 닿는 납작한 반구. 꼭대기 지름 14m 구멍 = 천장 포털 자리 (room_10.frag 무늬 24)
-const float DOME_Y = 145.0f, DOME_H = 179.4f - 145.0f, DOME_HOLE = 7.0f;
+// 유리 돔: 벽 위 y 145 에서 솟아 천장(179.4)에 닿는 닫힌 돔 (room_10.frag 무늬 24). 밑동은 네모 벽에 꽉 차고(초타원)
+// 위로 갈수록 둥글어진다. 방이 뒤집히면 돔 자체가 바닥(그릇)이라 돔 뒤쪽은 숨은 상자로 꽉 채워 막는다
+const float DOME_Y = 145.0f, DOME_H = 179.4f - 145.0f;
+static float domeShape(float el, float az) {   // 높이각 el 에서 방위 az 쪽 수평 반경 (H 단위): 밑은 네모(n 16) → 꼭대기 원(n 2)
+    float n = 2.0f + 14.0f * powf(1.0f - el / 1.5707963f, 3.0f);
+    return cosf(el) / powf(powf(fabsf(sinf(az)), n) + powf(fabsf(cosf(az)), n), 1.0f / n);
+}
+static float domeSurfaceY(float x, float z) {    // 수평 자리 (x, z) 위 돔 유리 높이 (돔 밖 모서리는 밑동 높이)
+    float d = sqrtf(x * x + z * z) / H, az = atan2f(x, z);
+    if (d >= domeShape(0.0f, az)) return DOME_Y;
+    float lo = 0.0f, hi = 1.5707963f;
+    for (int i = 0; i < 24; ++i) { float m = (lo + hi) * 0.5f; (domeShape(m, az) > d ? lo : hi) = m; }
+    return DOME_Y + DOME_H * sinf(lo);
+}
+// 포털 6개 (+x -x +y -y +z -z): 벽·돔에 박지 않고 방 안 허공에 뜬 고리. 벽 넷은 착지대(y 83) 위, 위는 돔 아래, 아래는 연회장 가운데 통로
+const glm::vec3 PORTALS[6] = { { H - 4.0f, 89.7f, 0.0f }, { -H + 4.0f, 89.7f, 0.0f }, { 0.0f, 158.0f, 0.0f },
+                               { 0.0f, 1.5f, 0.0f }, { 0.0f, 89.7f, H - 4.0f }, { 0.0f, 89.7f, -H + 4.0f } };
 // 시계탑 시계: +z 벽, 위 두 회랑(y 100·138) 사이 벽에 건다. 톱니바퀴 (벽 가로 u, 높이, 지름, 벽에서 거리)
 const float CLOCK_Y = 120.0f, CLOCK_D = 30.0f;
 static const glm::vec4 GEARS[] = {
     { -17, 131, 12, 0.8f }, { 18, 129, 10, 0.8f }, { -18, 108, 9, 0.8f }, { 17, 109, 12, 0.8f },
     { -25, 121, 7, 0.7f }, { 25, 119, 8, 0.7f },
 };
-static Mesh domeMesh, ledgeMesh;
+static Mesh domeMesh;
 static void pushV(std::vector<float>& v, glm::vec3 p, glm::vec3 n) { v.insert(v.end(), { p.x, p.y, p.z, n.x, n.y, n.z, 1, 1, 1 }); }
 static void buildDomeMeshes() {
     if (domeMesh.vao) return;
-    // 단위 반구 (y 위), 안쪽·바깥쪽 둘 다 (면 가림이 켜져 있어도 보이게)
+    // 단위 돔 (y 위, 수평 반경 = domeShape), 안쪽·바깥쪽 둘 다 (면 가림이 켜져 있어도 보이게)
     std::vector<float> d;
-    const int NA = 96, NE = 24;
-    const float e1 = acosf(DOME_HOLE / H);
-    auto P = [&](int a, int e) { float el = e1 * e / NE, az = 6.2831853f * a / NA; return glm::vec3(cosf(el) * sinf(az), sinf(el), cosf(el) * cosf(az)); };
-    auto N = [&](glm::vec3 p) { return glm::normalize(glm::vec3(p.x / H, p.y / DOME_H, p.z / H)); };
+    const int NA = 128, NE = 32;
+    auto P = [&](int a, int e) {
+        float el = 1.5707963f * e / NE, az = 6.2831853f * a / NA, r = domeShape(el, az);
+        return glm::vec3(r * sinf(az), sinf(el), r * cosf(az));
+    };
     for (int a = 0; a < NA; ++a)
         for (int e = 0; e < NE; ++e) {
             glm::vec3 q[4] = { P(a, e), P(a + 1, e), P(a + 1, e + 1), P(a, e + 1) };
-            for (int side = 0; side < 2; ++side) {
-                int o[6] = { 0, 1, 2, 0, 2, 3 }, r[6] = { 0, 2, 1, 0, 3, 2 };
-                for (int k = 0; k < 6; ++k) { glm::vec3 p = q[side ? r[k] : o[k]]; pushV(d, p, side ? N(p) : -N(p)); }
-            }
+            glm::vec3 n = glm::normalize(glm::cross(q[1] - q[0], q[3] - q[0]) * glm::vec3(1.0f / H, 1.0f / DOME_H, 1.0f / H));
+            if (glm::dot(n, q[0]) < 0.0f) n = -n;      // 바깥쪽
+            int o[6] = { 0, 1, 2, 0, 2, 3 }, r[6] = { 0, 2, 1, 0, 3, 2 };
+            for (int side = 0; side < 2; ++side)
+                for (int k = 0; k < 6; ++k) pushV(d, q[side ? r[k] : o[k]], side ? n : -n);
         }
     domeMesh = uploadMesh(d);
-    // 돔 밑동과 네모 벽 사이 돌 턱 (y 145): 원 → 정사각형 둘레, 위아래 두 면
-    std::vector<float> l;
-    for (int a = 0; a < NA; ++a) {
-        glm::vec3 q[4];
-        for (int k = 0; k < 2; ++k) {
-            float az = 6.2831853f * (a + k) / NA;
-            glm::vec2 dir(sinf(az), cosf(az));
-            glm::vec2 sq = dir * (H / std::max(fabsf(dir.x), fabsf(dir.y)));
-            q[k] = { dir.x * H, 0, dir.y * H };
-            q[3 - k] = { sq.x, 0, sq.y };
-        }
-        int o[6] = { 0, 1, 2, 0, 2, 3 }, r[6] = { 0, 2, 1, 0, 3, 2 };
-        for (int k = 0; k < 6; ++k) pushV(l, q[o[k]], { 0, 1, 0 });
-        for (int k = 0; k < 6; ++k) pushV(l, q[r[k]], { 0, -1, 0 });
-    }
-    ledgeMesh = uploadMesh(l);
 }
 
 // Meshy 모델 (tools/hogwarts_meshy_gen.py → bake_model.py). bake 때 가장 긴 축 = 1, 바닥 y = 0, 앞이 +z
@@ -288,7 +289,15 @@ static void staircaseTower() {
 }
 
 static void enchantedCeiling() {
-    // 돔·턱은 draw 에서 메쉬로 그린다 (buildDomeMeshes)
+    // 돔은 draw 에서 메쉬로 그린다 (buildDomeMeshes). 돔 뒤쪽(돔 ~ 천장)은 6m 칸마다 숨은 기둥 상자로 채워 못 지나가게, 줄은 걸린다
+    const float C = 6.0f;
+    for (float x = -H + C * 0.5f; x < H; x += C)
+        for (float z = -H + C * 0.5f; z < H; z += C) {
+            float y = domeSurfaceY(x, z);
+            Box b{ { x, (y + bo::TOP) * 0.5f, z }, { C, bo::TOP - y, C }, STONE, true };
+            b.hidden = true;
+            localBoxes.push_back(b);
+        }
     for (int k = 0; k < 4; ++k) bo::light(rot({ 0, 155, -50 }, k), { 0.42f, 0.5f, 0.85f }, 70.0f);   // 달빛 남색
     // 시계: 판 하나에 room_10.frag 무늬 22 (청록 유리·로마 숫자·작은 문자판), 둘레에 황동 톱니바퀴 (draw). 판·톱니에 줄을 걸 수 있다
     bo::box(rot({ 0, CLOCK_Y, -H + 1.6f }, 2), { CLOCK_D, CLOCK_D, 0.6f }, CLOCK);
@@ -361,7 +370,6 @@ static void draw() {
     // 돔 (그림자는 안 드리움: 드리우면 달빛이 다 막힌다)
     if (!shadowPass) {
         drawMesh(domeMesh, W * glm::translate(glm::mat4(1.0f), glm::vec3(0, DOME_Y, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(H, DOME_H, H)), DOME);
-        drawMesh(ledgeMesh, W * glm::translate(glm::mat4(1.0f), glm::vec3(0, DOME_Y, 0)), STONE);
     }
     // 시계 톱니바퀴: 이웃끼리 반대로 돈다 (작을수록 빨리)
     for (int i = 0; i < (int)(sizeof(GEARS) / sizeof(GEARS[0])); ++i) {
@@ -421,4 +429,4 @@ void build() {
 
 }  // namespace r10
 
-REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", "rooms/room_10.frag", r10::build, r10::update, r10::draw, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", "rooms/room_10.frag", r10::build, r10::update, r10::draw, STYLE_REAL, r10::PORTALS });
