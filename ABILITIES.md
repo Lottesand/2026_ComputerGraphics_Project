@@ -591,7 +591,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
       python -E tools/bake_model.py <raw>/hachi3d/model.glb --name hachi --out Cube/Cube/assets/characters/chiikawa --tex 1024
       python -E tools/bake_model.py <raw>/usagi3d/model.glb --name usagi --out Cube/Cube/assets/characters/chiikawa --tex 1024
 소리  Unity AI → ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧)
-      앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노, 13개 약 0.55 MB). 목소리는 prompt_influence 0.7
+      앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노). 지금 쓰는 AI 소리는 아래 표의 효과음과 `call`·`arrive`·`ally_hit`
 ```
 
 | 에셋 | 삼각형 / 길이 | 프롬프트 (요약 아님, 그대로) |
@@ -605,12 +605,18 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 | `heal` 회복 끝 | 0.54 s | Cute tiny sparkly heal chime: soft gentle twinkle of two small bell notes rising, magical and warm, short, dry, no music |
 | `call` 합동 토벌 (치이카와) | 0.64 s | A tiny cute high-pitched cartoon creature voice shouting a short determined 'Ya!' battle cry, small plush animal, squeaky, adorable, dry, no music |
 | `arrive` 동료 등장·퇴장 | 0.43 s | Cute cartoon poof: a soft puff of air with a light rustling bush sound as a tiny creature pops into view, short, playful, dry, no music |
-| `yaha` 우사기 등장 | 0.80 s | A tiny cute energetic cartoon rabbit creature voice happily shouting 'Yaha!' with a high squeaky excited tone, adorable, dry, no music |
-| `ura1` 우사기 공격 | 0.55 s | A tiny cute energetic cartoon rabbit creature voice yelling a short fierce 'Ura!' battle shout, high-pitched, squeaky, adorable, dry, no music |
-| `ura2` 우사기 공격 | 0.57 s | A tiny cute energetic cartoon rabbit creature voice yelling 'Urya!' while attacking, high-pitched squeaky and silly, adorable, dry, no music |
-| `hachi1` 하치와레 등장·공격 | 0.56 s | A tiny cute cheerful cartoon kitten creature voice giving a short soft 'Ei!' effort shout while swinging a stick, high-pitched, gentle, adorable, dry, no music |
-| `hachi2` 하치와레 등장·공격 | 0.49 s | A tiny cute cheerful cartoon kitten creature voice giving a short 'Ha!' effort shout, high-pitched, gentle and brave, adorable, dry, no music |
 | `ally_hit` 동료가 때림 | 0.27 s | Cute cartoon bonk: a small soft rubbery toy stick hitting something with a light boing thud, very short, playful, dry, no music |
+
+- **동료 원작 목소리** (사용자 요청, 2026-12-05): myinstants.com 의 치이카와 클립을 받아 (`raw/voice_src/`, 커밋 안 함) 목소리 부분만 잘라
+  44.1 kHz 모노, 80 Hz 아래 걷기, 봉우리 -1 dBFS. 치이카와 본인의 기합 클립은 못 찾아 `call` 은 AI 목소리 그대로.
+
+| 게임 이름 | 원본 (https://www.myinstants.com/media/sounds/…) | 자른 구간 |
+|---|---|---|
+| `yaha1` 우사기 등장 | `haiyaha.mp3` | 0.34–0.98 s |
+| `yaha2` 우사기 등장 | `unayaha_jQIyUnN.mp3` | 0.15–0.82 s |
+| `ura1` 우사기 공격 | `chiikawa-usagi-una.mp3` | 0.04–0.55 s |
+| `hachi1` 하치와레 등장·공격 | `hachiware-oi.mp3` | 0.05–0.45 s (뒤 잡음 자름) |
+| `hachi2` 하치와레 등장·공격 | `hachiware-oi_FYOX2Q7.mp3` | 1.10–1.48 s |
 
 - 코드: `abilities/ability_12.cpp`. 토벌봉 메쉬는 +Z 가 흰 손잡이, -Z 가 갈래(X 로 벌어짐)라 `poleFit` 행렬로 코드 공간(손잡이 -X, 갈래 +X)에 맞춘다. 1인칭 조명에서 색이 탁해 `modelMaterial(1.35)`.
   동료(하치와레·우사기)의 봉과 모델 파일이 없을 때는 예전 코드 도형 `pole()` 그대로.
