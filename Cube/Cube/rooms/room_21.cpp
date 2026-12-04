@@ -13,8 +13,24 @@ static float roadX(float z) { return 9.0f * sinf(z / 38.0f + 0.4f); }           
 static float roadHW(float z) { return 5.5f + 9.0f * expf(-(z / 22.0f) * (z / 22.0f)); }  // 숲길 반폭 (가운데 14.5)
 static bool onRoad(float x, float z, float pad) { return fabsf(x - roadX(z)) < roadHW(z) + pad; }
 
-// 줄기 반지름: 위로 30% 가늘어지고, 밑동은 판뿌리로 1.6배까지 넓어진다
-static float trunkR(float r, float h) { return std::min(1.6f * r, r * (1.0f - 0.3f * h / bo::TOP) + r * 1.4f * expf(-h / 5.0f)); }
+// Meshy 모델 (assets/rooms/21, bake 때 가장 긴 축 = 1, 바닥 y = 0). 없으면 상자 장식으로 대신한다
+static const std::string DIR = "assets/rooms/21/";
+static Model *mStump, *mLauncher, *mWagon, *mLog;
+// 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
+const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
+static float stumpTop(float r) { return 0.36f * SY * r; }
+
+// 줄기 반지름: 위로 30% 가늘어지고, 밑동은 판뿌리로 1.6배까지 넓어진다.
+// 밑동 모델이 있으면 그 굵기를 따르고, 밑동 윗면(0.84r)에서 40m 까지 고르게 굵어진다
+static float trunkR(float r, float h) {
+    auto base = [r](float y) { return std::min(1.6f * r, r * (1.0f - 0.3f * y / bo::TOP) + r * 1.4f * expf(-y / 5.0f)); };
+    if (mStump && h < 40.0f) {
+        float hs = stumpTop(r);
+        if (h < hs) return SXZ * r * (h < hs * 0.4f ? STUMP_R[0] : h < hs * 0.8f ? STUMP_R[1] : STUMP_R[2]);
+        return glm::mix(STUMP_R[2] * SXZ * r, base(40.0f), (h - hs) / (40.0f - hs));
+    }
+    return base(h);
+}
 
 // 벽 4면·천장 가운데 포털 자리와 겹치는지 (상자 범위로)
 static bool hitsPortal(glm::vec3 c, glm::vec3 s) {
@@ -72,30 +88,47 @@ const int BRIDGE[3][2] = { { 1, 11 }, { 1, 22 }, { 11, 13 } };   // 36m 밧줄 �
 static bool isLine(int i) { return i == 1 || i == 11 || i == 13 || i == 22; }
 static bool isStair(int i) { return i == 13 || i == 1; }
 
+// 모델을 p 에 놓는다: 수평 방향 ang (모델 +x 가 이쪽), 축별 크기 s
+static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = false) {
+    addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), s),
+             modelMaterial(), collide);
+}
+
 struct Mats {
     Material bark, barkL, barkD, moss, leaves, leavesL, planks, planksD, rope, rock, crate, iron, road, roadD, fern, lamp;
 };
 
-// 줄기 한 그루: 높이 띠마다 12각 판 껍질 + 안쪽 숨은 상자 5개 (십자 둘 + 정사각)
+// 줄기 한 그루: 높이 띠마다 12각 판 껍질 + 안쪽 숨은 상자 5개 (십자 둘 + 정사각).
+// 밑동 모델이 있으면 그 위 첫 띠(윗면 → 40m)는 판을 기울여 아래가 가는 원뿔대로 잇는다
 static void trunk(const Tree& t, const Mats& M) {
-    const float bands[] = { 0, 4, 7, 11, 17, 40, 70, 100, 130, 160, bo::TOP };
     const int N = 12;
+    std::vector<float> bands = { 0, 4, 7, 11, 17, 40, 70, 100, 130, 160, bo::TOP };
+    float hs = 0.0f;
+    if (mStump) {
+        hs = stumpTop(t.r);
+        put(mStump, { t.x, 0.0f, t.z }, rf(0, 6.28f), { SXZ * t.r, SY * t.r, SXZ * t.r });
+        bands = { 0, hs * 0.4f, hs * 0.8f, hs, 40, 70, 100, 130, 160, bo::TOP };
+    }
     float twist = rf(0, 6.28f);
-    for (int b = 0; b + 1 < (int)(sizeof(bands) / sizeof(bands[0])); ++b) {
-        float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, R = trunkR(t.r, ym), h = y1 - y0 + 0.05f;
+    for (int b = 0; b + 1 < (int)bands.size(); ++b) {
+        float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, h = y1 - y0 + 0.05f;
+        bool inStump = hs > 0.0f && b < 3;
+        float Rb = trunkR(t.r, y0 + 0.01f), Rt = trunkR(t.r, y1 - 0.01f), R = (Rb + Rt) * 0.5f;
+        float tilt = atan2f(Rt - Rb, h), slant = sqrtf(h * h + (Rt - Rb) * (Rt - Rb));
         float th = std::min(2.0f, R * 0.35f), fw = 2.0f * R * tanf(PI / N) + 0.05f;
-        for (int k = 0; k < N; ++k) {
+        for (int k = 0; k < N && !inStump; ++k) {
             float a = twist + k * 2.0f * PI / N;
             // 북쪽(-z, 해 반대) 낮은 면은 이끼, 나머지는 껍질 결 (밝고 어두운 줄)
             bool mossy = y1 <= 40 && sinf(a) < -0.35f;
             const Material& m = mossy ? M.moss : (k % 3 == 0 ? M.barkL : k % 3 == 1 ? M.bark : M.barkD);
-            D({ t.x + cosf(a) * (R - th * 0.5f), ym, t.z + sinf(a) * (R - th * 0.5f) }, { th, h, fw }, a, 0.0f, m);
+            D({ t.x + cosf(a) * (R - th * 0.5f), ym, t.z + sinf(a) * (R - th * 0.5f) }, { th, slant, fw }, a, -tilt, m);
         }
-        hid({ t.x, ym, t.z }, { 1.9f * R, h, 0.62f * R });
-        hid({ t.x, ym, t.z }, { 0.62f * R, h, 1.9f * R });
-        hid({ t.x, ym, t.z }, { 1.7f * R, h, 1.06f * R });
-        hid({ t.x, ym, t.z }, { 1.06f * R, h, 1.7f * R });
-        hid({ t.x, ym, t.z }, { 1.414f * R, h, 1.414f * R });
+        float Rc = std::min(Rb, Rt) * (inStump ? 0.9f : 1.0f);   // 충돌은 가는 쪽에 맞춘다
+        hid({ t.x, ym, t.z }, { 1.9f * Rc, h, 0.62f * Rc });
+        hid({ t.x, ym, t.z }, { 0.62f * Rc, h, 1.9f * Rc });
+        hid({ t.x, ym, t.z }, { 1.7f * Rc, h, 1.06f * Rc });
+        hid({ t.x, ym, t.z }, { 1.06f * Rc, h, 1.7f * Rc });
+        hid({ t.x, ym, t.z }, { 1.414f * Rc, h, 1.414f * Rc });
     }
 }
 
@@ -160,6 +193,11 @@ static void ringDeck(const Tree& t, float y, const Mats& M) {
 
 // 와이어 발사대 (포획 작전 장치): 받침 + 길목을 겨눈 포신
 static void launcher(glm::vec3 base, float aim, const Mats& M) {
+    if (mLauncher) {   // 길이 2.6m, 포신이 모델 +x
+        put(mLauncher, base, aim, glm::vec3(2.6f));
+        hid(base + glm::vec3(0, 0.45f, 0), { 1.3f, 0.9f, 1.3f });
+        return;
+    }
     bo::box(base + glm::vec3(0, 0.4f, 0), { 1.4f, 0.8f, 1.4f }, M.iron);
     glm::vec3 d(cosf(aim), 0, sinf(aim));
     rod(base + glm::vec3(0, 1.0f, 0), base + d * 3.0f + glm::vec3(0, 1.9f, 0), 0.55f, 0.55f, M.iron);
@@ -203,6 +241,12 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
 
 static void build() {
     rng.seed(2124u);
+    preloadModels(DIR, { "stump", "launcher", "wagon", "log" });
+    mStump = loadModel(DIR, "stump");
+    mLauncher = loadModel(DIR, "launcher");
+    mWagon = loadModel(DIR, "wagon");
+    mLog = loadModel(DIR, "log");
+    for (Model* m : { mStump, mLauncher, mLog }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
     bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.20f, 0.23f, 0.13f });   // 숲 바닥: 그늘진 풀흙
 
     Mats M;
@@ -238,7 +282,7 @@ static void build() {
         const Tree& t = TREES[i];
         stairA[i] = atan2f(0.0f, roadX(t.z) - t.x);   // 계단 들머리는 길 쪽
         trunk(t, M);
-        roots(i, t, stairA[i], M);
+        if (!mStump) roots(i, t, stairA[i], M);
         // 가지 5~7개 (40~150m). 길목 거목은 둘을 길 쪽으로 40~70m 에
         int nb = 5 + (int)(rng() % 3);
         for (int b = 0; b < nb; ++b) {
@@ -311,8 +355,11 @@ static void build() {
         glm::vec2 d(cosf(a), sinf(a)), e0 = c - d * (len * 0.5f), e1 = c + d * (len * 0.5f);
         if (std::max({ fabsf(e0.x), fabsf(e0.y), fabsf(e1.x), fabsf(e1.y) }) > 84 || !clearOf(c, dm) || !clearOf(e0, dm * 0.5f) || !clearOf(e1, dm * 0.5f)) continue;
         glm::vec3 p0(e0.x, dm * 0.45f, e0.y), p1(e1.x, dm * 0.45f, e1.y);
-        for (int k = 0; k < 3; ++k) rod(p0, p1, dm * 0.9f, dm * 0.9f, k == 1 ? M.barkL : M.bark, k * 0.5236f);   // 축 둘레로 30° 씩 돌린 세 상자 = 둥근 통나무
-        rod(p0 + glm::vec3(0, dm * 0.5f, 0), p1 + glm::vec3(0, dm * 0.5f, 0), dm * 0.5f, 0.3f, M.moss);
+        if (mLog) put(mLog, { c.x, 0.0f, c.y }, a + (rng() % 2 ? PI : 0.0f), { len, dm / 0.33f, dm / 0.33f });   // 모델 굵기 0.31~0.38 (길이 1)
+        else {
+            for (int k = 0; k < 3; ++k) rod(p0, p1, dm * 0.9f, dm * 0.9f, k == 1 ? M.barkL : M.bark, k * 0.5236f);   // 축 둘레로 30° 씩 돌린 세 상자 = 둥근 통나무
+            rod(p0 + glm::vec3(0, dm * 0.5f, 0), p1 + glm::vec3(0, dm * 0.5f, 0), dm * 0.5f, 0.3f, M.moss);
+        }
         hidChain(p0 + glm::vec3(0, dm * 0.4f, 0), p1 + glm::vec3(0, dm * 0.4f, 0), dm * 0.75f, dm * 0.85f, 1.5f);
         ++made;
     }
@@ -338,11 +385,14 @@ static void build() {
     // ---------- 함정 길목: 부서진 보급 마차, 짐수레 바퀴, 상자 더미 (빈 땅을 절반 넘게 남긴다) ----------
     {
         glm::vec3 w(roadX(16.0f) - 3.0f, 0, 16.0f);   // 마차: 앞바퀴 하나가 빠져 기울었다
-        D(w + glm::vec3(0, 1.5f, 0), { 6.0f, 1.4f, 2.8f }, 1.45f, 0.12f, M.planksD);
-        D(w + glm::vec3(0, 2.6f, 0), { 5.4f, 0.9f, 2.5f }, 1.45f, 0.12f, M.planks);
-        for (float o : { -1.5f, 1.5f }) D(w + glm::vec3(o, 0.9f, -1.8f), { 1.8f, 1.8f, 0.25f }, 1.45f + 1.57f, 0.0f, M.planksD);
-        D(w + glm::vec3(1.7f, 0.15f, 3.5f), { 1.8f, 0.25f, 1.8f }, 0.4f, 0.0f, M.planksD);   // 빠진 바퀴
-        hid(w + glm::vec3(0, 1.4f, 0), { 2.4f, 2.8f, 5.4f });
+        if (mWagon) put(mWagon, w, 1.45f, glm::vec3(6.5f), true);   // 길이 6.5m (빠진 바퀴 포함)
+        else {
+            D(w + glm::vec3(0, 1.5f, 0), { 6.0f, 1.4f, 2.8f }, 1.45f, 0.12f, M.planksD);
+            D(w + glm::vec3(0, 2.6f, 0), { 5.4f, 0.9f, 2.5f }, 1.45f, 0.12f, M.planks);
+            for (float o : { -1.5f, 1.5f }) D(w + glm::vec3(o, 0.9f, -1.8f), { 1.8f, 1.8f, 0.25f }, 1.45f + 1.57f, 0.0f, M.planksD);
+            D(w + glm::vec3(1.7f, 0.15f, 3.5f), { 1.8f, 0.25f, 1.8f }, 0.4f, 0.0f, M.planksD);   // 빠진 바퀴
+            hid(w + glm::vec3(0, 1.4f, 0), { 2.4f, 2.8f, 5.4f });
+        }
         glm::vec3 wl(roadX(-17.0f) + 6.0f, 0.0f, -17.0f);   // 쓰러진 짐수레 바퀴
         D(wl + glm::vec3(0, 0.15f, 0), { 2.0f, 0.25f, 2.0f }, 0.3f, 0.0f, M.planksD);
         const glm::vec2 piles[] = { { -6.0f, -14.0f }, { 14.0f, 4.0f }, { 2.0f, 21.0f } };
