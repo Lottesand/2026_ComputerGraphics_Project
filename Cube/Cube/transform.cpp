@@ -171,6 +171,7 @@ void debugGiveItem(int item) {
 
 // ---------------- 변신과 인벤토리 휠 ----------------
 void equipItem(int item) {
+    if (const AbilityDef* ability = curAbility(); ability && ability->canUnequip && !ability->canUnequip()) return;
     if (item < 0 || item == transformItem || !findAbility(item)) return;
     if (const AbilityDef* old = findAbility(transformItem)) if (old->unequip) old->unequip();
     transformItem = item;
@@ -183,6 +184,7 @@ void equipItem(int item) {
 }
 
 void revertTransform() {
+    if (const AbilityDef* ability = curAbility(); ability && ability->canUnequip && !ability->canUnequip()) return;
     if (transformItem < 0) return;
     if (const AbilityDef* d = findAbility(transformItem)) if (d->unequip) d->unequip();
     transformItem = -1;

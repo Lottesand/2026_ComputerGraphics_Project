@@ -34,6 +34,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_R) {
         // R = 소모품(욘두 화살). 죽었을 때는 다시 하기, Shift + R 은 언제든 처음부터
         if (player.dead || (mods & GLFW_MOD_SHIFT)) restartRun();
+        else if (const AbilityDef* ability = curAbility(); ability && ability->reload) ability->reload();
         else useArrow();
     }
     else if (key == GLFW_KEY_2 && (mods & GLFW_MOD_SHIFT)) debugGiveArrow();     // 디버그: 욘두 화살 +1

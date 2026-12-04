@@ -1242,9 +1242,87 @@ void shotScript(int frame, int w, int h) {
             harry->flightVelocity(0.2f, {}, velocity);
             harryCheck(velocity.y == -4.0f, "broom dismount softens descent");
         }
+        const auto pubgCheck = [](bool ok, const char* label) {
+            std::cout << "[test] pubg " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        boxes.clear();
+        bullets.clear();
+        enemies.clear();
+        player.pos = glm::vec3(0);
+        player.pitch = player.yaw = 0.0f;
+        player.hp = 2;
+        player.hurtT = 0.0f;
+        debugGiveItem(10);
+        equipItem(10);
+        const AbilityDef* survivor = curAbility();
+        pubgCheck(survivor && survivor->id == 11 && std::size(invSlots) == 8, "slot eleven fits the eight-slot wheel");
+        if (survivor && survivor->id == 11) {
+            addEnemy({0, 0, -20});
+            enemies.front().aimT = 1;
+            enemies.front().atkT = 0.2f;
+            abilityKey(AK_Q, true);
+            const bool resetAggro = enemies.front().aimT == 0 && enemies.front().atkT == 0;
+            const auto capture = [&](int index) {
+                renderFrame(w, h);
+                renderHUD(w, h);
+                shot(index);
+            };
+            capture(47);
+            abilityKey(AK_RMB, true);
+            const bool startsAtHip = survivor->cameraFovOverride() == 0.0f;
+            abilityUpdate(0.15f);
+            const float halfway = survivor->cameraFovOverride();
+            abilityUpdate(0.16f);
+            pubgCheck(startsAtHip && halfway > 28.0f && halfway < gfx.fov &&
+                std::abs(survivor->cameraFovOverride() - 28.0f) < 0.01f, "scope zooms in gradually");
+            abilityKey(AK_LMB, true);
+            capture(48);
+            pubgCheck(resetAggro && survivor->hidesFromEnemies() && !enemies.front().alive &&
+                survivor->cameraFovOverride() > 0, "rifle hits and stealth persists through firing");
+            abilityKey(AK_RMB, false);
+            abilityUpdate(0.9f);
+            survivor->reload();
+            abilityUpdate(1.8f);
+            enemies.clear();
+            abilityKey(AK_E, true);
+            abilityUpdate(0.65f);
+            const bool firstPressSafe = survivor->canUnequip();
+            capture(49);
+            abilityKey(AK_E, false);
+            abilityKey(AK_E, true);
+            abilityUpdate(0.49f);
+            const bool notYetArmed = survivor->canUnequip();
+            abilityUpdate(0.02f);
+            abilityKey(AK_E, false);
+            pubgCheck(firstPressSafe && notYetArmed && !survivor->canUnequip(), "separate hold arms the grenade");
+            abilityUpdate(2.9f);
+            const bool delayed = player.hp == 2;
+            abilityUpdate(0.11f);
+            pubgCheck(delayed && player.hp == 1 && survivor->canUnequip(), "armed grenade detonates after the in-game fuse");
+            abilityKey(AK_SHIFT, true);
+            abilityTestHold[AK_SHIFT] = true;
+            abilityUpdate(2.01f);
+            abilityTestHold[AK_SHIFT] = false;
+            abilityKey(AK_SHIFT, false);
+            pubgCheck(player.hp == 2, "first aid restores one health");
+        }
         for (int item = 8; item < ITEM_COUNT; ++item) {
             if (const AbilityDef* ability = findAbility(item); ability && ability->test) ability->test();
         }
+        bool allRegistered = ITEM_COUNT == 13;
+        for (int item = 0; item < ITEM_COUNT; ++item) {
+            const AbilityDef* ability = findAbility(item);
+            allRegistered = allRegistered && ability && ability->id == item + 1;
+        }
+        std::cout << "[test] ability roster registers all thirteen" << (allRegistered ? " ok\n" : " FAIL\n");
+
+        resetTransform();
+        for (int item = 0; item < (int)std::size(invSlots); ++item) debugGiveItem(item);
+        debugGiveItem(8);
+        maybeStartEncounter();
+        bool wheelIntact = std::size(invSlots) == 8 && encounterItem < 0 && bannerText == "ABILITY WHEEL FULL";
+        for (int item = 0; item < (int)std::size(invSlots); ++item) wheelIntact = wheelIntact && invSlots[item] == item;
+        std::cout << "[test] ability roster preserves full eight-slot wheel" << (wheelIntact ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }
