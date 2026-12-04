@@ -30,6 +30,8 @@ const float PA = 40.0f, PB = 23.0f, RINK = 0.82f;   // 구덩이 바깥 타원 (
 const float TOY_X0 = -108.0f, TOY_X1 = -78.0f, TOY_Z0 = -50.5f, TOY_Z1 = -43.0f;
 const glm::vec3 TOY_WHEEL(-93.0f, 5.0f, -51.6f);
 const glm::vec2 TOY_CAR(-89.0f, -46.75f);
+// 범퍼카 (서쪽 광장, 무대 객석과 퍼레이드 길 사이): 바닥 가운데와 반폭. 차는 draw 에서 돌아다닌다
+const glm::vec2 BUMP_C(-68.0f, 24.0f), BUMP_H(10.0f, 6.5f);
 const float CAR_X = 70.0f;                      // 회전목마 가운데 (x, 0, 0)
 const float MA = 56.0f, MBZ = 36.0f, MONO_Y = 7.5f; // 모노레일 타원 반경, 레일 윗면
 
@@ -850,6 +852,27 @@ void details() {
         bo::light({ cx, 6.0f, -47.0f }, { 1.0f, 0.45f, 0.85f }, 18.0f);
         bo::light({ -102.0f, 5.0f, -47.0f }, { 0.4f, 0.8f, 1.0f }, 14.0f);
     }
+    // 서쪽 광장: 범퍼카 (장난감 나라에 자리를 내주고 옮김). 바닥 + 낮은 울타리 (입구 +z) + 기둥 다섯 + 줄무늬 천막 + 전기 그물 천장 + 간판
+    {
+        const Material FLOORB = M({ 0.30f, 0.32f, 0.38f }, TEX_METAL), TENT = M({ 0.95f, 0.35f, 0.45f }, TEX_PANEL), TENT2 = M({ 0.98f, 0.96f, 0.92f }, TEX_PANEL);
+        const Material BUMPER = M({ 0.15f, 0.15f, 0.18f }, -1), GRID = bo::metal({ 0.35f, 0.35f, 0.38f });
+        const float x0 = BUMP_C.x - BUMP_H.x, x1 = BUMP_C.x + BUMP_H.x, z0 = BUMP_C.y - BUMP_H.y, z1 = BUMP_C.y + BUMP_H.y;
+        bo::span({ x0, 0.0f, z0 }, { x1, 0.3f, z1 }, FLOORB);
+        bo::span({ x0, 0.3f, z0 }, { x1, 0.9f, z0 + 0.4f }, BUMPER);
+        bo::span({ x0, 0.3f, z0 }, { x0 + 0.4f, 0.9f, z1 }, BUMPER);
+        bo::span({ x1 - 0.4f, 0.3f, z0 }, { x1, 0.9f, z1 }, BUMPER);
+        bo::span({ x0, 0.3f, z1 - 0.4f }, { BUMP_C.x - 2.0f, 0.9f, z1 }, BUMPER);
+        bo::span({ BUMP_C.x + 2.0f, 0.3f, z1 - 0.4f }, { x1, 0.9f, z1 }, BUMPER);
+        for (float x : { x0, x1 }) for (float z : { z0, z1 }) bo::column(x, z, 0.0f, 6.0f, 0.4f, RAILM);
+        bo::column(BUMP_C.x, z0, 0.0f, 6.0f, 0.4f, RAILM);      // 가운데 기둥은 뒤에만 (앞은 입구)
+        for (int i = 0; i < 10; ++i) bo::span({ x0 + i * 2.0f, 6.0f, z0 - 0.5f }, { x0 + (i + 1) * 2.0f, 6.6f, z1 + 0.5f }, (i & 1) ? TENT2 : TENT, false);
+        for (int i = 0; i < 10; ++i) bo::box({ x0 + 1.0f + i * 2.0f, 5.75f, z1 + 0.5f }, { 1.6f, 0.5f, 0.1f }, (i & 1) ? TENT : TENT2, false);   // 처마 술
+        for (float x = x0 + 2.0f; x < x1; x += 2.0f) bo::span({ x - 0.03f, 5.6f, z0 }, { x + 0.03f, 5.66f, z1 }, GRID, false);
+        for (float z = z0 + 2.0f; z < z1; z += 2.0f) bo::span({ x0, 5.6f, z - 0.03f }, { x1, 5.66f, z + 0.03f }, GRID, false);
+        bo::box({ BUMP_C.x, 7.4f, z1 + 0.3f }, { 6.0f, 1.2f, 0.2f }, M({ 0.98f, 0.80f, 0.20f }, -1), false);
+        for (int i = 0; i < 4; ++i) bo::box({ BUMP_C.x - 2.1f + i * 1.4f, 7.4f, z1 + 0.42f }, { 0.9f, 0.7f, 0.05f }, bo::glow(i & 1 ? glm::vec3(0.2f, 0.6f, 1.0f) : glm::vec3(1.0f, 0.25f, 0.3f), 1.2f), false);
+        bo::light({ BUMP_C.x, 5.0f, BUMP_C.y }, { 1.0f, 0.6f, 0.75f }, 20.0f);
+    }
     // 남서: 콘키스타도르 해적선 (A 자 틀 + 배)
     {
         const Material WOODD = M({ 0.45f, 0.28f, 0.16f }, TEX_PANEL), SAIL = M({ 0.95f, 0.92f, 0.82f }, -1), FRAME = bo::metal({ 0.30f, 0.30f, 0.35f });
@@ -1105,6 +1128,24 @@ void draw() {
             part(H, { 1.8f, 1.6f + bob, 0 }, { 0.5f, 0.6f, 1.3f }, HORSE);
             part(H, { 1.8f, 2.1f + bob, 0.55f }, { 0.35f, 0.6f, 0.35f }, HORSE);
             part(H, { 1.8f, 2.6f, 0 }, { 0.06f, 3.6f, 0.06f }, GOLD);
+        }
+    }
+    // ----- 범퍼카 8대: 바닥 안에서 제각각 리사주 길로 돌아다닌다 (방향은 움직이는 쪽) -----
+    {
+        static const Material CC[4] = { bo::mat({ 0.90f, 0.20f, 0.20f }, -1), bo::mat({ 0.20f, 0.50f, 0.90f }, -1), bo::mat({ 0.95f, 0.80f, 0.20f }, -1), bo::mat({ 0.30f, 0.80f, 0.40f }, -1) };
+        static const Material RUB = bo::mat({ 0.10f, 0.10f, 0.12f }, -1), POLE = bo::metal({ 0.80f, 0.68f, 0.40f });
+        auto at = [](int i, float t) {
+            float a = 0.31f + 0.07f * i, b = 0.43f + 0.05f * ((i * 3) % 7);
+            return BUMP_C + glm::vec2((BUMP_H.x - 1.8f) * sinf(a * t + i * 1.7f), (BUMP_H.y - 1.8f) * sinf(b * t + i * 2.3f));
+        };
+        for (int i = 0; i < 8; ++i) {
+            glm::vec2 p = at(i, t23), v = at(i, t23 + 0.05f) - p;
+            float yaw = atan2f(v.x, v.y);
+            glm::mat4 F = W * glm::translate(glm::mat4(1.0f), glm::vec3(p.x, 0.3f, p.y)) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
+            part(F, { 0, 0.25f, 0 }, { 1.9f, 0.35f, 2.3f }, RUB);
+            part(F, { 0, 0.6f, 0 }, { 1.6f, 0.5f, 2.0f }, CC[i % 4]);
+            part(F, { 0, 0.95f, -0.4f }, { 1.2f, 0.5f, 0.3f }, CC[i % 4]);
+            part(F, { 0, 3.0f, -0.6f }, { 0.06f, 4.4f, 0.06f }, POLE);
         }
     }
     // ----- 풍차 날개 (남동 마을 집) -----
