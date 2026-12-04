@@ -154,12 +154,14 @@ bool benchStep(float frameMs) {
 }
 
 // --tour [칸...]: 방을 차례로 들어가 여섯 장면씩 찍는다 (tour_NN_k.ppm. 4·5 는 옆 벽 포털 정면, 잠김·열림). 칸을 안 주면 허브 빼고 26칸 전부. 끝나면 false
-bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
+// --thumbs [칸...]: 허브 포함 27칸을 view 0~3 + 4(-x 포털로 들어와 선 자리) 한 장씩 (thumb_NN_k.ppm). tools/portal_thumbs.py 가 칸마다 고른 시점을 assets/portal_thumbs/NN.jpg 로 줄인다
+bool thumbShot = false;
+bool tourStep(int frame, int w, int h, const std::vector<int>& only, bool thumbs) {
     static std::vector<int> cells;
     static int idx = -1, f = 0;
     if (idx < 0) {
         for (int c = 0; c < 27; ++c)
-            if (only.empty() ? c != HUB_CELL : std::find(only.begin(), only.end(), c) != only.end()) cells.push_back(c);   // 허브는 칸을 줄 때만
+            if (only.empty() ? (thumbs || c != HUB_CELL) : std::find(only.begin(), only.end(), c) != only.end()) cells.push_back(c);   // 허브는 칸을 줄 때만
         idx = 0;
         f = 0;
     }
@@ -185,7 +187,17 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
     };
     for (int i = 0; k < 4 && i < 40 && buried(p); ++i) p += (glm::vec3(0, p.y, 0) - p) * 0.08f + glm::vec3(0, 0.0f, 0);
     glm::vec3 portalD(0.0f);
-    if (k >= 4) {
+    static glm::vec3 arrivePos;
+    static float arriveYaw;
+    if (thumbs && k == 4) {
+        if (f == 100) {     // 포털로 넘어왔을 때 처음 보이는 장면
+            travelTo(c, glm::vec3(1, 0, 0));
+            roomCleared[c] = true;
+            arrivePos = player.pos;
+            arriveYaw = player.yaw;
+        }
+        p = arrivePos;
+    } else if (k >= 4) {
         // 옆 벽(수평) 포털 하나를 20m 앞에서 정면으로. 4 잠김, 5 열림 (조준하면 목적지 이름이 뜬다)
         for (int i : { 0, 1, 4, 5 })
             if (portalD == glm::vec3(0.0f) && portalTarget(FACE_DIRS[i]) >= 0) portalD = FACE_DIRS[i];
@@ -201,14 +213,16 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
     if (glm::length(glm::vec2(p.x, p.z)) < 1.0f) player.yaw = 0.0f;
     player.pitch = views[std::min(k, 3)].pitch;
     if (portalD != glm::vec3(0.0f)) { player.yaw = atan2f(portalD.x, -portalD.z); player.pitch = 0.0f; }
+    if (thumbs && k == 4) { player.yaw = arriveYaw; player.pitch = 0.05f; }
     helpT = bannerT = waveBannerT = 0.0f;
+    portalArmed = false;        // 열린 포털 자리에 카메라를 둬도 다른 방으로 넘어가지 않게
     if (f % 25 == 24) {
         char name[64];
-        snprintf(name, sizeof(name), "tour_%02d_%d.ppm", c, k);
+        snprintf(name, sizeof(name), thumbs ? "thumb_%02d_%d.ppm" : "tour_%02d_%d.ppm", c, k);
         saveScreenshot(w, h, name);
         std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << " draws " << statDrawCalls << " tris " << statTriangles << (k == 5 ? " aim " + std::to_string(portalAimCell()) : std::string()) << "\n";
     }
-    if (++f >= 150) { ++idx; f = 0; }
+    if (++f >= (thumbs ? 125 : 150)) { ++idx; f = 0; }
     return true;
 }
 

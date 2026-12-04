@@ -101,7 +101,9 @@ void cursor_callback(GLFWwindow* window, double x, double y) {
 int main(int argc, char** argv) {
     bool shotMode = argc > 1 && std::string(argv[1]) == "--shot";
     bool benchMode = argc > 1 && std::string(argv[1]) == "--bench";
-    bool tourMode = argc > 1 && std::string(argv[1]) == "--tour";     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
+    bool thumbMode = argc > 1 && std::string(argv[1]) == "--thumbs";   // 포털 막 썸네일 원본 (thumb_NN_k.ppm → tools/portal_thumbs.py)
+    thumbShot = thumbMode;
+    bool tourMode = thumbMode || (argc > 1 && std::string(argv[1]) == "--tour");     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
     bool loadMode = argc > 1 && std::string(argv[1]) == "--loadtime"; // 방 들어가는 시간 재기 (--loadtime 12 19)
     bool viewMode = argc > 2 && std::string(argv[1]) == "--viewshot";   // --viewshot 6 lmb [폴더]: 1인칭 화면 몇 장
     std::vector<int> loadCells;
@@ -229,12 +231,12 @@ int main(int argc, char** argv) {
                 double tr0 = glfwGetTime();
                 renderFrame(w, h);
                 double tr1 = glfwGetTime();
-                renderHUD(w, h);
+                if (!thumbShot) renderHUD(w, h);
                 lastRenderMs = (tr1 - tr0) * 1000.0;
                 lastHudMs = (glfwGetTime() - tr1) * 1000.0;
             }
             if (shotMode) shotScript(++frameCount, w, h);
-            if (tourMode && !tourStep(++frameCount, w, h, tourCells)) break;
+            if (tourMode && !tourStep(++frameCount, w, h, tourCells, thumbMode)) break;
             if (viewMode && !viewshotStep(w, h, atoi(argv[2]), argc > 3 ? argv[3] : "idle", argc > 4 ? argv[4] : ".")) break;
             if (benchMode) glFinish();     // GPU 가 끝날 때까지 기다려 실제 프레임 시간을 잰다
             if (loadMode) { if (loadTimeFinish) glFinish(); if (!loadTimeStep(loadCells)) break; }

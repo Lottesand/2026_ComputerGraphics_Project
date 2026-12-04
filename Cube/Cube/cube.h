@@ -850,7 +850,8 @@ extern bool loadTimeFinish;     // --loadtime: 들어가는 시간을 잴 때만
 extern double gpuMs[4];
 extern bool gpuTiming;                             // GPU 시간: 그림자, 장면, 블룸, 합성 (render.cpp)                         // 이번 프레임 update() 시간 (--loadtime 측정)   // --loadtime: 방 들어가는 시간·첫 프레임 시간 (tests.cpp)
 extern double loadStat[6];                          // 레벨 읽기 단계별 ms: 파일+압축 해제, 텍스처 디코딩, GPU 업로드, 충돌, 전체, (예비)
-bool tourStep(int frame, int w, int h, const std::vector<int>& only);
+bool tourStep(int frame, int w, int h, const std::vector<int>& only, bool thumbs = false);
+extern bool thumbShot;     // --thumbs: HUD·손·포털 없이 방 그림만 (포털 막 썸네일용)
 void saveScreenshot(int w, int h, const std::string& path);
 bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir);   // --viewshot N 동작 [폴더]
 int main(int argc, char** argv);

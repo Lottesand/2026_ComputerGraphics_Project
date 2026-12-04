@@ -345,8 +345,35 @@ static Mesh buildTorus(int seg, int side, float tube) {
 
 const float PORTAL_R = 4.2f;    // castPortal·updatePortals 의 4.2m 판정과 같은 크기
 
+// 막에 비출 방 그림 27장 (assets/portal_thumbs/NN.jpg, tools/portal_thumbs.py). 처음 그릴 때 한 번 읽는다. 없는 칸은 has[] = false
+static GLuint portalThumbs(bool has[27]) {
+    static GLuint tex = 0;
+    static bool loaded[27] = {};
+    if (!tex) {
+        const int S = 256;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, S, S, 27, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        for (int c = 0; c < 27; ++c) {
+            std::vector<uint8_t> px;
+            unsigned w = 0, h = 0;
+            char path[64];
+            snprintf(path, sizeof(path), "assets/portal_thumbs/%02d.jpg", c);
+            loaded[c] = decodeImageRGBA(path, px, w, h) && w == S && h == S;
+            if (loaded[c]) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, c, S, S, 1, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        }
+        glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    for (int c = 0; c < 27; ++c) has[c] = loaded[c];
+    return tex;
+}
+
 void drawPortals(bool films) {
-    if (!portalsOn()) return;
+    if (!portalsOn() || thumbShot) return;
     bool open = roomCleared[currentCell];
     // 열리는 순간 한 번 번쩍 (같은 방에 있는 채로 잠김 → 열림이 될 때)
     static int seenCell = -1;
@@ -359,6 +386,7 @@ void drawPortals(bool films) {
 
     static Mesh torus = buildTorus(64, 12, 0.075f);
     static GLuint prog = makeProgram("portal_vertex.glsl", "portal_fragment.glsl");
+    static bool hasThumb[27] = {};
     if (films) {
         if (!prog) return;
         glUseProgram(prog);
@@ -366,6 +394,10 @@ void drawPortals(bool films) {
         glUniform1f(U(prog, "open"), open ? 1.0f : 0.0f);
         glUniform1f(U(prog, "flash"), flash);
         glUniform1f(U(prog, "time"), globalTime);
+        glActiveTexture(GL_TEXTURE6);       // 장면 셰이더가 안 쓰는 칸
+        glBindTexture(GL_TEXTURE_2D_ARRAY, portalThumbs(hasThumb));
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(U(prog, "thumbs"), 6);
         glBindVertexArray(diskMesh.vao);
     }
     bool wall = !(roomOpen || portalCustom());
@@ -383,6 +415,8 @@ void drawPortals(bool films) {
         }
         glUniformMatrix4fv(U(prog, "mvp"), 1, GL_FALSE, glm::value_ptr(sceneVP * M));
         glUniform3fv(U(prog, "color"), 1, glm::value_ptr(col));
+        int to = portalTarget(D);
+        glUniform1f(U(prog, "layer"), hasThumb[to] ? (float)to : -1.0f);
         glDrawArrays(GL_TRIANGLES, 0, diskMesh.count);
         ++statDrawCalls;
         statTriangles += diskMesh.count / 3;
@@ -609,6 +643,7 @@ void drawTransparent(glm::vec3 eye) {
 }
 
 void drawViewModel(const glm::mat4& view) {
+    if (thumbShot) return;
     glm::mat4 invView = glm::inverse(view);
     float bx = player.onGround ? cosf(player.bobPhase) * 0.012f : 0.0f;
     float by = player.onGround ? fabsf(sinf(player.bobPhase)) * 0.012f : 0.0f;
