@@ -7,6 +7,7 @@ const int GUARD_MAX = 6;            // 이만큼 막으면 가드가 깨진다
 const float GUARD_TIME = 3.0f, E_COOLDOWN = 1.0f, Q_COOLDOWN = 8.0f;
 const float SHIELD_SPEED = 42.0f, THROW_RANGE = 48.0f;
 const int RICO_BOUNCES = 12;
+static float guardBlend = 0.0f;         // 1인칭 그림: 0 평소 ↔ 1 가드 자세 (부드럽게)
 
 static glm::vec3 flatForward() { return glm::vec3(sinf(player.yaw), 0.0f, -cosf(player.yaw)); }
 
@@ -239,6 +240,7 @@ static void capUpdate(float dt) {
     }
     if (abilityHeld(AK_LMB)) capMelee();
     updateShield(dt);
+    guardBlend = glm::clamp(guardBlend + (cap.guarding ? dt : -dt) * 7.0f, 0.0f, 1.0f);
 }
 
 static void capReset() { cap = CapState{}; }
@@ -246,36 +248,61 @@ static void capEnterRoom() { cap.shield = SH_HELD; cap.guarding = false; }   // 
 static float capMoveMul() { return cap.guarding ? 0.5f : 1.0f; }
 static void capRmb() {}                 // 가드는 capUpdate 에서 누르고 있는 동안. 여기선 우클릭(웹스윙)만 가져간다
 
+// ---- 원작 모델 (마블 라이벌즈, tools/captain_bake.py) ----
+// 팔 메쉬는 팔 공간(팔꿈치 원점, 팔 -Z, 손바닥 -Y, 미터), 텍스처는 arm_tex 한 묶음을 빌려 쓴다. 방패는 앞면 +Z, 반지름 1
+static const char* CAP_DIR = "assets/characters/captain/";
+static Model* capPart(const char* name) { return loadModel(CAP_DIR, name, true); }
+
+static void drawShield(const glm::mat4& M) {
+    if (Model* m = capPart("shield")) drawModel(m, M, modelMaterial());
+    else drawCapShield(M);
+}
+
+static void drawArm(const char* name, const glm::mat4& M) {
+    Model *m = capPart(name), *t = capPart("arm_tex");
+    if (!m || !t) return;
+    Model c = *m;                       // 메쉬는 이 팔, 텍스처는 arm_tex
+    for (int i = 0; i < 3; ++i) c.tex[i] = t->tex[i];
+    drawModel(&c, M, modelMaterial());
+}
+
+// 카메라 공간 팔 행렬: 손목 자리에 손이 오게. 좌우(yaw) → 위아래(pitch) → 팔 축 비틀기(roll), 원작 크기의 0.8 배
+static const float ARM_SCALE = 0.8f, ARM_WRIST = 0.28f;     // 원작 팔꿈치 → 손목 28cm (rig.txt)
+static glm::mat4 capArm(glm::vec3 wrist, float yaw, float pitch, float roll) {
+    glm::mat4 R = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
+    R = glm::rotate(R, pitch, glm::vec3(1, 0, 0));
+    R = glm::rotate(R, roll, glm::vec3(0, 0, 1));
+    glm::vec3 elbow = wrist - glm::vec3(R * glm::vec4(0, 0, -ARM_WRIST * ARM_SCALE, 0));
+    return glm::translate(glm::mat4(1.0f), elbow) * R * glm::scale(glm::mat4(1.0f), glm::vec3(ARM_SCALE));
+}
+
 // 던진 방패: 원반처럼 눕혀서 돈다
 static void capDrawWorld() {
     if (cap.shield == SH_HELD) return;
-    drawCapShield(glm::translate(glm::mat4(1.0f), cap.sPos) * orientTo(glm::vec3(0, 1, 0)) *
-                  glm::rotate(glm::mat4(1.0f), cap.spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.75f)));
+    drawShield(glm::translate(glm::mat4(1.0f), cap.sPos) * orientTo(glm::vec3(0, 1, 0)) *
+               glm::rotate(glm::mat4(1.0f), cap.spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.75f)));
 }
 
-// 1인칭: 오른손 방패 + 왼손 주먹. 근접은 번갈아 앞으로 내지르고, 가드는 방패를 화면 가운데로 세운다
+// 1인칭: 오른팔에 방패(아래팔 바깥에 끼움) + 왼손 주먹. 근접은 번갈아 앞으로 내지르고, 가드는 오른팔을 가로로 세워 방패로 앞을 막는다
 static void capDrawHand(const glm::mat4& invView, float bx, float by) {
-    Material glove{ glm::vec3(0.42f, 0.16f, 0.1f), 0.2f, 16.0f, 0.0f, 0 };
-    Material sleeve{ glm::vec3(0.08f, 0.14f, 0.42f), 0.3f, 24.0f, 0.0f, 0 };
     float p = cap.meleeT > 0.0f ? 1.0f - cap.meleeT / 0.22f : 0.0f, punch = sinf(p * PI);
     bool held = cap.shield == SH_HELD;
-    auto fist = [&](float side, float lp) {
-        glm::mat4 F = invView * glm::translate(glm::mat4(1.0f), glm::vec3(side * (0.27f - 0.12f * lp) + bx, -0.3f - by + 0.05f * lp, -0.55f - 0.4f * lp));
-        drawMesh(cubeMesh, F * glm::scale(glm::mat4(1.0f), glm::vec3(0.1f, 0.1f, 0.13f)), glove);
-        drawMesh(cubeMesh, F * TRS({ 0, 0, 0.17f }, { 0.11f, 0.11f, 0.22f }), sleeve);
+    glm::vec3 bob(bx, -by, 0.0f);
+    // 왼손 주먹 (방패가 없으면 오른손도 주먹)
+    auto fist = [&](float side, float lp, const char* name) {
+        glm::vec3 w = glm::mix(glm::vec3(side * 0.21f, -0.19f, -0.5f), glm::vec3(side * 0.07f, -0.1f, -0.72f), lp);
+        drawArm(name, invView * capArm(w + bob, -side * (0.25f + 0.1f * lp), 0.3f - 0.2f * lp, side * 0.5f));
     };
-    fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f);
-    if (!held) { fist(1.0f, 0.0f); return; }
-    float sp = cap.meleeSide == 0 ? punch : 0.0f;
-    glm::mat4 S;
-    if (cap.guarding)
-        S = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.02f, -0.12f, -0.5f)) * glm::rotate(glm::mat4(1.0f), PI, glm::vec3(0, 1, 0)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.26f));
-    else
-        S = invView * glm::translate(glm::mat4(1.0f), glm::vec3(0.34f - 0.14f * sp + bx, -0.3f - by + 0.06f * sp, -0.66f - 0.35f * sp)) *
-            glm::rotate(glm::mat4(1.0f), -0.6f + 0.5f * sp, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1.0f), 0.15f, glm::vec3(1, 0, 0)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.2f));
-    drawCapShield(S);
+    fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f, "arm_l_fist");
+    if (!held) { fist(1.0f, 0.0f, "arm_r_fist"); return; }
+    // 오른팔 + 방패: 평소 ↔ 가드를 섞는다. 방패치기는 앞으로 밀어낸다
+    float sp = cap.meleeSide == 0 ? punch : 0.0f, g = glm::smoothstep(0.0f, 1.0f, guardBlend);
+    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.3f, -0.23f, -0.5f), glm::vec3(0.12f, -0.16f, -0.7f), sp), glm::vec3(0.08f, -0.24f, -0.42f), g) + bob;
+    glm::mat4 A = invView * capArm(w, glm::mix(-0.2f + 0.45f * sp, PI * 0.5f, g), glm::mix(0.35f, 0.0f, g), glm::mix(-1.4f, -PI * 0.5f, g));
+    drawArm("arm_r_grip", A);
+    // 방패: 아래팔 등(+Y) 쪽에 앞면이 바깥을 보게
+    drawShield(A * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.09f, -0.17f)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) *
+               glm::scale(glm::mat4(1.0f), glm::vec3(0.36f)));
 }
 
 // HUD: 가드 내구도 칸, E/Q 쿨타임, 방패 상태
