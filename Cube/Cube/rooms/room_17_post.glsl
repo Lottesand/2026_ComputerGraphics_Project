@@ -4,8 +4,8 @@
 //   1 빨강만 색을 남기고 나머지는 휘도 흑백  2 잉크 곡선 (검정은 뭉개고 밝은 곳은 날림, 살짝 계조 줄임)
 //   3 네온·가로등만 번지는 블룸  4 화면 공간 흰 빗줄기 두 겹 (밝은 곳 앞에서 더 보임)  5 잉크 외곽선  6 필름 입자·비네트·가끔 깜빡임
 
-// 빨간 정도: 빨강이 다른 두 채널보다 얼마나 센가 (0~1)
-float redness(vec3 c) { return smoothstep(0.45, 0.75, (c.r - max(c.g, c.b)) / max(c.r, 1e-3)) * smoothstep(0.02, 0.12, c.r); }
+// 빨간 정도: 빨강이 다른 두 채널보다 얼마나 센가 (0~1). 가로등 받은 벽돌(0.5 아래)은 빼고 네온·드레스·빨간 반사(0.75 이상)만
+float redness(vec3 c) { return smoothstep(0.58, 0.72, (c.r - max(c.g, c.b)) / max(c.r, 1e-3)) * smoothstep(0.02, 0.12, c.r); }
 
 // 빗줄기 한 겹: 기울인 세로 칸마다 다른 속도·위치의 짧은 흰 선
 float rainLayer(vec2 uv0, float cols, float len, float speed, float width, float seed)

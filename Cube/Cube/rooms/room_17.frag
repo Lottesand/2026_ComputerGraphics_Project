@@ -6,7 +6,7 @@
 //   블라인드 창 그림자: 불 켜진 1층 창 뒤 점광원에서 창을 지나는 빛만 살 무늬로 거리에 드리운다. 맨홀 김: 뚜껑 위 김 기둥을 광선 행진.
 // 무늬: 8 벽돌 공동주택(창 격자, texScale = 상자 바닥 높이) · 10 젖은 아스팔트(texScale = 사분면) · 11 인도 · 13 밤하늘(texScale = 시간)
 
-const vec3 MOON_C = vec3(0.55, 0.6, 0.75) * 1.2;
+const vec3 MOON_C = vec3(0.55, 0.6, 0.75) * 0.6;
 const vec3 FOG_C = vec3(0.020, 0.021, 0.024);
 const float FOG_D = 0.010;
 uniform float roomTime;     // room_17.cpp draw() 가 매 프레임 넣는다
@@ -51,37 +51,37 @@ const vec2 MH[NMH] = vec2[](vec2(22.0, -8.0), vec2(-22.0, -22.0), vec2(22.0, 22.
 vec3 steam(vec3 eye, vec3 dir, float dist, vec3 col)
 {
     for (int m = 0; m < NMH; ++m) {
-        vec2 o = eye.xz - MH[m] - vec2(2.0, 0.0);           // 기둥은 바람에 +x 로 2m 쯤 밀린다
+        vec2 o = eye.xz - MH[m] - vec2(1.2, 0.0);           // 기둥은 바람에 +x 로 1m 남짓 밀린다
         vec2 d2 = dir.xz;
         float dd = max(dot(d2, d2), 1e-4);
         float s0 = -dot(o, d2) / dd;
         float hd = length(o + d2 * s0);
-        const float R = 4.5;
+        const float R = 3.0;
         if (hd > R) continue;
         float hw = sqrt(R * R - hd * hd) / sqrt(dd);
         float a = max(s0 - hw, 0.0), b = min(s0 + hw, dist);
-        // 높이 0~10m 로 자르기
+        // 높이 0~7m 로 자르기
         if (abs(dir.y) > 1e-4) {
-            float y0 = (0.0 - eye.y) / dir.y, y1 = (10.0 - eye.y) / dir.y;
+            float y0 = (0.0 - eye.y) / dir.y, y1 = (7.0 - eye.y) / dir.y;
             a = max(a, min(y0, y1));
             b = min(b, max(y0, y1));
-        } else if (eye.y < 0.0 || eye.y > 10.0) continue;
+        } else if (eye.y < 0.0 || eye.y > 7.0) continue;
         if (b <= a) continue;
         vec3 mc = vec3(MH[m].x + 1.0, 2.5, MH[m].y);
         vec3 lit = vec3(0.02);
         for (int i = 0; i < numLights; ++i) {
             float d = length(lightPos[i] - mc);
-            if (d < lightRange[i] * 1.5) lit += lightCol[i] * (1.0 - d / (lightRange[i] * 1.5)) * 1.2;
+            if (d < lightRange[i] * 1.5) lit += lightCol[i] * (1.0 - d / (lightRange[i] * 1.5)) * 0.6;
         }
         float ds = (b - a) / 10.0, T = 1.0;
         vec3 acc = vec3(0.0);
         for (int k = 0; k < 10; ++k) {
             vec3 p = eye + dir * (a + ds * (float(k) + 0.5));
             float y = p.y;
-            vec2 q = p.xz - MH[m] - vec2(y * 0.35 + sin(roomTime * 0.7 + y * 0.5) * 0.3 * y * 0.2, 0.0);
-            float rad = 0.35 + y * 1.2;
+            vec2 q = p.xz - MH[m] - vec2(y * 0.25 + sin(roomTime * 0.7 + y * 0.5) * 0.3 * y * 0.2, 0.0);
+            float rad = 0.25 + y * 0.16;
             float n = noise(q * 0.9 + vec2(0.0, y * 0.7 - roomTime * 1.6)) * 0.65 + noise(q * 2.3 - vec2(roomTime * 0.4, y * 1.5 - roomTime * 2.4)) * 0.35;
-            float dens = exp(-dot(q, q) / (rad * rad)) * smoothstep(0.0, 0.4, y) * (1.0 - smoothstep(2.0, 7.5, y)) * smoothstep(0.4, 0.8, n) * 2.0;
+            float dens = exp(-dot(q, q) / (rad * rad)) * smoothstep(0.0, 0.4, y) * (1.0 - smoothstep(1.5, 6.0, y)) * smoothstep(0.4, 0.8, n) * 2.0;
             float tr = exp(-dens * ds);
             acc += T * (1.0 - tr) * lit;
             T *= tr;
@@ -118,12 +118,12 @@ vec3 inScatter(vec3 eye, vec3 dir, float dist)
     for (int i = 0; i < numLights; ++i) {
         vec3 e = lightPos[i] - eye;
         float t = dot(e, dir);
-        float h = max(length(e - dir * t), 0.35);
+        float h = max(length(e - dir * t), 1.0);
         float I = (atan((dist - t) / h) - atan(-t / h)) / h;
         float fade = 1.0 - smoothstep(lightRange[i] * 0.25, lightRange[i] * 0.9, h);
         s += lightCol[i] * I * fade;
     }
-    return s * 0.10;
+    return s * 0.035;     // 잉크 곡선이 어두운 값을 크게 올리므로 약하게 (빛이 몰린 곳에서 화면 전체가 하얘지지 않게)
 }
 
 void main()
@@ -163,7 +163,7 @@ void main()
         wet = 0.3;
     } else if (pattern == 8) {
         vec3 an = abs(oNormal);
-        float u = an.x > 0.5 ? oPos.z : oPos.x, v = oPos.y + objScale.y * 1.2;
+        float u = an.x > 0.5 ? oPos.z : oPos.x, v = oPos.y + objScale.y * 0.6;
         float roomY = texScale + v, seed = objScale.x * 7.1 + objScale.z * 3.3;
         if (an.y > 0.5) {     // 타르 지붕 (빗물 고임)
             base = vec3(0.06) * (0.8 + noise(oPos.xz * 0.4) * 0.4);
