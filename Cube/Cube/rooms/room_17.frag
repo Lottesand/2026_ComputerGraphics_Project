@@ -173,8 +173,8 @@ void main()
             float joint = max(step(fract(roomY / 0.25), 0.12), step(fract(u / 0.6 + mod(row, 2.0) * 0.5), 0.06));
             base = objColor * (0.85 + noise(vec2(u, roomY) * 0.8) * 0.25) * (1.0 - 0.4 * joint) * (0.9 + 0.2 * hash(vec2(floor(u / 0.6), row)));
             base *= 1.0 - 0.35 * smoothstep(3.0, 0.0, v) - 0.25 * noise(vec2(u * 0.3, roomY * 0.05));   // 아래 빗물 얼룩
-            ks = 0.2;      // 가로등 흰 반사광이 붉은 벽돌의 빨강을 지워 회색 구멍을 만든다 (보는 각도 따라 이동)
-            shin = 24.0;
+            ks = 0.08;
+            shin = 20.0;
             // 창: 3m 칸마다 1.5m, 층 4m 에서 1.0~3.0m. 1층(가게)은 비움
             float fy = fract(roomY / 4.0) * 4.0, fx = fract(u / 3.0) * 3.0;
             if (roomY > 4.5 && fx > 0.75 && fx < 2.25 && fy > 1.0 && fy < 3.0) {
@@ -268,6 +268,16 @@ void main()
         }
     }
     col += base * blindLight(wPos, N) + emit;
+    // 플레이어 둘레 3m 안의 물체(바닥·인도·손에 든 총은 빼고)는 빨갛게 물든다. 경계는 화면 2픽셀 도트로 딱 잘라 정해
+    // 걸어가면 도트가 조금씩 옮겨 가며 빨강이 생기고 사라진다. 밝은 반사광 자리는 회색으로 남아 보는 각도를 따라 움직인다
+    if (pattern != 10 && pattern != 11 && dist > 1.0) {
+        float r = length(wPos - (viewPos - vec3(0.0, 0.8, 0.0)));
+        float on = step(r, 2.5 + 0.5 * hash(floor(gl_FragCoord.xy / 2.0)));
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        on *= 1.0 - step(1.0, lum);
+        float red = 0.12 + 0.08 * max(dot(N, V), 0.0) + lum * 1.6;     // 빛을 안 받아도 보이게
+        col = mix(col, vec3(red, red * 0.12, red * 0.1), on);
+    }
 
     float fog = 1.0 - exp(-FOG_D * dist);
     col = mix(col, FOG_C, fog) + inScatter(eye, dir, dist);
