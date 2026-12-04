@@ -254,6 +254,12 @@ void main()
         float nl = max(dot(N, Lp), 0.0);
         float sp = nl > 0.0 ? pow(max(dot(N, normalize(Lp + V)), 0.0), shin) * ks * (shin + 8.0) / 40.0 : 0.0;
         col += (base * nl + sp) * lightCol[i] * att;
+        // 빨간 빛만: 넓은 반사 얼룩. 보는 각도를 따라 움직이므로 걸어가면 빨간 얼룩이 벽·상자 위로 생겼다 흘러가며 사라진다
+        float redL = smoothstep(2.5, 4.0, lightCol[i].r / max(lightCol[i].g, 1e-3));
+        if (redL > 0.0) {
+            float lobe = pow(max(dot(N, normalize(Lp + V)), 0.0), 60.0) * (0.5 + 1.0 * noise(wPos.xz * 0.9 + wPos.y * 0.7));
+            col += lightCol[i] * att * lobe * redL * 0.5;
+        }
     }
     // 젖은 길의 세로 번짐 반사: 반사 광선과 빛 방향 차이를 옆으로는 좁게, 세로로는 길게 본다 (빛 범위 두 배까지)
     if (wet > 0.3) {

@@ -37,10 +37,6 @@ void main()
 
     vec3 col = hdr + bloom * 0.9;
     float red = max(redness(hdr), redness(bloom) * smoothstep(0.05, 0.3, bloom.r));
-    // 원래 느와르 판정: 기본 톤에서 빨강이 초록·파랑의 1.8 배를 넘으면 빨강. 가로등·네온 빛을 받은 붉은 벽돌이 빨갛게 번져
-    // 걸어 다니며 빛이 바뀌는 대로 빨강이 주변을 잠식한다
-    vec3 o = aces((hdr + bloom * 0.7) * 1.1);
-    red = max(red, smoothstep(0.3, 0.4, o.r) * smoothstep(1.6, 2.0, o.r / max(o.g, 1e-3)) * smoothstep(1.6, 2.0, o.r / max(o.b, 1e-3)));
     col = aces(col * 2.0);
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     // 잉크 곡선: 0.012 아래는 검정, 위쪽은 빨리 하얗게. 4 단계 계조를 35% 섞어 만화 느낌
