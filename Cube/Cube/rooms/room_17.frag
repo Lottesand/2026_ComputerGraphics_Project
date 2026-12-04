@@ -254,12 +254,6 @@ void main()
         float nl = max(dot(N, Lp), 0.0);
         float sp = nl > 0.0 ? pow(max(dot(N, normalize(Lp + V)), 0.0), shin) * ks * (shin + 8.0) / 40.0 : 0.0;
         col += (base * nl + sp) * lightCol[i] * att;
-        // 빨간 빛만: 넓은 반사 얼룩. 보는 각도를 따라 움직이므로 걸어가면 빨간 얼룩이 벽·상자 위로 생겼다 흘러가며 사라진다
-        float redL = smoothstep(2.5, 4.0, lightCol[i].r / max(lightCol[i].g, 1e-3));
-        if (redL > 0.0) {
-            float lobe = pow(max(dot(N, normalize(Lp + V)), 0.0), 60.0) * (0.5 + 1.0 * noise(wPos.xz * 0.9 + wPos.y * 0.7));
-            col += lightCol[i] * att * lobe * redL * 0.5;
-        }
     }
     // 젖은 길의 세로 번짐 반사: 반사 광선과 빛 방향 차이를 옆으로는 좁게, 세로로는 길게 본다 (빛 범위 두 배까지)
     if (wet > 0.3) {
@@ -274,6 +268,15 @@ void main()
         }
     }
     col += base * blindLight(wPos, N) + emit;
+    // 플레이어 둘레 2m 안의 물체(바닥·인도는 빼고)는 둥글게 빨갛게 물든다. 걸어가는 대로 따라오며 가장자리는 부드럽게 번진다
+    if (pattern != 10 && pattern != 11) {
+        vec3 body = viewPos - vec3(0.0, 0.8, 0.0);
+        float r = length(wPos - body) + (noise(wPos.xz * 1.7 + wPos.y * 1.3) - 0.5) * 0.35;
+        float m = (1.0 - smoothstep(1.4, 2.0, r)) * smoothstep(0.7, 1.0, dist);     // 손에 든 총(눈 1m 안)은 그대로
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        float red = (0.14 + 0.10 * max(dot(N, V), 0.0)) + lum * 1.5;     // 빛을 안 받아도 빨강이 보이게, 면 방향으로 음영
+        col = mix(col, vec3(red, red * 0.03, red * 0.025), m);
+    }
 
     float fog = 1.0 - exp(-FOG_D * dist);
     col = mix(col, FOG_C, fog) + inScatter(eye, dir, dist);

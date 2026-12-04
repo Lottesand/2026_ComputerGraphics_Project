@@ -56,7 +56,7 @@ static void build() {
     const Material neonPink = bo::glow({ 1.0f, 0.3f, 0.7f }, 3.5f);
     const Material neonBlue = bo::glow({ 0.3f, 0.6f, 1.0f }, 3.0f);
     const Material rain = bo::glow({ 0.6f, 0.65f, 0.75f }, 0.4f);
-    const glm::vec3 lampC(1.0f, 0.8f, 0.55f), redC(1.0f, 0.2f, 0.25f), blueC(0.3f, 0.6f, 1.0f);
+    const glm::vec3 lampC(1.0f, 0.8f, 0.55f), blueC(0.3f, 0.6f, 1.0f);
 
     // ---------------- 건물 ----------------
     const Bld17 blds[] = {
@@ -178,12 +178,10 @@ static void build() {
     bo::box({ 16, 59.7f, 15.7f }, { 19.6f, 0.3f, 0.1f }, neonRed, false);
     bo::box({ 6.3f, 55.2f, 15.7f }, { 0.3f, 9.0f, 0.1f }, neonRed, false);
     bo::box({ 25.7f, 55.2f, 15.7f }, { 0.3f, 9.0f, 0.1f }, neonRed, false);
-    bo::light({ 16, 55, 12 }, redC * 2.0f, 22.0f);
     lattice(-16, 20, 66, 2.5f);
     bo::slab(-16, 20, 66.4f, 8, 8, iron, 0.4f);                     // 전파탑 꼭대기 발판
     bo::column(-16, 20, 66.4f, 84, 0.5f, steel);
     bo::box({ -16, 84.4f, 20 }, glm::vec3(0.8f), neonRed, false);
-    bo::light({ -16, 84, 20 }, redC * 1.5f, 14.0f);
 
     // ---------------- 모텔 (E1) 과 네온 간판 ----------------
     bo::slab(43.5f, 0, 6, 5, 28, walk, 0.4f);                       // 2층 바깥 복도
@@ -202,8 +200,6 @@ static void build() {
         for (int s = -1; s <= 1; s += 2) bo::box({ 40 + s * 0.55f, 10.2f + k * 2.3f, 18 }, { 0.1f, 1.8f, 2.4f }, neonRed, false);
     bo::box({ 40, 8.2f, 18 }, { 1.4f, 0.8f, 5.0f }, neonRed, false);   // 화살표 몸
     bo::box({ 40, 8.2f, 15.2f }, { 1.4f, 1.6f, 0.8f }, neonRed, false);
-    bo::light({ 41, 15, 18 }, redC * 2.4f, 22.0f);
-    bo::light({ 44, 6, 0 }, redC * 1.2f, 14.0f);
 
     // ---------------- 재즈 바 (B 1층 남쪽 면, 광장 쪽): 빨간 차양 띠, 흰 네온 간판, 밝은 유리창. 앞에 빨간 드레스 ----------------
     bo::box({ -28, 4.55f, 32.5f }, { 16, 0.35f, 3.0f }, bo::glow({ 0.8f, 0.02f, 0.02f }, 1.2f));
@@ -254,7 +250,6 @@ static void build() {
             if (x > blds[i].x0 - m && x < blds[i].x1 + m && z > blds[i].z0 - m && z < blds[i].z1 + m) return true;
         return false;
     };
-    int alleyLights = 0;
     for (float x = -84; x <= 84.1f; x += 10.5f)
         for (float z = -84; z <= 84.1f; z += 10.5f) {
             float px = x + U(-2, 2), pz = z + U(-2, 2), pick = U(0, 1);
@@ -267,7 +262,6 @@ static void build() {
                 bool ax = U(0, 1) < 0.5f;
                 bo::box({ px, 0.75f, pz }, ax ? glm::vec3(3.2f, 1.5f, 1.8f) : glm::vec3(1.8f, 1.5f, 3.2f), dumpster);
                 bo::box({ px, 1.6f, pz }, ax ? glm::vec3(3.4f, 0.15f, 2.0f) : glm::vec3(2.0f, 0.15f, 3.4f), iron);
-                if (alleyLights < 2 && fabsf(px) > 40) { bo::light({ px, 4, pz }, redC * 1.0f, 10.0f); ++alleyLights; }
             } else if (pick < 0.5f) {
                 for (int k = 0; k < 3; ++k) bo::column(px + U(-1.2f, 1.2f), pz + U(-1.2f, 1.2f), 0, 1.1f, 0.7f, iron);
             } else if (pick < 0.7f) {
@@ -304,7 +298,6 @@ static void build() {
         for (float y = m.y + 8; y < m.y + 33; y += 8) bo::box({ m.x, y, m.z }, { 5, 0.3f, 0.3f }, iron);
         bo::box({ m.x, m.y + 34.4f, m.z }, glm::vec3(0.8f), neonRed, false);
     }
-    bo::light({ 9, 114, 70 }, redC * 1.2f, 14.0f);
     const float GY = 120.0f;
     for (float c : { -65.0f, -25.0f, 25.0f, 65.0f }) {
         bo::span({ -85, GY - 0.8f, c - 0.8f }, { 85, GY + 0.8f, c + 0.8f }, steel);
@@ -339,7 +332,7 @@ static void build() {
 struct Flash17 { glm::vec3 pos; float age, life, power, range; };
 static std::vector<Flash17> flashes17;
 static size_t shardsSeen17 = 0;
-static const glm::vec3 RED17(1.0f, 0.04f, 0.03f);
+static const glm::vec3 RED17(1.0f, 0.04f, 0.03f), PORTAL17(0.9f, 0.9f, 0.88f);   // 포털 불꽃은 흰빛으로
 static const float TAG17 = 0.0017f;     // 이 방이 잠깐 넣은 빛 표시 (range 소수점). 매 프레임 지우고 다시 넣는다
 
 static void update(float dt) {
@@ -355,9 +348,15 @@ static void update(float dt) {
         flashes17.push_back({ p, 0.0f, life, power, range });
         spawnSparks(p, RED17, n, speed);
     };
+    auto nearPortalRing = [](glm::vec3 p) {     // 열린 포털이 고리 둘레(4.2m)에 계속 뿌리는 불꽃은 타점이 아니다
+        for (const auto& D : FACE_DIRS)
+            if (portalTarget(D) >= 0 && fabsf(glm::length(p - portalWorldPos(D)) - 4.2f) < 0.6f) return true;
+        return false;
+    };
     for (size_t i = 0; i < sparks.size(); ++i) {
         Spark& s = sparks[i];
-        if (s.color == RED17) continue;                                    // 이미 칠한 불꽃
+        if (s.color == RED17 || s.color == PORTAL17) continue;            // 이미 본 불꽃
+        if (nearPortalRing(s.pos)) { s.color = PORTAL17; continue; }
         s.color = RED17;
         glm::vec3 p = s.pos;
         if (glm::length(p - eye) > 2.0f) flash(p, 0.35f, 2.5f, 5.0f, 10, 4.0f);   // 총구 불꽃은 색만
