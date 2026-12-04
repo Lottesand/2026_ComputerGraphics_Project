@@ -498,7 +498,10 @@ void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
     if (e.hp <= 0.0f) killEnemy(e, hitDir);
 }
 
+bool godMode = false;
+
 static void applyPlayerDamage(bool environmental) {
+    if (godMode) return;
     if (player.dead || player.hurtT > 0.5f) return;    // 맞은 직후 약 0.3초 무적 (여럿에게 한꺼번에 맞아 즉사하지 않게)
     const AbilityDef* ability = curAbility();
     if (ability && ability->damageImmune && ability->damageImmune()) return;

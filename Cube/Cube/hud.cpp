@@ -185,7 +185,7 @@ void renderHUD(int w, int h) {
     std::string ks = "KILLS " + std::to_string(kills);
     drawText(b, w - textWidth(ws, 2.2f * ui) - 24 * ui, h - 40 * ui, 2.2f * ui, ws, white);
     drawText(b, w - textWidth(ks, 1.8f * ui) - 24 * ui, h - 66 * ui, 1.8f * ui, ks, white);
-    drawText(b, 16 * ui, h - 28 * ui, 1.4f * ui, std::to_string((int)fps) + " FPS", glm::vec4(1, 1, 1, 0.5f));
+    drawText(b, 16 * ui, h - 28 * ui, 1.4f * ui, std::to_string((int)fps) + " FPS" + (godMode ? "   GOD" : ""), glm::vec4(1, 1, 1, 0.5f));
 
     if (bannerT > 0.0f && !player.dead && !rotAnimActive)
         drawTextCentered(b, cx, h * 0.68f, 3.4f * ui, bannerText, glm::vec4(0.6f, 1.0f, 1.0f, std::min(1.0f, bannerT)));

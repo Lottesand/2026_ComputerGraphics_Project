@@ -740,6 +740,7 @@ void drawPart(const glm::mat4& m, const Material& mat);
 void drawTrains();
 // 열차 모델 (trainmodel.cpp)
 extern bool useTrainModel;
+extern bool godMode;                    // 디버그 무적 (Shift + 4)
 void createTrainModel();
 bool trainModelOn();
 void drawTrainCar(const glm::mat4& C, bool first, bool last);
