@@ -3,7 +3,7 @@
 // 26번 방 진구의 방: 도라에몽 TV 애니(2005~) 배경 그림처럼 여기서 다 칠한다 (방 스타일 FLAT: 엔진 외곽선·톤 보정 없음, 마지막에 pow(1/2.2) 만)
 //  - 색은 화면 색으로 고르고 끝에 toLinear 로 되돌린다 (재질 색 = 원작 장면에서 잰 색)
 //  - 빛은 두 단: 창(+z) 쪽 위에서 오는 밝은 면 / 옅은 보랏빛 그늘. 원작처럼 그늘은 5~15% 만 어둡다
-//  - 잉크 선: 그 물체 색을 짙게 한 밤색. 상자는 면 모서리, 모델·둥근 메쉬는 실루엣
+//  - 잉크 선: room_26_post.glsl 이 깊이·법선 경계에 그 물체 색을 짙게 한 밤색으로 (모델 실루엣을 법선으로 잡으면 넓은 면이 통째로 검게 됐다)
 //  - 손그림 무늬: 흙벽 얼룩·나무결·천장 널·커튼 격자와 주름·서랍 테·후스마 테·책등·창밖·달력 (번호 = room_26.cpp 의 P_*)
 uniform mat3 roomRot;       // 월드 → 방 좌표 회전 (방 가운데 roomC 기준), 방 draw() 가 넣는다
 uniform vec3 roomC;
@@ -25,7 +25,6 @@ void main()
     vec3 lp = roomC + roomRot * (wPos - roomC);          // 방 좌표 (바닥 0, 천장 179.4, 벽 ±89.7)
     float dist = length(wPos - viewPos);
     bool isModel = pattern == 5;
-    bool isBox = !isModel && objScale.x > 0.02 && abs(objScale.x - 1.0) + abs(objScale.y - 1.0) + abs(objScale.z - 1.0) > 1e-3;   // 둥근 메쉬는 크기 1
 
     vec3 an = abs(oNormal);
     vec2 uv = an.y > 0.5 ? oPos.xz : (an.x > 0.5 ? oPos.zy : oPos.xy);    // 면 위 좌표 (m, 물체 가운데 0)
@@ -35,7 +34,7 @@ void main()
     vec3 base = objColor;
     if (isModel) {
         N = modelNormalAt(N);
-        base = saturateCol(texture(modelColor, fUV).rgb * objColor, 1.1);
+        base = mix(texture(modelColor, fUV).rgb, textureLod(modelColor, fUV, 3.0).rgb, 0.5) * objColor;   // 구운 그늘·잡티를 주변 평균으로 눌러 평평한 칠로
     }
     vec3 ln = roomRot * N;
 
@@ -57,11 +56,9 @@ void main()
 
     // ---- 손그림 무늬 (바탕색에 곱한다) ----
     float f = 1.0;
-    bool inkEdges = isBox;                               // 상자 모서리에 선을 긋는가
     if (pattern == P_WALL) {
         vec2 q = abs(ln.x) > 0.5 ? lp.zy : lp.xy;
         f = 1.0 - 0.05 * smoothstep(0.45, 0.85, noise(q / 22.0)) - 0.025 * noise(q / 4.0) - 0.04 * smoothstep(110.0, 179.0, lp.y);
-        inkEdges = false;
     } else if (pattern == P_WOOD || pattern == P_DESK) {
         int ax = objScale.x >= objScale.y && objScale.x >= objScale.z ? 0 : (objScale.y >= objScale.z ? 1 : 2);
         float along = oPos[ax];
@@ -70,10 +67,8 @@ void main()
         f = 1.0 - (pattern == P_DESK ? 0.06 : 0.10) * line(fract(w) - 0.5, 0.06) - 0.03 * noise(vec2(along * 0.02, across * 1.5));
     } else if (pattern == P_CEIL) {
         f = 1.0 - 0.25 * line(fract(lp.z / 12.0) - 0.5, 0.025) - 0.06 * line(fract(lp.z * 0.45 + noise(vec2(lp.x * 0.03, lp.z)) * 1.5) - 0.5, 0.06);
-        inkEdges = false;
     } else if (pattern == P_CARPET) {
         f = 1.0 - 0.03 * noise(lp.xz / 3.0) - 0.06 * smoothstep(68.0, 89.0, max(abs(lp.x), abs(lp.z)));
-        inkEdges = false;
     } else if (pattern == P_CURT) {
         float a = (lp.x + lp.y) / 9.0, b = (lp.x - lp.y) / 9.0;
         float l = max(line(fract(a) - 0.5, 0.05), line(fract(b) - 0.5, 0.05));
@@ -99,7 +94,6 @@ void main()
             } else if (t.y > 0.95) base = vec3(0.78, 0.25, 0.22);
         }
     } else if (pattern == P_PLAIN) {
-        inkEdges = false;                                // 바닥 다다미 같은 큰 판
     }
     base *= f;
     base = mix(saturateCol(base, 0.8), vec3(0.93, 0.91, 0.86), 0.1);   // 원작 칠처럼 파스텔로 (원색 책·방석·문이 튀지 않게)
@@ -120,19 +114,7 @@ void main()
     }
     if (emissive > 0.0) col = mix(col, objColor, clamp(emissive * 0.4, 0.0, 1.0));   // 전등 갓·타임머신 서랍: 밝은 색 그대로
 
-    // ---- 잉크 선: 물체 색을 짙게 한 밤색 ----
-    vec3 ink = saturateCol(base * vec3(0.38, 0.28, 0.24), 1.2);
-    float inkA = 0.0;
-    if (isBox) {
-        if (inkEdges) {
-            float w = 0.06 + dist * 0.0016;                   // 멀어도 선이 남게
-            inkA = 1.0 - smoothstep(w * 0.6, w, min(edge.x, edge.y));
-        }
-    } else if (emissive <= 0.0) {
-        float rim = 1.0 - abs(dot(normalize(wNormal), V));
-        inkA = smoothstep(0.72, 0.82, rim);
-    }
-    col = mix(col, ink, inkA * 0.9);
+    // 잉크 선은 rooms/room_26_post.glsl 이 화면에서 긋는다 (깊이·법선 경계, 물체 색을 짙게)
 
     outColor = vec4(toLinear(clamp(col, 0.0, 1.0)), 1.0);
     outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));

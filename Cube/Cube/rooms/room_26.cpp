@@ -360,4 +360,4 @@ static void build() {
     bo::light({ -40.0f, 120.0f, 40.0f }, WARM * 0.8f, 60.0f);
 }
 
-REGISTER_ROOM(RoomDef{ 26, "NOBITA ROOM", "rooms/room_26.frag", build, nullptr, draw, STYLE_FLAT });   // 셀화는 room_26.frag 가 다 칠한다 (엔진 외곽선·톤 보정 없이)
+REGISTER_ROOM(RoomDef{ 26, "NOBITA ROOM", "rooms/room_26.frag", build, nullptr, draw, STYLE_FLAT, {}, "rooms/room_26_post.glsl" });   // 칠은 room_26.frag, 잉크 선만 후처리 (엔진 톤 보정 없이)
