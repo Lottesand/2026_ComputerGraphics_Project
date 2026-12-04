@@ -612,6 +612,14 @@ Meshy 합계 **40 크레딧** (미리보기 5, refine 10). 다시 뽑은 것 없
 | `harry/block` | projectile deflected by a glowing magical energy shield, glassy shimmering ping | 0.6 | 방패가 총알을 막음 (3D) |
 | `harry/patronus` | bright silver patronus charm burst, sparkling shimmering chimes, ethereal glowing swell | 1.5 | Q 패트로누스 |
 | `harry/wind` | steady wind rushing past the ears while flying fast on a broomstick, airy whoosh (`loop=true`) | 3.0 | 빗자루 비행 동안 `loopSound` |
+| `harry/broom` | magic broomstick kicking off and accelerating into flight, fast rising whoosh swoop with a sparkling magical shimmer | 1.1 | Shift 비행 시작 |
+| `harry/voice_stupefy1~2` | ElevenLabs 음성 (Duke, 젊은 영국 남성) "Stupefy!" | 1.0~1.2 | 충전 발사 (무작위) |
+| `harry/voice_patronum1~2` | "Expecto Patronum!" | 2.0~2.1 | Q 패트로누스 |
+| `harry/voice_protego1~2` | "Protego!" | 0.65 | E 프로테고 |
+
+2차 (2026-12-05): 효과음 7개를 더 마법답게 다시 뽑음. 글 꼬리를 "magical fantasy wizard spell, sparkling twinkling chimes and shimmer layered in, cinematic, clean, dry, no reverb" 로 바꾸고
+반짝임·종소리를 섞음 + 빗자루 출발 소리 추가. Unity AI 8개 약 22 크레딧 (1차 포함 약 37). 주문 외침은 ElevenLabs eleven_v4 로 3줄 × 2테이크 (약 214 ElevenLabs 크레딧),
+imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 
 이펙트 (`FX_FS`, 가산 블렌딩):
 - 주문 불꽃 (모드 2): 늘인 구 두 겹(바깥 빨강·안쪽 흰노랑), 축을 따라 흐르는 노이즈 두 겹. 지팡이 끝(충전·발사), 스투페파이 탄, 충전 발사 궤적.

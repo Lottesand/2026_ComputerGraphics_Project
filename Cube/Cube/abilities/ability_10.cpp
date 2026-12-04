@@ -96,6 +96,7 @@ void releaseSpell(AbilityKey key) {
     precisionReady = globalTime + 2.3f;
     kick = 0.25f;
     playSound("harry/cast", 0.95f);
+    playSound("harry/voice_stupefy", 0.85f);   // 외침 (두 녹음 중 무작위)
     const glm::vec3 eye = eyePosition(), dir = forwardDir();
     traceStart = clipToWall(eye, muzzle());
     traceEnd = clipToWall(traceStart, clipToWall(eye, eye + dir * PRECISION_RANGE));
@@ -128,6 +129,7 @@ void patronus() {
     spawnSparks(stagStart, silver.color, 16, 3.1f);
     stagWaves.push_back({player.pos + glm::vec3(stagDir.x, 0, stagDir.z) * 1.4f + glm::vec3(0, ENEMY_H * 0.5f, 0), STAG_WAVE_TIME});   // 불러낼 때 발밑 고리
     playSound("harry/patronus", 0.9f);
+    playSound("harry/voice_patronum", 0.9f);
 }
 
 void protego() {
@@ -135,6 +137,7 @@ void protego() {
     guardReady = globalTime + 6.0f;
     guard = GUARD_TIME;
     playSound("harry/protego", 0.9f);
+    playSound("harry/voice_protego", 0.85f);
 }
 
 float shieldIntersection(glm::vec3 from, glm::vec3 to) {
@@ -218,6 +221,7 @@ void toggleFlight() {
     descent = 0.0f;
     player.onGround = false;
     player.vel.y = 4.0f;
+    playSound("harry/broom", 0.8f);   // 박차고 오르는 휙
     windLoop = loopSound("harry/wind", 0.45f);
 }
 
