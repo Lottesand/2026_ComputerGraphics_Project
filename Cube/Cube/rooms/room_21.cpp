@@ -15,7 +15,8 @@ static bool onRoad(float x, float z, float pad) { return fabsf(x - roadX(z)) < r
 
 // Meshy 모델 (assets/rooms/21, bake 때 가장 긴 축 = 1, 바닥 y = 0). 없으면 상자 장식으로 대신한다
 static const std::string DIR = "assets/rooms/21/";
-static Model *mStump, *mLauncher, *mWagon, *mLog;
+static Model *mStump, *mLauncher, *mWagon, *mLog, *mTrunk, *mBranch, *mLeaves;
+const float TRUNK_R = 0.144f;   // 줄기 토막 모델 반지름 (높이 1 기준, 잰 중간값)
 // 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
 const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
 static float stumpTop(float r) { return 0.36f * SY * r; }
@@ -89,10 +90,15 @@ static bool isLine(int i) { return i == 1 || i == 11 || i == 13 || i == 22; }
 static bool isStair(int i) { return i == 13 || i == 1; }
 
 // 모델을 p 에 놓는다: 수평 방향 ang (모델 +x 가 이쪽), 축별 크기 s
-static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = false) {
+static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = false, glm::vec3 tint = glm::vec3(1.0f)) {
+    float e = std::max(s.x, s.z);
+    if (!m || hitsPortal(p + glm::vec3(0, s.y * 0.5f, 0), { e, s.y, e })) return;   // 포털 자리는 비운다
     addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), s),
-             modelMaterial(), collide);
+             modelMaterial(tint), collide);
 }
+
+// 잎 모델 색 (모델 색이 밝은 연두라 숲 그늘 쪽으로 눌러 준다)
+const glm::vec3 LEAF_TINT[3] = { { 0.62f, 0.72f, 0.55f }, { 0.5f, 0.62f, 0.45f }, { 0.75f, 0.82f, 0.6f } };
 
 struct Mats {
     Material bark, barkL, barkD, moss, leaves, leavesL, planks, planksD, rope, rock, crate, iron, road, roadD, fern, lamp;
@@ -107,7 +113,7 @@ static void trunk(const Tree& t, const Mats& M) {
     if (mStump) {
         hs = stumpTop(t.r);
         put(mStump, { t.x, 0.0f, t.z }, rf(0, 6.28f), { SXZ * t.r, SY * t.r, SXZ * t.r });
-        bands = { 0, hs * 0.4f, hs * 0.8f, hs, 40, 70, 100, 130, 160, bo::TOP };
+        bands = { 0, hs * 0.4f, hs * 0.8f, hs, 40, 85, 130, bo::TOP };   // 토막 모델 넷 (삼각형 예산)
     }
     float twist = rf(0, 6.28f);
     for (int b = 0; b + 1 < (int)bands.size(); ++b) {
@@ -116,7 +122,11 @@ static void trunk(const Tree& t, const Mats& M) {
         float Rb = trunkR(t.r, y0 + 0.01f), Rt = trunkR(t.r, y1 - 0.01f), R = (Rb + Rt) * 0.5f;
         float tilt = atan2f(Rt - Rb, h), slant = sqrtf(h * h + (Rt - Rb) * (Rt - Rb));
         float th = std::min(2.0f, R * 0.35f), fw = 2.0f * R * tanf(PI / N) + 0.05f;
-        for (int k = 0; k < N && !inStump; ++k) {
+        if (mTrunk && !inStump) {   // 줄기 토막 모델: 띠마다 하나, 방향을 돌려 무늬가 안 겹치게. 이음매는 0.6m 겹친다
+            float sr = R / TRUNK_R;
+            put(mTrunk, { t.x, y0 - 0.3f, t.z }, rf(0, 6.28f), { sr, h + 0.6f, sr });
+        }
+        for (int k = 0; k < N && !inStump && !mTrunk; ++k) {
             float a = twist + k * 2.0f * PI / N;
             // 북쪽(-z, 해 반대) 낮은 면은 이끼, 나머지는 껍질 결 (밝고 어두운 줄)
             bool mossy = y1 <= 40 && sinf(a) < -0.35f;
@@ -159,18 +169,27 @@ static void branch(const Tree& t, float h, float ang, float ln, float th, const 
     float R = trunkR(t.r, h);
     glm::vec3 p0 = glm::vec3(t.x, h, t.z) + d * (R * 0.85f), p1 = glm::vec3(t.x, h, t.z) + d * (R + ln * 0.72f);
     glm::vec3 p2 = p1 + d * (ln * 0.28f) + glm::vec3(0, ln * 0.12f, 0);
-    rod(p0, p1, th, th, M.bark);
-    rod(p0 + glm::vec3(0, th * 0.5f, 0), p1 + glm::vec3(0, th * 0.5f, 0), th * 0.6f, 0.25f, M.moss);
-    rod(p1, p2, th * 0.7f, th * 0.7f, M.barkL);
+    if (mBranch) {   // 가지 모델: 잘린 끝(-x, 굵기 0.17, 가운데 y 0.11)을 줄기 속 p0 에, 끝이 위로 휜다. 축 둘레로 조금씩 비튼다
+        float L = glm::length(p2 - p0) + R * 0.15f, sc = th / 0.17f;
+        addModel(mBranch, glm::translate(glm::mat4(1.0f), p0) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) *
+                              glm::rotate(glm::mat4(1.0f), rf(-0.5f, 0.5f), glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), { L, sc, sc }) *
+                              glm::translate(glm::mat4(1.0f), { 0.5f, -0.11f, 0.02f }),
+                 modelMaterial(), false);
+    } else {
+        rod(p0, p1, th, th, M.bark);
+        rod(p0 + glm::vec3(0, th * 0.5f, 0), p1 + glm::vec3(0, th * 0.5f, 0), th * 0.6f, 0.25f, M.moss);
+        rod(p1, p2, th * 0.7f, th * 0.7f, M.barkL);
+    }
     hidChain(p0 + glm::vec3(0, th * 0.45f, 0), p1 + glm::vec3(0, th * 0.45f, 0), th * 0.8f, th * 0.8f, th * 0.7f);
     hidChain(p1, p2, th * 0.55f, th * 0.55f, th * 0.5f);
-    int nl = 2 + (int)(rng() % 2);
+    int nl = mLeaves ? 1 : 2 + (int)(rng() % 2);   // 모델 잎은 한 뭉치를 크게 (삼각형 예산)
     for (int k = 0; k < nl; ++k) {
         glm::vec3 c = p2 + glm::vec3(rf(-4, 4), rf(0.5f, 4.0f), rf(-4, 4));
-        float s = rf(5, 8);
+        float s = mLeaves ? rf(8, 12) : rf(5, 8);
         c.x = glm::clamp(c.x, -87.0f + s * 0.5f, 87.0f - s * 0.5f);
         c.z = glm::clamp(c.z, -87.0f + s * 0.5f, 87.0f - s * 0.5f);
-        D(c, { s, s * 0.55f, s }, rf(0, 6.28f), 0.0f, k % 2 ? M.leaves : M.leavesL);
+        if (mLeaves) put(mLeaves, c - glm::vec3(0, s * 0.35f, 0), rf(0, 6.28f), { s, s * 0.7f, s }, false, LEAF_TINT[k % 3]);
+        else D(c, { s, s * 0.55f, s }, rf(0, 6.28f), 0.0f, k % 2 ? M.leaves : M.leavesL);
     }
 }
 
@@ -241,12 +260,15 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
 
 static void build() {
     rng.seed(2124u);
-    preloadModels(DIR, { "stump", "launcher", "wagon", "log" });
+    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "trunkseg", "branch", "leaves" });
+    mTrunk = loadModel(DIR, "trunkseg");
+    mBranch = loadModel(DIR, "branch");
+    mLeaves = loadModel(DIR, "leaves");
     mStump = loadModel(DIR, "stump");
     mLauncher = loadModel(DIR, "launcher");
     mWagon = loadModel(DIR, "wagon");
     mLog = loadModel(DIR, "log");
-    for (Model* m : { mStump, mLauncher, mLog }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
+    for (Model* m : { mStump, mLauncher, mLog, mTrunk, mBranch, mLeaves }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
     bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.20f, 0.23f, 0.13f });   // 숲 바닥: 그늘진 풀흙
 
     Mats M;
@@ -301,8 +323,12 @@ static void build() {
             cc.z = glm::clamp(cc.z, -88.0f + s.z * 0.5f, 88.0f - s.z * 0.5f);
             cc.y = std::min(cc.y, bo::TOP - s.y * 0.5f - 0.5f);
             float yaw = rf(0, 6.28f);
-            D(cc, s, yaw, 0.0f, c % 2 ? M.leaves : M.leavesL);
-            D(cc + glm::vec3(0, s.y * 0.3f, 0), s * glm::vec3(0.75f, 0.7f, 0.75f), yaw + 0.785f, 0.0f, c % 2 ? M.leavesL : M.leaves);
+            if (mLeaves) {   // 잎 뭉치 모델 하나 (삼각형 예산)
+                put(mLeaves, cc - glm::vec3(0, s.y * 0.6f, 0), yaw, s * glm::vec3(1.15f, 1.3f, 1.15f), false, LEAF_TINT[c % 3]);
+            } else {
+                D(cc, s, yaw, 0.0f, c % 2 ? M.leaves : M.leavesL);
+                D(cc + glm::vec3(0, s.y * 0.3f, 0), s * glm::vec3(0.75f, 0.7f, 0.75f), yaw + 0.785f, 0.0f, c % 2 ? M.leavesL : M.leaves);
+            }
             hid(cc, s * glm::vec3(0.68f, 0.8f, 0.68f));
         }
         // 덩굴 둘 (덮개에서 아래로)
