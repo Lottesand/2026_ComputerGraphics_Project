@@ -402,6 +402,8 @@ struct Augment {
 };   // 기차에 매달려 갈 때 줄 길이
 
 // ---------------- 전역 변수 ----------------
+extern float tunnelT;                    // 포털로 넘어온 직후 방사형 흐림 터널 (1 → 0, 0.4초)
+extern glm::vec3 tunnelColor;            // 지나온 포털 테두리 색
 extern float fadeT;                     // 방을 넘어갈 때 화면을 덮는 구멍 빛 (1 → 0)
 extern glm::vec3 fadeColor;
 extern float arrivalHoleT;              // 도착한 방 벽에 열린 구멍이 닫히는 정도 (1 → 0)

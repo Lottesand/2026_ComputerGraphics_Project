@@ -857,13 +857,41 @@ void renderFrame(int w, int h) {
     }
 
     gpuMark(3);
+    // 3.5) 포털로 넘어온 직후: 장면을 방사형으로 흐린 사본을 합성에 넘긴다 (tunnel_fragment.glsl)
+    GLuint sceneSrc = rt.hdrColor;
+    if (tunnelT > 0.0f) {
+        static GLuint tprog = makeProgram("post_vertex.glsl", "tunnel_fragment.glsl");
+        static GLuint tfbo = 0, ttex = 0;
+        static int tw = 0, th = 0;
+        if (tprog && (tw != w || th != h)) {
+            if (ttex) { glDeleteTextures(1, &ttex); glDeleteFramebuffers(1, &tfbo); }
+            ttex = makeTex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT);
+            glGenFramebuffers(1, &tfbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, tfbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ttex, 0);
+            tw = w;
+            th = h;
+        }
+        if (tprog) {
+            glBindFramebuffer(GL_FRAMEBUFFER, tfbo);
+            glViewport(0, 0, w, h);
+            glUseProgram(tprog);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, rt.hdrColor);
+            glUniform1i(U(tprog, "src"), 0);
+            glUniform1f(U(tprog, "amount"), tunnelT);
+            glUniform3fv(U(tprog, "color"), 1, glm::value_ptr(tunnelColor));
+            drawFullscreen();
+            sceneSrc = ttex;
+        }
+    }
     // 4) 합성
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fw, fh);
     GLuint cp = postProgramFor(currentCell);   // 방 후처리 셰이더 (RoomDef.post) 또는 기본
     glUseProgram(cp);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, rt.hdrColor);
+    glBindTexture(GL_TEXTURE_2D, sceneSrc);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, rt.hdrNormal);
     glActiveTexture(GL_TEXTURE2);

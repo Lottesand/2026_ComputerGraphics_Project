@@ -163,6 +163,13 @@ static bool castPortal(glm::vec3 o, glm::vec3 d, glm::vec3& hit, float& dist, gl
 
 bool portalAim() { return portalAimCell() >= 0; }
 
+// 포털로 넘어간다: 색은 떠나는 방 기준이라 travelTo 전에 정한다
+static void portalTravel(int target, glm::vec3 D) {
+    tunnelColor = portalColor(D);
+    tunnelT = 1.0f;
+    travelTo(target, D);
+}
+
 int portalAimCell() {
     glm::vec3 h, D;
     float t;
@@ -389,13 +396,15 @@ void updatePortals() {
         if ((custom ? fabsf(along) > 1.2f : along < -1.6f) || std::max({ lat.x, lat.y, lat.z }) > 4.2f) continue;
         inside = true;
         int target = portalTarget(D);
-        if (portalArmed && roomCleared[currentCell] && target >= 0) { travelTo(target, D); return; }
+        if (portalArmed && roomCleared[currentCell] && target >= 0) { portalTravel(target, D); return; }
     }
     if (!inside) portalArmed = true;
 }
 
 float fadeT = 0.0f;
 glm::vec3 fadeColor(1.0f);
+float tunnelT = 0.0f;
+glm::vec3 tunnelColor(1.0f);
 float arrivalHoleT = 0.0f;
 glm::vec3 arrivalHolePos(0.0f), arrivalHoleNormal(0, 0, 1), arrivalHoleColor(1.0f);
 
@@ -723,7 +732,7 @@ void updatePlayer(float dt) {
         // 방을 깬 뒤라면, 하늘로 나간 그 면 너머 방으로 간다 (열린 방은 면 전체가 포털. 바닥으로 떨어지면 아래 방)
         if (outFace >= 0 && portalsOn() && roomCleared[currentCell] && landedHere) {
             int target = portalTarget(FACE_DIRS[outFace]);
-            if (target >= 0) { travelTo(target, FACE_DIRS[outFace]); return; }
+            if (target >= 0) { portalTravel(target, FACE_DIRS[outFace]); return; }
         }
         releaseGrapple();       // 줄 고정점이 방 반대편이 되므로 놓는다
         float sp = glm::length(player.vel);
@@ -1073,6 +1082,7 @@ void updateDebris(float dt) {
 void update(float realDt) {
     globalTime += realDt;
     fadeT = std::max(0.0f, fadeT - realDt * 1.4f);
+    tunnelT = std::max(0.0f, tunnelT - realDt / 0.4f);
     arrivalHoleT = std::max(0.0f, arrivalHoleT - realDt * 0.7f);
     if (cubeView) { updateCubeView(realDt); return; }
     if (augPicking) return;     // 증강 고르는 동안 멈춤
