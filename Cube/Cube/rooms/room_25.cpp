@@ -110,7 +110,7 @@ static void groundSound(float dt) {
     int kind = under ? sndOf(under->mat.pattern) : 4;
     bool cracked = under && under->mat.shininess >= 0.99f && under->mat.shininess <= 1.0f;
     auto play = [&](const char* what, float vol) {
-        playSound(std::string(SFX) + SND_NAMES[kind] + "_" + what + std::to_string(1 + rand() % 8), vol, frand(0.85f, 1.18f));
+        playSound(std::string(SFX) + SND_NAMES[kind] + "_" + what + std::to_string(1 + rand() % (what[0] == 'l' ? 6 : 8)), vol, frand(0.85f, 1.18f));
     };
     float spd = glm::length(glm::vec2(player.vel.x, player.vel.z));
     if (g && !wasGround) { play("land", 1.5f); if (cracked) play("crackle", 1.0f); stepT = frand(0.18f, 0.3f); }
@@ -166,7 +166,7 @@ static void update(float dt) {
             if (o) w.crack += dt / w.life;
             for (float th : { 0.5f, 0.8f })                   // 금이 번질 때 바스락
                 if (before < th && w.crack >= th && w.crack < 1.0f) sfx(w, "crackle", 8, 1.2f);
-            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 5, 1.6f); }
+            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 2, 1.6f); }
         }
         // 부서진 채로 두고, 한동안 아무도 안 밟으면 다시 말랑해진다
         w.healT = (w.broken && !o) ? w.healT + dt : 0.0f;
@@ -506,11 +506,11 @@ static void build() {
     plates(c, 3, S(0));
     truss(c, 6.0f);
 
-    // 1 회색·흰: 네온 보, 흰 판, 네온 가로대, 점선 보, 벽 돌기, 트러스
+    // 1 회색·흰: 네온 보, 키캡 길, 네온 가로대, 점선 보, 벽 돌기, 트러스
     secY[1] = c.p.y - 1.0f;
     checkpoint(c, tile, COL[1]);
     beam(c, 1, S(1));
-    plates(c, 4, S(1, 1.1f));
+    props(c, 4, propKeyboard);           // 키캡 길
     rungs(c, 8);
     beam(c, 2, S(1, 1.1f));
     ledges(c, 5, S(1));
@@ -542,7 +542,7 @@ static void build() {
     beam(c, 2, S(4, 1.1f));
     truss(c, 5.0f);
 
-    // 5 청록: 트러스 이어 타기, 작은 판, 네온 가로대, 벽 돌기, 네온 보
+    // 5 청록: 트러스 이어 타기, 작은 판, 네온 가로대, 벽 돌기, 네온 보, 키캡 길
     secY[5] = c.p.y - 1.0f;
     checkpoint(c, tile, COL[5]);
     truss(c, 5.0f);
@@ -551,7 +551,7 @@ static void build() {
     rungs(c, 8);
     ledges(c, 6, S(5));
     beam(c, 1, S(5));
-    plates(c, 3, S(5, 1.1f));
+    props(c, 4, propKeyboard);           // 키캡 길
 
     // 6 검정: 점선 보, 벽 돌기, 트러스, 킬 바 보, 트러스, 옆으로 움직이는 작은 판
     secY[6] = c.p.y - 1.0f;
@@ -647,6 +647,7 @@ static void build() {
         std::vector<std::pair<glm::vec3, glm::vec3>> taken;
         for (const Box& b : localBoxes) if (b.bmin().y < 2.5f && b.bmax().y > 0.05f) taken.push_back({ b.bmin(), b.bmax() });
         int j = 0;
+        std::mt19937 floorRng(2525u);
         for (float x = -27.5f; x <= 27.6f; x += 4.0f)
             for (float z = -27.5f; z <= 27.6f; z += 4.0f) {
                 if (fabsf(x) < 9.0f && fabsf(z) < 9.0f) continue;                 // 가운데 시작 구멍
@@ -654,8 +655,8 @@ static void build() {
                 for (auto& t : taken)
                     if (x + 2.2f > t.first.x && x - 2.2f < t.second.x && z + 2.2f > t.first.z && z - 2.2f < t.second.z) { hit = true; break; }
                 if (hit) continue;
-                unsigned hsh = (unsigned)((x + 40) * 73856093) ^ (unsigned)((z + 40) * 19349663);
-                int k = (int)(hsh % 5);
+                unsigned hsh = floorRng();   // 칸마다 고르게 섞기 (좌표 해시는 버터로 쏠렸다)
+                int k = (int)(hsh % 6); if (k == 5) k = 1;   // 키캡이 둘 몫
                 float h = 0.3f + 0.05f * (float)(hsh / 5 % 4);
                 glm::vec3 col = rainbow((float)((hsh / 20) % 12) / 12.0f);
                 glm::vec3 c{ x, h * 0.5f, z }, sz{ 3.6f, h, 3.6f };
