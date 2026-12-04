@@ -325,63 +325,72 @@ void drawTrains() {
     }
 }
 
-// 포털: 각 면 중앙. 그 방향에 칸이 있을 때만 생기고, 방을 깨면 열린다(청록), 아니면 잠김(빨강)
+// 포털: 모든 방이 같은 모양. 테두리 고리(토러스) 하나 + 소용돌이 막(원판, portal_fragment.glsl) 하나.
+// 방은 자리(RoomDef.portals)만 정한다. 테두리 색 = 그 방 면 색(큐브 화면과 같다). 잠김은 멈춘 어두운 결계, 열림은 돌며 밝다
+static Mesh buildTorus(int seg, int side, float tube) {
+    std::vector<float> d;
+    auto vert = [&](int i, int j) {
+        float u = 2.0f * PI * i / seg, v = 2.0f * PI * j / side;
+        glm::vec3 n(cosf(u) * cosf(v), sinf(u) * cosf(v), sinf(v));
+        glm::vec3 p = glm::vec3(cosf(u), sinf(u), 0.0f) + n * tube;
+        d.insert(d.end(), { p.x, p.y, p.z, n.x, n.y, n.z, 1.0f, 1.0f, 1.0f });
+    };
+    for (int i = 0; i < seg; ++i)
+        for (int j = 0; j < side; ++j) {
+            vert(i, j); vert(i + 1, j); vert(i + 1, j + 1);
+            vert(i, j); vert(i + 1, j + 1); vert(i, j + 1);
+        }
+    return uploadMesh(d);
+}
+
+const float PORTAL_R = 4.2f;    // castPortal·updatePortals 의 4.2m 판정과 같은 크기
+
 void drawPortals(bool films) {
     if (!portalsOn()) return;
     bool open = roomCleared[currentCell];
+    // 열리는 순간 한 번 번쩍 (같은 방에 있는 채로 잠김 → 열림이 될 때)
+    static int seenCell = -1;
+    static bool seenOpen = false;
+    static float flashAt = -99.0f;
+    if (seenCell != currentCell) { seenCell = currentCell; seenOpen = open; }
+    else if (open && !seenOpen) { seenOpen = true; flashAt = globalTime; }
+    float flash = glm::clamp(1.0f - (globalTime - flashAt) / 0.8f, 0.0f, 1.0f);
+    flash *= flash;
+
+    static Mesh torus = buildTorus(64, 12, 0.075f);
+    static GLuint prog = makeProgram("portal_vertex.glsl", "portal_fragment.glsl");
+    if (films) {
+        if (!prog) return;
+        glUseProgram(prog);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUniform1f(U(prog, "open"), open ? 1.0f : 0.0f);
+        glUniform1f(U(prog, "flash"), flash);
+        glUniform1f(U(prog, "time"), globalTime);
+        glBindVertexArray(diskMesh.vao);
+    }
+    bool wall = !(roomOpen || portalCustom());
     for (const auto& D : FACE_DIRS) {
         if (portalTarget(D) < 0) continue;
-        int n = fabsf(D.x) > 0.5f ? 0 : (fabsf(D.y) > 0.5f ? 1 : 2);
-        int a = (n + 1) % 3, b = (n + 2) % 3;
-        glm::vec3 ad = glm::abs(D), c = portalWorldPos(D);
-        if (roomOpen || portalCustom()) {
-            // 열린 방: 벽이 없어 하늘에 뜬 고리 (불꽃이 도는 원 + 원형 막)
-            glm::vec3 ea(0.0f), eb(0.0f);
-            ea[a] = 1.0f;
-            eb[b] = 1.0f;
-            if (!films) {
-                glm::vec3 col = open ? glm::vec3(1.0f, 0.55f, 0.12f) : glm::vec3(0.7f, 0.14f, 0.08f);
-                for (int ring = 0; ring < 2; ++ring) {
-                    float rad = ring == 0 ? 4.2f : 3.85f, spin = (open ? 2.4f : 0.6f) * (ring == 0 ? 1.0f : -1.4f);
-                    const int N = 44;
-                    for (int i = 0; i < N; ++i) {
-                        float th = i * 6.2832f / N + globalTime * spin;
-                        float flick = 0.5f + 0.5f * sinf(globalTime * 17.0f + i * 2.3f + ring * 5.0f);
-                        float rr = rad + 0.12f * sinf(i * 3.7f + globalTime * 9.0f);
-                        Material sm{ col, 0.0f, 1.0f, (open ? 2.5f : 0.8f) + (open ? 3.0f : 0.6f) * flick, 0 };
-                        drawPart(TRS(c + (ea * cosf(th) + eb * sinf(th)) * rr, glm::vec3(0.16f + 0.1f * flick)), sm);
-                    }
-                }
-            } else if (open) {
-                Material film{ glm::vec3(1.0f, 0.62f, 0.25f), 0.0f, 1.0f, 1.0f + 0.4f * sinf(globalTime * 3.0f), 0 };
-                const int S = 12;
-                const float RF = 3.9f;
-                for (int i = 0; i < S; ++i) {
-                    float t = ((i + 0.5f) / S) * 2.0f - 1.0f, w = 2.0f * RF * sqrtf(std::max(0.0f, 1.0f - t * t));
-                    glm::vec3 size = ad * 0.05f;
-                    size[a] = w;
-                    size[b] = 2.0f * RF / S;
-                    drawMesh(cubeMesh, TRS(c + eb * (t * RF), size), film);
-                }
-            }
+        glm::vec3 col = portalColor(D);
+        // 벽 포털은 고리 두께만큼 방 안쪽으로 띄운다. 떠 있는 고리는 그 자리 그대로
+        glm::vec3 c = portalWorldPos(D) - D * (wall ? 0.35f : 0.0f);
+        float pulse = open ? 1.0f + 0.02f * sinf(globalTime * 3.0f) + 0.12f * flash : 1.0f;
+        glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * orientTo(D) * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_R * pulse));
+        if (!films) {
+            Material rim{ open ? col : col * 0.45f, 0.6f, 48.0f, open ? 1.2f + 6.0f * flash : 0.35f, 0 };
+            drawMesh(torus, M, rim);
             continue;
         }
-        if (!films) {
-            Material fm{ open ? glm::vec3(0.3f, 0.95f, 1.0f) : glm::vec3(0.9f, 0.2f, 0.15f), 0.0f, 1.0f, open ? 3.0f : 1.2f, 0 };
-            for (int pass = 0; pass < 2; ++pass) {
-                int along = pass == 0 ? a : b, across = pass == 0 ? b : a;
-                for (int s = -1; s <= 1; s += 2) {
-                    glm::vec3 p = c - D * 0.15f, size = ad * 0.3f;
-                    p[across] += s * 4.2f;
-                    size[along] = 8.9f;
-                    size[across] = 0.5f;
-                    drawPart(TRS(p, size), fm);
-                }
-            }
-        } else if (open) {
-            Material film{ glm::vec3(0.3f, 0.9f, 1.0f), 0.0f, 1.0f, 1.2f + 0.4f * sinf(globalTime * 3.0f), 0 };
-            drawMesh(cubeMesh, TRS(c - D * 0.1f, (glm::vec3(1.0f) - ad) * 8.0f + ad * 0.05f), film);
-        }
+        glUniformMatrix4fv(U(prog, "mvp"), 1, GL_FALSE, glm::value_ptr(sceneVP * M));
+        glUniform3fv(U(prog, "color"), 1, glm::value_ptr(col));
+        glDrawArrays(GL_TRIANGLES, 0, diskMesh.count);
+        ++statDrawCalls;
+        statTriangles += diskMesh.count / 3;
+    }
+    if (films) {
+        glBindVertexArray(0);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glUseProgram(sceneProg);
     }
 }
 
@@ -588,9 +597,9 @@ void drawTransparent(glm::vec3 eye) {
     glUniform1f(sl.alpha, 0.28f);
     for (const Box* b : glassList) drawMesh(cubeMesh, TRS(b->center, b->size), b->mat);
 
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);      // 포털 막은 빛이므로 더하기
+    drawPortals(true);                      // 자기 셰이더로 그리고 아래 더하기 섞기·sceneProg 로 돌려놓는다
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glUniform1f(sl.alpha, 0.35f + 0.1f * sinf(globalTime * 2.0f));
-    drawPortals(true);
     if (const AbilityDef* ab = curAbility()) if (ab->drawEffects) ab->drawEffects();
 
     glUniform1f(sl.alpha, 1.0f);

@@ -626,6 +626,7 @@ float holeOpen(const Track& t, bool exitSide);
 void drawHoles();
 void travelTo(int id, glm::vec3 D, bool viaTrain = false);
 bool portalAim();
+int portalAimCell();     // 조준한 열린 포털 너머 칸 (없으면 -1)
 float frand(float a, float b);
 std::string filetobuf(const char* file);
 GLuint compileShader(GLenum type, const std::string& src, const char* name);
@@ -695,6 +696,7 @@ void tryGrapple();
 bool portalsOn();
 glm::vec3 portalWorldPos(glm::vec3 D);  // 지금 방에서 월드 방향 D 쪽 포털 가운데 (월드 좌표)
 bool portalCustom();                    // 지금 방이 포털 자리를 따로 정했는지
+glm::vec3 portalColor(glm::vec3 D);     // 월드 방향 D 포털의 테두리 색 (그 방 면의 FACE_COLORS)
 int portalTarget(glm::vec3 D);
 void restartRun();
 void updatePortals();

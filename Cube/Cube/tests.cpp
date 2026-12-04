@@ -153,7 +153,7 @@ bool benchStep(float frameMs) {
     return true;
 }
 
-// --tour [칸...]: 방을 차례로 들어가 네 장면씩 찍는다 (tour_NN_k.ppm). 칸을 안 주면 허브 빼고 26칸 전부. 끝나면 false
+// --tour [칸...]: 방을 차례로 들어가 여섯 장면씩 찍는다 (tour_NN_k.ppm. 4·5 는 옆 벽 포털 정면, 잠김·열림). 칸을 안 주면 허브 빼고 26칸 전부. 끝나면 false
 bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
     static std::vector<int> cells;
     static int idx = -1, f = 0;
@@ -174,8 +174,8 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
         travelTo(c, glm::vec3(0.0f));
         roomCleared[c] = true;      // 웨이브 없이 방만
     }
-    int k = std::min(3, f / 25);
-    glm::vec3 p = views[k].pos;
+    int k = std::min(5, f / 25);
+    glm::vec3 p = views[std::min(k, 3)].pos;
     // 카메라가 구조물 안에 묻히면 빈 곳이 나올 때까지 방 가운데 쪽으로 당긴다
     auto buried = [](glm::vec3 q) {
         glm::vec3 e = q + glm::vec3(0, EYE_H, 0);
@@ -183,22 +183,32 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only) {
             if (b.solid && glm::all(glm::greaterThan(e, b.bmin() - 0.4f)) && glm::all(glm::lessThan(e, b.bmax() + 0.4f))) return true;
         return false;
     };
-    for (int i = 0; i < 40 && buried(p); ++i) p += (glm::vec3(0, p.y, 0) - p) * 0.08f + glm::vec3(0, 0.0f, 0);
+    for (int i = 0; k < 4 && i < 40 && buried(p); ++i) p += (glm::vec3(0, p.y, 0) - p) * 0.08f + glm::vec3(0, 0.0f, 0);
+    glm::vec3 portalD(0.0f);
+    if (k >= 4) {
+        // 옆 벽(수평) 포털 하나를 20m 앞에서 정면으로. 4 잠김, 5 열림 (조준하면 목적지 이름이 뜬다)
+        for (int i : { 0, 1, 4, 5 })
+            if (portalD == glm::vec3(0.0f) && portalTarget(FACE_DIRS[i]) >= 0) portalD = FACE_DIRS[i];
+        if (currentCell != c) travelTo(c, glm::vec3(0.0f));     // 앞 장면에서 열린 포털에 서 있다 넘어갔으면 되돌린다
+        roomCleared[c] = k == 5;
+        if (portalD != glm::vec3(0.0f)) p = portalWorldPos(portalD) - portalD * 20.0f - glm::vec3(0, EYE_H, 0);
+    }
     player.pos = p;
     player.vel = glm::vec3(0.0f);
     player.onGround = p.y < 0.1f;
     player.hp = 1000000;
     player.yaw = atan2f(-p.x, p.z);         // forward = (sin yaw, 0, -cos yaw) 가 가운데를 향하게
     if (glm::length(glm::vec2(p.x, p.z)) < 1.0f) player.yaw = 0.0f;
-    player.pitch = views[k].pitch;
+    player.pitch = views[std::min(k, 3)].pitch;
+    if (portalD != glm::vec3(0.0f)) { player.yaw = atan2f(portalD.x, -portalD.z); player.pitch = 0.0f; }
     helpT = bannerT = waveBannerT = 0.0f;
     if (f % 25 == 24) {
         char name[64];
         snprintf(name, sizeof(name), "tour_%02d_%d.ppm", c, k);
         saveScreenshot(w, h, name);
-        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << " draws " << statDrawCalls << " tris " << statTriangles << "\n";
+        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << " draws " << statDrawCalls << " tris " << statTriangles << (k == 5 ? " aim " + std::to_string(portalAimCell()) : std::string()) << "\n";
     }
-    if (++f >= 100) { ++idx; f = 0; }
+    if (++f >= 150) { ++idx; f = 0; }
     return true;
 }
 
