@@ -611,3 +611,49 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
 3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
 4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.
+
+## 능력 13 손오공: 생성 에셋 (Meshy + Unity AI, 2026-12-05)
+
+```
+생성 (git 밖)   Cube/Cube/assets/characters/wukong/raw/  참조 그림 img_*/, Meshy GLB arm.glb·staff.glb
+                Cube/Cube/assets/sounds/wukong/raw/      Unity AI 원본 WAV + .unityai.json (프롬프트·작업 ID)
+굽기            python -E tools/wukong_bake.py  → assets/characters/wukong/ (약 1.6 MB), assets/sounds/wukong/ (0.4 MB)
+코드            abilities/ability_13.cpp  arm() 팔, staff() 여의봉, 근두운은 도형 + 파티클
+```
+
+- **팔** `arm`: 오른팔 하나(1만 삼각형). 팔꿈치 원점, 주먹 가운데가 -Z 1 이라 코드는 팔꿈치·주먹 두 점만 준다. 왼팔은 X 를 뒤집어 그린다
+  (`glFrontFace(GL_CW)`). 분신도 같은 팔을 쓴다.
+- **여의봉** `staff_cap`(금테 한쪽, 1.9천 삼각형) + `staff_shaft`(붉은 몸통, 340 삼각형). 금테는 지름에 맞춰 그대로 키우고 몸통만 늘여서,
+  찌르기 15 m·거대 봉 23 m 에서도 금테 모양이 유지된다. 금테 길이 `CapLength` 는 굽기 마지막 줄 값.
+- 장면 셰이더의 반사광이 흰색이라 Meshy 금색이 은색처럼 바래서, 코드에서 색조를 곱한다 (`armMat`·`capMat`·`shaftMat`).
+
+Meshy (쓴 크레딧 38 / 한도 100):
+
+| 단계 | 설정 | 크레딧 |
+|---|---|---|
+| 참조 그림 2장 | text-to-image `nano-banana-2-1`, 16:9 | 4 + 4 |
+| 이미지→3D 2개 | smart-topology `meshy-t2.5`, 봉 4천·팔 1만 삼각형, 기본 텍스처 | 15 + 15 |
+
+- 봉 그림 프롬프트: "Game prop: the Monkey King Sun Wukong's magic staff (Ruyi Jingu Bang). One long straight perfectly cylindrical staff lying horizontally
+  across the whole frame, both ends fully visible. Deep crimson red lacquered shaft, smooth, uniform thickness. At each end a wide ornate polished gold
+  metal band with engraved cloud patterns and a rounded gold cap. Single object, isolated on a plain white background, soft even studio lighting,
+  stylized realistic game asset render."
+- 팔 그림 프롬프트: "Game asset for a first-person view: the RIGHT forearm and hand of the Monkey King Sun Wukong, from the elbow to the fist only,
+  pointing horizontally to the left. Golden-brown short fur on the skin, a hand with monkey-like tan skin closed in a tight hollow fist as if gripping
+  a staff. Over the forearm an ornate Chinese armored bracer gauntlet: polished gold plates with engraved cloud patterns, red lacquer trim and a red
+  silk cord wrapped around the wrist. Single object, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+- 작업 ID: 그림 `01a2425e-3853-7199-b049-3cfeb7d81c68`(봉), `01a2425e-3d6a-766c-ade4-f27d1117b0c8`(팔) / 3D `01a2425e-d525-735a-83a1-ece61500e694`(봉),
+  `01a2425e-dbfd-71f5-a809-1542fd9747fb`(팔). 다시 받기: `meshy image-to-3d get <ID> -o raw/<이름>.glb`.
+
+소리: Unity AI `elevenlabs-sound-effects-v3` (ElevenLabs SFX v3), 1개 2 크레딧 × 5 = 10 (한도 300). 모든 프롬프트 끝에 같은 꼬리
+"Stylized fantasy martial-arts action game sound effect, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
+
+| 파일 | 길이 | 프롬프트 앞부분 | 쓰는 곳 |
+|---|---|---|---|
+| `wukong/swing` | 0.66 s | A fast whoosh of a heavy wooden staff swung hard through the air, sharp swish. | LMB 휘두르기 (음높이 ±8 %) |
+| `wukong/extend` | 0.70 s | A magic staff shooting out and stretching very fast: rising metallic shing and magical zing ending in a sharp thrust. | RMB 놓을 때 (모은 만큼 낮게), Q 시작 (0.6 배 음높이) |
+| `wukong/slam` | 1.55 s | A gigantic iron pillar slamming down onto stone ground: deep earth-shaking boom, rumble and cracking rock debris. | Q 내려찍기 닿는 순간 |
+| `wukong/clone` | 0.69 s | A magical poof: a puff of smoke bursting with a sparkly shimmer as copies of a warrior appear. | E 분신 나올 때 |
+| `wukong/cloud` | 0.99 s | A magic flying cloud taking off: an airy rising whoosh of rushing wind. | Shift 근두운 |
+
+못 한 것: 1인칭 팔은 주먹 하나 모양뿐이다 (털 쥐는 손·편 손 없음). 근두운은 전용 셰이더 없이 기존 안개 재질 공에 부풀기 애니메이션과 금빛 파티클만 더했다.

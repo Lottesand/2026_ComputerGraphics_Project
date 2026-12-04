@@ -1,15 +1,40 @@
 // 능력 13: 여의봉, 분신과 근두운
+// 팔·여의봉 모델은 Meshy 로 만들어 tools/wukong_bake.py 로 구웠다. 소리는 Unity AI(ElevenLabs SFX). 근두운은 모델 없이 도형과 파티클
 #include "ability_shapes.h"
 
 namespace {
 using namespace abilityShapes;
+
+const char* DIR = "assets/characters/wukong/";
+constexpr float CapLength = 4.444f;     // 금테 한쪽 길이 (지름 배수), tools/wukong_bake.py 가 찍는 값
+Model* part(const char* name) { return loadModel(DIR, name, true); }
+// 장면 셰이더의 반사광이 흰색이라 Meshy 금색이 은색처럼 바랜다. 색조를 곱해 금·붉은 옻칠을 살린다
+const Material armMat = modelMaterial({1.0f, 0.86f, 0.62f}), capMat = modelMaterial({1.0f, 0.76f, 0.38f}),
+    shaftMat = modelMaterial({1.0f, 0.72f, 0.66f});
+float rnd() { return (float)rand() / (float)RAND_MAX; }
+
+// from 에서 dir 방향을 모델 +Z 로 삼는 행렬 (모델 +Y 는 되도록 위)
+glm::mat4 frame(const glm::mat4& model, glm::vec3 from, glm::vec3 dir, glm::vec3 scale) {
+    const glm::vec3 hint = fabsf(dir.y) > 0.95f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+    const glm::vec3 x = glm::normalize(glm::cross(hint, dir)), y = glm::cross(dir, x);
+    return model * glm::mat4(glm::vec4(x * scale.x, 0), glm::vec4(y * scale.y, 0), glm::vec4(dir * scale.z, 0), glm::vec4(from, 1));
+}
+
+// 갑옷 팔 모델: 팔꿈치 원점, 주먹 가운데가 -Z 로 1. 왼팔은 X 를 뒤집는다 (면 방향도 같이)
+void arm(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip, bool left) {
+    const glm::vec3 d = grip - elbow;
+    const float length = glm::length(d);
+    if (length < 0.01f) return;
+    if (left) glFrontFace(GL_CW);
+    drawModel(part("arm"), frame(model, elbow, -d / length, glm::vec3(left ? -length : length, length, length)), armMat);
+    if (left) glFrontFace(GL_CCW);
+}
 
 constexpr float ChargeTime = 0.70f, ShortReach = 4.0f, LongReach = 15.0f;
 constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 1.65f;
 constexpr float GiantLength = 23.0f, GiantDiameter = 1.75f, ShockRadius = 4.3f;
 constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
 constexpr float BlowTime = 0.31f, CloneAppear = 0.70f;
-const Material shaft{{0.19f, 0.16f, 0.14f}, 0.57f, 38, 0, PAT_BRUSHED};
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
 const Material armor{{0.24f, 0.27f, 0.27f}, 0.41f, 41, 0, PAT_BRUSHED};
@@ -84,6 +109,7 @@ void melee() {
     if (busy() || meleeReady > 0) return;
     meleeReady = 0.33f;
     meleePose = 0.28f;
+    playSound("wukong/swing", 0.8f, 0.92f + 0.16f * rnd());
     const glm::vec3 start = eyePosition() - glm::vec3(0, 0.17f, 0);
     const glm::vec3 target = hitLine(start, start + forwardDir() * 3.25f, 0.81f, 0.56f);
     copyStrike(target, 3.25f, false);
@@ -110,6 +136,7 @@ void release(AbilityKey key) {
     const glm::vec3 point = hitLine(thrustStart, thrustEnd, glm::mix(0.85f, 1.37f, charge / ChargeTime), 0.26f);
     copyStrike(point, reach, true);
     spawnSparks(thrustEnd, goldGlow.color, 12, 4.8f);
+    playSound("wukong/extend", 0.9f, glm::mix(1.15f, 0.9f, charge / ChargeTime));
 }
 
 struct StaffPose { glm::vec3 start, end; float diameter, tilt; };
@@ -133,6 +160,7 @@ void giantSlam() {
     thrustPose = 0;
     slamReady = 11.0f;
     slamAge = 0;
+    playSound("wukong/extend", 0.8f, 0.6f);      // 봉이 하늘로 커지는 소리 (늘어나는 소리를 낮게)
     slamForward = flatForward();
     const glm::vec3 start = player.pos + glm::vec3(0, 1.0f, 0);
     const glm::vec3 spot = clippedEnd(start, start + slamForward * 4.0f + sideOf(slamForward) * 0.62f);
@@ -144,6 +172,7 @@ void giantSlam() {
 
 void giantHit() {
     const StaffPose pose = giantPose(ImpactTime);
+    playSound("wukong/slam");
     const float reach = glm::distance(pose.start, pose.end);
     if (reach < 0.1f) return;
     for (auto& enemy : enemies) {
@@ -177,6 +206,7 @@ void split() {
 
 void spawnClones() {
     cloneTime = 4.5f;
+    playSound("wukong/clone");
     for (float side : {-1.0f, 1.0f}) spawnSparks(cloneFeet(side) + glm::vec3(0, 0.8f, 0), goldGlow.color, 23, 4.3f);
 }
 
@@ -184,6 +214,7 @@ void ride() {
     if (cloudReady > 0) return;
     cloudReady = 7.0f;
     cloudTime = CloudTime;
+    playSound("wukong/cloud", 0.9f);
     cloudDir = flatForward();
     trailWait = 0;
     slideT = 0;
@@ -240,41 +271,22 @@ void tick(float dt) {
         if (trailWait <= 0) {
             trailWait = 0.065f;
             spawnSparks(player.pos - cloudDir * 0.65f, mist.color, 7, 0.9f);
+            spawnSparks(player.pos - cloudDir * 0.4f - glm::vec3(0, 0.2f, 0), goldGlow.color, 2, 1.4f);
         }
     }
     if (abilityHeld(AK_LMB)) melee();
 }
 
+// 여의봉 모델: 양끝 금테(staff_cap)는 지름에 맞춰 그대로 키우고, 붉은 몸통(staff_shaft)만 길이로 늘인다
 void staff(const glm::mat4& model, glm::vec3 a, glm::vec3 b, float diameter) {
     const glm::vec3 axis = b - a;
     const float length = glm::length(axis);
     if (length < 0.03f) return;
-    const glm::vec3 direction = axis / length;
-    rod(model, a, b, diameter, shaft);
-    const float collar = std::min(length * 0.26f, diameter * 2.4f);
-    for (int side : {-1, 1}) {
-        const glm::vec3 tip = side < 0 ? a : b;
-        const glm::vec3 inward = -float(side) * direction;
-        rod(model, tip - inward * diameter * 0.035f, tip + inward * collar, diameter * 1.20f, bronze);
-        for (float ratio : {0.12f, 0.42f, 0.88f}) {
-            const glm::vec3 center = tip + inward * (collar * ratio);
-            rod(model, center, center + inward * (collar * 0.10f), diameter * 1.36f, edge);
-        }
-    }
-}
-
-void armorArm(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip) {
-    rod(model, elbow, grip, 0.16f, fur);
-    rod(model, elbow, glm::mix(elbow, grip, 0.75f), 0.20f, armor);
-    for (float t : {0.29f, 0.48f, 0.70f}) {
-        rod(model, glm::mix(elbow, grip, t), glm::mix(elbow, grip, t + 0.07f), 0.215f, t == 0.48f ? cord : bronze);
-    }
-}
-
-void gauntlet(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip) {
-    armorArm(model, elbow, grip);
-    oval(model, grip, {0.13f, 0.16f, 0.14f}, skin);
-    oval(model, grip + glm::vec3(0.043f, 0.032f, -0.018f), {0.067f, 0.090f, 0.076f}, skin);
+    const glm::vec3 dir = axis / length;
+    const float cap = std::min(CapLength * diameter, length * 0.45f);
+    drawModel(part("staff_cap"), frame(model, a, dir, glm::vec3(diameter, diameter, cap / CapLength)), capMat);
+    drawModel(part("staff_cap"), frame(model, b, -dir, glm::vec3(diameter, diameter, cap / CapLength)), capMat);
+    drawModel(part("staff_shaft"), frame(model, a + dir * cap, dir, glm::vec3(diameter, diameter, length - 2 * cap)), shaftMat);
 }
 
 void hairTuft(const glm::mat4& model, glm::vec3 root, float scale) {
@@ -292,13 +304,9 @@ void drawBlow(const glm::mat4& view, glm::vec3 leftElbow, glm::vec3 rightGrip, f
     const float blowing = glm::smoothstep(BlowTime, CloneAppear, splitAge);
     const glm::vec3 palm = glm::vec3(bx, by, 0) + glm::mix(glm::vec3(-0.32f, -0.44f, -0.48f),
         glm::vec3(-0.17f, -0.245f, -0.59f), lift);
-    armorArm(view, leftElbow, palm);
-    oval(view, palm, {0.112f, 0.10f, 0.11f}, skin);
-    const glm::vec3 pinch = palm + glm::vec3(0.095f, 0.045f, -0.05f);
-    rod(view, palm + glm::vec3(0.032f, 0.017f, -0.028f), pinch + glm::vec3(0, 0.019f, 0), 0.039f, skin);
-    rod(view, palm + glm::vec3(0.013f, 0.055f, -0.014f), pinch + glm::vec3(-0.011f, 0.042f + blowing * 0.022f, -0.004f), 0.031f, skin);
-    oval(view, pinch + glm::vec3(-0.01f, 0.031f, 0), {0.041f, 0.038f, 0.04f}, skin);
-    gauntlet(view, {0.48f, -0.65f, -0.26f}, rightGrip);
+    arm(view, leftElbow, palm, true);
+    const glm::vec3 pinch = palm + glm::vec3(0.03f, 0.045f, -0.03f);      // 주먹 위로 털을 쥐고 있다
+    arm(view, {0.48f, -0.65f, -0.26f}, rightGrip, false);
     staff(view, rightGrip + glm::vec3(0.13f, -0.24f, 0.26f), rightGrip + glm::vec3(0.43f, 0.09f, -0.76f), StaffDiameter);
     if (splitAge < BlowTime) {
         hairTuft(view, pinch + glm::vec3(0, 0.034f, -0.012f), 1.05f);
@@ -318,9 +326,12 @@ void drawBlow(const glm::mat4& view, glm::vec3 leftElbow, glm::vec3 rightGrip, f
 
 void cloud(const glm::mat4& model) {
     oval(model, {0, 0, 0}, {1.92f, 0.46f, 1.65f}, mist);
+    int puff = 0;
     for (glm::vec3 p : {glm::vec3(-0.58f, -0.06f, -0.29f), {0.61f, 0.02f, -0.22f},
-            {-0.34f, 0.12f, 0.23f}, {0.36f, 0.06f, 0.29f}, {0.02f, 0.10f, 0.46f}})
-        oval(model, p, {0.70f, 0.48f, 0.67f}, mist);
+            {-0.34f, 0.12f, 0.23f}, {0.36f, 0.06f, 0.29f}, {0.02f, 0.10f, 0.46f}}) {
+        const float breathe = 1.0f + 0.10f * sinf(globalTime * 5.0f + 1.7f * puff++);   // 뭉게뭉게 부풀었다 줄었다
+        oval(model, p + glm::vec3(0, 0.03f * breathe, 0), glm::vec3(0.70f, 0.48f, 0.67f) * breathe, mist);
+    }
     for (int i = 0; i < 5; ++i) {
         const float t = i / 5.0f;
         const float scale = 1.0f - t;
@@ -371,7 +382,7 @@ void drawWorld() {
         rod(model, {-0.26f, 0.72f, 0.06f}, {0.27f, 0.72f, 0.06f}, 0.12f, cord);
         for (float limb : {-1.0f, 1.0f}) {
             rod(model, {limb * 0.16f, 0.77f, 0}, {limb * 0.18f, 0.24f, 0.04f}, 0.19f, armor);
-            gauntlet(model, {limb * 0.33f, 1.11f, 0}, {limb * 0.31f, 0.98f, 0.38f});
+            arm(model, {limb * 0.33f, 1.11f, 0}, {limb * 0.31f, 0.98f, 0.38f}, limb > 0);
             oval(model, {limb * 0.35f, 1.22f, 0}, {0.27f, 0.20f, 0.37f}, bronze);
             oval(model, {limb * 0.08f, 1.52f, 0.257f}, {0.045f, 0.035f, 0.032f}, goldGlow);
         }
@@ -397,16 +408,16 @@ void drawHand(const glm::mat4& view, float bx, float by) {
         for (float side : {-1.0f, 1.0f}) {
             const glm::vec3 grip(side * (0.30f + lift * 0.10f), -0.40f + lift * 0.40f - drop * 0.48f,
                 -0.64f - drop * 0.27f);
-            gauntlet(view, side < 0 ? leftElbow : rightElbow,
-                bob + glm::mix(grip, glm::vec3(side * 0.31f, -0.46f, -0.69f), recover));
+            arm(view, side < 0 ? leftElbow : rightElbow,
+                bob + glm::mix(grip, glm::vec3(side * 0.31f, -0.46f, -0.69f), recover), side < 0);
         }
     } else {
         const float extension = thrustPose > 0 ? 1.0f : reach;
         const glm::vec3 right = bob + glm::vec3(0.34f - 0.13f * melee, -0.43f + 0.11f * melee, -0.62f - 0.17f * melee);
         const glm::vec3 left = bob + glm::vec3(glm::mix(-0.16f + 0.25f * melee, 0.17f, extension),
             glm::mix(-0.20f, -0.31f, extension), -1.00f - 0.13f * extension);
-        gauntlet(view, rightElbow, right);
-        gauntlet(view, leftElbow, left);
+        arm(view, rightElbow, right, false);
+        arm(view, leftElbow, left, true);
         if (thrustPose <= 0) {
             const glm::vec3 axis = glm::normalize(left - right);
             staff(view, right - axis * 0.33f, left + axis * (0.54f + reach * 1.04f), StaffDiameter);
@@ -438,6 +449,7 @@ void test() {
     debugGiveItem(12);
     check(std::find(std::begin(invSlots), std::end(invSlots), 12) != std::end(invSlots), "eight-slot debug grant");
     equipItem(12);
+    check(part("arm") && part("staff_cap") && part("staff_shaft"), "meshy arm and staff models load");
     testFrame("shot_ability_13_hand.ppm");
     testTarget({0, 0, -3}); testTarget({0, 0, -9}); testTarget({0, 0, -14}); testTarget({0, 0, -17});
     abilityKey(AK_RMB, true);
