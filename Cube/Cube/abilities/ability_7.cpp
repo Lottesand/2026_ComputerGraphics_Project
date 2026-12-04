@@ -31,8 +31,8 @@ constexpr float EFFECT_UNIT = 0.01f;         // 원작 1 = 1cm
 const char* DIR = "assets/characters/mario/";
 
 // 1인칭 팔 자리 (카메라 공간 m): 팔꿈치 위치, 팔 방향(아래·안쪽으로 돌림, 라디안), 크기
-const glm::vec3 ELBOW_R(0.26f, -0.31f, -0.22f);
-constexpr float ARM_PITCH = 0.50f, ARM_YAW = 0.30f, ARM_ROLL = 0.35f, ARM_SCALE = 0.85f;
+const glm::vec3 ELBOW_R(0.30f, -0.36f, -0.24f);   // 손이 화면 아래 양 끝에만 오게
+constexpr float ARM_PITCH = 0.50f, ARM_YAW = 0.30f, ARM_ROLL = 0.35f, ARM_SCALE = 0.55f;
 
 const Material ember{glm::vec3(1.0f, 0.42f, 0.06f), 0.24f, 19.0f, 1.8f, PAT_PLAIN};
 
@@ -678,7 +678,7 @@ ArmPose armPose(int side) {
 
 glm::mat4 armMatrix(int side, float bx, float by) {
     const ArmPose a = armPose(side);
-    const float grown = glm::mix(1.0f, 1.25f, megaAmount());
+    const float grown = glm::mix(1.0f, 1.10f, megaAmount());
     glm::mat4 m = glm::translate(glm::mat4(1.0f), a.elbow * grown + glm::vec3(bx, -by, 0));
     m = glm::rotate(m, a.yaw, glm::vec3(0, 1, 0));
     m = glm::rotate(m, a.pitch, glm::vec3(1, 0, 0));

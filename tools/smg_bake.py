@@ -114,7 +114,7 @@ def bake_arms_hands():
         htex = h.texture(h.materials[0]["tex"][0])
         for k, name in HANDS.items():
             Q = h.posed()[k]
-            hp, hn = apply(HW @ np.diag([1 / UNIT] * 3 + [1]), Q["pos"], Q["nrm"])
+            hp, hn = apply(HW, Q["pos"], Q["nrm"])     # HW 에 이미 cm → m (UNIT) 가 들어 있다 (전에 1/UNIT 를 또 곱해 손이 100 배였다)
             hp, hn, huv, ht = compact(hp, hn, Q["uv"], Q["tris"])
             write_mesh(OUT / f"hand_{side.lower()}_{name}.mesh", hp, hn, huv, ht)
             write_textures(OUT / f"hand_{side.lower()}_{name}", htex, (255, 160, 0))
