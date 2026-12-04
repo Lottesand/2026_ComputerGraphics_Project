@@ -92,6 +92,34 @@ static void shatter(const Box& b) {
 
 static void obbyUpdate();
 #define SFX "../rooms/25/sfx/"   // 소리는 방 폴더에 (assets/sounds/ 기준 경로)
+// 발밑 상자 재질로 착지·걸음 소리 (방 안 모든 바닥: 소품·스터드 판·벽 돌기·바닥). 부서진 왁스 소품은 더 크게 바삭
+static void groundSound(float dt) {
+    static bool wasGround = false;
+    static float stepT = 0.0f;
+    bool g = player.onGround && !player.dead;
+    const Box* under = nullptr;
+    if (g) {
+        float best = -1e9f;
+        for (const Box& b : boxes) {
+            if (!b.solid || b.hidden) continue;
+            glm::vec3 lo = b.bmin(), hi = b.bmax();
+            if (player.pos.x < lo.x - PLAYER_R || player.pos.x > hi.x + PLAYER_R || player.pos.z < lo.z - PLAYER_R || player.pos.z > hi.z + PLAYER_R) continue;
+            if (fabsf(player.pos.y - hi.y) < 0.3f && hi.y > best) { best = hi.y; under = &b; }
+        }
+    }
+    int kind = under ? sndOf(under->mat.pattern) : 4;
+    bool cracked = under && under->mat.shininess >= 0.99f && under->mat.shininess <= 1.0f;
+    auto play = [&](const char* what, float vol) {
+        playSound(std::string(SFX) + SND_NAMES[kind] + "_" + what + std::to_string(1 + rand() % 6), vol, frand(0.85f, 1.18f));
+    };
+    float spd = glm::length(glm::vec2(player.vel.x, player.vel.z));
+    if (g && !wasGround) { play("land", 1.5f); if (cracked) play("crackle", 1.0f); stepT = frand(0.18f, 0.3f); }
+    else if (g && spd > 1.0f && (stepT -= dt) <= 0.0f) {
+        play("step", cracked ? 1.3f : 1.0f);
+        stepT = frand(0.2f, 0.34f) * (spd > 7.0f ? 0.7f : 1.0f);
+    }
+    wasGround = g;
+}
 static void update(float dt) {
     roomT += dt;
     obbyUpdate();
@@ -126,27 +154,19 @@ static void update(float dt) {
     auto sfx = [](const Group& w, const char* what, int n, float vol) {
         playSound(std::string(SFX) + SND_NAMES[w.snd] + "_" + what + std::to_string(1 + rand() % n), vol, frand(0.88f, 1.15f));
     };
-    float moveSpd = glm::length(glm::vec2(player.vel.x, player.vel.z));
+    groundSound(dt);
     for (int g = 0; g < groupN; ++g) {
         Group& w = groups[g];
         bool o = on[g] && player.onGround;
-        if (o && !w.wasOn) {                                  // 착지: 도각 · 쩍 · 뽁
-            sfx(w, "land", 6, 0.8f);
-            if (w.breakable && !w.broken) w.crack = std::min(1.0f, w.crack + 0.25f);
-            w.stepT = frand(0.2f, 0.35f);
-        }
-        if (o && moveSpd > 1.0f && (w.stepT -= dt) <= 0.0f) { // 밟고 걸으면 자잘하게
-            sfx(w, "step", 6, w.broken ? 0.55f : 0.4f);
-            w.stepT = frand(0.22f, 0.4f) * (moveSpd > 7.0f ? 0.7f : 1.0f);
-        }
+        if (o && !w.wasOn && w.breakable && !w.broken) w.crack = std::min(1.0f, w.crack + 0.25f);   // 착지하면 바로 쩍
         w.wasOn = o;
         if (!w.breakable) continue;
         if (!w.broken) {
             float before = w.crack;
             if (o) w.crack += dt / w.life;
             for (float th : { 0.5f, 0.8f })                   // 금이 번질 때 바스락
-                if (before < th && w.crack >= th && w.crack < 1.0f) sfx(w, "crackle", 6, 0.6f);
-            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 4, 1.0f); }
+                if (before < th && w.crack >= th && w.crack < 1.0f) sfx(w, "crackle", 6, 1.2f);
+            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 4, 1.6f); }
         }
         // 부서진 채로 두고, 한동안 아무도 안 밟으면 다시 말랑해진다
         w.healT = (w.broken && !o) ? w.healT + dt : 0.0f;
@@ -161,7 +181,7 @@ static void update(float dt) {
         int g = (int)(gp - g0);
         if (!groups[g].breakable) continue;
         if (breakNow[g] && !b.hidden) shatter(b);
-        if (back[g] && !once[g]) { playSoundAt(std::string(SFX "heal") + std::to_string(1 + rand() % 3), b.center, 0.45f, frand(0.9f, 1.2f), 40.0f); once[g] = true; }
+        if (back[g] && !once[g]) { playSoundAt(std::string(SFX "heal") + std::to_string(1 + rand() % 3), b.center, 0.9f, frand(0.9f, 1.2f), 40.0f); once[g] = true; }
         b.mat.shininess = std::min(groups[g].crack, 1.0f);
     }
 }
@@ -621,6 +641,40 @@ static void build() {
     bo::box({ 0.0f, 0.9f, -18.0f }, { 7.0f, 1.8f, 2.4f }, Material{ { 0.97f, 0.96f, 0.92f }, 0.35f, 2.0f, 0.0f, 13 });
     bo::box({ 18.0f, 0.9f, 0.0f }, { 2.4f, 1.8f, 7.0f }, Material{ { 0.98f, 0.93f, 0.72f }, 0.35f, 2.0f, 0.0f, 13 });
     bo::box({ -18.0f, 0.9f, 0.0f }, { 2.4f, 1.8f, 7.0f }, Material{ { 0.97f, 0.96f, 0.92f }, 0.35f, 2.0f, 0.0f, 13 });
+
+    // 전투장 바닥에 납작 소품을 빽빽이 (높이 0.5 이하라 그냥 걸어 올라감): 팝잇·키캡·버터·사탕·루빅 판. 밟으면 소리 + 금 + 부서짐
+    {
+        std::vector<std::pair<glm::vec3, glm::vec3>> taken;
+        for (const Box& b : localBoxes) if (b.bmin().y < 2.5f && b.bmax().y > 0.05f) taken.push_back({ b.bmin(), b.bmax() });
+        int j = 0;
+        for (float x = -27.5f; x <= 27.6f; x += 4.0f)
+            for (float z = -27.5f; z <= 27.6f; z += 4.0f) {
+                if (fabsf(x) < 9.0f && fabsf(z) < 9.0f) continue;                 // 가운데 시작 구멍
+                bool hit = false;
+                for (auto& t : taken)
+                    if (x + 2.2f > t.first.x && x - 2.2f < t.second.x && z + 2.2f > t.first.z && z - 2.2f < t.second.z) { hit = true; break; }
+                if (hit) continue;
+                unsigned hsh = (unsigned)((x + 40) * 73856093) ^ (unsigned)((z + 40) * 19349663);
+                int k = (int)(hsh % 5);
+                float h = 0.3f + 0.05f * (float)(hsh / 5 % 4);
+                glm::vec3 col = rainbow((float)((hsh / 20) % 12) / 12.0f);
+                glm::vec3 c{ x, h * 0.5f, z }, sz{ 3.6f, h, 3.6f };
+                beginProp(true, 0, glm::vec3(0.0f), 0.0f, 0.0f, 1.6f);
+                if (k == 0) bo::box(c, sz, Material{ glm::vec3(1.0f), 0.5f, 60.0f, 0.0f, 18 });          // 팝잇
+                else if (k == 1) {                                                                       // 키캡 넷
+                    for (int q = 0; q < 4; ++q)
+                        bo::box(c + glm::vec3((q & 1) ? 0.9f : -0.9f, 0, (q & 2) ? 0.9f : -0.9f), { 1.7f, h, 1.7f }, keycap(rainbow((j * 4 + q) / 13.0f), LETTERS[(j * 4 + q) % 13]));
+                }
+                else if (k == 2) {                                                                       // 버터 둘
+                    for (int q = 0; q < 2; ++q)
+                        butter(c + glm::vec3(q ? 0.9f : -0.9f, 0, 0), { 1.7f, h, 3.6f }, q ? glm::vec3(0.98f, 0.93f, 0.72f) : glm::vec3(0.97f, 0.96f, 0.92f));
+                }
+                else if (k == 3) bo::box(c, sz, candy(col, 1.0f));                                        // 사탕 판
+                else bo::box(c, sz, Material{ glm::vec3(0.15f), 0.5f, 80.0f, 0.0f, 17 });                  // 루빅 판
+                endProp();
+                ++j;
+            }
+    }
 
     // 탑 밖 바닥: 큰 소품 몇 개 (문 밖으로 보이는 이정표)
     bo::box({ 58.0f, 6.0f, 58.0f }, { 12.0f, 12.0f, 12.0f }, Material{ glm::vec3(0.2f), 0.5f, 80.0f, 0.0f, 17 });
