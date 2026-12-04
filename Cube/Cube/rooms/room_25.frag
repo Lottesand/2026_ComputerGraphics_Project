@@ -2,7 +2,7 @@
 #include "scene_lib.glsl"
 // 25번 방 잼못타: 로블록스 파스텔 플라스틱. 밝은 반구 빛 + 해 그림자 + 점광원, 복숭아→회보라 안개
 // 무늬: 1 방 바닥(분홍 체크 격자) · 5 Meshy 젤리 타일(윗면 검은 별) · 8 스터드 플라스틱 · 10 하얀 네온 · 11 킬 브릭 · 12 하늘 돔 · 13 왁스 버터(글씨, shininess = 금)
-//       14 탑 벽 대각 체크 · 15 키캡(texScale = 글자 번호) · 16 말랑 사탕 플라스틱(texScale 1 사선 줄, 2 가운데 띠) · 17 루빅 큐브 · 18 팝잇
+//       19 잼못타 벽(스터드 + 네모 돌기) · 20 흰 격자 트러스(빈 칸은 discard) · 14 대각 체크(지금 안 씀) · 15 키캡(texScale = 글자 번호) · 16 말랑 사탕 플라스틱(texScale 1 사선 줄, 2 가운데 띠) · 17 루빅 큐브 · 18 팝잇
 
 const float STUD = 0.4;          // 스터드 간격 (로블록스 1 스터드)
 const float FOG_D = 0.0025;
@@ -151,7 +151,7 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
-    bool mine = pattern == 1 || pattern == 5 || (pattern >= 13 && pattern <= 18) || (pattern >= 8 && pattern <= 11 && pattern != 9);   // 1 = 방 바닥(shell)
+    bool mine = pattern == 1 || pattern == 5 || (pattern >= 13 && pattern <= 20) || (pattern >= 8 && pattern <= 11 && pattern != 9);   // 1 = 방 바닥(shell)
     vec3 V = normalize(viewPos - wPos);
     float dist = length(viewPos - wPos);
     float fog = 1.0 - exp(-FOG_D * dist);
@@ -257,6 +257,34 @@ void main()
             ao = 1.0 - 0.25 * smoothstep(0.34, 0.38, r) * (1.0 - smoothstep(0.38, 0.46, r));
         }
         ks = 0.5; shin = 60.0; jelly = 0.3;
+    } else if (pattern == 19) {              // 잼못타 벽: 스터드 + 2.4m 칸마다 1.4m 네모 돌기 (빗면 법선)
+        N = studNormal(N, ao);
+        vec2 q = faceCoord();
+        vec2 f = (fract(q / 2.4) - 0.5) * 2.4;
+        vec2 a = abs(f);
+        float d = max(a.x, a.y);
+        float bev = smoothstep(0.58, 0.7, d) * (1.0 - smoothstep(0.7, 0.8, d));
+        vec3 an = abs(oNormal);
+        vec3 t = an.y > 0.5 ? vec3(1, 0, 0) : (an.x > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0));
+        vec3 b2 = an.y > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
+        vec2 g = a.x > a.y ? vec2(sign(f.x), 0.0) : vec2(0.0, sign(f.y));
+        N = normalize(N + (t * g.x + b2 * g.y) * bev * 0.9);
+        base = objColor * (d < 0.7 ? 1.05 : 0.93);
+        ks = 0.15; shin = 24.0;
+    } else if (pattern == 20) {              // 트러스: 테두리·가로대·사선 막대만 남기고 버린다 (윗면·아랫면은 막힘)
+        vec2 q = faceCoord(), sz = faceSize();
+        const float W = 0.1;
+        float bar = 1.0;
+        if (abs(oNormal.y) < 0.5) {
+            float edge = min(q.x, sz.x - q.x);
+            float seg = sz.x, v = q.y / seg, fv = fract(v);
+            float hb = min(fv, 1.0 - fv) * seg;
+            float u = q.x / sz.x;
+            float dg = abs((mod(floor(v), 2.0) < 0.5 ? u : 1.0 - u) - fv) * seg * 0.7071;
+            bar = step(min(min(edge, hb), dg), W);
+        }
+        if (bar < 0.5) discard;
+        ks = 0.3; shin = 30.0;
     }
 
     if (pattern == 8 || pattern == 13 || (pattern >= 15 && pattern <= 18)) {   // 왁뿌 금: shininess 0~1 (1 넘으면 부서지지 않는 소품)
