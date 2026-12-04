@@ -621,6 +621,8 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   worn beige cloth bandage wrapped around the wrist ..." → image-to-3d(smart topology 12000, 텍스처 `meshy-n1`, 15 크레딧).
   굽기 `python -E tools/po_bake.py` (bake_model + 털 텍스처 잡음 흐리기·짙은 회색으로 올리기: 그대로면 검은 덩어리로 뭉개진다).
   모델 +X 가 팔꿈치 → 주먹, 말아 쥔 손가락이 +Z. `ability_9.cpp` 의 `armPose` 가 팔꿈치 → 주먹 방향으로 세우고 반대 손은 Y 를 뒤집는다.
+  털: `drawFurShells` (털 껍질 셰이더 `FUR_VS/FS`) 가 바탕 모델 위에 법선 방향으로 1.7 cm 까지 10 겹을 더 그려 가닥을 세운다.
+  텍스처가 어두운 곳에만 나고(붕대 제외), 갈색기를 빼 검회색, 뿌리는 어둡고 끝은 밝게, 가장자리 윤기. 손등·팔도 영화처럼 보송하게 보인다.
   (1차로 만든 편 발바닥 팔 `arm` 은 "영화 같지 않다"는 사용자 의견으로 뺐다. Meshy 이 능력 누적 51 크레딧)
 - **소리** `assets/sounds/po/` (6개, 340 KB): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
   모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.

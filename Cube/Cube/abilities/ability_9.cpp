@@ -238,6 +238,112 @@ const Model* fistModel() {
     return model;
 }
 
+// 털 껍질 (shell fur): 같은 모델을 법선 방향으로 조금씩 부풀려 FUR_SHELLS 겹 더 그리고, 겹마다 UV 칸 속 가닥 자리만 남긴다.
+// 텍스처가 어두운 곳(털)에만 나고 붕대엔 안 난다. 겹이 높을수록 가닥이 가늘고 밝아지며, 가장자리에 영화 같은 윤기
+constexpr int FUR_SHELLS = 10;
+const char* const FUR_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 10) in vec2 aUV;
+uniform mat4 uVP, uModel;
+uniform float uLen, uLevel;
+out vec3 vN, vW;
+out vec2 vUV;
+void main() {
+    vec3 n = normalize(aNormal);
+    vec4 w = uModel * vec4(aPos + n * uLen * uLevel, 1.0);
+    vW = w.xyz;
+    vN = mat3(transpose(inverse(uModel))) * n;
+    vUV = aUV;
+    gl_Position = uVP * w;
+}
+)";
+const char* const FUR_FS = R"(#version 330 core
+in vec3 vN, vW;
+in vec2 vUV;
+layout(location = 0) out vec4 frag;
+uniform sampler2D uTex;
+uniform vec3 uEye, uTint;
+uniform float uLevel;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+    vec3 t = texture(uTex, vUV).rgb;
+    float fur = 1.0 - smoothstep(0.30, 0.45, max(t.r, max(t.g, t.b)));
+    vec3 c = pow(t, vec3(2.2));                              // 텍스처는 sRGB, 장면은 선형
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), 0.75) * uTint;   // 갈색기를 빼 영화 포의 검회색 털로
+    vec2 cell = vUV * 700.0;
+    vec2 id = floor(cell);
+    float h = hash(id);
+    float r = length(fract(cell) - 0.5 - (vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5) * 0.3);
+    if (fur < 0.5 || h < uLevel * 0.85 || r > 0.55 * (1.0 - uLevel)) discard;
+    vec3 n = normalize(vN), v = normalize(uEye - vW);
+    vec3 l = normalize(vec3(0.35, 1.0, 0.25));
+    float wrap = max(0.15 + 0.85 * dot(n, l), 0.12);
+    float ao = mix(0.45, 1.0, uLevel);                       // 털 뿌리는 어둡고 끝은 밝다
+    float rim = pow(1.0 - abs(dot(n, v)), 2.5) * uLevel;
+    vec3 col = c * wrap * ao * 2.4 + rim * vec3(0.13, 0.13, 0.15) * (0.4 + 0.6 * wrap);
+    frag = vec4(col, 1.0);
+}
+)";
+struct Fur { GLuint prog = 0; GLint vp = -1, model = -1, len = -1, level = -1, tex = -1, eye = -1, tint = -1; bool tried = false; } fur;
+
+GLuint linkProgram(const char* vsSrc, const char* fsSrc, const char* name) {
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, vsSrc, name);
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fsSrc, name);
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) { glDeleteProgram(prog); prog = 0; }
+    return prog;
+}
+
+bool furReady() {
+    if (fur.tried) return fur.prog != 0;
+    fur.tried = true;
+    fur.prog = linkProgram(FUR_VS, FUR_FS, "po_fur");
+    if (!fur.prog) return false;
+    fur.vp = glGetUniformLocation(fur.prog, "uVP");
+    fur.model = glGetUniformLocation(fur.prog, "uModel");
+    fur.len = glGetUniformLocation(fur.prog, "uLen");
+    fur.level = glGetUniformLocation(fur.prog, "uLevel");
+    fur.tex = glGetUniformLocation(fur.prog, "uTex");
+    fur.eye = glGetUniformLocation(fur.prog, "uEye");
+    fur.tint = glGetUniformLocation(fur.prog, "uTint");
+    return true;
+}
+
+// 바탕(drawModel) 위에 털 겹들. 모델 공간 길이 len (주먹 팔은 S 0.58 이라 0.03 ≈ 1.7 cm)
+void drawFurShells(const Model* m, const glm::mat4& model, glm::vec3 tint, float len) {
+    if (!m || shadowPass || !furReady()) return;
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    glUseProgram(fur.prog);
+    glUniformMatrix4fv(fur.vp, 1, GL_FALSE, &sceneVP[0][0]);
+    glUniformMatrix4fv(fur.model, 1, GL_FALSE, &model[0][0]);
+    glUniform1f(fur.len, len);
+    const glm::vec3 eye = eyePosition();
+    glUniform3f(fur.eye, eye.x, eye.y, eye.z);
+    glUniform3f(fur.tint, tint.r, tint.g, tint.b);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m->tex[0]);
+    glUniform1i(fur.tex, 0);
+    glBindVertexArray(m->mesh.vao);
+    glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);    // 두 번째 출력(법선 버퍼)은 바탕 모델 것 그대로
+    for (int i = 1; i <= FUR_SHELLS; ++i) {
+        glUniform1f(fur.level, (float)i / FUR_SHELLS);
+        if (m->mesh.ebo) glDrawElements(GL_TRIANGLES, m->mesh.count, GL_UNSIGNED_INT, nullptr);
+        else glDrawArrays(GL_TRIANGLES, 0, m->mesh.count);
+    }
+    glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindVertexArray(0);
+    glUseProgram(previous);
+}
+
 // 구운 주먹 팔(bake_model 그대로, 미터, 길이 0.96): +X 가 팔꿈치 → 주먹, 말아 쥔 손가락 쪽 +Z. 붕대 x 0.07~0.30, 주먹 가운데 x 0.38.
 // fist(카메라 공간)에 주먹 가운데를 두고, 팔은 팔꿈치 → 주먹 방향, 손가락 쪽은 palm 방향. mirror 면 Y 를 뒤집어 반대 손
 glm::mat4 armPose(const glm::mat4& view, glm::vec3 fist, glm::vec3 elbow, glm::vec3 palm, bool mirror) {
@@ -257,7 +363,7 @@ void drawHand(const glm::mat4& invView, float bobX, float bobY) {
     const float bump = rush == Rush::Bump ? sinf(PI * rushT / BUMP_DURATION) : 0.0f;
     const glm::mat4 view = invView * TRS({bobX * (1.0f - prayer), bobY * (1.0f - prayer), 0}, {1, 1, 1});
     // 털이 까맣게 뭉개지지 않게 조금 밝히고 윤기. 내면의 평화 동안은 금빛
-    const Material fur{glm::mix(glm::vec3(1.0f), glm::vec3(1.35f, 1.15f, 0.75f), prayer * 0.5f), 0.45f, 20.0f, prayer * 0.08f, PAT_MODEL};
+    const Material furMat{glm::mix(glm::vec3(1.0f), glm::vec3(1.35f, 1.15f, 0.75f), prayer * 0.5f), 0.45f, 20.0f, prayer * 0.08f, PAT_MODEL};
     for (int hand = 0; hand < 2; ++hand) {
         const float side = hand == 0 ? -1.0f : 1.0f;
         const float punch = combo == 3 || hand == combo - 1 ? sinf(PI * swing) : 0.0f;
@@ -270,7 +376,8 @@ void drawHand(const glm::mat4& invView, float bobX, float bobY) {
         glm::vec3 palm = glm::normalize(glm::mix(glm::vec3(-side * 0.7f, 0.1f, 1.0f), glm::vec3(-side * 0.6f, -1.0f, 0.0f), punch));
         palm = glm::normalize(glm::mix(palm, glm::vec3(-side, 0.0f, 0.0f), prayer));
         const glm::mat4 pose = armPose(view, fist, elbow, palm, hand == 1);
-        drawModel(fistModel(), pose, fur);
+        drawModel(fistModel(), pose, furMat);
+        drawFurShells(fistModel(), pose, furMat.color, 0.03f);
         if (waveT > WAVE_DURATION - 0.24f && hand == 1 && prayer < 0.1f)
             drawMesh(ballMesh(), glm::translate(view, fist + glm::vec3(0, 0.08f, -0.06f)) * TRS({}, glm::vec3(0.075f)), gold);
     }
