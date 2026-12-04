@@ -86,6 +86,66 @@ def write_mesh(path, P, N, UV, idx):
     return len(data)
 
 
+CUT_EXTEND = 1.4       # 1인칭 팔이 위팔에서 잘린 끝을 이만큼(미터) 뒤로 늘려, 어느 클립에서도 단면이 화면에 안 보이게 한다
+CUT_BONES = ("ArmTwist_1_", "Clavicle_")
+
+
+def extend_cuts(P, N, UV, J, W, idx, bone_names):
+    """위팔이 잘린 열린 테두리(뼈 가중치가 ArmTwist_1·Clavicle 인 고리)를 바깥 방향으로 밀어 낸 관을 붙인다.
+    새 정점은 테두리 정점의 뼈 가중치·UV 를 그대로 가져가 위팔과 함께 움직인다. 확인: tools/genji_view_check.py"""
+    T = idx.reshape(-1, 3)
+    _, weld = np.unique(np.round(P / 1e-4).astype(np.int64), axis=0, return_inverse=True)
+    weld = weld.ravel()
+    rep = {}
+    for i, w in enumerate(weld):
+        rep.setdefault(w, i)
+    WT = weld[T]
+    directed = np.concatenate([WT[:, [0, 1]], WT[:, [1, 2]], WT[:, [2, 0]]])
+    key = np.sort(directed, axis=1)
+    _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    open_dir = directed[cnt[inv.ravel()] == 1]                 # 삼각형 안쪽이 왼쪽인 방향 그대로
+    parent = {}
+    def find(a):
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for a, b in open_dir:
+        parent[find(a)] = find(b)
+    groups = {}
+    for a, b in open_dir:
+        groups.setdefault(find(a), []).append((a, b))
+    P, N, UV, J, W = list(P), list(N), list(UV), list(J), list(W)
+    new_tris, rings = [], 0
+    for edges in groups.values():
+        ring = sorted({v for e in edges for v in e})
+        verts = [rep[w] for w in ring]
+        weight = {}
+        for v in verts:
+            for k in range(4):
+                n = bone_names[J[v][k]]
+                weight[n] = weight.get(n, 0.0) + W[v][k]
+        top = max(weight, key=weight.get)
+        if not top.startswith(CUT_BONES):
+            continue
+        ws = set(ring)
+        near = np.unique(T[np.isin(WT, list(ws)).any(1)].ravel())
+        near = [v for v in near if weld[v] not in ws]
+        c = np.mean([P[v] for v in verts], 0)
+        d = c - np.mean([P[v] for v in near], 0)
+        d /= np.linalg.norm(d) + 1e-9
+        out = {}
+        for w, v in zip(ring, verts):
+            out[w] = len(P)
+            P.append(P[v] + d * CUT_EXTEND); N.append(N[v]); UV.append(UV[v]); J.append(J[v]); W.append(W[v])
+        for a, b in edges:                                     # 원래 변 a→b 의 반대 방향으로 이어 붙여 겉면이 바깥을 본다
+            new_tris += [(rep[b], rep[a], out[a]), (rep[b], out[a], out[b])]
+        rings += 1
+    print(f"  arms   잘린 끝 {rings}개를 {CUT_EXTEND}m 늘림")
+    return (np.array(P), np.array(N), np.array(UV), np.array(J), np.array(W),
+            np.concatenate([idx, np.array(new_tris, np.int64).ravel()]))
+
+
 def placeholder(path):
     P = np.array([[0, 0, 0], [0.001, 0, 0], [0, 0.001, 0]], float)
     return write_mesh(path, P, np.tile([0, 0, 1.0], (3, 1)), np.zeros((3, 2)), np.arange(3))
@@ -160,6 +220,8 @@ def main():
         W = glb.acc(at["WEIGHTS_0"])
         W = W / np.maximum(W.sum(1, keepdims=True), 1e-9)
         idx = glb.acc(prim["indices"]).ravel().astype(np.int64)
+        if name == "arms":
+            P, N, UV, J, W, idx = extend_cuts(P, N, UV, J, W, idx, [g["nodes"][j].get("name", "") for j, _ in palette])
         solid, lit = glow_split(masks[name], UV, idx)
         total += write_skin(OUT / f"skin_{name}.bin", P, N, UV, J, W, solid)
         if len(lit):
@@ -210,31 +272,6 @@ def main():
             total += write_mesh(OUT / "shot_star.mesh", Q, N @ B.T, uv, solid)
             total += write_mesh(OUT / "shot_star_glow.mesh", Q, N @ B.T, uv, lit)
             print(f"  shot   size {np.ptp(Q, 0).round(3)}")
-
-    # 용검 베기 호: 원작 베기 이펙트(396/397, ABILITIES.md)가 파티클 메쉬로 쓰는 2B80(왼쪽)·2B9E(오른쪽).
-    # 3인칭 모델 공간에 몸을 감싸는 호로 놓여 있어, 호가 놓인 평면(PCA)으로 펴서 원 중심을 원점, 반지름 최대 1 로 맞춘다.
-    # UV 는 셰이더용으로 새로 쓴다: u = 호를 따라 0→1 (베는 방향), v = 안쪽 0 → 바깥 1
-    for name, obj in (("slash_a", "000000002B80"), ("slash_b", "000000002B9E")):
-        lines = (src / "models" / f"{obj}.obj").read_text().split("\n")
-        P = np.array([l.split()[1:4] for l in lines if l.startswith("v ")], float)
-        F = np.array([[int(t.split("/")[0]) - 1 for t in l.split()[1:4]] for l in lines if l.startswith("f ")])
-        c = P.mean(0)
-        _, _, vt = np.linalg.svd(P - c, full_matrices=False)
-        X = (P - c) @ vt[:2].T                                   # 호 평면 좌표
-        A = np.c_[2 * X, np.ones(len(X))]                        # 원 맞추기: |x - o|^2 = r^2
-        o = np.linalg.lstsq(A, (X ** 2).sum(1), rcond=None)[0][:2]
-        Y = X - o
-        a = np.arctan2(Y[:, 1], Y[:, 0])
-        a = np.where(a < a.mean() - np.pi, a + 2 * np.pi, np.where(a > a.mean() + np.pi, a - 2 * np.pi, a))
-        r = np.hypot(Y[:, 0], Y[:, 1])
-        e1, e2 = Y[F[:, 1]] - Y[F[:, 0]], Y[F[:, 2]] - Y[F[:, 0]]
-        if (e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).mean() < 0: F = F[:, ::-1]   # 앞(+z)에서 반시계
-        uv = np.c_[(a - a.min()) / np.ptp(a), (r - r.min()) / np.ptp(r)]
-        mid = (a.min() + a.max()) / 2 - np.pi / 2               # 호 가운데를 +y 로 돌린다 (그리면 앞쪽), u 는 오른쪽(+x) → 왼쪽
-        Y = Y @ np.array([[np.cos(mid), -np.sin(mid)], [np.sin(mid), np.cos(mid)]])
-        Q = np.c_[Y / r.max(), np.zeros(len(Y))]
-        total += write_mesh(OUT / f"{name}.mesh", Q, np.tile([0, 0, 1.0], (len(Q), 1)), uv, F.ravel())
-        print(f"  {name} {obj}: {len(P)} verts, arc {np.degrees(np.ptp(a)):.0f} deg, r {r.min() / r.max():.2f}-1")
 
     # 코드의 기준점 확인용: 대기 자세의 손 수리검, 튕겨내기 자세의 와키자시 가운데 (카메라 공간)
     for clip_role, part in (("idle", "star"), ("deflect", "waki")):

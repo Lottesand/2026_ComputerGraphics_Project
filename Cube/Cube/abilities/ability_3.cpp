@@ -2,7 +2,6 @@
 #include "../cube.h"
 #include <cstring>
 #include <iterator>
-#include <array>
 
 namespace {
 
@@ -17,7 +16,6 @@ constexpr float SLASH_RANGE = 3.8f;
 constexpr float PARRY_ANIMATION = 0.18f;
 constexpr float DASH_RANGE = 14.0f;
 constexpr float DASH_SPEED = 55.0f;
-constexpr float DASH_SLASH_ANIMATION = 0.28f;
 // 던지기 손짓: 원작 클립의 손목 튕김이 3cm 라 화면에서 안 보여서, 그 위에 손을 앞으로 내던지는 변환을 더한다 (원작에 없는 우리 것)
 constexpr float THROW_RISE = 0.035f;     // 손이 앞으로 튀어 나가는 시간
 constexpr float THROW_FALL = 0.16f;      // 제자리로 돌아오는 시간 (연사 중에는 다시 튀어 나가 앞에 머문다)
@@ -37,25 +35,17 @@ constexpr float CLIMB_STEP = 0.17f;      // 손 짚는 소리 간격 (벽 타기
 const Material glow{ glm::vec3(0.3f, 1.0f, 0.35f), 0.15f, 16.0f, 1.1f, PAT_PLAIN };
 // 모델의 발광 부위 (_e 마스크가 색 텍스처): 마스크 × 초록 + 초록 발광
 const Material glowSkin{ glm::vec3(0.35f, 1.0f, 0.45f), 0.1f, 8.0f, 1.0f, PAT_MODEL };
-// ---- 효과 값 (원작 효과 정의에서 메쉬·시점만 가져오고, 움직임·색·밝기는 우리 디자인: ABILITIES.md "원작 이펙트") ----
-// 용검 베기 호: 원작 베기 효과(396/397)의 호 메쉬 2B80/2B9E 를 화면 앞에 눕혀 칼이 지나가는 순간 따라 그린다
-constexpr float SWING_FX_DELAY = 0.36f;   // 베기 클립에서 칼이 실제로 지나가기 시작하는 시각 (1259/125C 의 0.07초 + 앞 조각 0.30초)
-constexpr float SWING_FX_SWEEP = 0.20f;   // 호를 한쪽 끝에서 다른 끝까지 그리는 시간 (클립에서 칼끝이 화면을 가로지르는 0.26초 안쪽)
-constexpr float SWING_FX_FADE = 0.22f;    // 다 그린 뒤 앞으로 퍼지며 사라지는 시간
-constexpr float SWING_FX_RADIUS = 1.35f;  // 호 반지름 (미터, 눈 둘레)
-constexpr float SWING_FX_GROW = 0.7f;     // 사라지는 동안 반지름이 이만큼 (비율) 커지며 앞으로 날아간다
-constexpr float SWING_FX_DROP = 0.22f;    // 호 중심을 눈보다 이만큼 아래에
-constexpr float SWING_FX_TILT = 0.28f;    // 호를 비스듬히 (라디안, 베는 쪽이 아래로)
-constexpr float SWING_FX_LEAN = 0.35f;    // 호 평면을 수평에서 카메라 쪽으로 세운 각 (라디안)
-// 질풍참: 시작에 빠른 호 + 화면 가장자리를 스치는 속도선, 지나온 자리에 남는 초록 띠
-constexpr float DASH_FX_SWEEP = 0.10f, DASH_FX_FADE = 0.16f, DASH_FX_TILT = 0.55f;
-constexpr float DASH_TRAIL_TIME = 0.5f;   // 지나온 자리의 띠가 사라지는 시간
-constexpr float DASH_TRAIL_WIDTH = 0.35f; // 띠 반폭 (미터)
-constexpr int DASH_STREAKS = 10;          // 속도선 개수
-// 튕겨내기: 칼 앞의 초록 원판 (원작 튕겨내기 효과 2862 는 1×1 판 F5B 두 장을 4초 띄운다)
-constexpr float DEFLECT_FX_SIZE = 0.42f;  // 원판 반지름 (미터)
-const glm::vec3 DEFLECT_FX_AT(0.02f, -0.12f, -0.78f);    // 원판 가운데 (카메라 공간)
-constexpr float PARRY_FX_TIME = 0.25f;    // 막을 때 번쩍임
+// ---- 효과 값 (참고 자료·원작 효과 정의는 ABILITIES.md 겐지 절. 모양은 우리 디자인) ----
+// 칼 궤적: 베기·질풍참 클립에서 실제 칼날이 지나간 자리를 짧게 남기는 띠. 클립의 칼 움직임을 그대로 따라간다
+constexpr float TRAIL_TIME = 0.12f;       // 띠가 남는 시간 (가장 오래된 끝에서 0 이 된다)
+constexpr float TRAIL_FROM = 0.3f;        // 칼 길이 중 손잡이에서 이 비율 뒤부터 끝까지만 빛난다
+// 칼끝 속도(카메라 공간 m/s)로 밝기를 정한다: 베는 순간은 25~60, 들어 올리거나 거두는 손은 15 아래 (클립에서 잰 값)
+constexpr float TRAIL_SPEED_MIN = 14.0f, TRAIL_SPEED_FULL = 26.0f;
+constexpr int TRAIL_SUBDIV = 4;           // 프레임 사이를 곡선으로 나누는 수 (빠른 베기에서 각지지 않게)
+constexpr float TRAIL_GLOW = 1.2f;        // 밝기
+// 질풍참이 지나온 자리에 남는 초록 띠 (세상 공간, 돌아보면 보인다)
+constexpr float DASH_TRAIL_TIME = 0.5f;   // 사라지는 시간
+constexpr float DASH_TRAIL_WIDTH = 0.3f;  // 띠 반폭 (미터)
 const glm::vec3 VIEW_OFFSET(0.0f, 0.02f, 0.0f);         // 1인칭 손 전체를 옮겨 맞출 때 (조금 올림)
 const glm::vec3 throwAnchor(-0.12f, -0.15f, -0.46f);    // 손에 든 수리검 가운데 (idle 클립, bake_genji.py 가 찍어 준다)
 const glm::vec3 deflectContact(-0.11f, -0.26f, -0.58f); // 가로로 든 와키자시 가운데 (deflect 클립)
@@ -133,24 +123,16 @@ int burstLeft = 0;
 float burstWait = 0.0f, bladeTime = 0.0f, deflectTime = 0.0f;
 int deflectLoop = 0;                    // 튕겨내기 유지 소리 번호 (loopSound, 0 = 꺼짐)
 float parryTime = 0.0f;
-float dashLeft = 0.0f, dashSlashTime = 0.0f;
+float dashLeft = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
 bool climbing = false;
 float climbLeft = CLIMB_TIME, climbStep = 0.0f;
 
-struct SlashFx {                        // 화면 앞 호 하나 (age < 0 이면 아직 시작 전)
-    float age = 1e9f, sweep = 0.2f, fade = 0.2f, tilt = 0.0f;
-    bool mirror = false, live = false;
-};
-std::array<SlashFx, 4> slashFx;
-int slashNext = 0;
+struct TrailSample { float t, speed; glm::vec3 base, tip; };   // 카메라 공간 칼날 밑동·끝
+std::vector<TrailSample> bladeTrail;
+int bladeTrailPart = -1;
 glm::vec3 trailA{}, trailB{};
-float trailAge = 1e9f, parryFx = 0.0f;
-
-void addSlash(float delay, float sweep, float fade, float tilt, bool mirror) {
-    slashFx[slashNext] = { -delay, sweep, fade, tilt, mirror, true };
-    slashNext = (slashNext + 1) % (int)slashFx.size();
-}
+float trailAge = 1e9f;
 
 glm::vec3 flatForward() {
     return { sinf(player.yaw), 0.0f, -cosf(player.yaw) };
@@ -189,7 +171,6 @@ void slash() {
     if (bladeTime > 0.0f) say("genji/sword", 1.5f, 0.3f);   // (칼싸움하는 소리)
     const glm::vec3 forward = flatForward();
     const glm::vec3 eye = eyePosition();
-    spawnSparks(eye + forward * 1.2f, glow.color, 8, 4.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 delta = enemy.pos - player.pos;
@@ -261,7 +242,6 @@ bool reflect(glm::vec3 incoming, Bullet* bullet) {
     if (!bullet) {                       // 근접·폭발: 되쏠 것이 없으니 막기만 한다
         parryTime = PARRY_ANIMATION;
         playSound("genji/deflect_hit");
-        parryFx = PARRY_FX_TIME;
         return true;
     }
     const glm::vec3 forward = forwardDir();
@@ -272,7 +252,6 @@ bool reflect(glm::vec3 incoming, Bullet* bullet) {
     bullet->life = 3.0f;
     spawnSparks(bullet->pos, glow.color, 8, 3.0f);
     playSound("genji/deflect_hit");     // 원작 튕겨내기 맞음 클립(24A2 등)에 붙은 쇳소리
-    parryFx = PARRY_FX_TIME;
     return true;
 }
 
@@ -281,13 +260,11 @@ void startDash() {
     dashDir = forwardDir();
     dashOrigin = player.pos;
     dashLeft = DASH_RANGE;
-    dashSlashTime = DASH_SLASH_ANIMATION;
     playClip(bladeTime > 0.0f ? CLIP_DASH_BLADE : CLIP_DASH);
     // 원작 3인칭 질풍참 클립(350F)에 붙은 두 소리를 돌진 시작에 같이 튼다:
     // dash = 0.12초에 정점인 칼 울림 "슉" (돌진 0.25초 안에 끝남), dash_slash = 0.04초·0.34초 베는 소리 (도착 직후 두 번째 베기)
     playSound("genji/dash");
     playSound("genji/dash_slash", 0.8f);
-    addSlash(0.0f, DASH_FX_SWEEP, DASH_FX_FADE, DASH_FX_TILT, true);
     trailA = trailB = player.pos + glm::vec3(0.0f, PLAYER_H * 0.55f, 0.0f);
     trailAge = 0.0f;
     grap.active = false;
@@ -388,10 +365,9 @@ void reset() {
     shuriken.clear();
     burstLeft = 0;
     burstWait = bladeTime = deflectTime = parryTime = dashLeft = 0.0f;
-    dashSlashTime = 0.0f;
-    for (auto& fx : slashFx) fx.live = false;
+    bladeTrail.clear();
+    bladeTrailPart = -1;
     trailAge = 1e9f;
-    parryFx = 0.0f;
     stopDeflectLoop();
     jumpWasDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     wasGrounded = player.onGround;
@@ -466,19 +442,13 @@ void tick(float dt) {
     deflectTime = std::max(0.0f, deflectTime - dt);
     if (deflectTime <= 0.0f) stopDeflectLoop();
     parryTime = std::max(0.0f, parryTime - dt);
-    parryFx = std::max(0.0f, parryFx - dt);
     trailAge += dt;
-    for (auto& fx : slashFx) {
-        fx.age += dt;
-        if (fx.age > fx.sweep + fx.fade) fx.live = false;
-    }
     if (throwRise > 0.0f) {
         throwRise -= dt;
         throwKick = std::min(1.0f, throwKick + dt / THROW_RISE);
     } else {
         throwKick = std::max(0.0f, throwKick - dt / THROW_FALL);
     }
-    dashSlashTime = std::max(0.0f, dashSlashTime - dt);
     updateDoubleJump();
     updateWallClimb(dt);
     updateDash(dt);
@@ -660,8 +630,6 @@ void playClip(Clip clip, float fade) {
 void playSwing() {
     playClip(nextSwingB ? CLIP_SWING_B : CLIP_SWING_A);
     playSound(nextSwingB ? "genji/swing_b" : "genji/swing_a");   // 원작 베기 클립 1257/125A 에 붙은 소리
-    // 칼이 화면을 지나는 순간에 맞춰 호를 그린다. A(1257→1259) 는 왼쪽에서 오른쪽, B(125A→125C) 는 오른쪽에서 왼쪽
-    addSlash(SWING_FX_DELAY, SWING_FX_SWEEP, SWING_FX_FADE, nextSwingB ? -SWING_FX_TILT : SWING_FX_TILT, !nextSwingB);
     nextSwingB = !nextSwingB;
 }
 
@@ -775,16 +743,19 @@ void drawPiece(const Model& look, const glm::mat4& model, bool lit) {
     drawModel(&look, model, lit ? glowSkin : modelMaterial());
 }
 
-// ---- 효과 그리기: 자기 셰이더 하나 (모드 0 베기 호, 1 띠, 2 원판), 더하기 섞기 ----
+// ---- 효과 그리기: 자기 셰이더 하나 (모드 0 칼 궤적, 1 질풍참 띠), 더하기 섞기 ----
 const char* const FX_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aAux;
 layout(location = 2) in vec2 aUV;
 uniform mat4 uMVP;
 out vec2 vUV;
-void main() { vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }
+out float vAux;
+void main() { vUV = aUV; vAux = aAux.x; gl_Position = uMVP * vec4(aPos, 1.0); }
 )";
 const char* const FX_FS = R"(#version 330 core
 in vec2 vUV;
+in float vAux;
 out vec4 frag;
 uniform int uMode;
 uniform vec3 uColor;
@@ -794,57 +765,50 @@ void main() {
     vec3 col;
     float a;
     if (uMode == 0) {
-        // 베기 호: u 호를 따라 (베는 방향), v 안쪽 0 → 바깥 1. uP.x 머리, uP.y 꼬리, uP.z 세기
+        // 칼 궤적: u 0 지금 칼 → 1 가장 오래된 자리, v 0 밑동 → 1 칼끝, vAux 칼끝 속도 (0..1). uP.x 밝기
         float u = vUV.x, v = vUV.y;
-        float band = smoothstep(uP.y, uP.y + 0.15, u) * (1.0 - smoothstep(uP.x - 0.03, uP.x, u));
-        float head = exp(-abs(uP.x - u) * 8.0);
-        float edge = smoothstep(0.0, 0.6, v) * (1.0 - smoothstep(0.9, 1.0, v));
-        float flow = 0.6 + 0.4 * sin(u * 55.0 - uTime * 28.0 + v * 10.0);
-        a = band * edge * flow * uP.z * (0.5 + 1.1 * head);
-        col = mix(uColor, vec3(1.0), clamp(head * smoothstep(0.55, 0.95, v), 0.0, 1.0) * 0.85);
-    } else if (uMode == 1) {
+        float fade = (1.0 - u) * (1.0 - u);
+        float edge = smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.93, 1.0, v));
+        float core = exp(-(1.0 - v) * 5.0) * (1.0 - u);          // 칼끝·방금 지난 자리는 흰빛
+        a = fade * edge * vAux * uP.x;
+        col = mix(uColor, vec3(1.0), clamp(core, 0.0, 0.8));
+    } else {
         // 띠: u 0 꼬리 → 1 머리, v -1..1 폭. uP.x 세기
         float side = 1.0 - abs(vUV.y);
         a = side * side * smoothstep(0.0, 0.4, vUV.x) * uP.x * (0.75 + 0.25 * sin(vUV.x * 38.0 - uTime * 30.0));
         col = mix(uColor, vec3(1.0), side * side * side * 0.6);
-    } else {
-        // 막기 원판: uv -1..1. uP.x 세기, uP.y 번쩍임
-        float r = length(vUV), ang = atan(vUV.y, vUV.x);
-        float ring = exp(-pow((r - 0.8) * 8.0, 2.0));
-        float sweep = 0.5 + 0.5 * sin(ang * 5.0 + uTime * 8.0);
-        float fill = (1.0 - smoothstep(0.0, 0.85, r)) * 0.10;
-        float flash = uP.y * exp(-r * r * 2.5);
-        a = (ring * (0.3 + 0.7 * sweep) + fill) * uP.x + flash;
-        col = mix(uColor, vec3(1.0), clamp(ring * sweep * 0.4 + flash, 0.0, 1.0));
     }
     frag = vec4(col * a, a);
 }
 )";
 
-struct FxMesh { GLuint vao = 0; GLsizei count = 0; };
+struct FxMesh { GLuint vao = 0, vbo = 0; GLsizei count = 0; };
 struct Fx {
     bool tried = false;
     GLuint prog = 0;
     GLint mvp = -1, mode = -1, color = -1, p = -1, time = -1;
-    FxMesh slash[2], quad, ribbon;
+    FxMesh ribbon, trail;
 } fx;
 
-FxMesh uploadFx(const std::vector<float>& v, const std::vector<uint32_t>& idx) {
+// 정점 8 float (위치3, 보조3, UV2). idx 가 비면 인덱스 없이 (동적 띠)
+FxMesh uploadFx(const std::vector<float>& v, const std::vector<uint32_t>& idx, GLenum usage) {
     FxMesh m;
-    GLuint vbo = 0, ebo = 0;
     glGenVertexArrays(1, &m.vao);
-    glGenBuffers(1, &vbo);
-    glGenBuffers(1, &ebo);
+    glGenBuffers(1, &m.vbo);
     glBindVertexArray(m.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), usage);
+    if (!idx.empty()) {
+        GLuint ebo = 0;
+        glGenBuffers(1, &ebo);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
+    }
     const GLsizei stride = 8 * sizeof(float);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(2);
+    for (int at = 0; at < 3; ++at) {
+        glVertexAttribPointer(at, at == 2 ? 2 : 3, GL_FLOAT, GL_FALSE, stride, (void*)(at * 3 * sizeof(float)));
+        glEnableVertexAttribArray(at);
+    }
     glBindVertexArray(0);
     m.count = (GLsizei)idx.size();
     return m;
@@ -875,32 +839,23 @@ bool fxReady() {
     fx.color = glGetUniformLocation(fx.prog, "uColor");
     fx.p = glGetUniformLocation(fx.prog, "uP");
     fx.time = glGetUniformLocation(fx.prog, "uTime");
-    for (int side = 0; side < 2; ++side) {
-        std::vector<float> v;
-        std::vector<uint32_t> idx;
-        if (readGeometry(side ? "slash_b.mesh" : "slash_a.mesh", "CUBM", v, idx, nullptr)) fx.slash[side] = uploadFx(v, idx);
-    }
-    fx.quad = uploadFx({ -1, -1, 0, 0, 0, 1, -1, -1,   1, -1, 0, 0, 0, 1, 1, -1,
-                          1,  1, 0, 0, 0, 1, 1,  1,  -1,  1, 0, 0, 0, 1, -1, 1 }, { 0, 1, 2, 0, 2, 3 });
     std::vector<float> v;                // 띠: x 0→1 (u), y -1..1 (v), 16 마디
     std::vector<uint32_t> idx;
     for (int i = 0; i <= 16; ++i) {
         const float x = i / 16.0f;
-        for (int side = -1; side <= 1; side += 2) v.insert(v.end(), { x, (float)side, 0, 0, 0, 1, x, (float)side });
+        for (int side = -1; side <= 1; side += 2) v.insert(v.end(), { x, (float)side, 0, 1, 0, 0, x, (float)side });
         if (i < 16) idx.insert(idx.end(), { (uint32_t)(2 * i), (uint32_t)(2 * i + 2), (uint32_t)(2 * i + 3),
                                             (uint32_t)(2 * i), (uint32_t)(2 * i + 3), (uint32_t)(2 * i + 1) });
     }
-    fx.ribbon = uploadFx(v, idx);
+    fx.ribbon = uploadFx(v, idx, GL_STATIC_DRAW);
+    fx.trail = uploadFx({}, {}, GL_DYNAMIC_DRAW);
     return true;
 }
 
-void drawFx(const FxMesh& m, const glm::mat4& model, int mode, glm::vec4 p) {
-    if (!m.vao) return;
+void setFx(const glm::mat4& model, int mode, glm::vec4 p) {
     glUniformMatrix4fv(fx.mvp, 1, GL_FALSE, glm::value_ptr(sceneVP * model));
     glUniform1i(fx.mode, mode);
     glUniform4f(fx.p, p.x, p.y, p.z, p.w);
-    glBindVertexArray(m.vao);
-    glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_INT, nullptr);
 }
 
 // 효과를 그리는 동안만 셰이더·섞기·깊이 쓰기·법선 버퍼를 바꾸고 되돌린다
@@ -935,54 +890,103 @@ struct FxScope {
     }
 };
 
-// 화면 앞 효과 (손 그리는 패스 안에서, 카메라 공간): 베기 호, 질풍참 속도선, 튕겨내기 원판
-void drawViewFx(const glm::mat4& invView) {
-    const bool deflectFx = deflectTime > 0.0f || parryFx > 0.0f;
-    const bool any = deflectFx || dashLeft > 0.0f ||
-                     std::any_of(slashFx.begin(), slashFx.end(), [](const SlashFx& f) { return f.live && f.age >= 0.0f; });
-    if (!any || shadowPass || !fxReady()) return;
-    FxScope scope;
-    for (const auto& f : slashFx) {
-        if (!f.live || f.age < 0.0f) continue;
-        const float drawn = glm::clamp(f.age / f.sweep, 0.0f, 1.0f);              // 머리가 호를 따라간 정도
-        const float gone = glm::clamp((f.age - f.sweep) / f.fade, 0.0f, 1.0f);    // 사라진 정도
-        const float head = drawn * 1.05f;
-        const float tail = std::max(drawn - 0.85f, 0.0f) + gone * 1.1f;
-        const float radius = SWING_FX_RADIUS * (1.0f + SWING_FX_GROW * glm::smoothstep(0.0f, 1.0f, gone));
-        glm::mat4 m = glm::translate(invView, glm::vec3(0.0f, -SWING_FX_DROP, 0.0f));
-        m = glm::rotate(m, f.tilt, glm::vec3(0, 0, 1));
-        m = glm::rotate(m, -(PI * 0.5f - SWING_FX_LEAN), glm::vec3(1, 0, 0));   // 호 평면 +y(가운데) → 앞(-z), 조금 세운다
-        m = glm::scale(m, glm::vec3(f.mirror ? -radius : radius, radius, radius));
-        drawFx(fx.slash[f.mirror ? 0 : 1], m, 0, glm::vec4(head, tail, 1.0f - gone * 0.6f, 0.0f));
+// 칼(또는 와키자시) 바인드 메쉬의 손잡이 끝·칼끝 정점: 가장 긴 축의 양 끝, 팔 메쉬에 가까운 쪽이 손잡이
+struct BladeEnds { int hilt = -1, tip = -1; };
+BladeEnds findBladeEnds(const GenjiAssets& a, int part) {
+    const std::vector<float>& b = a.part[part][0].bind;
+    const size_t n = b.size() / 8;
+    if (n < 2) return {};
+    glm::vec3 mean(0.0f);
+    for (size_t v = 0; v < n; ++v) mean += glm::vec3(b[v * 8], b[v * 8 + 1], b[v * 8 + 2]);
+    mean /= (float)n;
+    glm::mat3 cov(0.0f);
+    for (size_t v = 0; v < n; ++v) {
+        const glm::vec3 d = glm::vec3(b[v * 8], b[v * 8 + 1], b[v * 8 + 2]) - mean;
+        cov += glm::outerProduct(d, d);
     }
-    if (dashLeft > 0.0f) {
-        // 속도선: 눈 둘레 고리에 고르게 놓은 띠가 앞에서 뒤로 스쳐 간다 (자리는 매번 같게, 길이 방향 = 시선)
-        const float run = 1.0f - dashLeft / DASH_RANGE;
-        for (int i = 0; i < DASH_STREAKS; ++i) {
-            const float ang = (i + 0.5f) * 2.0f * PI / DASH_STREAKS + 0.3f * sinf(i * 7.1f);
-            const float ring = 0.55f + 0.25f * fabsf(sinf(i * 3.7f));
-            const float z = -2.6f + fmodf(run * 3.0f + i * 0.37f, 1.0f) * 2.0f;
-            glm::mat4 m = glm::translate(invView, glm::vec3(cosf(ang) * ring, sinf(ang) * ring * 0.7f, z));
-            m = glm::rotate(m, PI * 0.5f, glm::vec3(0, 1, 0));                  // 띠 x(길이) → 시선 방향
-            m = glm::rotate(m, ang, glm::vec3(1, 0, 0));                        // 띠 폭이 고리를 따라 눕게
-            m = glm::scale(m, glm::vec3(1.4f, 0.012f, 1.0f));
-            drawFx(fx.ribbon, m, 1, glm::vec4(0.55f, 0, 0, 0));
+    glm::vec3 axis(1.0f, 0.7f, 0.3f);
+    for (int it = 0; it < 32; ++it) axis = glm::normalize(cov * axis);
+    BladeEnds e;
+    float lo = 1e9f, hi = -1e9f;
+    for (size_t v = 0; v < n; ++v) {
+        const float s = glm::dot(glm::vec3(b[v * 8], b[v * 8 + 1], b[v * 8 + 2]) - mean, axis);
+        if (s < lo) { lo = s; e.hilt = (int)v; }
+        if (s > hi) { hi = s; e.tip = (int)v; }
+    }
+    const auto nearArms = [&](int v) {
+        const glm::vec3 p(b[v * 8], b[v * 8 + 1], b[v * 8 + 2]);
+        const std::vector<float>& arms = a.part[PART_ARMS][0].bind;
+        float best = 1e9f;
+        for (size_t k = 0; k + 2 < arms.size(); k += 8) best = std::min(best, glm::distance(p, glm::vec3(arms[k], arms[k + 1], arms[k + 2])));
+        return best;
+    };
+    if (nearArms(e.tip) < nearArms(e.hilt)) std::swap(e.tip, e.hilt);
+    return e;
+}
+
+// 이번 프레임 칼 자리를 궤적에 넣는다 (손 그리기 직후, 스키닝된 정점 → 카메라 공간)
+void recordBladeTrail(GenjiAssets& a, const glm::mat4& invView, const glm::mat4& handView) {
+    static const BladeEnds ends[2] = { findBladeEnds(a, PART_BLADE), findBladeEnds(a, PART_WAKI) };
+    int part = -1;
+    if (clipNow == CLIP_SWING_A || clipNow == CLIP_SWING_B || clipNow == CLIP_DASH_BLADE) part = PART_BLADE;
+    else if (clipNow == CLIP_DASH) part = PART_WAKI;
+    const float now = (float)globalTime;
+    if (part != bladeTrailPart) bladeTrail.clear();
+    bladeTrailPart = part;
+    while (!bladeTrail.empty() && now - bladeTrail.front().t > TRAIL_TIME) bladeTrail.erase(bladeTrail.begin());
+    if (part < 0 || !a.part[part][0].ok) return;
+    const BladeEnds& e = ends[part == PART_BLADE ? 0 : 1];
+    if (e.tip < 0) return;
+    const std::vector<float>& posed = a.part[part][0].posed;
+    const glm::mat4 toCam = glm::inverse(invView) * handView;
+    const auto at = [&](int v) { return glm::vec3(toCam * glm::vec4(posed[v * 8], posed[v * 8 + 1], posed[v * 8 + 2], 1.0f)); };
+    const glm::vec3 hilt = at(e.hilt), tip = at(e.tip);
+    TrailSample s{ now, 0.0f, glm::mix(hilt, tip, TRAIL_FROM), tip };
+    if (!bladeTrail.empty()) {
+        const TrailSample& last = bladeTrail.back();
+        if (now - last.t < 1e-4f) return;                    // 같은 프레임에 두 번 불림
+        s.speed = glm::smoothstep(TRAIL_SPEED_MIN, TRAIL_SPEED_FULL, glm::distance(tip, last.tip) / (now - last.t));
+    }
+    bladeTrail.push_back(s);
+}
+
+void drawBladeTrail(const glm::mat4& invView) {
+    if (bladeTrail.size() < 2 || shadowPass || !fxReady()) return;
+    const float now = (float)globalTime;
+    const auto cr = [](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, float t) {
+        return 0.5f * (2.0f * p1 + (p2 - p0) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t * t +
+                       (3.0f * p1 - p0 - 3.0f * p2 + p3) * t * t * t);
+    };
+    std::vector<float> v;
+    const int n = (int)bladeTrail.size();
+    const auto push = [&](const glm::vec3& base, const glm::vec3& tip, float age, float speed) {
+        const float u = glm::clamp(age / TRAIL_TIME, 0.0f, 1.0f);
+        v.insert(v.end(), { base.x, base.y, base.z, speed, 0, 0, u, 0.0f });
+        v.insert(v.end(), { tip.x, tip.y, tip.z, speed, 0, 0, u, 1.0f });
+    };
+    for (int i = n - 1; i > 0; --i) {                         // 새 자리(u 0) 부터 오래된 자리로
+        const TrailSample& p0 = bladeTrail[std::min(i + 1, n - 1)];
+        const TrailSample& p1 = bladeTrail[i];
+        const TrailSample& p2 = bladeTrail[i - 1];
+        const TrailSample& p3 = bladeTrail[std::max(i - 2, 0)];
+        for (int k = 0; k < TRAIL_SUBDIV; ++k) {
+            const float t = (float)k / TRAIL_SUBDIV;
+            push(cr(p0.base, p1.base, p2.base, p3.base, t), cr(p0.tip, p1.tip, p2.tip, p3.tip, t),
+                 now - glm::mix(p1.t, p2.t, t), glm::mix(p1.speed, p2.speed, t));
         }
     }
-    if (deflectFx) {
-        const float in = deflectTime > 0.0f ? glm::smoothstep(DEFLECT_TIME, DEFLECT_TIME - 0.15f, deflectTime) *
-                                               glm::smoothstep(0.0f, 0.15f, deflectTime) : 0.0f;
-        const float flash = parryFx / PARRY_FX_TIME;
-        glm::mat4 m = glm::translate(invView, DEFLECT_FX_AT);
-        m = glm::scale(m, glm::vec3(DEFLECT_FX_SIZE * (1.0f + 0.25f * flash)));
-        drawFx(fx.quad, m, 2, glm::vec4(0.8f * in, 1.6f * flash * flash, 0, 0));
-    }
+    push(bladeTrail.front().base, bladeTrail.front().tip, now - bladeTrail.front().t, bladeTrail.front().speed);
+    FxScope scope;
+    setFx(invView, 0, glm::vec4(TRAIL_GLOW, 0, 0, 0));
+    glBindVertexArray(fx.trail.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, fx.trail.vbo);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)(v.size() / 8));
 }
 
 // 세상에 남는 효과 (반투명 패스): 질풍참이 지나온 자리의 초록 띠, 카메라를 마주 보게 길이 축 둘레로 돌린다
 void drawEffects() {
     if (trailAge > DASH_TRAIL_TIME || glm::distance(trailA, trailB) < 0.3f || !fxReady()) return;
-    FxScope scope;
     const glm::vec3 along = trailB - trailA;
     const glm::vec3 mid = (trailA + trailB) * 0.5f;
     glm::vec3 side = glm::cross(glm::normalize(along), eyePosition() - mid);
@@ -990,7 +994,10 @@ void drawEffects() {
     side = glm::normalize(side) * DASH_TRAIL_WIDTH;
     const glm::vec3 normal = glm::normalize(glm::cross(along, side));
     const glm::mat4 m(glm::vec4(along, 0.0f), glm::vec4(side, 0.0f), glm::vec4(normal, 0.0f), glm::vec4(trailA, 1.0f));
-    drawFx(fx.ribbon, m, 1, glm::vec4(1.0f - trailAge / DASH_TRAIL_TIME, 0, 0, 0));
+    FxScope scope;
+    setFx(m, 1, glm::vec4(1.0f - trailAge / DASH_TRAIL_TIME, 0, 0, 0));
+    glBindVertexArray(fx.ribbon.vao);
+    glDrawElements(GL_TRIANGLES, fx.ribbon.count, GL_UNSIGNED_INT, nullptr);
 }
 
 void drawWorld() {
@@ -1034,36 +1041,8 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         }
     }
 
-    // 질풍참 궤적 (이 능력의 기존 연출. 원작 이펙트는 원본에 없다: ABILITIES.md)
-    if (dashSlashTime > 0.0f) {
-        const float phase = 1.0f - dashSlashTime / DASH_SLASH_ANIMATION;
-        const float trailEnd = glm::smoothstep(0.10f, 0.66f, phase);
-        const float trailStart = glm::smoothstep(0.32f, 0.85f, phase);
-        if (trailEnd - trailStart > 0.02f) {
-            static const Mesh ribbon = [] {
-                std::vector<float> vertices;
-                constexpr int segments = 16;
-                const auto edge = [](float u, float side) {
-                    const float thickness = 0.025f * sinf(PI * u);
-                    return glm::vec3(u, side * thickness, 0.0f);
-                };
-                for (int i = 0; i < segments; ++i) {
-                    const float a0 = (float)i / segments, a1 = (float)(i + 1) / segments;
-                    if (i == 0) pushTri(vertices, edge(a0, 0), edge(a1, -1), edge(a1, 1));
-                    else if (i == segments - 1) pushTri(vertices, edge(a0, -1), edge(a1, 0), edge(a0, 1));
-                    else pushQuad(vertices, edge(a0, -1), edge(a1, -1), edge(a1, 1), edge(a0, 1));
-                }
-                return uploadMesh(vertices);
-            }();
-            constexpr float width = 1.64f;
-            const glm::mat4 trail = glm::translate(invView,
-                glm::vec3(-0.76f + width * trailStart, -0.19f, -1.07f)) *
-                glm::rotate(glm::mat4(1.0f), -0.035f, glm::vec3(0, 0, 1)) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(width * (trailEnd - trailStart), 1.0f, 1.0f));
-            drawMesh(ribbon, trail, glow);
-        }
-    }
-    drawViewFx(invView);
+    if (!shadowPass) recordBladeTrail(a, invView, handView);
+    drawBladeTrail(invView);
 }
 
 void drawHud(Batch2D& batch, int width, int height) {
