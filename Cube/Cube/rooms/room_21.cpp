@@ -102,8 +102,8 @@ static void loadBark() {
     if (barkArr) return;
     std::vector<uint8_t> all, px;
     unsigned W = 0, H = 0;
-    const char* NAMES[6] = { "bark1", "bark2", "bark3", "bark4", "ground", "road" };   // 층 0~3 껍질, 4 숲 바닥, 5 흙길
-    for (int i = 0; i < 6; ++i) {
+    const char* NAMES[8] = { "bark1", "bark2", "bark3", "bark4", "ground", "road", "planks", "crate" };   // 층 0~3 껍질, 4 숲 바닥, 5 흙길, 6 널판, 7 상자 면
+    for (int i = 0; i < 8; ++i) {
         unsigned w = 0, h = 0;
         if (!decodeImageRGBA(DIR + NAMES[i] + ".jpg", px, w, h) || (i > 0 && (w != W || h != H))) {
             std::cerr << "[room21] 텍스처를 읽지 못함: " << NAMES[i] << ".jpg\n";
@@ -114,7 +114,7 @@ static void loadBark() {
     }
     glGenTextures(1, &barkArr);
     glBindTexture(GL_TEXTURE_2D_ARRAY, barkArr);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, W, H, 6, 0, GL_RGBA, GL_UNSIGNED_BYTE, all.data());
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, W, H, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, all.data());
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -166,6 +166,15 @@ struct Mats {
 static std::vector<float> trunkVerts;
 static Mesh trunkMesh;
 static const Material TRUNKMAT{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 12 };
+// 줄기 관 반지름 (울퉁불퉁 빼고). 충돌 상자도 이 값을 따른다 (보이는 줄기와 같은 굵기여야 웹스윙이 줄기를 뚫지 않는다)
+static float tubeR(const Tree& t, float hs, float y) {
+    float R = hs > 0.0f && y < hs ? STUMP_R[2] * SXZ * t.r : trunkR(t.r, y);
+    if (hs > 0.0f) {   // 밑동 윗면 테두리(턱)를 겨우 덮는 굵기로 밑동 위 끝에서 나와 위로 매끄럽게 줄기 굵기가 된다
+        float lip = 0.275f * SXZ * t.r, top = hs + 12.0f;   // 잰 값: 밑동 모델 위 20% 반지름 최대 0.27 (그 아래는 밑동이 더 굵어 관이 묻힌다)
+        if (y > hs * 0.8f && y < top) R = glm::mix(lip, trunkR(t.r, top), glm::smoothstep(hs, top, y));
+    }
+    return R;
+}
 static void tube(const Tree& t, float hs) {
     const int SEG = 40;
     float y0 = hs > 0.0f ? hs * 0.25f : 0.0f, ph1 = rf(0, 6.28f), ph2 = rf(0, 6.28f);
@@ -174,11 +183,7 @@ static void tube(const Tree& t, float hs) {
     for (float y = y0; y < bo::TOP; y += 2.5f) ys.push_back(y);
     ys.push_back(bo::TOP);
     auto P = [&](float y, float a) {
-        float R = hs > 0.0f && y < hs ? STUMP_R[2] * SXZ * t.r : trunkR(t.r, y);
-        if (hs > 0.0f) {   // 밑동 윗면 테두리(턱)를 겨우 덮는 굵기로 밑동 위 끝에서 나와 위로 매끄럽게 줄기 굵기가 된다
-            float lip = 0.275f * SXZ * t.r, top = hs + 12.0f;   // 잰 값: 밑동 모델 위 20% 반지름 최대 0.27 (그 아래는 밑동이 더 굵어 관이 묻힌다)
-            if (y > hs * 0.8f && y < top) R = glm::mix(lip, trunkR(t.r, top), glm::smoothstep(hs, top, y));
-        }
+        float R = tubeR(t, hs, y);
         R *= 1.0f + 0.05f * sinf(3 * a + ph1 + y * 0.01f) + 0.03f * sinf(7 * a + ph2 - y * 0.02f);   // 둥근 기둥이 아니라 울퉁불퉁
         return glm::vec3(cosf(a) * R, y, sinf(a) * R);
     };
@@ -204,14 +209,18 @@ static void trunk(const Tree& t, const Mats& M) {
     if (mStump) {
         hs = stumpTop(t.r);
         put(mStump, { t.x, 0.0f, t.z }, 0.0f, { SXZ * t.r, SY * t.r, SXZ * t.r }, false, glm::vec3(1.0f), true);
-        bands = { 0, hs * 0.4f, hs * 0.8f, hs, 40, 85, 130, bo::TOP };   // 토막 모델 넷 (삼각형 예산)
+        bands = { 0, hs * 0.4f, hs * 0.8f };   // 밑동 모델 둘 (판뿌리라 조금 가늘게)
+        for (float y = hs * 0.8f + 3.0f; y < 40.0f; y += 3.0f) bands.push_back(y);   // 턱·굵기가 빨리 바뀌는 곳은 촘촘히
+        for (float y = 40.0f; y < bo::TOP - 1.0f; y += 12.0f) bands.push_back(y);
+        bands.push_back(bo::TOP);
     }
     tube(t, hs);
     for (int b = 0; b + 1 < (int)bands.size(); ++b) {
         float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, h = y1 - y0 + 0.05f;
-        bool inStump = hs > 0.0f && b < 3;
-        float Rb = trunkR(t.r, y0 + 0.01f), Rt = trunkR(t.r, y1 - 0.01f);
-        float Rc = std::min(Rb, Rt) * (inStump ? 0.9f : 1.0f);   // 충돌은 가는 쪽에 맞춘다
+        bool inStump = hs > 0.0f && b < 2;
+        float Rb = tubeR(t, hs, y0 + 0.01f), Rt = tubeR(t, hs, y1 - 0.01f);
+        float Rc = inStump ? std::min(trunkR(t.r, y0 + 0.01f), trunkR(t.r, y1 - 0.01f)) * 0.9f
+                           : std::min(Rb, Rt) * 0.96f;   // 가는 쪽에 맞추되 울퉁불퉁(±8%) 안쪽까지만
         hid({ t.x, ym, t.z }, { 1.9f * Rc, h, 0.62f * Rc });
         hid({ t.x, ym, t.z }, { 0.62f * Rc, h, 1.9f * Rc });
         hid({ t.x, ym, t.z }, { 1.7f * Rc, h, 1.06f * Rc });
@@ -384,11 +393,14 @@ static void build() {
     M.moss = bo::mat({ 0.36f, 0.42f, 0.23f }, TEX_CONCRETE, 5.0f);     // #5c6c3a
     M.leaves = bo::mat({ 0.18f, 0.28f, 0.15f }, TEX_CONCRETE, 9.0f, 0.05f, 4.0f);    // #2e4826
     M.leavesL = bo::mat({ 0.44f, 0.57f, 0.25f }, TEX_CONCRETE, 9.0f, 0.05f, 4.0f);   // #709240
-    M.planks = bo::mat({ 0.66f, 0.52f, 0.34f }, TEX_PANEL, 3.0f);      // #a88456
-    M.planksD = bo::mat({ 0.47f, 0.36f, 0.23f }, TEX_PANEL, 3.0f);
+    // 나무판·상자: room_21.frag 가 널판(무늬 13)·상자 면(무늬 14) 텍스처를 입힌다. 색은 텍스처에 곱하는 밝기
+    M.planks = bo::mat({ 0.95f, 0.92f, 0.88f }, TEX_PANEL, 3.0f);
+    M.planksD = bo::mat({ 0.70f, 0.66f, 0.62f }, TEX_PANEL, 3.0f);
+    M.planks.pattern = M.planksD.pattern = 13;
     M.rope = bo::mat({ 0.72f, 0.62f, 0.44f }, -1);
     M.rock = bo::mat({ 0.43f, 0.43f, 0.39f }, TEX_CONCRETE, 5.0f);
-    M.crate = bo::mat({ 0.55f, 0.42f, 0.28f }, TEX_CRATE, 1.5f);
+    M.crate = bo::mat({ 0.95f, 0.92f, 0.88f }, TEX_CRATE, 1.5f);
+    M.crate.pattern = 14;
     M.iron = bo::metal({ 0.24f, 0.24f, 0.25f });                         // #3c3c3e
     M.fern = bo::mat({ 0.24f, 0.36f, 0.17f }, -1, 4.0f, 0.05f, 4.0f);
     M.lamp = bo::glow({ 1.0f, 0.75f, 0.40f }, 2.5f);

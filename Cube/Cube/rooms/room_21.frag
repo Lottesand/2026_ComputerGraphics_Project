@@ -147,7 +147,7 @@ vec3 bump(vec3 N, float h)
 
 // ---- 거목 껍질: 텍스처 4장 (bark1~4.jpg) 을 줄기에 둘러 반복 ----
 //   줄기마다 주 텍스처(1 깊은 골 / 4 꼬인 섬유)와 자리(엇갈림)를 고르고, 군데군데 이끼 껍질(2)·밝은 껍질(3) 조각을 덧입힌다
-uniform sampler2DArray barkArr;  // bark1~4.jpg, ground.jpg(4), road.jpg(5) (r21::draw 가 10번 자리에 묶는다)
+uniform sampler2DArray barkArr;  // bark1~4.jpg, ground.jpg(4), road.jpg(5), planks.jpg(6), crate.jpg(7) (r21::draw 가 10번 자리에 묶는다)
 const float TILE = 7.0;          // 텍스처 한 장이 덮는 크기 (m)
 
 vec3 barkTex(int i, vec2 uv)
@@ -182,44 +182,54 @@ float capsule(vec2 p, vec2 a, vec2 b, float r)
     vec2 pa = p - a, ba = b - a;
     return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
 }
-// p: 발 = (0, 0), 머리 꼭대기 = 1. pose: 0 = 팔 늘어뜨림, 1 = 한 팔 들어 거목을 짚음. lean: 앞으로 숙임
-float titanSd(vec2 p, float pose, float lean)
+// p: 발 = (0, 0), 머리 꼭대기 = 1. W: 몸 너비 (1 보통, 1.5 뚱뚱), raise: 오른팔 들기, longArm: 팔 길이 (1 = 무릎까지 늘어진 짐승형), lean: 숙임
+float titanSd(vec2 p, float W, float raise, float longArm, float lean)
 {
     p.x -= lean * p.y * p.y;                                              // 위로 갈수록 숙인다 (구부정한 거인)
-    float d = length((p - vec2(0.0, 0.885)) * vec2(1.0, 0.85)) - 0.075;  // 머리 (조금 길쭉)
-    d = min(d, capsule(p, vec2(0.0, 0.78), vec2(0.0, 0.84), 0.04));      // 목
-    d = min(d, capsule(p, vec2(-0.13, 0.73), vec2(0.13, 0.73), 0.05));   // 어깨
-    d = min(d, capsule(p, vec2(0.0, 0.70), vec2(0.0, 0.47), 0.115));     // 몸통
-    d = min(d, capsule(p, vec2(-0.06, 0.46), vec2(0.06, 0.46), 0.08));   // 골반
-    d = min(d, capsule(p, vec2(-0.07, 0.42), vec2(-0.09, 0.0), 0.055));  // 다리
-    d = min(d, capsule(p, vec2(0.07, 0.42), vec2(0.10, 0.0), 0.055));
-    d = min(d, capsule(p, vec2(-0.16, 0.72), vec2(-0.21, 0.48), 0.042)); // 왼팔 (늘어뜨림)
-    d = min(d, capsule(p, vec2(-0.21, 0.48), vec2(-0.19, 0.27), 0.038));
-    vec2 el = mix(vec2(0.22, 0.48), vec2(0.30, 0.86), pose), hd = mix(vec2(0.20, 0.27), vec2(0.36, 1.02), pose);
-    d = min(d, capsule(p, vec2(0.16, 0.72), el, 0.042));                 // 오른팔 (들면 위로 뻗는다)
-    d = min(d, capsule(p, el, hd, 0.038));
+    vec2 q = vec2(p.x / W, p.y);                                          // 몸통은 너비만큼 넓힌다
+    float head = 0.075 * mix(1.0, 1.25, step(1.3, W));                    // 뚱뚱한 거인은 머리도 크다
+    float d = length((p - vec2(0.0, 1.0 - head)) * vec2(1.0, 0.85)) - head;   // 머리
+    d = min(d, capsule(p, vec2(0.0, 0.78), vec2(0.0, 0.86), 0.04));     // 목
+    float b = capsule(q, vec2(-0.13, 0.73), vec2(0.13, 0.73), 0.05);    // 어깨
+    b = min(b, capsule(q, vec2(0.0, 0.70), vec2(0.0, 0.47), 0.115));    // 몸통
+    b = min(b, capsule(q, vec2(-0.06, 0.46), vec2(0.06, 0.46), 0.08));  // 골반 (배)
+    d = min(d, b * min(W, 1.0));
+    float sx = 0.16 * W;
+    d = min(d, capsule(p, vec2(-0.07 * W, 0.42), vec2(-0.09 * W, 0.0), 0.055 * sqrt(W)));   // 다리
+    d = min(d, capsule(p, vec2(0.07 * W, 0.42), vec2(0.10 * W, 0.0), 0.055 * sqrt(W)));
+    float hy = mix(0.27, 0.06, longArm), aw = 0.042 * sqrt(W);
+    d = min(d, capsule(p, vec2(-sx, 0.72), vec2(-sx - 0.05, 0.48), aw));                // 왼팔
+    d = min(d, capsule(p, vec2(-sx - 0.05, 0.48), vec2(-sx - 0.02, hy), aw * 0.9));
+    vec2 el = mix(vec2(sx + 0.05, 0.48), vec2(sx + 0.15, 0.86), raise), hd = mix(vec2(sx + 0.03, hy), vec2(sx + 0.22, 1.02), raise);
+    d = min(d, capsule(p, vec2(sx, 0.72), el, aw));                                      // 오른팔 (들면 위로 뻗는다)
+    d = min(d, capsule(p, el, hd, aw * 0.9));
     return d;
 }
-// 방향 d 의 거인 덮임 (0~1). 숲 너머 거인 여섯: 방위각(rad), 키(rad), 자세, 숙임.
-//   방 안 거목이 낮은 곳을 다 가려서, 거목 사이 높은 틈으로 어깨와 머리가 숲 위로 솟아 보일 만큼 크다 (초대형 거인)
+// 방향 d 의 거인 덮임 (0~1). 숲 너머 지평선 둔덕 위에 선 거인 무리 (원작 장면처럼 크기·몸집 제각각) 사방에 스물여섯
 float titans(vec3 d)
 {
     float az = atan(d.z, d.x), el = asin(clamp(d.y, -1.0, 1.0));
-    const vec4 T[6] = vec4[6](vec4(0.4, 0.85, 0.0, 0.10), vec4(1.45, 0.60, 1.0, 0.04), vec4(2.5, 0.75, 0.0, -0.12),
-                              vec4(3.55, 0.95, 1.0, 0.0), vec4(4.6, 0.65, 0.0, 0.15), vec4(5.6, 0.78, 1.0, -0.05));
     float m = 0.0;
-    for (int i = 0; i < 6; ++i) {
-        float dx = mod(az - T[i].x + 3.14159, 6.28318) - 3.14159;
-        if (abs(dx) > T[i].y * 0.6) continue;
-        vec2 p = vec2(dx * (i % 2 == 0 ? 1.0 : -1.0), el + 0.06) / T[i].y;   // 발은 안개 밑 (-0.06 rad)
-        float sd = titanSd(p, T[i].z, T[i].w) * T[i].y;
-        m = max(m, 1.0 - smoothstep(-0.0015, 0.0025, sd));
+    for (int i = 0; i < 26; ++i) {
+        float fi = float(i);
+        vec2 h = hash2(vec2(fi, 3.7)), h2 = hash2(vec2(fi, 9.1));
+        float x0 = (fi + 0.5 + (h.x - 0.5) * 0.7) / 26.0 * 6.28318;             // 고르게 흩되 조금씩 어긋나게
+        bool beast = i == 7 || i == 20;                                           // 긴 팔 짐승형 (무리에서 가장 크다)
+        float H = beast ? 0.26 : mix(0.09, 0.19, h.y);                            // 키 (rad)
+        float dx = mod(az - x0 + 3.14159, 6.28318) - 3.14159;
+        if (abs(dx) > H * 0.6) continue;
+        float W = beast ? 0.9 : (h2.x < 0.2 ? 1.5 : mix(0.85, 1.15, h2.y));
+        float raise = !beast && fract(h2.y * 7.0) < 0.2 ? 1.0 : 0.0;
+        float lean = beast ? 0.18 : (h2.y - 0.5) * 0.3;
+        float ground = -0.012 + 0.01 * sin(x0 * 3.0);                             // 지평선 둔덕
+        vec2 p = vec2(dx * (h.x < 0.5 ? 1.0 : -1.0), el - ground) / H;
+        float sd = titanSd(p, W, raise, beast ? 1.0 : 0.0, lean) * H;
+        m = max(m, 1.0 - smoothstep(-0.0012, 0.0018, sd));
     }
-    return m * smoothstep(-0.04, 0.12, el);                                 // 발치는 안개에 묻힌다
+    return m;
 }
 
-// 방 밖 배경 (무늬 9): 보는 방향 d (방 좌표)
-const vec3 TITANCOL = vec3(0.05, 0.08, 0.07);   // 짙은 그림자: 안개(atmosphere)를 지나면 회청록 실루엣이 된다
+const vec3 TITANCOL = vec3(0.09, 0.08, 0.075);   // 짙은 그림자: 안개(atmosphere)를 지나면 회청록 실루엣이 된다
 vec3 backdrop(vec3 d)
 {
     if (d.y < -0.02) return mix(vec3(0.14, 0.16, 0.10), vec3(0.08, 0.10, 0.07), smoothstep(-0.02, -0.3, d.y));
@@ -228,7 +238,7 @@ vec3 backdrop(vec3 d)
     float tm = titans(d);
     // 먼 거목 기둥 세 겹: 멀수록 안개색에 가깝고 가늘다
     for (int k = 0; k < 3; ++k) {
-        if (k == 1) c = mix(c, TITANCOL, tm);   // 거인은 가장 먼 기둥 앞, 가까운 두 겹 뒤
+        if (k == 2) c = mix(c, TITANCOL, tm);   // 거인은 먼 기둥 두 겹 앞, 가장 가까운 기둥 뒤
         float K = float(18 + k * 11);
         float a = az * K;
         float cell = mod(floor(a), K);
@@ -248,7 +258,6 @@ vec3 backdrop(vec3 d)
         vec3 can = mix(vec3(0.10, 0.16, 0.08), vec3(0.22, 0.32, 0.13), smoothstep(0.35, 0.6, n));
         can = mix(can, vec3(0.80, 0.84, 0.58), smoothstep(0.7, 0.78, n));
         c = mix(c, can, smoothstep(0.2, 0.45, d.y));
-        c = mix(c, TITANCOL * 1.3, tm * smoothstep(0.2, 0.45, d.y) * mix(1.0, 0.75, smoothstep(0.6, 0.75, n)));   // 거인 윗몸은 먼 덮개보다 앞 (빛 틈에서 조금 비친다)
     }
     return c;
 }
@@ -289,6 +298,18 @@ void paint()
         base = pattern == 12 ? barkColor(fVColor.x, fVColor.y, fVColor.z)
                              : barkColor(atan(oPos.z, oPos.x), rp.y - max(length(oPos.xz) - R0s, 0.0), R0s);
         q = vec2(atan(oPos.z, oPos.x) * 8.0, oPos.y);
+    } else if (pattern == 13 || pattern == 14) {
+        // 널판(13): 면마다 긴 쪽으로 나뭇결이 가게 2.4m 한 장. 상자(14): 면 하나 = 상자 그림 한 장
+        vec3 an = abs(oNormal);
+        vec2 uv = an.y > 0.5 ? oPos.xz : (an.x > 0.5 ? oPos.zy : oPos.xy);
+        vec2 sz = an.y > 0.5 ? objScale.xz : (an.x > 0.5 ? objScale.zy : objScale.xy);
+        if (pattern == 14) base = texture(barkArr, vec3(uv / sz + 0.5, 7.0)).rgb;
+        else {
+            if (sz.y > sz.x) uv = uv.yx;                                                // 결은 긴 쪽으로 (기둥은 세로 결)
+            uv += vec2(fract(objScale.x * 7.31 + objScale.z * 3.17), fract(objScale.y * 5.13)) * 2.4;   // 판마다 다른 자리
+            base = texture(barkArr, vec3(uv / 2.4, 6.0)).rgb;
+        }
+        base *= objColor;
     } else if (pattern == 5) {
         N = modelNormalAt(N);
         base = texture(modelColor, fUV).rgb * objColor;
