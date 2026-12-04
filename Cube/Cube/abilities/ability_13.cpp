@@ -5,8 +5,10 @@ namespace {
 using namespace abilityShapes;
 
 constexpr float ChargeTime = 0.70f, ShortReach = 4.0f, LongReach = 15.0f;
-constexpr float ThrustCooldown = 2.0f, StrikeTime = 0.70f, SwingHitTime = 0.32f;
-constexpr float GiantReach = 17.5f, GiantArc = 1.16f, CloudTime = 1.65f;
+constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 1.65f;
+constexpr float GiantLength = 23.0f, GiantDiameter = 1.75f, ShockRadius = 4.3f;
+constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
+constexpr float BlowTime = 0.31f, CloneAppear = 0.70f;
 const Material shaft{{0.19f, 0.16f, 0.14f}, 0.57f, 38, 0, PAT_BRUSHED};
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
@@ -16,12 +18,13 @@ const Material fur{{0.40f, 0.28f, 0.20f}, 0.20f, 20, 0, PAT_NOISE};
 const Material skin{{0.68f, 0.47f, 0.35f}, 0.25f, 26, 0.018f, PAT_PLAIN};
 const Material mist{{0.95f, 0.98f, 1.0f}, 0.24f, 24, 0.29f, PAT_PLAIN};
 const Material goldGlow{{1.0f, 0.68f, 0.23f}, 0.30f, 20, 0.8f, PAT_PLAIN};
+const Material breathGlow{{0.81f, 0.68f, 1.0f}, 0.19f, 20, 0.56f, PAT_PLAIN};
 
-float meleeReady = 0, thrustReady = 0, swingReady = 0, cloneReady = 0, cloudReady = 0;
-float meleePose = 0, thrustPose = 0, swingTime = 0, cloneTime = 0, cloudTime = 0;
+float meleeReady = 0, thrustReady = 0, slamReady = 0, cloneReady = 0, cloudReady = 0;
+float meleePose = 0, thrustPose = 0, slamAge = -1, splitAge = -1, cloneTime = 0, cloudTime = 0;
 float charge = 0, trailWait = 0;
 bool charging = false;
-glm::vec3 thrustStart{}, thrustEnd{}, thrustGrip{}, swingOrigin{}, swingForward{}, cloneAim{}, cloudDir{};
+glm::vec3 thrustStart{}, thrustEnd{}, thrustGrip{}, slamBase{}, slamForward{}, cloneAim{}, cloudDir{};
 float cloneAttack = 0;
 
 glm::vec3 sideOf(glm::vec3 forward) { return glm::cross(forward, glm::vec3(0, 1, 0)); }
@@ -75,7 +78,7 @@ void copyStrike(glm::vec3 point, float reach, bool thrust) {
     }
 }
 
-bool busy() { return charging || swingTime > 0; }
+bool busy() { return charging || slamAge >= 0 || splitAge >= 0; }
 
 void melee() {
     if (busy() || meleeReady > 0) return;
@@ -109,43 +112,70 @@ void release(AbilityKey key) {
     spawnSparks(thrustEnd, goldGlow.color, 12, 4.8f);
 }
 
-glm::vec3 axe(float angle) { return swingForward * cosf(angle) + sideOf(swingForward) * sinf(angle); }
+struct StaffPose { glm::vec3 start, end; float diameter, tilt; };
 
-void giantSwing() {
-    if (swingReady > 0) return;
+StaffPose giantPose(float age) {
+    const float growth = glm::smoothstep(0.0f, RaiseEnd, age);
+    const float shrink = 1.0f - glm::smoothstep(ImpactTime + 0.18f, SlamEnd, age);
+    const float size = growth * shrink;
+    const float falling = glm::clamp((age - FallStart) / (ImpactTime - FallStart), 0.0f, 1.0f);
+    const float tilt = 0.50f * (1.0f - growth) + PI * 0.50f * powf(falling, 1.65f);
+    const float diameter = glm::mix(StaffDiameter, GiantDiameter, size);
+    const glm::vec3 start = slamBase + glm::vec3(0, diameter * 0.52f, 0);
+    const glm::vec3 axis = slamForward * sinf(tilt) + glm::vec3(0, std::max(0.0f, cosf(tilt)), 0);
+    const glm::vec3 end = clippedEnd(start, start + axis * glm::mix(1.6f, GiantLength, size));
+    return {start, end, diameter, tilt};
+}
+
+void giantSlam() {
+    if (slamReady > 0 || splitAge >= 0) return;
     charging = false;
     thrustPose = 0;
-    swingReady = 11.0f;
-    swingTime = StrikeTime;
-    swingForward = flatForward();
-    swingOrigin = player.pos + glm::vec3(0, 1.10f, 0);
-    spawnSparks(swingOrigin + swingForward * 1.0f, goldGlow.color, 20, 4.4f);
+    slamReady = 11.0f;
+    slamAge = 0;
+    slamForward = flatForward();
+    const glm::vec3 start = player.pos + glm::vec3(0, 1.0f, 0);
+    const glm::vec3 spot = clippedEnd(start, start + slamForward * 4.0f + sideOf(slamForward) * 0.62f);
+    slamBase = spot - glm::vec3(0, 1.0f, 0);
+    const float ground = groundHeightAt(slamBase, 0.18f);
+    if (fabsf(ground - slamBase.y) < 4.0f) slamBase.y = ground;
+    spawnSparks(slamBase + glm::vec3(0, 0.16f, 0), goldGlow.color, 20, 3.3f);
 }
 
 void giantHit() {
+    const StaffPose pose = giantPose(ImpactTime);
+    const float reach = glm::distance(pose.start, pose.end);
+    if (reach < 0.1f) return;
     for (auto& enemy : enemies) {
-        if (!visibleEnemy(enemy, swingOrigin)) continue;
-        const glm::vec3 center = enemyCenter(enemy), delta = center - swingOrigin;
+        if (!enemy.alive || enemy.spawnT < 0.5f) continue;
+        const glm::vec3 center = enemyCenter(enemy);
+        const float along = glm::clamp(glm::dot(center - pose.start, slamForward), 0.0f, reach);
+        const glm::vec3 nearest = pose.start + slamForward * along;
+        const glm::vec3 delta = center - nearest;
         const glm::vec3 flat(delta.x, 0, delta.z);
         const float distance = glm::length(flat);
-        if (distance > GiantReach + 2.5f || fabsf(delta.y) > 2.2f || glm::dot(flat, swingForward) <
-            cosf(GiantArc) * distance) continue;
-        const glm::vec3 dir = distance > 0.01f ? flat / distance : swingForward;
-        const bool direct = distance <= GiantReach && fabsf(delta.y) <= 1.4f;
+        if (distance > ShockRadius || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
+        const glm::vec3 dir = distance > 0.01f ? flat / distance : slamForward;
+        const bool direct = distance <= pose.diameter * 0.5f + ENEMY_R && fabsf(delta.y) <= 1.40f;
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, direct ? 3.35f : 0.85f, dir);
         if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * 2.1f) - center;
         spawnSparks(center, goldGlow.color, direct ? 16 : 8, 5.0f);
     }
-    for (int i = 0; i <= 12; ++i) {
-        const glm::vec3 end = clippedEnd(swingOrigin, swingOrigin + axe(glm::mix(-GiantArc, GiantArc, i / 12.0f)) * GiantReach);
-        spawnSparks(end, goldGlow.color, 5, 5.6f);
-    }
+    const int bursts = std::max(1, (int)ceilf(reach / 1.8f));
+    for (int i = 0; i <= bursts; ++i)
+        spawnSparks(glm::mix(pose.start, pose.end, float(i) / bursts), goldGlow.color, 10, 7.0f);
 }
 
 void split() {
-    if (cloneReady > 0) return;
+    if (cloneReady > 0 || slamAge >= 0) return;
     cloneReady = 11.0f;
+    splitAge = 0;
+    charging = false;
+    thrustPose = 0;
+}
+
+void spawnClones() {
     cloneTime = 4.5f;
     for (float side : {-1.0f, 1.0f}) spawnSparks(cloneFeet(side) + glm::vec3(0, 0.8f, 0), goldGlow.color, 23, 4.3f);
 }
@@ -175,21 +205,34 @@ glm::vec3 motion(float dt, glm::vec3 velocity) {
 }
 
 void clearRoom() {
-    meleePose = thrustPose = swingTime = cloneTime = cloudTime = cloneAttack = charge = trailWait = 0;
+    meleePose = thrustPose = cloneTime = cloudTime = cloneAttack = charge = trailWait = 0;
+    slamAge = splitAge = -1;
     charging = false;
 }
 
-void reset() { clearRoom(); meleeReady = thrustReady = swingReady = cloneReady = cloudReady = 0; }
+void reset() { clearRoom(); meleeReady = thrustReady = slamReady = cloneReady = cloudReady = 0; }
 
 void tick(float dt) {
-    for (float* timer : {&meleeReady, &thrustReady, &swingReady, &cloneReady, &cloudReady,
+    for (float* timer : {&meleeReady, &thrustReady, &slamReady, &cloneReady, &cloudReady,
         &meleePose, &thrustPose, &cloneTime, &cloneAttack}) *timer = std::max(0.0f, *timer - dt);
     if (charging && abilityHeld(AK_RMB)) charge = std::min(ChargeTime, charge + dt);
-    if (swingTime > 0) {
-        swingOrigin = player.pos + glm::vec3(0, 1.10f, 0);
-        const float previous = swingTime;
-        swingTime = std::max(0.0f, swingTime - dt);
-        if (previous > SwingHitTime && swingTime <= SwingHitTime) giantHit();
+    if (slamAge >= 0) {
+        const float prev = slamAge;
+        slamAge += dt;
+        if (prev < ImpactTime && slamAge >= ImpactTime) giantHit();
+        if (slamAge >= SlamEnd) slamAge = -1;
+    }
+    if (splitAge >= 0) {
+        const float prev = splitAge;
+        splitAge += dt;
+        if (prev < BlowTime && splitAge >= BlowTime) {
+            const glm::vec3 eye = eyePosition(), forward = forwardDir();
+            spawnSparks(eye + forward * 0.65f - glm::vec3(0, 0.12f, 0), breathGlow.color, 10, 1.6f);
+        }
+        if (splitAge >= CloneAppear) {
+            spawnClones();
+            splitAge = -1;
+        }
     }
     if (cloudTime > 0) {
         cloudTime = std::max(0.0f, cloudTime - dt);
@@ -220,14 +263,57 @@ void staff(const glm::mat4& model, glm::vec3 a, glm::vec3 b, float diameter) {
     }
 }
 
-void gauntlet(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip) {
+void armorArm(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip) {
     rod(model, elbow, grip, 0.16f, fur);
     rod(model, elbow, glm::mix(elbow, grip, 0.75f), 0.20f, armor);
     for (float t : {0.29f, 0.48f, 0.70f}) {
         rod(model, glm::mix(elbow, grip, t), glm::mix(elbow, grip, t + 0.07f), 0.215f, t == 0.48f ? cord : bronze);
     }
+}
+
+void gauntlet(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip) {
+    armorArm(model, elbow, grip);
     oval(model, grip, {0.13f, 0.16f, 0.14f}, skin);
     oval(model, grip + glm::vec3(0.043f, 0.032f, -0.018f), {0.067f, 0.090f, 0.076f}, skin);
+}
+
+void hairTuft(const glm::mat4& model, glm::vec3 root, float scale) {
+    for (int i = -2; i <= 2; ++i) {
+        const float spread = float(i);
+        const glm::vec3 middle = root + glm::vec3(spread * 0.017f, 0.041f, -0.018f) * scale;
+        const glm::vec3 tip = root + glm::vec3(spread * 0.029f + 0.012f, 0.073f - fabsf(spread) * 0.006f, -0.037f) * scale;
+        rod(model, root, middle, 0.009f * scale, edge);
+        rod(model, middle, tip, 0.006f * scale, bronze);
+    }
+}
+
+void drawBlow(const glm::mat4& view, glm::vec3 leftElbow, glm::vec3 rightGrip, float bx, float by) {
+    const float lift = glm::smoothstep(0.02f, 0.26f, splitAge);
+    const float blowing = glm::smoothstep(BlowTime, CloneAppear, splitAge);
+    const glm::vec3 palm = glm::vec3(bx, by, 0) + glm::mix(glm::vec3(-0.32f, -0.44f, -0.48f),
+        glm::vec3(-0.17f, -0.245f, -0.59f), lift);
+    armorArm(view, leftElbow, palm);
+    oval(view, palm, {0.112f, 0.10f, 0.11f}, skin);
+    const glm::vec3 pinch = palm + glm::vec3(0.095f, 0.045f, -0.05f);
+    rod(view, palm + glm::vec3(0.032f, 0.017f, -0.028f), pinch + glm::vec3(0, 0.019f, 0), 0.039f, skin);
+    rod(view, palm + glm::vec3(0.013f, 0.055f, -0.014f), pinch + glm::vec3(-0.011f, 0.042f + blowing * 0.022f, -0.004f), 0.031f, skin);
+    oval(view, pinch + glm::vec3(-0.01f, 0.031f, 0), {0.041f, 0.038f, 0.04f}, skin);
+    gauntlet(view, {0.48f, -0.65f, -0.26f}, rightGrip);
+    staff(view, rightGrip + glm::vec3(0.13f, -0.24f, 0.26f), rightGrip + glm::vec3(0.43f, 0.09f, -0.76f), StaffDiameter);
+    if (splitAge < BlowTime) {
+        hairTuft(view, pinch + glm::vec3(0, 0.034f, -0.012f), 1.05f);
+        return;
+    }
+    for (float side : {-1.0f, 1.0f}) {
+        const glm::vec3 path = pinch + glm::vec3(side * 0.66f * blowing, blowing * 0.16f, -1.72f * blowing);
+        hairTuft(view, path, 1.15f + blowing * 0.44f);
+        for (int i = 0; i < 4; ++i) {
+            const float t = (i + 1) / 5.0f;
+            const glm::vec3 start = glm::mix(pinch, path, t - 0.07f) + glm::vec3(0, 0.025f * i, 0);
+            const glm::vec3 end = glm::mix(pinch, path, t + 0.06f) + glm::vec3(0, 0.027f * i, 0);
+            rod(view, start, end, 0.008f * (1.0f - 0.52f * blowing), breathGlow);
+        }
+    }
 }
 
 void cloud(const glm::mat4& model) {
@@ -248,26 +334,24 @@ void drawWorld() {
         const float stretch = glm::smoothstep(0.0f, 0.13f, thrustPose) *
             glm::smoothstep(0.0f, 0.055f, 0.26f - thrustPose);
         const glm::vec3 end = clippedEnd(thrustGrip, thrustEnd);
-        staff(glm::mat4(1), thrustGrip, glm::mix(thrustGrip, end, std::max(stretch, 0.09f)), 0.105f);
+        staff(glm::mat4(1), thrustGrip, glm::mix(thrustGrip, end, std::max(stretch, 0.09f)), StaffDiameter);
     }
-    if (swingTime > 0) {
-        const float age = StrikeTime - swingTime;
-        const float growth = glm::smoothstep(0.0f, 0.17f, age) * glm::smoothstep(0.0f, 0.09f, swingTime);
-        const float arc = glm::mix(GiantArc, -GiantArc, glm::smoothstep(0.18f, 0.59f, age));
-        const glm::vec3 heading = axe(arc);
-        const glm::vec3 a = swingOrigin + heading * glm::mix(0.50f, 1.40f, growth) +
-            sideOf(swingForward) * (0.32f * growth) - glm::vec3(0, 0.06f, 0);
-        const float rise = glm::mix(1.34f, -0.32f, glm::smoothstep(0.18f, 0.59f, age)) * growth;
-        const glm::vec3 b = clippedEnd(a, swingOrigin + heading * glm::mix(1.65f, GiantReach, growth) +
-            glm::vec3(0, rise, 0));
-        staff(glm::mat4(1), a, b, glm::mix(0.105f, 0.86f, growth));
-        if (!shadowPass && age > 0.25f && age < 0.64f) {
-            for (int i = 0; i < 7; ++i) {
-                const float from = std::min(GiantArc, arc + i * 0.064f);
-                const float to = std::min(GiantArc, from + 0.064f);
-                const glm::vec3 tail = clippedEnd(swingOrigin, swingOrigin + axe(to) * (GiantReach + 0.18f));
-                const glm::vec3 head = clippedEnd(swingOrigin, swingOrigin + axe(from) * (GiantReach + 0.18f));
-                rod(glm::mat4(1), head, tail, 0.07f * (1.0f - i / 8.0f), goldGlow);
+    if (slamAge >= 0) {
+        const StaffPose pose = giantPose(slamAge);
+        staff(glm::mat4(1), pose.start, pose.end, pose.diameter);
+        if (!shadowPass && slamAge >= ImpactTime) {
+            const StaffPose impact = giantPose(ImpactTime);
+            const float spread = glm::smoothstep(ImpactTime, SlamEnd, slamAge);
+            const glm::vec3 across = sideOf(slamForward) * (0.62f + ShockRadius * spread);
+            const int breaks = std::max(1, (int)ceilf(glm::distance(impact.start, impact.end) / 1.8f));
+            for (int i = 0; i < breaks; ++i) {
+                const glm::vec3 center = glm::mix(impact.start, impact.end, float(i) / breaks) - glm::vec3(0, 0.65f, 0);
+                for (float side : {-1.0f, 1.0f}) {
+                    const glm::vec3 start = clippedEnd(center, center + across * side);
+                    if (glm::distance(center, start) < glm::length(across) - 0.03f) continue;
+                    const glm::vec3 end = clippedEnd(start, start + slamForward * 1.5f);
+                    rod(glm::mat4(1), start, end, 0.16f * (1.0f - spread), goldGlow);
+                }
             }
         }
     }
@@ -294,24 +378,39 @@ void drawWorld() {
         if (cloneAttack > 0) {
             const glm::vec3 start = feet + forward * 0.38f + glm::vec3(0, 1.0f, 0);
             const glm::vec3 end = clippedEnd(start, glm::mix(start, cloneAim, 0.60f + cloneAttack));
-            staff(glm::mat4(1), start, end, 0.10f);
+            staff(glm::mat4(1), start, end, StaffDiameter);
         } else {
-            staff(model, {-0.72f, 0.87f, 0.38f}, {0.70f, 1.15f, 0.38f}, 0.10f);
+            staff(model, {-0.72f, 0.87f, 0.38f}, {0.70f, 1.15f, 0.38f}, StaffDiameter);
         }
     }
 }
 
 void drawHand(const glm::mat4& view, float bx, float by) {
     const float melee = sinf(PI * meleePose / 0.28f), reach = charging ? charge / ChargeTime : 0.0f;
-    const float sweep = swingTime > 0 ? glm::mix(0.38f, -0.39f, glm::smoothstep(0.18f, 0.59f, StrikeTime - swingTime)) : 0.0f;
-    const glm::vec3 right(bx + 0.28f + sweep, by - 0.33f, -0.58f - melee * 0.19f);
-    const glm::vec3 left(bx - 0.08f + sweep, by - 0.30f, -0.78f - reach * 0.14f);
-    gauntlet(view, {0.49f, -0.66f, -0.27f}, right);
-    gauntlet(view, {-0.44f, -0.65f, -0.30f}, left);
-    if (swingTime <= 0 && thrustPose <= 0) {
-        const glm::vec3 tip = left + glm::vec3(glm::mix(-0.46f + melee * 0.52f, 0.025f, reach),
-            glm::mix(0.37f, 0.06f, reach), -0.25f - reach * 0.84f);
-        staff(view, right + (right - left) * 0.82f, tip, 0.105f);
+    const glm::vec3 bob(bx, by, 0), rightElbow(0.49f, -0.67f, -0.28f), leftElbow(-0.46f, -0.64f, -0.29f);
+    if (splitAge >= 0) {
+        drawBlow(view, leftElbow, bob + glm::vec3(0.33f, -0.52f, -0.63f), bx, by);
+    } else if (slamAge >= 0) {
+        const float lift = glm::smoothstep(0.0f, RaiseEnd, slamAge);
+        const float drop = glm::smoothstep(FallStart, ImpactTime, slamAge);
+        const float recover = glm::smoothstep(ImpactTime + 0.07f, SlamEnd, slamAge);
+        for (float side : {-1.0f, 1.0f}) {
+            const glm::vec3 grip(side * (0.30f + lift * 0.10f), -0.40f + lift * 0.40f - drop * 0.48f,
+                -0.64f - drop * 0.27f);
+            gauntlet(view, side < 0 ? leftElbow : rightElbow,
+                bob + glm::mix(grip, glm::vec3(side * 0.31f, -0.46f, -0.69f), recover));
+        }
+    } else {
+        const float extension = thrustPose > 0 ? 1.0f : reach;
+        const glm::vec3 right = bob + glm::vec3(0.34f - 0.13f * melee, -0.43f + 0.11f * melee, -0.62f - 0.17f * melee);
+        const glm::vec3 left = bob + glm::vec3(glm::mix(-0.16f + 0.25f * melee, 0.17f, extension),
+            glm::mix(-0.20f, -0.31f, extension), -1.00f - 0.13f * extension);
+        gauntlet(view, rightElbow, right);
+        gauntlet(view, leftElbow, left);
+        if (thrustPose <= 0) {
+            const glm::vec3 axis = glm::normalize(left - right);
+            staff(view, right - axis * 0.33f, left + axis * (0.54f + reach * 1.04f), StaffDiameter);
+        }
     }
     if (cloudTime > 0) {
         const glm::mat4 model = glm::translate(view, {0, -0.90f, -1.30f}) * glm::scale(glm::mat4(1), glm::vec3(0.44f));
@@ -358,20 +457,41 @@ void test() {
     abilityUpdate(0.055f);
     testFrame("shot_ability_13_thrust.ppm");
     enemies.clear();
-    testTarget({-5, 0, -6}); testTarget({5, 0, -6}); testTarget({0, 0, 3}); testTarget({0, 0, -16});
+    testTarget({0.62f, 0, -7}); testTarget({0.62f, 0, -22}); testTarget({3.5f, 0, -10});
+    testTarget({6.0f, 0, -10}); testTarget({0, 0, 3});
     abilityKey(AK_Q, true);
-    abilityUpdate(0.2f);
-    const bool windup = enemies[0].hp == 10;
-    abilityUpdate(0.23f);
-    check(windup && enemies[0].hp < 7 && enemies[1].hp < 7 && enemies[2].hp == 10 && enemies[3].hp < 7,
-        "giant swing hits both sides and reaches farther than thrust after windup");
-    testFrame("shot_ability_13_sweep.ppm");
-    abilityUpdate(0.3f);
+    abilityUpdate(0.48f);
+    const StaffPose raised = giantPose(slamAge);
+    testFrame("shot_ability_13_raise.ppm");
+    abilityUpdate(0.42f);
+    const StaffPose falling = giantPose(slamAge);
+    const bool windup = enemies[0].hp == 10 && enemies[1].hp == 10;
+    testFrame("shot_ability_13_fall.ppm");
+    check(raised.end.y - raised.start.y > 22.0f && raised.diameter >= 1.7f && raised.tilt < 0.02f &&
+        falling.tilt > 0.60f && falling.tilt < 1.45f, "giant staff grows upright before tipping forward");
+    abilityUpdate(0.16f);
+    check(windup && enemies[0].hp < 7 && enemies[1].hp < 7 && fabsf(enemies[2].hp - 9.15f) < 0.001f &&
+        enemies[3].hp == 10 && enemies[4].hp == 10, "slam damages the path and nearby shockwave only on impact");
+    testFrame("shot_ability_13_slam.ppm");
+    reset();
+    boxes.push_back({{0, 1.5f, -12}, {9.0f, 3.0f, 0.6f}, M_CRATE, true});
+    enemies.clear();
+    testTarget({0.62f, 0, -8}); testTarget({0.62f, 0, -13.0f});
+    abilityKey(AK_Q, true);
+    abilityUpdate(ImpactTime + 0.01f);
+    check(giantPose(ImpactTime).end.z > -12.0f && enemies[0].hp < 7 && enemies[1].hp == 10,
+        "solid walls stop the landing and damage");
+    abilityUpdate(0.50f);
+    boxes.clear();
     enemies.clear();
     testTarget({0, 0, -2.5f});
     abilityKey(AK_E, true);
+    abilityUpdate(0.48f);
+    const bool blewHair = splitAge > BlowTime && cloneTime == 0;
+    testFrame("shot_ability_13_blow.ppm");
+    abilityUpdate(0.24f);
     abilityKey(AK_LMB, true);
-    check(cloneTime > 0 && enemies[0].hp < 8.8f, "two clones focus a close enemy");
+    check(blewHair && splitAge < 0 && cloneTime > 4.4f && enemies[0].hp < 8.8f, "two clones appear after the hair blow and focus a close enemy");
     testFrame("shot_ability_13_clones.ppm");
     abilityKey(AK_SHIFT, true);
     const glm::vec3 lift = motion(0.016f, glm::vec3(0));
@@ -392,9 +512,9 @@ REGISTER_ABILITY([] {
     AbilityDef d;
     d.id = 13;
     d.name = "SUN WUKONG";
-    d.help = "LMB STAFF  HOLD RMB EXTEND  Q GIANT SWEEP\nE CLONES  SHIFT CLOUD";
+    d.help = "LMB STAFF  HOLD RMB EXTEND  Q GIANT SLAM\nE CLONES  SHIFT CLOUD";
     d.ready = true;
-    d.lmb = melee; d.rmb = beginThrust; d.release = release; d.q = giantSwing; d.e = split; d.shift = ride;
+    d.lmb = melee; d.rmb = beginThrust; d.release = release; d.q = giantSlam; d.e = split; d.shift = ride;
     d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom; d.motionVelocity = motion;
     d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.test = test;
     return d;
