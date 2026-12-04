@@ -186,7 +186,7 @@ static void staircaseTower() {
                             || fabsf(fabsf(uc) - 60.0f) < 4.0f;                           // 갑옷 자리
                 if (skip) {
                 } else if (mPortrait) {
-                    put(mPortrait, rot({ uc, y, -H + 0.5f }, k), wallYaw(k), glm::vec3(h), glm::vec3(1.0f), false);
+                    put(mPortrait, rot({ uc, y, -H + 0.5f }, k), wallYaw(k), glm::vec3(h), glm::vec3(U(0.8f, 1.1f), U(0.8f, 1.0f), U(0.75f, 1.0f)), false);   // 같은 그림이라 색을 조금씩
                 } else {
                     wallPanel(k, uc, y + h * 0.5f, w + 1.0f, h + 1.0f, 0.2f, 0.3f, GOLD);
                     wallPanel(k, uc, y + h * 0.5f, w, h, 0.4f, 0.1f, CANVAS);
@@ -197,6 +197,14 @@ static void staircaseTower() {
     for (int l = 0; l < 2; ++l)
         for (int k = 0; k < 4; ++k)
             for (float u : { -60.0f, 60.0f }) put(mArmor, rot({ u, LV[l], -H + 2.5f }, k), wallYaw(k), glm::vec3(4.5f));
+    // 회랑 벽 횃불 + 불빛 (회랑마다 벽 하나에 둘). 촛불 빛이 회랑까지 안 닿아서
+    for (int l = 0; l < 2; ++l)
+        for (int k = 0; k < 4; ++k)
+            for (float u : { -36.0f, 36.0f }) {
+                put(mTorch, rot({ u, LV[l] + 5.0f, -H + 0.6f }, k), wallYaw(k), glm::vec3(2.5f), glm::vec3(1.0f), false);
+                bo::box(rot({ u, LV[l] + 7.8f, -H + 1.1f }, k), { 0.4f, 0.8f, 0.4f }, FLAME, false);
+                bo::light(rot({ u, LV[l] + 8.0f, -H + 5.0f }, k), { 1.0f, 0.6f, 0.28f }, 34.0f);
+            }
     for (int k = 0; k < 4; ++k)
         for (float u : { -10.0f, 10.0f }) {
             put(mTorch, rot({ u, 88.0f, -H + 0.6f }, k), wallYaw(k), glm::vec3(2.5f), glm::vec3(1.0f), false);
