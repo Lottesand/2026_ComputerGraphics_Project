@@ -20,6 +20,17 @@ static Model *mStump, *mLauncher, *mWagon, *mLog, *mBranch, *mRock;
 // 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
 const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
 static float stumpTop(float r) { return 0.36f * SY * r; }
+// 밑동 모델을 잰 값 (stump.mesh): 높이 6칸 × 둘레 12방향의 가장 먼 반지름 (모델 단위). 판뿌리 충돌을 이것으로 채운다
+//   방향 k 의 가운데 각 = -π + (k + 0.5)·2π/12 (모델 x 에서 z 쪽으로)
+const float STUMP_TOP = 0.3730f;
+const float STUMP_PROF[6][12] = {
+    { 0.556f, 0.476f, 0.503f, 0.486f, 0.461f, 0.532f, 0.374f, 0.526f, 0.546f, 0.480f, 0.594f, 0.450f },
+    { 0.453f, 0.402f, 0.419f, 0.407f, 0.377f, 0.429f, 0.264f, 0.440f, 0.436f, 0.339f, 0.494f, 0.286f },
+    { 0.354f, 0.301f, 0.326f, 0.318f, 0.271f, 0.320f, 0.212f, 0.287f, 0.271f, 0.268f, 0.325f, 0.253f },
+    { 0.309f, 0.272f, 0.304f, 0.293f, 0.231f, 0.275f, 0.193f, 0.227f, 0.230f, 0.187f, 0.237f, 0.243f },
+    { 0.261f, 0.252f, 0.283f, 0.272f, 0.223f, 0.249f, 0.177f, 0.184f, 0.195f, 0.168f, 0.194f, 0.224f },
+    { 0.253f, 0.256f, 0.269f, 0.266f, 0.220f, 0.220f, 0.178f, 0.170f, 0.174f, 0.164f, 0.187f, 0.224f },
+};
 
 // 줄기 반지름: 위로 30% 가늘어지고, 밑동은 판뿌리로 1.6배까지 넓어진다.
 // 밑동 모델이 있으면 그 굵기를 따르고, 밑동 윗면(0.84r)에서 40m 까지 고르게 굵어진다
@@ -254,13 +265,41 @@ static void tube(const Tree& t, float hs) {
         }
 }
 
+// 둥근 기둥 충돌: 상자 다섯으로 반지름 Rc 원을 채운다
+static void roundHit(glm::vec3 c, float Rc, float h) {
+    hid(c, { 1.9f * Rc, h, 0.62f * Rc });
+    hid(c, { 0.62f * Rc, h, 1.9f * Rc });
+    hid(c, { 1.7f * Rc, h, 1.06f * Rc });
+    hid(c, { 1.06f * Rc, h, 1.7f * Rc });
+    hid(c, { 1.414f * Rc, h, 1.414f * Rc });
+}
+// 밑동 충돌: 잰 모양 칸마다 가운데 원 + 방향마다 판뿌리 끝까지 상자를 늘어놓는다 (판뿌리 속으로 걸어 들어가거나 웹스윙으로 박히지 않게)
+static void stumpHit(const Tree& t) {
+    float S = SXZ * t.r, H = STUMP_TOP * SY * t.r, sh = H / 6.0f;
+    for (int s = 0; s < 6; ++s) {
+        float ym = sh * (s + 0.5f), core = 1e9f;
+        for (int k = 0; k < 12; ++k) core = std::min(core, STUMP_PROF[s][k]);
+        core *= S * 0.95f;
+        roundHit({ t.x, ym, t.z }, core, sh + 0.05f);
+        for (int k = 0; k < 12; ++k) {
+            float a = -PI + (k + 0.5f) * 2.0f * PI / 12.0f, rs = STUMP_PROF[s][k] * S * 0.92f;
+            glm::vec3 d(cosf(a), 0.0f, sinf(a));
+            for (float rad = core + 0.75f; rad < rs; rad += 2.0f) {
+                float w = glm::clamp(2.0f * PI * rad / 12.0f * 0.85f, 1.5f, 4.0f);
+                float rc = std::min(rad, rs - w * 0.35f);
+                hid(glm::vec3(t.x, ym, t.z) + d * rc, { w, sh + 0.05f, w });
+            }
+        }
+    }
+}
+
 static void trunk(const Tree& t, const Mats& M) {
     std::vector<float> bands = { 0, 4, 7, 11, 17, 40, 70, 100, 130, 160, bo::TOP };
     float hs = 0.0f;
     if (mStump) {
         hs = stumpTop(t.r);
         put(mStump, { t.x, 0.0f, t.z }, 0.0f, { SXZ * t.r, SY * t.r, SXZ * t.r }, false, glm::vec3(1.0f), true);
-        bands = { 0, hs * 0.4f, hs * 0.8f };   // 밑동 모델 둘 (판뿌리라 조금 가늘게)
+        bands = { hs * 0.8f };   // 밑동 아래는 stumpHit 이 잰 모양대로 채운다
         for (float y = hs * 0.8f + 3.0f; y < 40.0f; y += 3.0f) bands.push_back(y);   // 턱·굵기가 빨리 바뀌는 곳은 촘촘히
         for (float y = 40.0f; y < bo::TOP - 1.0f; y += 12.0f) bands.push_back(y);
         bands.push_back(bo::TOP);
@@ -268,16 +307,11 @@ static void trunk(const Tree& t, const Mats& M) {
     tube(t, hs);
     for (int b = 0; b + 1 < (int)bands.size(); ++b) {
         float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, h = y1 - y0 + 0.05f;
-        bool inStump = hs > 0.0f && b < 2;
         float Rb = tubeR(t, hs, y0 + 0.01f), Rt = tubeR(t, hs, y1 - 0.01f);
-        float Rc = inStump ? std::min(trunkR(t.r, y0 + 0.01f), trunkR(t.r, y1 - 0.01f)) * 0.9f
-                           : std::min(Rb, Rt) * 0.96f;   // 가는 쪽에 맞추되 울퉁불퉁(±8%) 안쪽까지만
-        hid({ t.x, ym, t.z }, { 1.9f * Rc, h, 0.62f * Rc });
-        hid({ t.x, ym, t.z }, { 0.62f * Rc, h, 1.9f * Rc });
-        hid({ t.x, ym, t.z }, { 1.7f * Rc, h, 1.06f * Rc });
-        hid({ t.x, ym, t.z }, { 1.06f * Rc, h, 1.7f * Rc });
-        hid({ t.x, ym, t.z }, { 1.414f * Rc, h, 1.414f * Rc });
+        float Rc = std::min(Rb, Rt) * 0.96f;   // 가는 쪽에 맞추되 울퉁불퉁(±8%) 안쪽까지만
+        roundHit({ t.x, ym, t.z }, Rc, h);
     }
+    if (hs > 0.0f) stumpHit(t);
 }
 
 // 판뿌리 갈래 3~4: 밑동에서 6~12m 땅으로 비스듬히. 길·계단 들머리는 피한다
