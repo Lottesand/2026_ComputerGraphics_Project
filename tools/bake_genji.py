@@ -86,7 +86,8 @@ def write_mesh(path, P, N, UV, idx):
     return len(data)
 
 
-CUT_EXTEND = 1.4       # 1인칭 팔이 위팔에서 잘린 끝을 이만큼(미터) 뒤로 늘려, 어느 클립에서도 단면이 화면에 안 보이게 한다
+CUT_EXTEND = 0.3       # 1인칭 팔이 위팔에서 잘린 끝을 이만큼(미터, 어깨 길이쯤) 늘리고 끝을 반구로 막는다 (구멍이 안 보이게)
+CUT_CAP_LAYERS = 4      # 막는 반구의 고리 수
 CUT_BONES = ("ArmTwist_1_", "Clavicle_")
 
 
@@ -140,8 +141,33 @@ def extend_cuts(P, N, UV, J, W, idx, bone_names):
             P.append(P[v] + d * CUT_EXTEND); N.append(N[v]); UV.append(UV[v]); J.append(J[v]); W.append(W[v])
         for a, b in edges:                                     # 원래 변 a→b 의 반대 방향으로 이어 붙여 겉면이 바깥을 본다
             new_tris += [(rep[b], rep[a], out[a]), (rep[b], out[a], out[b])]
+        # 끝을 반구로 막는다: 고리마다 안쪽으로 줄이며 바깥으로 내밀고, 마지막은 꼭짓점 하나
+        c_out = c + d * CUT_EXTEND
+        R = np.mean([np.linalg.norm(P[out[w]] - c_out) for w in ring])
+        prev = out
+        for layer in range(1, CUT_CAP_LAYERS + 1):
+            ang = np.pi / 2 * layer / CUT_CAP_LAYERS
+            cur = {}
+            for w, v in zip(ring, verts):
+                if layer == CUT_CAP_LAYERS:
+                    if not cur:
+                        apex = len(P)
+                        P.append(c_out + d * R); N.append(d); UV.append(UV[v]); J.append(J[v]); W.append(W[v])
+                    cur[w] = apex
+                    continue
+                r = P[out[w]] - c_out
+                q = c_out + r * np.cos(ang) + d * R * np.sin(ang)
+                n = q - c_out
+                cur[w] = len(P)
+                P.append(q); N.append(n / (np.linalg.norm(n) + 1e-9)); UV.append(UV[v]); J.append(J[v]); W.append(W[v])
+            for a, b in edges:
+                if layer == CUT_CAP_LAYERS:
+                    new_tris.append((prev[b], prev[a], cur[a]))
+                else:
+                    new_tris += [(prev[b], prev[a], cur[a]), (prev[b], cur[a], cur[b])]
+            prev = cur
         rings += 1
-    print(f"  arms   잘린 끝 {rings}개를 {CUT_EXTEND}m 늘림")
+    print(f"  arms   잘린 끝 {rings}개를 {CUT_EXTEND}m 늘리고 반구로 막음")
     return (np.array(P), np.array(N), np.array(UV), np.array(J), np.array(W),
             np.concatenate([idx, np.array(new_tris, np.int64).ravel()]))
 
@@ -220,7 +246,7 @@ def main():
         W = glb.acc(at["WEIGHTS_0"])
         W = W / np.maximum(W.sum(1, keepdims=True), 1e-9)
         idx = glb.acc(prim["indices"]).ravel().astype(np.int64)
-        if name == "arms":
+        if name == "arms" and CUT_EXTEND > 0:
             P, N, UV, J, W, idx = extend_cuts(P, N, UV, J, W, idx, [g["nodes"][j].get("name", "") for j, _ in palette])
         solid, lit = glow_split(masks[name], UV, idx)
         total += write_skin(OUT / f"skin_{name}.bin", P, N, UV, J, W, solid)

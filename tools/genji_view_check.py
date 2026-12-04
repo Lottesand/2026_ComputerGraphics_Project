@@ -4,7 +4,9 @@
 
 구운 결과(assets/characters/genji/skin_arms.bin, genji_anim.bin)를 읽어, 팔 메쉬의 열린 테두리(한 삼각형에만 쓰인 변)를
 모든 클립의 모든 프레임에서 카메라 공간으로 옮긴 뒤 ability_3.cpp 의 손 변환(VIEW_SCALE, VIEW_OFFSET)과
-투영(세로 fov, 16:9)으로 화면에 찍는다. 클립마다 화면 안에 들어온 테두리 정점 수를 찍고, 하나도 없으면 PASS.
+투영(세로 fov, 16:9)으로 화면에 찍는다. 단면(고리를 막은 원판) 위의 점마다 눈에서 광선을 쏴서, 화면 안이고
+팔 메쉬의 다른 삼각형에 가려지지 않은 점(= 구멍이 실제로 보이는 점) 수를 클립마다 찍는다. 하나도 없으면 PASS.
+(엔진은 뒷면을 안 버리므로 가리는 쪽은 모든 삼각형이다.)
 """
 import struct
 import sys
@@ -69,6 +71,20 @@ def boundary(P, idx):
     return [np.array([first[w] for w in l]) for l in loops.values() if len(l) >= 8]
 
 
+def ray_hits(D, A, E1, E2, tmax):
+    """눈(원점)에서 방향 D(정규화 안 함, t=1 이 목표점)로 쏜 광선이 삼각형(A, E1, E2)에 t < tmax 로 맞는지"""
+    h = np.cross(D[:, None, :], E2[None])                   # rays × tris × 3
+    a = np.einsum("tk,rtk->rt", E1, h)
+    ok = np.abs(a) > 1e-12
+    f = np.where(ok, 1.0 / np.where(ok, a, 1.0), 0.0)
+    s = -A[None]
+    u = f * np.einsum("rtk,rtk->rt", np.broadcast_to(s, h.shape), h)
+    q = np.cross(s, E1[None])
+    v = f * np.einsum("rk,rtk->rt", D, q)
+    t = f * np.einsum("tk,rtk->rt", E2, q)
+    return (ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-4) & (t < tmax)).any(1)
+
+
 def bone_names():
     """skin_*.bin 의 뼈 번호 → 이름 (bake_genji.py 와 같은 순서)"""
     import bake_genji as b
@@ -90,7 +106,7 @@ def bone_names():
 
 def main():
     a = [float(x) for x in sys.argv[1:]]
-    sx, sy, ox, oy, oz = a[:5] if len(a) >= 5 else (1.15, 1.15, 0.0, 0.02, 0.0)
+    sx, sy, ox, oy, oz = a[:5] if len(a) >= 5 else (1.15, 1.15, 0.0, 0.02, -0.03)
     fov = a[5] if len(a) >= 6 else 75.0
     P, J, W, idx = read_skin(DIR / "skin_arms.bin")
     if (DIR / "skin_arms_glow.bin").exists():         # 발광 부위는 따로 구워져 있다: 합쳐야 그 이음매가 구멍으로 안 잡힌다
@@ -115,22 +131,32 @@ def main():
     def skin(m, vs):
         M = np.einsum("vk,vkrc->vrc", W[vs], m[J[vs]])
         return np.einsum("vrc,vc->vr", M, np.c_[P[vs], np.ones(len(vs))]) * S + O
+    allv = np.arange(len(P))
     bad = []
     for name, m in read_clips(DIR / "genji_anim.bin"):
         seen = 0
         for f in range(len(m)):
+            Q = None
             for l, near in cut:
                 q = skin(m[f], l)
                 c = q.mean(0)
                 o = c - skin(m[f], near).mean(0)
                 if np.dot(o, -c) <= 0:             # 단면이 카메라 반대쪽을 본다: 구멍으로 안 보임
                     continue
-                z = -q[:, 2]
+                pts = np.concatenate([c + (q - c) * k for k in (0.15, 0.45, 0.75, 0.95)] + [c[None]])
+                z = -pts[:, 2]
                 ok = z > NEAR
-                x = q[ok, 0] / z[ok] / (t * ASPECT)
-                y = q[ok, 1] / z[ok] / t
-                seen = max(seen, int(((np.abs(x) < 1) & (np.abs(y) < 1)).sum()))
-        print(f"  {name:12s} 화면에 보이는 잘린 끝 정점 {seen}")
+                x = np.where(ok, pts[:, 0] / np.maximum(z, 1e-6) / (t * ASPECT), 9)
+                y = np.where(ok, pts[:, 1] / np.maximum(z, 1e-6) / t, 9)
+                pts = pts[(np.abs(x) < 1) & (np.abs(y) < 1)]
+                if not len(pts):
+                    continue
+                if Q is None:
+                    Q = skin(m[f], allv)
+                    A, E1, E2 = Q[idx[:, 0]], Q[idx[:, 1]] - Q[idx[:, 0]], Q[idx[:, 2]] - Q[idx[:, 0]]
+                hit = np.concatenate([ray_hits(pts[k:k + 8], A, E1, E2, 0.97) for k in range(0, len(pts), 8)])
+                seen = max(seen, int((~hit).sum()))
+        print(f"  {name:12s} 구멍이 보이는 단면 점 {seen}")
         if seen:
             bad.append(name)
     print(("PASS" if not bad else "FAIL " + " ".join(bad)) + f" cut_loops={len(cut)} fov={fov:g} view=({sx},{sy}) off=({ox},{oy},{oz})")
