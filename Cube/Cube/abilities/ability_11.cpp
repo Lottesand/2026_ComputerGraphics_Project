@@ -9,7 +9,7 @@ constexpr float ZOOM_IN = 0.30f, ZOOM_OUT = 0.24f;
 constexpr glm::vec3 blastColor(1.0f, 0.46f, 0.12f);
 // 1인칭 모델: Meshy 이미지→3D (tools/bake_model.py 로 한 변 1 에 맞춤), 소리: Unity AI (tools/pubg_sounds.py). ABILITIES.md "능력 11"
 const char* DIR = "assets/characters/pubg/";
-constexpr float ARM_SIZE = 0.42f, ARM_THICK = 1.55f;   // 배그 팔처럼 굵게 (길이는 그대로, 둘레만)
+constexpr float ARM_SIZE = 0.42f, ARM_THICK = 2.3f;   // 배그 팔처럼 굵게 (길이는 그대로, 둘레만)
 
 enum class Throwable { None, Held, Armed, Thrown };
 Throwable grenade = Throwable::None;
@@ -275,7 +275,7 @@ void drawArm(const glm::mat4& view, glm::vec3 elbow, glm::vec3 held, float side,
     // 굽힌 모델: 주먹 -X (x = -0.42), 소매 끝 +X → 주먹이 원점, 소매가 -Z
     // 모델 팔은 0.4m 라 짧다: 같은 팔을 0.6 만큼 뒤에 하나 더 그려 소매를 화면 밖까지 잇는다 (뒤 주먹은 앞 소매 속에 묻힌다)
     for (int k = 0; k < 2; ++k)
-        drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side, 1.0f, 1.0f) * ARM_SIZE * glm::vec3(glm::vec2(ARM_THICK * (1.0f - 0.22f * k)), 1.0f))
+        drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side, 1.0f, 1.0f) * ARM_SIZE * glm::vec3(glm::vec2(ARM_THICK * (1.0f - 0.12f * k)), 1.0f))
             * glm::translate(glm::mat4(1), {0, 0, -0.42f - 0.6f * k}) * glm::rotate(glm::mat4(1), PI * 0.5f, {0, 1, 0}),
             modelMaterial(glm::vec3(1.35f)));   // 어두운 방에서도 소매·장갑이 보이게
     if (!hidden()) return;
@@ -284,7 +284,7 @@ void drawArm(const glm::mat4& view, glm::vec3 elbow, glm::vec3 held, float side,
         {{0.39f, 0.41f, 0.25f}, 0.02f, 10.0f, 0.0f, PAT_PLAIN},
         {{0.45f, 0.41f, 0.28f}, 0.02f, 10.0f, 0.0f, PAT_PLAIN}
     };
-    const glm::mat4 sleeve = glm::rotate(arm * TRS({0, 0, -0.55f * ARM_SIZE}, glm::vec3(0.40f, 0.38f, 0.75f) * ARM_SIZE),
+    const glm::mat4 sleeve = glm::rotate(arm * TRS({0, 0, -0.55f * ARM_SIZE}, glm::vec3(0.40f * ARM_THICK / 1.3f, 0.38f * ARM_THICK / 1.3f, 0.75f) * ARM_SIZE),
         sinf(globalTime * 5.0f + held.x * 6.0f) * 0.11f, {0, 0, 1});
     for (int i = 0; i < 3; ++i) drawMesh(ghillieFibers()[i], sleeve, fiber[i]);
 }
@@ -353,7 +353,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     // 오른손: 개머리 목을 쥐고, 노리쇠를 당길 때는 오른쪽 위 노리쇠 손잡이로 올라가 뒤로 당긴다
     const glm::vec3 grip = glm::mix(glm::vec3(0.0f, -0.07f, 0.04f), glm::vec3(0.06f, 0.04f, 0.0f), glm::min(1.0f, boltMove * 1.6f))
         + glm::vec3(0, 0, 0.03f * boltMove);
-    drawArm(view, {0.40f, -0.62f, -0.14f}, onRifle(grip), 1.0f, 0.2f);
+    drawArm(view, {0.50f, -0.80f, -0.26f}, onRifle(grip), 1.0f, 0.6f);
     // 왼손: 총열 아래 나무 덮개를 받친다
     drawArm(view, {-0.30f, -0.66f, -0.52f}, onRifle({0.0f, -0.05f, -0.58f}), -1.0f, 0.5f);
     drawMuzzleFlash(rifle, {0, 0.07f, -0.86f});
