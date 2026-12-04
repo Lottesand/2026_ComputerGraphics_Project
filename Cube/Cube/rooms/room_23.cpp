@@ -50,17 +50,33 @@ size_t headB0 = 0, headB1 = 0;       // 파라오 얼굴 상자 범위
 
 // ----- 둥근 도형: 상자를 만들며 표시해 두면 build 끝 (구역 옮기기 뒤) 에 상자를 숨기고 (충돌은 상자 그대로) 같은 크기의 원기둥·구·원뿔로 그린다 -----
 //   메쉬는 상자처럼 단위 크기 가운데 원점 (-0.5~0.5). 쐐기 = 원뿔의 1/16 조각 (회전목마 줄무늬 지붕)
-enum { SH_CYL, SH_SPH, SH_CONE, SH_WEDGE, SH_N };
+enum { SH_CYL, SH_SPH, SH_CONE, SH_WEDGE, SH_TUBE, SH_TUBE2, SH_CAP, SH_N };   // 관: 반지름 1 고리 벽 (안쪽 반지름 0.99 / 0.975 / 0.96), y -0.5~0.5
 Mesh shMesh[SH_N];
 struct Shape { int k; glm::mat4 m; Material mat; };
 std::vector<Shape> shapes;
 std::vector<std::pair<size_t, int>> shTag;
+struct Seg { size_t i0, i1; float w; Material m; };      // beam 상자 줄 [i0, i1] → 기울인 막대 하나 (구역 옮기기 뒤 첫·끝 상자 자리로)
+std::vector<Seg> segs;
+void tube(int k, float rx, float rz, float y0, float y1, const Material& m) {     // 방 가운데 타원 고리 (겉모습만)
+    shapes.push_back({ k, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, (y0 + y1) * 0.5f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(rx, y1 - y0, rz)), m });
+}
 void tagFrom(size_t n, int k) { for (size_t i = n; i < localBoxes.size(); ++i) shTag.push_back({ i, k }); }
 void rbox(int k, glm::vec3 c, glm::vec3 s, const Material& m, bool solid = true) { size_t n = localBoxes.size(); bo::box(c, s, m, solid); tagFrom(n, k); }
 void col(float x, float z, float y0, float y1, float w, const Material& m) { size_t n = localBoxes.size(); bo::column(x, z, y0, y1, w, m); tagFrom(n, SH_CYL); }
 void hideFrom(size_t n) { for (size_t i = n; i < localBoxes.size(); ++i) localBoxes[i].hidden = true; }    // 충돌만 남김 (둥근 겉모습은 rbox(..., false) 로)
 void bakeShapes() {
-    shapes.clear();
+    for (const Seg& g : segs) {
+        if (localBoxes[g.i0].hidden) continue;
+        glm::vec3 p0 = localBoxes[g.i0].center, p1 = localBoxes[g.i1].center, d = (p1 - p0) * (0.5f / (float)(g.i1 - g.i0));
+        glm::vec3 a = p0 - d, b = p1 + d, f = b - a;
+        float L = glm::length(f);
+        f /= L;
+        glm::vec3 side = fabsf(f.y) > 0.99f ? glm::vec3(1, 0, 0) : glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
+        glm::vec3 up = glm::cross(side, f);
+        for (size_t i = g.i0; i <= g.i1; ++i) localBoxes[i].hidden = true;
+        shapes.push_back({ -1, glm::mat4(glm::vec4(side * g.w, 0), glm::vec4(up * g.w, 0), glm::vec4(f * (L + g.w * 0.3f), 0), glm::vec4((a + b) * 0.5f, 1)), g.m });
+    }
+    segs.clear();
     for (auto [i, k] : shTag) {
         Box& b = localBoxes[i];
         if (b.hidden) continue;
@@ -107,6 +123,23 @@ void buildShapeMeshes() {
         return uploadMesh(v);
     };
     shMesh[SH_CONE] = coneVerts(0.0f, 2 * PI, N, true);
+    auto tubeVerts = [&](float ri) {          // 고리 벽: 바깥·안 벽 + 위·아래 테 (180 조각: 큰 타원도 매끈하게)
+        v.clear();
+        const int M = 180;
+        for (int i = 0; i < M; ++i) {
+            glm::vec3 p0 = ring(2 * PI * i / M), p1 = ring(2 * PI * (i + 1) / M), T(0, 0.5f, 0), B(0, -0.5f, 0);
+            glm::vec3 a = p0 + T, b = p0 + B, c = p1 + B, d = p1 + T;
+            glm::vec3 ai = p0 * ri + T, bi = p0 * ri + B, ci = p1 * ri + B, di = p1 * ri + T;
+            pushVert(v, a, p0); pushVert(v, c, p1); pushVert(v, b, p0); pushVert(v, a, p0); pushVert(v, d, p1); pushVert(v, c, p1);
+            pushVert(v, ai, -p0); pushVert(v, bi, -p0); pushVert(v, ci, -p1); pushVert(v, ai, -p0); pushVert(v, ci, -p1); pushVert(v, di, -p1);
+            pushVert(v, ai, { 0, 1, 0 }); pushVert(v, di, { 0, 1, 0 }); pushVert(v, d, { 0, 1, 0 }); pushVert(v, ai, { 0, 1, 0 }); pushVert(v, d, { 0, 1, 0 }); pushVert(v, a, { 0, 1, 0 });
+            pushVert(v, bi, { 0, -1, 0 }); pushVert(v, b, { 0, -1, 0 }); pushVert(v, c, { 0, -1, 0 }); pushVert(v, bi, { 0, -1, 0 }); pushVert(v, c, { 0, -1, 0 }); pushVert(v, ci, { 0, -1, 0 });
+        }
+        return uploadMesh(v);
+    };
+    shMesh[SH_TUBE] = tubeVerts(0.99f);
+    shMesh[SH_TUBE2] = tubeVerts(0.975f);
+    shMesh[SH_CAP] = tubeVerts(0.96f);
     shMesh[SH_WEDGE] = coneVerts(-PI / 16, PI / 16, 3, true);
 }
 
@@ -157,7 +190,9 @@ bool inVault(float x, float z, float& d) {
 // a → b 를 작은 상자로 잇는다 (기울어진 궤도·레일)
 void beam(glm::vec3 a, glm::vec3 b, float w, const Material& m, bool solid = true) {
     int n = std::max(1, (int)ceilf(glm::length(b - a) / (w * 0.8f)));
+    size_t i0 = localBoxes.size();
     for (int i = 0; i < n; ++i) bo::box(glm::mix(a, b, (i + 0.5f) / n), glm::vec3(w), m, solid);
+    if (n > 1 && localBoxes.size() == i0 + n) segs.push_back({ i0, i0 + n - 1, w, m });      // 보이는 건 기울인 막대 하나 (bakeShapes)
 }
 
 // 후렌치 레볼루션 궤도 (t 0~2π). 아트리움을 감는 타원 + 언덕 (6~18m)
@@ -294,8 +329,25 @@ void pitDetails() {
     const Material BOARD = M({ 0.10f, 0.52f, 0.48f }, TEX_PANEL), BRASS = bo::metal({ 0.90f, 0.75f, 0.40f });
     const Material GLASSR = bo::mat({ 0.75f, 0.88f, 0.92f }, TEX_GLASS, 3.0f, 0.8f, 96.0f);
     const Material SHOPW = bo::glow({ 1.0f, 0.90f, 0.70f }, 1.0f), SHOPD = M({ 0.25f, 0.27f, 0.30f }, TEX_GLASS);
+    const Material CAPM = M({ 0.92f, 0.88f, 0.80f }, TEX_CONCRETE, 2.0f), PITW = M({ 0.93f, 0.89f, 0.82f }, TEX_CONCRETE, 3.0f);
     const int N = 160;
     auto ring = [&](float e, float y0, float y1, const Material& m, bool solid, int every = 1, int on = 1, bool glassy = false) {
+        // 겉모습은 매끈한 타원 고리 (유리 난간만 반투명이라 상자 그대로). 불 켜진 가게 창 줄은 고리 무늬 12 가 그린다
+        if (every == 4 && on == 2) return;
+        if (glassy) {      // 유리 난간 → 금속 난간 (기둥 + 가운데 가로대): 반투명은 상자만 그려져 타원이 계단처럼 보이므로
+            const Material RAILP = bo::metal({ 0.88f, 0.76f, 0.45f });
+            for (int i = 0; i < N; ++i) {
+                glm::vec3 a = ell(PA * e, PB * e, 2.0f * PI * i / N, (y0 + y1) * 0.5f);
+                shapes.push_back({ SH_CYL, glm::translate(glm::mat4(1.0f), a) * glm::scale(glm::mat4(1.0f), glm::vec3(0.08f, y1 - y0, 0.08f)), RAILP });
+            }
+            tube(SH_TUBE, PA * e + 0.05f, PB * e + 0.05f, y0 + 0.42f, y0 + 0.5f, RAILP);
+            return;
+        }
+        size_t b0 = localBoxes.size();
+        // 구덩이 벽 (아래 tube SH_TUBE2, 안쪽 면 0.975) 에 붙는 띠·창은 그 안쪽 면 바로 앞에
+        const float g = e > 0.9f ? 1.0f : RINK, er = e <= g * 1.015f ? g * 0.974f : e;
+        if (!glassy) tube(SH_TUBE, PA * er + 0.15f, PB * er + 0.15f, y0, y1, every == 4 ? PT(m, 12) : m);
+        if (!glassy && !solid) return;
         for (int i = 0; i < N; ++i) {
             if ((i % every) >= on) continue;
             glm::vec3 a = ell(PA * e, PB * e, 2.0f * PI * i / N, y0), b = ell(PA * e, PB * e, 2.0f * PI * (i + 1) / N, y0);
@@ -304,8 +356,13 @@ void pitDetails() {
             addBox((lo + hi) * 0.5f, hi - lo, m, solid);      // 가운데가 바닥 포털 자리에 걸려도 빠지지 않게 addBox 로
             localBoxes.back().glassy = glassy;
         }
+        if (!glassy) for (size_t i = b0; i < localBoxes.size(); ++i) localBoxes[i].hidden = true;
     };
     // 링크 둘레 판 (청록, 1.1m) + 위 손잡이
+    tube(SH_TUBE2, PA, PB, TER, 0.0f, PITW);                                   // 매끈한 구덩이 벽 (계단 진 바닥 줄 끝을 덮는다)
+    tube(SH_TUBE2, PA * RINK, PB * RINK, PIT, TER, PITW);
+    tube(SH_CAP, PA * 1.045f, PB * 1.045f, -0.02f, 0.03f, CAPM);                 // 광장·발코니 구멍 가장자리 돌 테 (계단 진 바닥 끝을 덮는다)
+    tube(SH_CAP, PA * RINK * 1.045f, PB * RINK * 1.045f, TER - 0.02f, TER + 0.03f, CAPM);
     ring(RINK * 0.985f, PIT, PIT + 1.1f, BOARD, true);
     ring(RINK * 0.985f, PIT + 1.1f, PIT + 1.25f, WHITE, false);
     // 지하 2층 (링크 높이) 가게 창, 발코니 앞 빨간 띠·흰 줄 + 유리 난간
@@ -724,11 +781,13 @@ void details() {
         for (int i = 0; i < NM; ++i) {
             glm::vec3 a = ell(MA, MBZ, 2.0f * PI * i / NM, MONO_Y - 0.6f), b = ell(MA, MBZ, 2.0f * PI * (i + 1) / NM, MONO_Y - 0.6f);
             bo::span(glm::min(a, b) - glm::vec3(0.6f, 0.6f, 0.6f), glm::max(a, b) + glm::vec3(0.6f, 0.6f, 0.6f), MRAIL);
+            localBoxes.back().hidden = true;                    // 보이는 건 매끈한 타원 레일 (아래)
             if (i % 5 == 0) {
                 col(a.x, a.z, 0.0f, MONO_Y - 1.2f, 0.9f, MPOST);
                 rbox(SH_CYL, { a.x, MONO_Y - 1.4f, a.z }, { 2.4f, 0.5f, 2.4f }, MPOST, false);
             }
         }
+        tube(SH_TUBE2, MA + 0.6f, MBZ + 0.6f, MONO_Y - 1.2f, MONO_Y, MRAIL);
     }
     // ----- 회전목마 더: 조명 띠, 꼭대기 깃발 (말·기둥·지붕은 draw 에서 돌린다) -----
     {
@@ -1489,7 +1548,7 @@ void draw() {
     auto shp = [](int k, const glm::mat4& F, glm::vec3 c, glm::vec3 s, const Material& m) {     // part 의 둥근 판
         drawMesh(shMesh[k], F * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), m);
     };
-    for (const Shape& sh : shapes) drawMesh(shMesh[sh.k], W * sh.m, sh.mat);
+    for (const Shape& sh : shapes) drawMesh(sh.k < 0 ? cubeMesh : shMesh[sh.k], W * sh.m, sh.mat);
     // ----- 회전목마: 바깥 고리 12마리 + 안쪽 고리 16마리, 이웃끼리 반대로 오르내림 -----
     {
         static const Material HORSE[3] = { bo::mat({ 0.97f, 0.97f, 0.95f }, -1), bo::mat({ 0.95f, 0.75f, 0.80f }, -1), bo::mat({ 0.70f, 0.55f, 0.40f }, -1) };
@@ -1787,6 +1846,7 @@ void build() {
     roomOpen = true;                         // 껍데기 없음: 건물 벽·지붕이 방을 닫는다
     roomHalfLocal = glm::vec3(HX, ROOM_HALF + 12.5f, HZ);   // 아래로 12.5m 더 (지하 아이스링크 -10 까지)
     roomExtent = HX;
+    shapes.clear(); shTag.clear(); segs.clear();
     preloadModels("assets/rooms/23/", { std::begin(MD_NAME), std::end(MD_NAME) });
     for (int k = 0; k < MD_N; ++k) mdl[k] = loadModel("assets/rooms/23/", MD_NAME[k]);
 
@@ -1820,13 +1880,14 @@ void build() {
     bo::span({ -HX, 0, -WZ }, { -WX, ROOF + 1.0f, WZ }, WALL);
     bo::span({ WX, 0, -WZ }, { HX, ROOF + 1.0f, WZ }, WALL);
     // 광장 바닥 (윗면 0, 1.5m 줄) + 가운데 아이스링크 구덩이: 둘레 발코니 (-5) 는 바깥 타원과 링크 타원 사이
-    for (float z = -HZ; z < HZ - 0.01f; z += 1.5f) {
-        float zc = z + 0.75f, xo = halfW(PA, PB, zc), xi = halfW(PA * RINK, PB * RINK, zc);
-        if (xo < 0.0f) { bo::span({ -HX, PIT, z }, { HX, 0.0f, z + 1.5f }, FLOOR); continue; }
-        bo::span({ -HX, PIT, z }, { -xo, 0.0f, z + 1.5f }, FLOOR);
-        bo::span({ xo, PIT, z }, { HX, 0.0f, z + 1.5f }, FLOOR);
-        if (xi < 0.0f) bo::span({ -xo, PIT, z }, { xo, TER, z + 1.5f }, SLAB);
-        else { bo::span({ -xo, PIT, z }, { -xi, TER, z + 1.5f }, SLAB); bo::span({ xi, PIT, z }, { xo, TER, z + 1.5f }, SLAB); }
+    for (float z = -HZ, dz; z < HZ - 0.01f; z += dz) {        // 구덩이 둘레는 0.5m 줄 (끝이 구덩이 벽 안에 숨게), 그 밖은 1.5m
+        dz = fabsf(z + 0.75f) < PB + 2.0f ? 0.5f : 1.5f;
+        float zc = z + dz * 0.5f, xo = halfW(PA, PB, zc), xi = halfW(PA * RINK, PB * RINK, zc);
+        if (xo < 0.0f) { bo::span({ -HX, PIT, z }, { HX, 0.0f, z + dz }, FLOOR); continue; }
+        bo::span({ -HX, PIT, z }, { -xo, 0.0f, z + dz }, FLOOR);
+        bo::span({ xo, PIT, z }, { HX, 0.0f, z + dz }, FLOOR);
+        if (xi < 0.0f) bo::span({ -xo, PIT, z }, { xo, TER, z + dz }, SLAB);
+        else { bo::span({ -xo, PIT, z }, { -xi, TER, z + dz }, SLAB); bo::span({ xi, PIT, z }, { xo, TER, z + dz }, SLAB); }
     }
     // 평지붕: 천창 밖 띠 둘 (긴 쪽) + 양 끝 띠 + 반돔 모서리 칸 (3m 격자)
     bo::span({ -WX, ROOF, VB }, { WX, ROOF + 1.0f, WZ }, CEIL);

@@ -4,7 +4,7 @@
 //   TEX_TILE   바닥 = 테라코타 판석 (돌마다 색, 줄눈, 6m 마다 밝은 띠) / 옆면 = 벽돌·기와 줄
 //   TEX_PANEL  페인트칠한 판재 (옅은 이음매, 아래쪽 때)       TEX_CONCRETE 회벽 (큰 얼룩 + 고운 결)
 //   TEX_GLASS  유리 (창살 격자 + 하늘 반사)                    TEX_METAL    칠한 강철 (광택)
-//   무늬 8 나뭇잎 · 9 물 · 10 얼음 · 11 바위 (room_23.cpp 의 PT)
+//   무늬 8 나뭇잎 · 9 물 · 10 얼음 · 11 바위 · 12 링크 둘레 고리의 가게 창 줄 (켜진 창·꺼진 창 번갈아) (room_23.cpp 의 PT)
 //   상자 면 (법선이 축과 나란한 것) 은 테두리에 밝은 모따기 선. 모델 (5)·솔질 금속 (4)·발광체는 기본 셰이딩 그대로
 
 const int TEX_CONCRETE_L = 0, TEX_TILE_L = 1, TEX_GLASS_L = 2, TEX_METAL_L = 3, TEX_PANEL_L = 4;   // cube.h TexLayer
@@ -56,6 +56,7 @@ void main()
     vec3 base = objColor;
     float ks = Ks, shin = fShin;
     float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    vec3 glowAdd = vec3(0.0);
 
     if (pattern == 8) {                                   // 나뭇잎: 덩어리 + 틈 그늘 + 끝 햇빛
         vec3 p = oPos * 2.2;
@@ -90,6 +91,20 @@ void main()
         base = objColor * (0.7 + 0.45 * n) * (0.9 + 0.12 * strata) * (1.0 - 0.45 * crack);
         if (top) base = mix(base, vec3(0.28, 0.42, 0.22), smoothstep(0.45, 0.7, noise(q * 3.0)) * 0.7);
         ks = 0.05; shin = 8.0;
+    } else if (pattern == 12) {                           // 고리 둘레 가게 창: 40 칸, 칸 앞 절반은 불 켜진 진열창 (창살 셋), 뒤 절반은 어두운 유리
+        float ang = atan(oPos.z / objScale.z, oPos.x / objScale.x) / 6.28318 + 0.5;
+        float seg = ang * 40.0, f = fract(seg), vv = oPos.y / objScale.y + 0.5;
+        float id = floor(seg);
+        float frame = max(step(vv, 0.06), step(0.9, vv));
+        if (f < 0.5 && frame < 0.5) {
+            float mull = step(abs(fract(f * 6.0) - 0.5), 0.06);
+            vec3 warm = mix(vec3(1.0, 0.86, 0.62), vec3(0.95, 0.92, 1.0), hash(vec2(id, 4.0)));
+            base = mix(warm * (0.75 + 0.3 * hash(vec2(id, 2.0))), vec3(0.2), mull);
+            glowAdd = base * (1.0 - mull) * 0.9;
+        } else {
+            base = frame > 0.5 ? vec3(0.85, 0.82, 0.76) : objColor * (0.8 + 0.3 * fres);
+        }
+        ks = 0.6; shin = 64.0;
     } else if (texLayer == TEX_TILE_L) {
         base = top ? pavers(objColor, uv, 0.25 * sc) : bricks(objColor, uv, 0.12 * sc);
     } else if (texLayer == TEX_PANEL_L) {                 // 칠한 판재: 옅은 세로 이음매 + 고운 결 + 아래 때
@@ -149,7 +164,7 @@ void main()
         float d = length(lv);
         col += base * pointColor * max(dot(N, lv / d), 0.0) * pointPower / (1.0 + 0.5 * d + 0.3 * d * d);
     }
-    col += objColor * emissive;
+    col += objColor * emissive + glowAdd;
     float fog = 1.0 - exp(-fogDensity * length(viewPos - wPos));
     col = mix(col, fogColor, fog);
     outColor = vec4(col, alpha);
