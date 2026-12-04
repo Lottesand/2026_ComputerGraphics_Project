@@ -456,15 +456,9 @@ void details() {
     pitDetails();
     plazaDetails();
 
-    // ----- 코스터: 침목 + 승강장 지붕·간판 (열차는 draw 에서 달린다) -----
+    // ----- 코스터: 승강장 지붕·간판 (궤도 겉모습·열차는 draw 에서 기울여 그린다) -----
     {
         const Material TIE = bo::metal({ 0.85f, 0.85f, 0.88f });
-        for (int i = 0; i < 220; i += 2) {
-            float t = 2.0f * PI * i / 220;
-            if (fabsf(t - PI * 1.5f) < 0.12f) continue;
-            glm::vec3 a = coaster(t);
-            bo::box(a + glm::vec3(0, -0.7f, 0), { 1.8f, 0.2f, 1.8f }, TIE, false);
-        }
         glm::vec3 p = coaster(0.0f);
         bo::span({ p.x - 4.0f, p.y + 4.5f, -7.5f }, { p.x + 4.0f, p.y + 5.0f, 7.5f }, M({ 0.20f, 0.36f, 0.85f }, TEX_PANEL), false);   // 승강장 지붕
         for (float z : { -7.0f, 7.0f }) for (float dx : { -3.5f, 3.5f }) bo::column(p.x + dx, z, p.y - 1.0f, p.y + 4.5f, 0.3f, TIE);   // 궤도가 z ±8 부터 오르므로 지붕은 z ±7.5 까지
@@ -1269,6 +1263,22 @@ void draw() {
             if (c == 0) part(F, { 0, 1.2f, 1.9f }, { 2.0f, 1.0f, 0.9f }, NOSE);
         }
     }
+    // ----- 후렌치 레볼루션 궤도: 마디마다 기울인 파란 들보 + 은색 레일 둘 + 침목 (열차 바닥 0.55 아래) -----
+    {
+        static const Material GIRDER = bo::mat({ 0.20f, 0.36f, 0.85f }, TEX_PANEL), RAIL = bo::metal({ 0.85f, 0.85f, 0.88f }), TIEM = bo::metal({ 0.55f, 0.57f, 0.62f });
+        const size_t n = cPath.size();
+        for (size_t i = 0; i < n; ++i) {
+            glm::vec3 a = cPath[i], b = cPath[(i + 1) % n], f = b - a;
+            float L = glm::length(f);
+            f /= L;
+            glm::vec3 side = glm::normalize(cSide[i] + cSide[(i + 1) % n]), up = glm::normalize(glm::cross(side, f));
+            side = glm::cross(f, up);
+            glm::mat4 F = W * glm::mat4(glm::vec4(side, 0), glm::vec4(up, 0), glm::vec4(f, 0), glm::vec4((a + b) * 0.5f, 1));
+            part(F, { 0, -0.3f, 0 }, { 0.9f, 0.6f, L + 0.08f }, GIRDER);
+            for (float sx : { -0.75f, 0.75f }) part(F, { sx, 0.2f, 0 }, { 0.16f, 0.16f, L + 0.04f }, RAIL);
+            if (i % 2 == 0) part(F, { 0, 0.05f, 0 }, { 1.8f, 0.12f, 0.3f }, TIEM);
+        }
+    }
     // ----- 모노레일 열차: 3칸, 구덩이 둘레 타원 -----
     {
         static const Material MC[3] = { bo::mat({ 0.85f, 0.18f, 0.20f }, TEX_PANEL), bo::mat({ 0.98f, 0.80f, 0.20f }, TEX_PANEL), bo::mat({ 0.20f, 0.65f, 0.62f }, TEX_PANEL) };
@@ -1540,7 +1550,8 @@ void build() {
         bo::span({ s * 100.0f, 0.0f, -44.0f }, { s * 108.0f, 0.06f, 44.0f }, ROAD, false);
     }
 
-    // ===== 후렌치 레볼루션: 궤도 + 받침 + 북쪽 루프 =====
+    // ===== 후렌치 레볼루션: 궤도 충돌 (안 보이는 상자, 겉모습은 draw) + 받침 + 북쪽 루프 =====
+    const size_t trk0 = localBoxes.size();
     const int N = 220;
     for (int i = 0; i < N; ++i) {
         float t0 = 2.0f * PI * i / N, t1 = 2.0f * PI * (i + 1) / N;
@@ -1563,6 +1574,8 @@ void build() {
         bo::column(c.x - 7.5f, c.z, 0.0f, c.y, 1.0f, SUPPORT);
         bo::column(c.x + 7.5f, c.z, 0.0f, c.y, 1.0f, SUPPORT);
     }
+    for (size_t k = trk0; k < localBoxes.size(); ++k)       // beam 상자 (1.2 정육면체) 만 숨긴다. 받침 기둥은 보인다
+        if (localBoxes[k].size == glm::vec3(1.2f)) localBoxes[k].hidden = true;
     // 승강장 (동쪽 끝, 궤도 높이)
     {
         glm::vec3 p = coaster(0.0f);
