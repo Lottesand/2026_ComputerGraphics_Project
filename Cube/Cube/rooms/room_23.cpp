@@ -26,6 +26,10 @@ const float LV[4] = { 0.0f, 8.5f, 17.0f, 25.5f };   // 층 바닥
 const float GZ = 57.0f, GX = 116.0f;            // 회랑 안쪽 끝 (긴 벽 쪽 z, 끝 벽 쪽 x)
 const float PIT = -10.0f, TER = -5.0f;          // 아이스링크 바닥 (지하), 링크 둘레 발코니. 광장 = 0
 const float PA = 40.0f, PB = 23.0f, RINK = 0.82f;   // 구덩이 바깥 타원 (광장 가장자리) 반경, 링크 = 그 0.82 배 (66 x 38m, 실제 65 x 36m)
+// 장난감 나라 (북서 다크라이드): 장난감 기차 네모 길, 네온 관람차 가운데, 꼬마 회전목마 가운데 (기차·관람차·말은 draw 에서 돈다)
+const float TOY_X0 = -108.0f, TOY_X1 = -78.0f, TOY_Z0 = -50.5f, TOY_Z1 = -43.0f;
+const glm::vec3 TOY_WHEEL(-93.0f, 5.0f, -51.6f);
+const glm::vec2 TOY_CAR(-89.0f, -46.75f);
 const float CAR_X = 70.0f;                      // 회전목마 가운데 (x, 0, 0)
 const float MA = 56.0f, MBZ = 36.0f, MONO_Y = 7.5f; // 모노레일 타원 반경, 레일 윗면
 
@@ -699,18 +703,152 @@ void details() {
         bo::light({ 95.5f, 6.0f, 49.0f }, { 1.0f, 0.5f, 0.7f }, 14.0f);
         bo::light({ 106.5f, 7.0f, 47.0f }, { 1.0f, 0.75f, 0.45f }, 14.0f);
     }
-    // 북서: 범퍼카 (낮은 천막 + 차)
+    // 북서: 장난감·사탕 나라 다크라이드 (들어간다, 참고 c055~c058·c066·c070~c074·c078·c079)
+    //   바깥: 분홍 장난감 상자 건물, 입구 무지개 네온 고리 터널, 양옆 큰 사탕 지팡이, 지붕 선물 상자·막대사탕 간판
+    //   안 (어두운 남보라): 초록 카펫 위 장난감 기차 네모 길, 빛나는 공 풀장 + 천장 큰 빛 공, 네온 꼬마 회전목마, 네온 관람차,
+    //       장난감 선반 (곰 인형·선물 상자), 과자 집·막대사탕, 아이스크림, 천장 네온 줄
     {
-        const Material FLOORB = M({ 0.30f, 0.32f, 0.38f }, TEX_METAL), TENT = M({ 0.95f, 0.35f, 0.45f }, TEX_PANEL), TENT2 = M({ 0.98f, 0.96f, 0.92f }, TEX_PANEL);
-        bo::span({ -98.0f, 0.0f, -54.0f }, { -72.0f, 0.3f, -45.0f }, FLOORB);
-        for (float x : { -98.0f, -72.0f }) for (float z : { -54.0f, -45.0f }) bo::column(x, z, 0.0f, 6.0f, 0.4f, RAILM);
-        for (int i = 0; i < 13; ++i) bo::span({ -98.0f + i * 2.0f, 6.0f, -54.0f }, { -96.0f + i * 2.0f, 6.6f, -44.5f }, (i & 1) ? TENT2 : TENT, false);
-        const glm::vec3 CC[4] = { { 0.9f, 0.2f, 0.2f }, { 0.2f, 0.5f, 0.9f }, { 0.95f, 0.8f, 0.2f }, { 0.3f, 0.8f, 0.4f } };
-        for (int i = 0; i < 8; ++i) {
-            float x = -95.0f + i * 3.0f, z = -52.0f + (i % 3) * 2.8f;
-            bo::box({ x, 0.75f, z }, { 1.6f, 0.9f, 2.0f }, M(CC[i % 4], -1));
-            bo::box({ x, 3.6f, z }, { 0.05f, 5.0f, 0.05f }, RAILM, false);
+        const float X0 = -111.0f, X1 = -75.0f, ZB = -53.5f, ZF = -40.0f, H = 10.0f, cx = -93.0f;
+        const Material PINK = M({ 0.95f, 0.62f, 0.75f }, TEX_PANEL), MINT = M({ 0.55f, 0.88f, 0.78f }, TEX_PANEL), WHITE2 = M({ 0.98f, 0.96f, 0.94f }, -1);
+        const Material NIGHTP = M({ 0.16f, 0.10f, 0.28f }, TEX_PANEL), CARPET = M({ 0.20f, 0.50f, 0.25f }, TEX_CONCRETE, 1.5f), CANER = M({ 0.90f, 0.12f, 0.20f }, -1);
+        const Material DARKE = M({ 0.05f, 0.04f, 0.04f }, -1), GING = M({ 0.62f, 0.38f, 0.20f }, TEX_TILE, 1.5f), GOLDM = bo::metal({ 0.92f, 0.74f, 0.32f });
+        static const glm::vec3 NEON[6] = { { 1.0f, 0.2f, 0.3f }, { 1.0f, 0.6f, 0.1f }, { 1.0f, 0.95f, 0.3f }, { 0.3f, 1.0f, 0.4f }, { 0.2f, 0.7f, 1.0f }, { 0.8f, 0.3f, 1.0f } };
+        auto neon = [](int k, float e) { return bo::glow(NEON[((k % 6) + 6) % 6], e); };
+        // 껍데기 (앞 가운데 문 6 x 6) + 안벽·천장 남보라
+        bo::span({ X0, 0.0f, ZB }, { X1, 0.2f, ZF }, CARPET);
+        bo::span({ X0, 0.0f, ZB }, { X1, H, ZB + 0.8f }, PINK);
+        bo::span({ X0, 0.0f, ZB }, { X0 + 0.8f, H, ZF }, PINK);
+        bo::span({ X1 - 0.8f, 0.0f, ZB }, { X1, H, ZF }, PINK);
+        bo::span({ X0, 0.0f, ZF - 0.8f }, { cx - 3.0f, H, ZF }, PINK);
+        bo::span({ cx + 3.0f, 0.0f, ZF - 0.8f }, { X1, H, ZF }, PINK);
+        bo::span({ cx - 3.0f, 6.0f, ZF - 0.8f }, { cx + 3.0f, H, ZF }, PINK);
+        bo::span({ X0 - 0.4f, H, ZB }, { X1 + 0.4f, H + 0.8f, ZF + 0.4f }, WHITE2);
+        bo::span({ X0 + 0.8f, 0.2f, ZB + 0.8f }, { X1 - 0.8f, H, ZB + 0.82f }, NIGHTP, false);
+        bo::span({ X0 + 0.8f, 0.2f, ZB + 0.8f }, { X0 + 0.82f, H, ZF - 0.8f }, NIGHTP, false);
+        bo::span({ X1 - 0.82f, 0.2f, ZB + 0.8f }, { X1 - 0.8f, H, ZF - 0.8f }, NIGHTP, false);
+        bo::span({ X0 + 0.8f, 0.2f, ZF - 0.82f }, { cx - 3.0f, H, ZF - 0.8f }, NIGHTP, false);
+        bo::span({ cx + 3.0f, 0.2f, ZF - 0.82f }, { X1 - 0.8f, H, ZF - 0.8f }, NIGHTP, false);
+        bo::span({ X0 + 0.8f, H - 0.02f, ZB + 0.8f }, { X1 - 0.8f, H, ZF - 0.8f }, NIGHTP, false);
+        // 바깥 꾸밈: 민트 띠, 처마 물결 (민트·흰), 지붕 선물 상자 셋, 막대사탕 간판
+        bo::span({ X0, 3.0f, ZF }, { cx - 3.0f, 3.8f, ZF + 0.1f }, MINT, false);
+        bo::span({ cx + 3.0f, 3.0f, ZF }, { X1, 3.8f, ZF + 0.1f }, MINT, false);
+        for (int i = 0; i < 24; ++i) bo::box({ X0 + 0.75f + i * 1.5f, H - 0.4f, ZF + 0.15f }, { 1.1f, 0.8f, 0.3f }, (i & 1) ? MINT : WHITE2, false);
+        auto gift = [&](glm::vec3 c, float sz, int k, bool solid) {     // c = 바닥 가운데, 리본 십자 + 매듭
+            static const glm::vec3 GC[4] = { { 0.30f, 0.60f, 0.95f }, { 0.98f, 0.80f, 0.25f }, { 0.60f, 0.35f, 0.85f }, { 0.40f, 0.85f, 0.55f } };
+            glm::vec3 m = c + glm::vec3(0.0f, sz * 0.5f, 0.0f);
+            bo::box(m, glm::vec3(sz), M(GC[k % 4], -1), solid);
+            bo::box(m, { sz * 0.2f, sz + 0.04f, sz + 0.04f }, CANER, false);
+            bo::box(m, { sz + 0.04f, sz + 0.04f, sz * 0.2f }, CANER, false);
+            bo::box(c + glm::vec3(0.0f, sz + sz * 0.1f, 0.0f), { sz * 0.5f, sz * 0.2f, sz * 0.2f }, CANER, false);
+        };
+        gift({ -105.0f, H + 0.8f, -47.0f }, 5.0f, 0, true); gift({ -83.0f, H + 0.8f, -48.0f }, 4.0f, 1, true); gift({ -99.0f, H + 0.8f, -50.0f }, 3.0f, 2, true);
+        bo::column(cx, -41.0f, H + 0.8f, H + 5.0f, 0.3f, WHITE2);
+        for (int k = 0; k < 5; ++k) bo::box({ cx, H + 7.0f, -41.0f + k * 0.03f }, { 5.0f - k, 5.0f - k, 0.3f }, (k & 1) ? WHITE2 : M(NEON[k], -1), false);
+        // 입구 네온 고리 터널 (c057·c079): 무지개 고리 다섯
+        for (int k = 0; k < 5; ++k) {
+            float z = ZF + 0.5f + k * 0.8f, r = 3.6f + k * 0.12f;
+            const Material n = neon(k, 1.4f);
+            for (int a = 0; a <= 16; ++a) {
+                float t = -0.72f + (PI + 1.44f) * a / 16.0f;
+                bo::box({ cx + cosf(t) * r, 2.6f + sinf(t) * r, z }, { 0.45f, 0.45f, 0.18f }, n, false);
+            }
         }
+        // 사탕 지팡이 (빨강·흰 줄 + 꼭대기 갈고리, dir 쪽으로 굽음)
+        auto cane = [&](float x, float z, float h, float dir) {
+            for (int i = 0; i * 0.6f < h; ++i) bo::box({ x, i * 0.6f + 0.3f, z }, { 0.8f, 0.6f, 0.8f }, (i & 1) ? WHITE2 : CANER);
+            for (int k = 1; k <= 8; ++k) {
+                float a = PI * k / 8.0f;
+                bo::box({ x + dir * (1.4f - cosf(a) * 1.4f), h + sinf(a) * 1.4f, z }, { 0.8f, 0.8f, 0.8f }, (k & 1) ? WHITE2 : CANER, false);
+            }
+            bo::box({ x + dir * 2.8f, h - 0.5f, z }, { 0.8f, 0.8f, 0.8f }, CANER, false);
+        };
+        cane(cx - 5.5f, ZF + 1.5f, 8.0f, -1.0f); cane(cx + 5.5f, ZF + 1.5f, 8.0f, 1.0f);
+        cane(cx - 5.5f, ZB + 2.0f, 6.0f, 1.0f); cane(cx + 5.5f, ZB + 2.0f, 6.0f, -1.0f);
+        // 장난감 기차 네모 길: 레일 둘 + 침목 (기차는 draw)
+        const Material TIE = M({ 0.45f, 0.28f, 0.16f }, TEX_PANEL);
+        for (float o : { -0.5f, 0.5f }) {
+            for (float z : { TOY_Z0, TOY_Z1 }) bo::span({ TOY_X0 - 0.5f, 0.2f, z + o - 0.06f }, { TOY_X1 + 0.5f, 0.32f, z + o + 0.06f }, RAILM, false);
+            for (float x : { TOY_X0, TOY_X1 }) bo::span({ x + o - 0.06f, 0.2f, TOY_Z0 - 0.5f }, { x + o + 0.06f, 0.32f, TOY_Z1 + 0.5f }, RAILM, false);
+        }
+        for (float x = TOY_X0; x <= TOY_X1 + 0.1f; x += 1.0f)
+            for (float z : { TOY_Z0, TOY_Z1 }) bo::box({ x, 0.23f, z }, { 0.25f, 0.06f, 1.5f }, TIE, false);
+        // 빛나는 공 풀장 (c074) + 천장에 매달린 큰 빛 공
+        bo::span({ -106.0f, 0.2f, -49.5f }, { -97.0f, 0.8f, -49.2f }, PINK);
+        bo::span({ -106.0f, 0.2f, -44.3f }, { -97.0f, 0.8f, -44.0f }, PINK);
+        bo::span({ -106.0f, 0.2f, -49.5f }, { -105.7f, 0.8f, -44.0f }, PINK);
+        bo::span({ -97.3f, 0.2f, -49.5f }, { -97.0f, 0.8f, -44.0f }, PINK);
+        for (int i = 0; i < 17; ++i)
+            for (int j = 0; j < 10; ++j) {
+                int k = (i * 5 + j * 3 + (i * j) % 4) % 6;
+                bo::box({ -105.5f + i * 0.5f, 0.45f + ((i + j) & 1) * 0.2f, -49.0f + j * 0.5f }, { 0.45f, 0.45f, 0.45f }, neon(k, 0.8f), false);
+            }
+        for (int i = 0; i < 9; ++i) {
+            float sz = 0.9f + fmodf(i * 0.53f, 0.9f), x = -105.0f + fmodf(i * 3.3f, 8.0f), z = -48.8f + fmodf(i * 1.9f, 4.5f), y = 6.2f + fmodf(i * 1.3f, 2.5f);
+            bo::box({ x, y, z }, glm::vec3(sz), neon(i, 0.9f), false);
+            bo::box({ x, (y + H) * 0.5f, z }, { 0.04f, H - y, 0.04f }, WHITE2, false);
+        }
+        // 네온 꼬마 회전목마 (c055·c070): 받침·기둥·지붕은 여기, 말은 draw 에서 돈다
+        {
+            const float px = TOY_CAR.x, pz = TOY_CAR.y;
+            bo::box({ px, 0.45f, pz }, { 5.0f, 0.5f, 5.0f }, WHITE2);
+            bo::box({ px, 0.75f, pz }, { 5.2f, 0.1f, 5.2f }, neon(0, 1.0f), false);
+            bo::column(px, pz, 0.7f, 4.6f, 0.4f, GOLDM);
+            bo::box({ px, 4.6f, pz }, { 5.4f, 0.4f, 5.4f }, PINK, false);
+            bo::box({ px, 5.1f, pz }, { 3.6f, 0.6f, 3.6f }, WHITE2, false);
+            bo::box({ px, 5.6f, pz }, { 1.8f, 0.6f, 1.8f }, PINK, false);
+            for (int k = 0; k < 8; ++k) {          // 지붕 네온 살 (청록·분홍 번갈아)
+                float a = PI * 0.25f * k;
+                bo::box({ px + cosf(a) * 1.8f, 4.35f, pz + sinf(a) * 1.8f }, { 0.12f + fabsf(cosf(a)) * 3.2f, 0.1f, 0.12f + fabsf(sinf(a)) * 3.2f }, neon(k & 1 ? 4 : 0, 1.5f), false);
+            }
+            bo::box({ px, 6.1f, pz }, { 0.5f, 0.5f, 0.5f }, neon(2, 2.0f), false);
+        }
+        // 과자 집 (c058): 생강빵 벽, 분홍 계단 지붕, 흰 크림 처마, 젤리 사탕, 막대사탕 둘
+        {
+            const float hx0 = -85.0f, hx1 = -79.6f, hz0 = -49.3f, hz1 = -44.2f;
+            bo::span({ hx0, 0.2f, hz0 }, { hx1, 3.6f, hz1 }, GING);
+            for (int j = 0; j < 4; ++j)
+                bo::span({ hx0 - 0.3f + j * 0.7f, 3.6f + j * 0.7f, hz0 - 0.3f }, { hx1 + 0.3f - j * 0.7f, 4.3f + j * 0.7f, hz1 + 0.3f }, j & 1 ? WHITE2 : PINK, false);
+            for (int i = 0; i < 7; ++i) bo::box({ hx0 + 0.4f + i * 0.8f, 3.5f, hz1 + 0.35f }, { 0.5f, 0.5f, 0.3f }, WHITE2, false);
+            bo::span({ -83.0f, 0.2f, hz1 }, { -81.6f, 2.4f, hz1 + 0.08f }, M({ 0.98f, 0.55f, 0.70f }, -1), false);
+            for (int i = 0; i < 6; ++i) bo::box({ hx0 + 0.6f + i * 0.9f, 4.65f + (i % 2) * 0.7f - (i > 2 ? (i - 3) * 0.6f : 0.0f), hz1 + 0.1f }, { 0.4f, 0.4f, 0.4f }, neon(i, 0.7f), false);
+            for (float x : { hx0 - 0.9f, hx1 + 0.3f }) {
+                bo::box({ x, 1.4f, hz1 + 0.6f }, { 0.1f, 2.4f, 0.1f }, WHITE2, false);
+                for (int k = 0; k < 3; ++k) bo::box({ x, 3.0f, hz1 + 0.6f + k * 0.02f }, { 1.4f - k * 0.4f, 1.4f - k * 0.4f, 0.12f }, (k & 1) ? WHITE2 : M(NEON[(k + (x > -82.0f)) % 6], -1), false);
+            }
+        }
+        // 뒷벽: 장난감 선반 (곰 인형·선물 상자), 네온 관람차 받침 (바퀴는 draw), 아이스크림 셋
+        auto bear = [&](glm::vec3 c, float sz, const Material& m) {     // c = 발 밑 가운데, 얼굴은 +z
+            bo::box(c + glm::vec3(0.0f, sz * 0.45f, 0.0f), glm::vec3(sz * 0.8f, sz * 0.9f, sz * 0.6f), m, false);
+            bo::box(c + glm::vec3(0.0f, sz * 1.2f, 0.0f), glm::vec3(sz * 0.7f), m, false);
+            for (float ex : { -0.3f, 0.3f }) bo::box(c + glm::vec3(ex * sz, sz * 1.6f, 0.0f), glm::vec3(sz * 0.25f), m, false);
+            bo::box(c + glm::vec3(0.0f, sz * 1.1f, sz * 0.38f), glm::vec3(sz * 0.3f, sz * 0.22f, sz * 0.12f), WHITE2, false);
+            for (float ex : { -0.15f, 0.15f }) bo::box(c + glm::vec3(ex * sz, sz * 1.3f, sz * 0.36f), glm::vec3(sz * 0.08f), DARKE, false);
+            for (float ex : { -0.45f, 0.45f }) bo::box(c + glm::vec3(ex * sz, sz * 0.55f, sz * 0.1f), glm::vec3(sz * 0.25f, sz * 0.5f, sz * 0.25f), m, false);
+        };
+        const Material BEARS[3] = { M({ 0.95f, 0.70f, 0.78f }, -1), M({ 0.80f, 0.60f, 0.42f }, -1), M({ 0.97f, 0.95f, 0.92f }, -1) };
+        for (float y : { 0.2f, 2.0f, 3.8f, 5.6f }) bo::span({ -110.2f, y, ZB + 0.8f }, { -99.5f, y + 0.15f, ZB + 2.4f }, WHITE2, y < 0.5f);
+        for (float x : { -110.2f, -99.6f }) bo::span({ x, 0.2f, ZB + 0.8f }, { x + 0.15f, 5.75f, ZB + 2.4f }, WHITE2, false);
+        for (int l = 0; l < 3; ++l)
+            for (int i = 0; i < 6; ++i) {
+                glm::vec3 c(-109.3f + i * 1.75f, 0.35f + l * 1.8f, ZB + 1.6f);
+                if ((i + l) & 1) gift(c, 0.9f - 0.15f * (i % 2), i + l, false);
+                else bear(c, 0.9f, BEARS[(i + l) % 3]);
+            }
+        bear({ -108.6f, 0.2f, -41.8f }, 2.0f, BEARS[0]);                  // 입구 옆 큰 분홍 곰 (c055·c078)
+        bear({ -77.6f, 0.2f, -41.8f }, 1.6f, BEARS[2]);
+        for (float sx : { -1.0f, 1.0f }) beam({ TOY_WHEEL.x + sx * 2.6f, 0.2f, TOY_WHEEL.z }, { TOY_WHEEL.x, TOY_WHEEL.y, TOY_WHEEL.z }, 0.35f, GOLDM, false);
+        for (int i = 0; i < 3; ++i) {         // 아이스크림 콘 (와플 콘 + 세 덩이)
+            float x = -86.0f + i * 3.6f, z = ZB + 2.0f;
+            for (int k = 0; k < 4; ++k) bo::box({ x, 0.6f + k * 0.5f, z }, { 0.4f + k * 0.3f, 0.5f, 0.4f + k * 0.3f }, GING, k == 0);
+            for (int k = 0; k < 3; ++k) bo::box({ x, 2.7f + k * 0.9f, z }, glm::vec3(1.6f - k * 0.35f), M(NEON[(i + k * 2) % 6] * 0.5f + 0.5f, -1), false);
+            bo::box({ x, 5.25f, z }, { 0.35f, 0.35f, 0.35f }, CANER, false);
+        }
+        // 천장 네온 줄 (c073): 무지개 줄 x 방향, 뒷벽 관람차 둘레 네온 틀
+        for (int k = 0; k < 6; ++k) bo::span({ X0 + 1.0f, H - 0.35f, -51.5f + k * 1.9f }, { X1 - 1.0f, H - 0.25f, -51.4f + k * 1.9f }, neon(k, 1.2f), false);
+        for (float y : { 0.4f, 9.6f }) bo::span({ TOY_WHEEL.x - 4.6f, y, ZB + 0.85f }, { TOY_WHEEL.x + 4.6f, y + 0.12f, ZB + 0.9f }, neon(5, 1.5f), false);
+        for (float x : { TOY_WHEEL.x - 4.6f, TOY_WHEEL.x + 4.48f }) bo::span({ x, 0.4f, ZB + 0.85f }, { x + 0.12f, 9.72f, ZB + 0.9f }, neon(5, 1.5f), false);
+        bo::light({ cx, 6.0f, -47.0f }, { 1.0f, 0.45f, 0.85f }, 18.0f);
+        bo::light({ -102.0f, 5.0f, -47.0f }, { 0.4f, 0.8f, 1.0f }, 14.0f);
     }
     // 남서: 콘키스타도르 해적선 (A 자 틀 + 배)
     {
@@ -727,7 +865,6 @@ void details() {
     }
     bo::light({ 85.0f, 8.0f, -42.0f }, { 1.0f, 0.75f, 0.4f }, 30.0f);
     bo::light({ 85.0f, 6.0f, 42.0f }, { 0.5f, 0.9f, 0.8f }, 28.0f);
-    bo::light({ -85.0f, 5.0f, -42.0f }, { 1.0f, 0.5f, 0.7f }, 28.0f);
     bo::light({ -85.0f, 8.0f, 42.0f }, { 1.0f, 0.85f, 0.6f }, 28.0f);
 }
 
@@ -922,6 +1059,53 @@ void draw() {
         part(F, { 0, 0.3f, 0 }, { 1.9f, 0.6f, 4.2f }, BOAT);
         part(F, { 0, 0.7f, 2.3f }, { 1.0f, 0.5f, 0.6f }, BOAT);
         for (float sz : { -1.0f, 0.4f }) part(F, { 0, 0.75f, sz }, { 1.6f, 0.4f, 0.5f }, SEAT);
+    }
+    // ----- 장난감 나라: 장난감 기차 (네모 길을 돈다), 네온 관람차 (돈다, 곤돌라는 똑바로), 꼬마 회전목마 말 넷 -----
+    {
+        static const Material TC[4] = { bo::mat({ 0.90f, 0.15f, 0.20f }, -1), bo::mat({ 0.25f, 0.55f, 0.95f }, -1), bo::mat({ 0.98f, 0.80f, 0.20f }, -1), bo::mat({ 0.35f, 0.80f, 0.45f }, -1) };
+        static const Material BLK = bo::mat({ 0.08f, 0.06f, 0.06f }, -1), GOLD = bo::metal({ 0.92f, 0.74f, 0.32f });
+        const float LX = TOY_X1 - TOY_X0, LZ = TOY_Z1 - TOY_Z0, P = 2.0f * (LX + LZ);
+        auto onRect = [&](float s, float& yaw) {    // 네모 길 위 자리와 진행 방향
+            s = fmodf(s, P); if (s < 0.0f) s += P;
+            if (s < LX) { yaw = PI * 0.5f; return glm::vec3(TOY_X0 + s, 0.3f, TOY_Z0); }
+            s -= LX;
+            if (s < LZ) { yaw = 0.0f; return glm::vec3(TOY_X1, 0.3f, TOY_Z0 + s); }
+            s -= LZ;
+            if (s < LX) { yaw = -PI * 0.5f; return glm::vec3(TOY_X1 - s, 0.3f, TOY_Z1); }
+            s -= LX;
+            yaw = PI; return glm::vec3(TOY_X0, 0.3f, TOY_Z1 - s);
+        };
+        for (int c = 0; c < 4; ++c) {
+            float yaw;
+            glm::vec3 p = onRect(t23 * 2.5f - c * 2.3f, yaw);
+            glm::mat4 F = W * glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
+            part(F, { 0, 0.6f, 0 }, { 1.3f, 0.8f, 2.0f }, TC[c]);
+            for (float sx : { -0.7f, 0.7f }) for (float sz : { -0.6f, 0.6f }) part(F, { sx, 0.25f, sz }, { 0.12f, 0.45f, 0.45f }, BLK);
+            if (c == 0) { part(F, { 0, 1.4f, -0.4f }, { 1.1f, 0.9f, 1.0f }, TC[1]); part(F, { 0, 1.4f, 0.6f }, { 0.35f, 0.8f, 0.35f }, BLK); part(F, { 0, 1.9f, -0.4f }, { 1.3f, 0.12f, 1.2f }, GOLD); }
+        }
+        static const glm::vec3 NC[6] = { { 1.0f, 0.2f, 0.3f }, { 1.0f, 0.6f, 0.1f }, { 1.0f, 0.95f, 0.3f }, { 0.3f, 1.0f, 0.4f }, { 0.2f, 0.7f, 1.0f }, { 0.8f, 0.3f, 1.0f } };
+        static Material NM[6];
+        static bool nmInit = false;
+        if (!nmInit) { for (int k = 0; k < 6; ++k) NM[k] = bo::glow(NC[k], 1.4f); nmInit = true; }
+        const float R = 3.8f, a0 = t23 * 0.4f;
+        glm::mat4 Wh = W * glm::translate(glm::mat4(1.0f), TOY_WHEEL + glm::vec3(0.0f, 0.0f, 0.3f));
+        for (int k = 0; k < 8; ++k) {
+            float a = a0 + PI * 0.25f * k;
+            glm::mat4 S = Wh * glm::rotate(glm::mat4(1.0f), a, glm::vec3(0, 0, 1));
+            part(S, { R * 0.5f, 0, 0 }, { R, 0.1f, 0.1f }, NM[k % 6]);                                  // 살
+            part(S, { R * cosf(PI / 8.0f), R * sinf(PI / 8.0f), 0 }, { 0.12f, 2.0f * R * sinf(PI / 8.0f), 0.12f }, NM[(k + 3) % 6]);   // 테 한 마디
+            part(Wh, { R * cosf(a), R * sinf(a) - 0.55f, 0.15f }, { 0.8f, 0.7f, 0.6f }, TC[k % 4]);     // 곤돌라 (안 돈다)
+        }
+        part(Wh, { 0, 0, 0 }, { 0.6f, 0.6f, 0.6f }, NM[2]);
+        static const Material HORSE = bo::mat({ 0.97f, 0.97f, 0.95f }, -1);
+        glm::mat4 Fc = W * glm::translate(glm::mat4(1.0f), glm::vec3(TOY_CAR.x, 0.0f, TOY_CAR.y)) * glm::rotate(glm::mat4(1.0f), t23 * 0.6f, glm::vec3(0, 1, 0));
+        for (int k = 0; k < 4; ++k) {
+            glm::mat4 H = Fc * glm::rotate(glm::mat4(1.0f), PI * 0.5f * k, glm::vec3(0, 1, 0));
+            float bob = 0.3f * sinf(t23 * 2.0f + k * 1.6f);
+            part(H, { 1.8f, 1.6f + bob, 0 }, { 0.5f, 0.6f, 1.3f }, HORSE);
+            part(H, { 1.8f, 2.1f + bob, 0.55f }, { 0.35f, 0.6f, 0.35f }, HORSE);
+            part(H, { 1.8f, 2.6f, 0 }, { 0.06f, 3.6f, 0.06f }, GOLD);
+        }
     }
     // ----- 풍차 날개 (남동 마을 집) -----
     {
