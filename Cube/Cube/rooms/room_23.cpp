@@ -96,17 +96,21 @@ void build() {
     }
 
     // ===== 천창: 원통 볼트 (z 3m 띠) + 양 끝 반돔 (3m 칸). 유리 판 + 흰 철골 아치 =====
+    // 판은 칸 안에서 가장 낮은 곳 ~ 가장 높은 곳까지 세워 이웃 판과 틈이 없게 한다 (틈으로 지붕 위로 나가지 못하게)
     for (float z = -VB; z < VB; z += 3.0f) {
-        float y = vaultY(z + 1.5f);
-        bo::span({ -VL, y, z }, { VL, y + 0.4f, z + 3.0f }, GLASS);
+        float dMin = (z < 0.0f && z + 3.0f > 0.0f) ? 0.0f : std::min(fabsf(z), fabsf(z + 3.0f));
+        float dMax = std::max(fabsf(z), fabsf(z + 3.0f));
+        bo::span({ -VL, vaultY(dMax), z }, { VL, vaultY(dMin) + 0.4f, z + 3.0f }, GLASS);
     }
     for (float s : { -1.0f, 1.0f })
         for (float x = VL; x < VL + VB; x += 3.0f)
             for (float z = -VB; z < VB; z += 3.0f) {
-                float d;
-                if (!inVault(s * (x + 1.5f), z + 1.5f, d)) continue;
-                float y = vaultY(d);
-                bo::span({ s * x, y, z }, { s * (x + 3.0f), y + 0.4f, z + 3.0f }, GLASS);
+                glm::vec2 lo(x - VL, z), hi(x + 3.0f - VL, z + 3.0f);      // 반돔 중심 기준 칸
+                glm::vec2 nearP = glm::clamp(glm::vec2(0.0f), lo, hi);
+                float dMin = glm::length(nearP);
+                float dMax = glm::length(glm::max(glm::abs(lo), glm::abs(hi)));
+                if (dMin >= VB) continue;
+                bo::span({ s * x, vaultY(dMax), z }, { s * (x + 3.0f), vaultY(dMin) + 0.4f, z + 3.0f }, GLASS);
             }
     for (float x = -VL; x <= VL + 0.1f; x += 7.5f)       // 볼트 아치 (7.5m 마다)
         for (float z = -VB; z < VB; z += 1.5f) bo::box({ x, vaultY(z + 0.75f) - 0.5f, z + 0.75f }, { 0.6f, 0.7f, 1.6f }, RIB, false);
