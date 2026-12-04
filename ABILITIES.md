@@ -588,6 +588,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 모델  Meshy text-to-image (nano-banana-2-lite, 3 크레딧) → image-to-3d (smart topology meshy-t2, target 4000, 텍스처 meshy-n1 2K, 15 크레딧)
       python -E tools/bake_model.py <raw>/pole3d/model.glb  --name pole  --out Cube/Cube/assets/characters/chiikawa --tex 512
       python -E tools/bake_model.py <raw>/grass3d/model.glb --name grass --out Cube/Cube/assets/characters/chiikawa --tex 512
+      python -E tools/bake_model.py <raw>/body3d/model.glb  --name body  --out Cube/Cube/assets/characters/chiikawa --tex 512
 소리  Unity AI → ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧)
       앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노, 5개 180 KB)
 ```
@@ -596,6 +597,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 |---|---|---|
 | `pole` 토벌봉 | 4,204 | A single cute toy sasumata (Japanese two-pronged capture pole) weapon in Chiikawa anime style: straight smooth pastel pink round pole with a rounded cream white end cap, ending in a U-shaped fork of two curved pink prongs with small blunt white spikes along the inner edges. Chunky, soft, rounded cartoon proportions, flat simple pastel colors, plain white background, whole object visible, lying diagonally, product shot, no hands, no characters, no text. |
 | `grass` 풀 한 포기 | 4,002 | A single small clump of bright green grass weed pulled up from the ground, with a little ball of brown soil and short white roots hanging below, about seven rounded blade leaves fanning upward, cute chunky cartoon Chiikawa anime style, flat simple pastel colors, plain white background, whole object visible, centered, product shot, no hands, no text. |
+| `body` 동료 몸 (하치와레·우사기 같이 씀) | 4,101 | A single cute small round white plush creature body in Chiikawa anime style, front view, standing upright: one soft rounded mochi-like bean shape that is head and body together, slightly wider at the bottom, simple face with two small black oval eyes with white highlights, tiny pink blush ovals on the cheeks and a tiny small mouth. NO ears, NO arms, NO legs, NO tail, nothing attached. Plain pure white color, matte, flat simple pastel shading, plain light grey background, whole object visible, centered, product shot, no text. |
 | `hop` 폴짝 | 0.28 s | Tiny cute cartoon hop: a soft high-pitched squeaky boing, like a small plush toy bouncing once, short and light, dry, no music |
 | `pluck` 풀 뽑기 | 0.60 s | Cute cartoon pulling a small weed out of soft soil: a quick little pop with crumbly dirt rustle and a tiny leafy swish, short, light, dry, no music |
 | `jab` 찌르기 | 0.21 s | Tiny cute cartoon poke: a short soft plastic toy stick thrust with a small whoosh and a squeaky boop at the end, very short, light, dry, no music |
@@ -605,7 +607,8 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 코드: `abilities/ability_12.cpp`. 토벌봉 메쉬는 +Z 가 흰 손잡이, -Z 가 갈래(X 로 벌어짐)라 `poleFit` 행렬로 코드 공간(손잡이 -X, 갈래 +X)에 맞춘다. 1인칭 조명에서 색이 탁해 `modelMaterial(1.35)`.
   동료(하치와레·우사기)의 봉과 모델 파일이 없을 때는 예전 코드 도형 `pole()` 그대로.
 - 손은 모델 없이 코드 도형: 손가락 없는 둥근 주먹 + 엄지 혹 + 옅은 분홍 바닥 (`palm`).
-- 쓴 크레딧: Meshy 36 (이미지 3×2, 3D 15×2), Unity AI 10 (효과음 2×5).
+- 동료 몸 `body`: 귀·팔·발 없는 흰 몸 하나를 둘이 같이 쓴다. 얼굴이 +Z. `modelMaterial(털색)` 으로 하치와레(크림)·우사기(노랑)를 가르고, 귀·파란 머리·팔·발·봉은 코드 도형 그대로.
+- 쓴 크레딧: Meshy 54 (이미지 3×3, 3D 15×3), Unity AI 10 (효과음 2×5).
 
 ## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
 

@@ -345,13 +345,18 @@ void drawWorld() {
             glm::scale(glm::mat4(1), glm::vec3(std::max(0.01f, scale)));
         const Material& color = i == 0 ? blue : amber;
         const Material& coat = i == 0 ? cream : color;
-        oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
-        oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
+        // 몸 (Meshy, 둘이 같이 쓴다): 얼굴이 +Z, 키 1 로 구워져 있다. 흰 텍스처에 털색을 곱해 하치와레·우사기를 가른다
+        Model* shell = asset("body");
+        if (shell) drawModel(shell, glm::translate(body, {0, -0.12f, 0}), modelMaterial(coat.color));
+        else {
+            oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
+            oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
+        }
         if (i == 0) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
         for (float side : {-1.0f, 1.0f}) {
             oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
                 {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
-            oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
+            if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
             oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
             oval(body, {side * 0.29f, -0.26f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);
         }
