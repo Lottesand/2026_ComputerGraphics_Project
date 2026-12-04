@@ -1093,6 +1093,71 @@ void shotScript(int frame, int w, int h) {
             intercepted = bullets.empty() && player.hp == 2;
         }
         steveCheck(intercepted, "golem intercepts enemy shot");
+        const auto poCheck = [](bool ok, const char* label) {
+            std::cout << "[test] po " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        enemies.clear();
+        bullets.clear();
+        player.pos = glm::vec3(0.0f);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        player.hp = 3;
+        player.bonusHp = 0;
+        player.hurtT = 0.0f;
+        const float poTestTime = globalTime;
+        debugGiveItem(8);
+        equipItem(8);
+        const AbilityDef* po = curAbility();
+        poCheck(po && po->id == 9 && std::size(invSlots) == 8 && invSlots[2] == 8,
+            "slot 9 equips with an eight-slot wheel");
+        if (po && po->id == 9) {
+            addEnemy({0.0f, 0.0f, -1.8f});
+            enemies.back().hp = 10.0f;
+            for (int i = 0; i < 3; ++i) {
+                abilityKey(AK_LMB, true);
+                globalTime += 0.26f;
+                abilityUpdate(0.26f);
+            }
+            poCheck(std::abs(enemies.front().hp - 8.0f) < 0.01f, "left-right-finisher combo");
+            player.pos.y = 14.0f;
+            enemies.front().pos = {0.0f, 14.0f, -9.0f};
+            addEnemy({11.0f, 14.0f, -9.0f});
+            addEnemy({0.0f, 25.0f, -9.0f});
+            addEnemy({0.0f, 3.0f, -9.0f});
+            addEnemy({9.0f, 23.0f, -9.0f});
+            abilityKey(AK_Q, true);
+            poCheck(std::abs(enemies.front().hp - 4.0f) < 0.01f &&
+                !enemies[1].alive && !enemies[2].alive && !enemies[3].alive && enemies[4].alive,
+                "Skadoosh acquires at nine meters and blasts a twelve-meter sphere");
+            player.pos.y = 0.0f;
+            enemies.resize(1);
+            enemies.front().pos = {0.0f, 0.0f, -1.8f};
+            abilityKey(AK_RMB, true);
+            player.pos.z = -0.9f;
+            abilityUpdate(0.1f);
+            poCheck(enemies.front().hp < 4.0f && enemies.front().pos.z < -1.8f, "belly bump damages and pushes");
+            abilityUpdate(0.2f);
+
+            abilityKey(AK_E, true);
+            abilityUpdate(1.75f);
+            abilityKey(AK_SHIFT, true);
+            const glm::vec2 rollVelocity = po->groundVelocity(0.1f, {}, {});
+            poCheck(rollVelocity.y < -10.0f, "roll moves forward with no movement input");
+            hurtPlayerFromEnvironment();
+            hurtPlayer();
+            hurtPlayerFromEnvironment();
+            hurtPlayer();
+            poCheck(player.hp == 3 && player.hurtT == 0.0f, "inner peace blocks repeated combat and environment damage");
+            abilityUpdate(0.26f);
+            hurtPlayerFromEnvironment();
+            poCheck(player.hp == 3, "peace leaves the roll guard available after it expires");
+            hurtPlayer();
+            poCheck(player.hp == 2, "ordinary damage resumes when peace expires");
+            player.hurtT = 0.0f;
+            hurtPlayerFromEnvironment();
+            poCheck(player.hp == 1, "roll absorbs only one environment tick");
+        }
+        globalTime = poTestTime;
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

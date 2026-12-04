@@ -40,7 +40,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_3 && (mods & GLFW_MOD_SHIFT)) useTrainModel = !useTrainModel;     // 디버그: 열차 모델 ↔ 상자 열차
     else if (key == GLFW_KEY_F) tryInteract();
     else if (key == GLFW_KEY_1 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(ITEM_CAPTAIN);   // 디버그: 캡틴 방패 지급
-    else if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) debugGiveItem(key - GLFW_KEY_F1);  // 디버그: 능력 1~8 지급
+    else if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F9) debugGiveItem(key - GLFW_KEY_F1);  // 디버그: 능력 1~9 지급
     else if (key == GLFW_KEY_C) cKeyDown();
     else if (key == GLFW_KEY_Z) revertTransform();
     else if (key == GLFW_KEY_TAB && !rotAnimActive) openCubeView();
