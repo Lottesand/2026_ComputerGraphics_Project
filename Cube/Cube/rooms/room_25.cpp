@@ -110,7 +110,7 @@ static void groundSound(float dt) {
     int kind = under ? sndOf(under->mat.pattern) : 4;
     bool cracked = under && under->mat.shininess >= 0.99f && under->mat.shininess <= 1.0f;
     auto play = [&](const char* what, float vol) {
-        playSound(std::string(SFX) + SND_NAMES[kind] + "_" + what + std::to_string(1 + rand() % 6), vol, frand(0.85f, 1.18f));
+        playSound(std::string(SFX) + SND_NAMES[kind] + "_" + what + std::to_string(1 + rand() % 8), vol, frand(0.85f, 1.18f));
     };
     float spd = glm::length(glm::vec2(player.vel.x, player.vel.z));
     if (g && !wasGround) { play("land", 1.5f); if (cracked) play("crackle", 1.0f); stepT = frand(0.18f, 0.3f); }
@@ -165,8 +165,8 @@ static void update(float dt) {
             float before = w.crack;
             if (o) w.crack += dt / w.life;
             for (float th : { 0.5f, 0.8f })                   // 금이 번질 때 바스락
-                if (before < th && w.crack >= th && w.crack < 1.0f) sfx(w, "crackle", 6, 1.2f);
-            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 4, 1.6f); }
+                if (before < th && w.crack >= th && w.crack < 1.0f) sfx(w, "crackle", 8, 1.2f);
+            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 5, 1.6f); }
         }
         // 부서진 채로 두고, 한동안 아무도 안 밟으면 다시 말랑해진다
         w.healT = (w.broken && !o) ? w.healT + dt : 0.0f;
@@ -642,7 +642,7 @@ static void build() {
     bo::box({ 18.0f, 0.9f, 0.0f }, { 2.4f, 1.8f, 7.0f }, Material{ { 0.98f, 0.93f, 0.72f }, 0.35f, 2.0f, 0.0f, 13 });
     bo::box({ -18.0f, 0.9f, 0.0f }, { 2.4f, 1.8f, 7.0f }, Material{ { 0.97f, 0.96f, 0.92f }, 0.35f, 2.0f, 0.0f, 13 });
 
-    // 전투장 바닥에 납작 소품을 빽빽이 (높이 0.5 이하라 그냥 걸어 올라감): 팝잇·키캡·버터·사탕·루빅 판. 밟으면 소리 + 금 + 부서짐
+    // 전투장 바닥에 납작 소품을 빽빽이 (높이 0.5 이하라 그냥 걸어 올라감): 팝잇·키캡·버터·사탕·파스텔 왁스 판. 밟으면 소리 + 금 + 부서짐
     {
         std::vector<std::pair<glm::vec3, glm::vec3>> taken;
         for (const Box& b : localBoxes) if (b.bmin().y < 2.5f && b.bmax().y > 0.05f) taken.push_back({ b.bmin(), b.bmax() });
@@ -670,7 +670,10 @@ static void build() {
                         butter(c + glm::vec3(q ? 0.9f : -0.9f, 0, 0), { 1.7f, h, 3.6f }, q ? glm::vec3(0.98f, 0.93f, 0.72f) : glm::vec3(0.97f, 0.96f, 0.92f));
                 }
                 else if (k == 3) bo::box(c, sz, candy(col, 1.0f));                                        // 사탕 판
-                else bo::box(c, sz, Material{ glm::vec3(0.15f), 0.5f, 80.0f, 0.0f, 17 });                  // 루빅 판
+                else {                                                                                   // 파스텔 왁스 판 (딸기·민트·라벤더·초코·복숭아)
+                    static const glm::vec3 WAXC[] = { { 0.98f, 0.72f, 0.8f }, { 0.68f, 0.93f, 0.82f }, { 0.8f, 0.74f, 0.96f }, { 0.55f, 0.38f, 0.3f }, { 1.0f, 0.8f, 0.62f } };
+                    bo::box(c, sz, Material{ WAXC[(hsh / 7) % 5], 0.35f, 0.0f, 0.0f, 13 });
+                }
                 endProp();
                 ++j;
             }
