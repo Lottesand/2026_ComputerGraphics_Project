@@ -268,14 +268,19 @@ void main()
         }
     }
     col += base * blindLight(wPos, N) + emit;
-    // 플레이어 둘레 2m 안의 물체(바닥·인도는 빼고)는 둥글게 빨갛게 물든다. 걸어가는 대로 따라오며 가장자리는 부드럽게 번진다
-    if (pattern != 10 && pattern != 11) {
-        vec3 body = viewPos - vec3(0.0, 0.8, 0.0);
-        float r = length(wPos - body) + (noise(wPos.xz * 1.7 + wPos.y * 1.3) - 0.5) * 0.35;
-        float m = (1.0 - smoothstep(1.4, 2.0, r)) * smoothstep(0.7, 1.0, dist);     // 손에 든 총(눈 1m 안)은 그대로
+    // 플레이어 둘레 2m 안의 물체(바닥·인도는 빼고)는 빨간 도트로 물든다. 표면을 0.15m 칸으로 나눠 칸마다 켜지는 거리가 달라,
+    // 다가가면 도트가 하나씩 켜지고 멀어지면 하나씩 꺼진다
+    if (pattern != 10 && pattern != 11 && dist > 1.0) {     // 손에 든 총(눈 1m 안)은 그대로
+        const float CELL = 0.15;
+        vec3 cell = floor((wPos - N * 0.01) / CELL);
+        float r = length((cell + 0.5) * CELL - (viewPos - vec3(0.0, 0.8, 0.0)));
+        vec3 g = fract((wPos - N * 0.01) / CELL);
+        vec3 an = abs(N);
+        vec2 f = an.y > 0.5 ? g.xz : (an.x > 0.5 ? g.zy : g.xy);
+        float dotOn = step(r, 1.3 + 0.7 * hash(cell.xy * 1.7 + cell.z * 3.1)) * step(0.1, min(f.x, f.y)) * step(max(f.x, f.y), 0.9);
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        float red = (0.14 + 0.10 * max(dot(N, V), 0.0)) + lum * 1.5;     // 빛을 안 받아도 빨강이 보이게, 면 방향으로 음영
-        col = mix(col, vec3(red, red * 0.03, red * 0.025), m);
+        float red = 0.16 + 0.1 * max(dot(N, V), 0.0) + lum * 1.5;     // 빛을 안 받아도 보이게
+        col = mix(col, vec3(red, red * 0.03, red * 0.025), dotOn);
     }
 
     float fog = 1.0 - exp(-FOG_D * dist);

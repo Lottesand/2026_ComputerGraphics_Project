@@ -201,22 +201,11 @@ static void build() {
     bo::box({ 40, 8.2f, 18 }, { 1.4f, 0.8f, 5.0f }, neonRed, false);   // 화살표 몸
     bo::box({ 40, 8.2f, 15.2f }, { 1.4f, 1.6f, 0.8f }, neonRed, false);
 
-    // ---------------- 재즈 바 (B 1층 남쪽 면, 광장 쪽): 빨간 차양 띠, 흰 네온 간판, 밝은 유리창. 앞에 빨간 드레스 ----------------
+    // ---------------- 재즈 바 (B 1층 남쪽 면, 광장 쪽): 빨간 차양 띠, 흰 네온 간판, 블라인드 창 ----------------
     bo::box({ -28, 4.55f, 32.5f }, { 16, 0.35f, 3.0f }, bo::glow({ 0.8f, 0.02f, 0.02f }, 1.2f));
     bo::box({ -28, 6.6f, 33.85f }, { 7, 1.4f, 0.1f }, bo::glow({ 1.0f, 1.0f, 1.0f }, 1.8f), false);
     for (int s = 0; s < 6; ++s) bo::box({ -28, 0.8f + 2.6f / 6 * (s + 0.75f), 33.85f }, { 10, 0.22f, 0.1f }, bo::glow({ 1.0f, 0.78f, 0.45f }, 1.2f), false);
     bo::light({ -28, 3.0f, 30.5f }, lampC * 0.6f, 12.0f);
-    {
-        const Material dress{ { 0.75f, 0.02f, 0.02f }, 0.5f, 40.0f, 0.0f, PAT_PLAIN };
-        const Material ink = bo::mat({ 0.02f, 0.02f, 0.02f }, -1);
-        const float dx = -20.0f, dz = 29.0f;
-        bo::box({ dx, 0.33f, dz }, { 0.32f, 0.66f, 0.2f }, ink, false);
-        bo::box({ dx, 0.95f, dz }, { 0.85f, 0.6f, 0.55f }, dress, false);
-        bo::box({ dx, 1.45f, dz }, { 0.6f, 0.45f, 0.4f }, dress, false);
-        bo::box({ dx, 1.8f, dz }, { 0.42f, 0.3f, 0.28f }, dress, false);
-        bo::box({ dx, 2.1f, dz }, { 0.24f, 0.28f, 0.24f }, ink, false);
-        bo::light({ dx, 4.5f, dz + 1.0f }, lampC * 0.7f, 8.0f);
-    }
 
     // ---------------- 거리: 큰 차, 가판대, 가로등 ----------------
     auto car = [&](float x, float z, bool alongX) {
