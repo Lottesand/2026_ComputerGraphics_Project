@@ -37,7 +37,7 @@ void main()
 
     vec3 col = hdr + bloom * 0.9;
     float red = max(redness(hdr), redness(bloom) * smoothstep(0.05, 0.3, bloom.r));
-    col = aces(col * 2.0);
+    col = aces(col * 1.4);   // 노출: 2.0 이면 밝은 곳이 하얗게 넓게 날아가서 낮춤
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     // 잉크 곡선: 0.012 아래는 검정, 위쪽은 빨리 하얗게. 4 단계 계조를 35% 섞어 만화 느낌
     float ink = smoothstep(0.012, 0.6, l);

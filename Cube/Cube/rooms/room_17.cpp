@@ -243,10 +243,6 @@ static void build() {
         }
     bo::column(40, 18, 0, 22, 1.2f, steel);
     bo::box({ 40, 15, 18 }, { 1.0f, 12, 3.2f }, cornice);
-    for (int k = 0; k < 5; ++k)
-        for (int s = -1; s <= 1; s += 2) bo::box({ 40 + s * 0.55f, 10.2f + k * 2.3f, 18 }, { 0.1f, 1.8f, 2.4f }, neonRed, false);
-    bo::box({ 40, 8.2f, 18 }, { 1.4f, 0.8f, 5.0f }, neonRed, false);   // 화살표 몸
-    bo::box({ 40, 8.2f, 15.2f }, { 1.4f, 1.6f, 0.8f }, neonRed, false);
 
     // ---------------- 재즈 바 (B 1층 남쪽 면, 광장 쪽): 어두운 차양, 흰 네온 간판, 블라인드 창 ----------------
     bo::box({ -28, 4.55f, 32.5f }, { 16, 0.35f, 3.0f }, cornice);
