@@ -8,6 +8,14 @@ const float GUARD_TIME = 3.0f, E_COOLDOWN = 1.0f, Q_COOLDOWN = 8.0f;
 const float SHIELD_SPEED = 42.0f, THROW_RANGE = 48.0f;
 const int RICO_BOUNCES = 12;
 static float guardBlend = 0.0f;         // 1인칭 그림: 0 평소 ↔ 1 가드 자세 (부드럽게)
+static float hitSndCd = 0.0f;           // 날아가는 방패가 한 적을 여러 프레임 긁어도 맞는 소리는 한 번
+
+// 원작 소리 (마블 라이벌즈, tools/captain_sounds.py → sound_convert.py captain)
+static void shieldHitSound(glm::vec3 at, float vol = 1.0f) {
+    if (hitSndCd > 0.0f) return;
+    hitSndCd = 0.08f;
+    playSoundAt("captain/shield_hit", at, vol, 0.95f + 0.1f * frand(0.0f, 1.0f));
+}
 
 static glm::vec3 flatForward() { return glm::vec3(sinf(player.yaw), 0.0f, -cosf(player.yaw)); }
 
@@ -27,6 +35,7 @@ static void guardHit() {
 static bool capOnHit(glm::vec3 incoming, Bullet* b) {
     if (!cap.guarding || glm::dot(-glm::normalize(incoming), forwardDir()) <= 0.3f) return false;
     guardHit();
+    playSound("captain/block", 1.0f, 0.95f + 0.1f * frand(0.0f, 1.0f));
     if (b) {
         b->fromPlayer = true;
         b->vel = forwardDir() * 45.0f;
@@ -45,6 +54,8 @@ void capMelee() {
     cap.meleeT = 0.22f;
     cap.meleeCd = held ? 0.3f : 0.38f;
     float range = held ? 2.9f : 2.2f, dmg = held ? 1.0f : 0.5f;
+    playSound(held && cap.meleeSide == 0 ? "captain/punch_b" : "captain/punch", 0.9f, 0.95f + 0.1f * frand(0.0f, 1.0f));
+    bool hit = false;
     glm::vec3 fH = flatForward();
     for (auto& e : enemies) {
         if (!e.alive || e.spawnT < 0.5f) continue;
@@ -57,7 +68,9 @@ void capMelee() {
         spawnSparks(e.pos + glm::vec3(0, 1.2f, 0), held ? glm::vec3(0.9f, 0.9f, 1.0f) : glm::vec3(1.0f, 0.7f, 0.4f), 6, 3.0f);
         damageEnemy(e, dmg, fH);
         if (e.alive) e.pos += fH * 0.8f;    // 살아남으면 밀려난다
+        hit = true;
     }
+    if (hit) playSound("captain/punch_hit", 1.0f, 0.95f + 0.1f * frand(0.0f, 1.0f));
 }
 
 // 선분이 처음 닿는 벽/구조물과 그 면의 법선 (바닥 평면 포함)
@@ -91,6 +104,7 @@ static int shieldSweep(glm::vec3 p0, glm::vec3 p1) {
     for (auto& e : enemies)
         if (e.alive && e.spawnT >= 0.5f && segHitsCylinder(p0, p1, e.pos, ENEMY_R + 0.4f, ENEMY_H)) {
             damageEnemy(e, 1.0f, glm::normalize(d));
+            shieldHitSound(e.pos + glm::vec3(0, 1.0f, 0));
             ++n;
         }
     return n;
@@ -122,6 +136,8 @@ static void capKeyE() {
         cap.sDir = fwd;
         cap.sTravel = 0.0f;
         cap.guarding = false;
+        playSound("captain/throw");
+        if (frand(0.0f, 1.0f) < 0.35f) playSound("captain/vo_throw", 0.9f);
     } else if (cap.shield == SH_OUT || cap.shield == SH_WAIT) {
         cap.shield = SH_BACK;
         cap.retToStart = true;
@@ -140,6 +156,8 @@ static void capKeyQ() {
     cap.bounces = 0;
     cap.sTime = 0.0f;
     cap.guarding = false;
+    playSound("captain/rico");
+    playSound("captain/vo_rico", 0.9f);
 }
 
 static void updateShield(float dt) {
@@ -156,6 +174,7 @@ static void updateShield(float dt) {
         if (castWall(cap.sPos, p1, t, n)) {
             p1 = cap.sPos + (p1 - cap.sPos) * t - cap.sDir * 0.3f;   // 벽에 꽂혀 기다린다
             cap.shield = SH_WAIT;
+            shieldHitSound(p1, 0.7f);
         }
         shieldSweep(cap.sPos, p1);
         cap.sTravel += glm::length(p1 - cap.sPos);
@@ -172,7 +191,7 @@ static void updateShield(float dt) {
         shieldSweep(cap.sPos, p1);
         cap.sPos = p1;
         if (cap.retToStart && L <= step) cap.retToStart = false;
-        if (!cap.retToStart && glm::length(eye - cap.sPos) < 1.2f) { cap.shield = SH_HELD; cap.eCd = E_COOLDOWN; }
+        if (!cap.retToStart && glm::length(eye - cap.sPos) < 1.2f) { cap.shield = SH_HELD; cap.eCd = E_COOLDOWN; playSound("captain/catch"); }
         break;
     }
     case SH_RICO: {
@@ -191,6 +210,8 @@ static void updateShield(float dt) {
         if (hitE && (!wall || hitAlong <= t * step)) {
             cap.sPos += cap.sDir * glm::clamp(hitAlong, 0.0f, step);
             damageEnemy(*hitE, 1.0f, cap.sDir);
+            hitSndCd = 0.0f;
+            shieldHitSound(cap.sPos);
             ++cap.bounces;
             glm::vec3 d;
             if (shieldTarget(cap.sPos, d)) cap.sDir = d;
@@ -198,6 +219,7 @@ static void updateShield(float dt) {
         } else if (wall) {
             cap.sPos = cap.sPos + (p1 - cap.sPos) * t + n * 0.15f;
             cap.sDir = glm::reflect(cap.sDir, n);
+            shieldHitSound(cap.sPos, 0.6f);
             ++cap.bounces;
             glm::vec3 d;
             if (shieldTarget(cap.sPos, d)) cap.sDir = d;
@@ -210,7 +232,7 @@ static void updateShield(float dt) {
     case SH_HOME: {
         glm::vec3 d = eye - cap.sPos;
         float L = glm::length(d);
-        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = Q_COOLDOWN; break; }
+        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = Q_COOLDOWN; playSound("captain/catch"); break; }
         glm::vec3 p1 = cap.sPos + d / L * std::min(step, L);
         shieldSweep(cap.sPos, p1);
         cap.sPos = p1;
@@ -227,6 +249,8 @@ static void capUpdate(float dt) {
     cap.eCd = std::max(0.0f, cap.eCd - dt);
     cap.qCd = std::max(0.0f, cap.qCd - dt);
     cap.guardLock -= dt;
+    hitSndCd -= dt;
+    const bool wasGuarding = cap.guarding;
     bool canGuard = cap.shield == SH_HELD && cap.guardLock <= 0.0f && cap.meleeT <= 0.0f;
     if (abilityHeld(AK_RMB) && canGuard) {
         cap.guarding = true;
@@ -238,12 +262,17 @@ static void capUpdate(float dt) {
         cap.guardRegen += dt;
         if (cap.guardRegen > 1.5f && cap.guardHits > 0) { cap.guardHits--; cap.guardRegen = 0.0f; }
     }
+    if (cap.guarding != wasGuarding) playSound(cap.guarding ? "captain/guard_up" : "captain/guard_down", 0.8f);
+    static float lastSlide = 0.0f;
+    if (slideT > 0.0f && lastSlide <= 0.0f) playSound("captain/slide", 0.8f);   // Shift 착지 슬라이드 시작
+    lastSlide = slideT;
     if (abilityHeld(AK_LMB)) capMelee();
     updateShield(dt);
     guardBlend = glm::clamp(guardBlend + (cap.guarding ? dt : -dt) * 7.0f, 0.0f, 1.0f);
 }
 
 static void capReset() { cap = CapState{}; }
+static void capEquip() { capReset(); playSound("captain/vo_equip"); }
 static void capEnterRoom() { cap.shield = SH_HELD; cap.guarding = false; }   // 나가 있던 방패는 손으로
 static float capMoveMul() { return cap.guarding ? 0.5f : 1.0f; }
 static void capRmb() {}                 // 가드는 capUpdate 에서 누르고 있는 동안. 여기선 우클릭(웹스윙)만 가져간다
@@ -336,7 +365,7 @@ static AbilityDef def() {
     d.e = capKeyE;
     d.sprintSlide = true;
     d.update = capUpdate;
-    d.equip = capReset;
+    d.equip = capEquip;
     d.unequip = capReset;
     d.enterRoom = capEnterRoom;
     d.reset = capReset;
