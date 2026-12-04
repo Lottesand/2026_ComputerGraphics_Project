@@ -3,7 +3,7 @@
 //   (빨강 → 회색·흰 → 연두 → 베이지 → 보라 → 청록 → 검정) → 꼭대기 구름 위 파스텔 판 길 → 결승 방(흰 소파·벚꽃 나무)
 //   아래 전투장(벽 |x|,|z| = 30, 높이 16, 네 면 문)이 빨강 구간: 벽 따라 계단 → 보 → 천장 구멍 속 트러스로 통(폭 20m)에 들어감
 //   장애물: 흰 격자 트러스(붙어서 W 로 기어오름), 통을 가로지르는 보(스터드·네온·점선·킬 바), 벽 돌기, 네온 가로대·십자 판,
-//           미로 판, 움직이는 판, 보라 구간 회오리(가운데 축을 도는 발판), 사이사이 왁뿌 소품(밟으면 금 가고 터짐, 4초 뒤 다시)
+//           미로 판, 움직이는 판, 보라 구간 회오리(가운데 축을 도는 발판), 사이사이 왁뿌 소품(밟으면 재질 소리 + 금 가고 부서지지만 발판은 남음, 6초 비우면 다시 말랑)
 //   체크포인트: 구간 시작마다 검은 별 판. 킬 브릭(빨강 네온)에 닿으면 마지막 별 판으로
 //   포털: 옆 넷은 전투장 안 공중, 위는 결승 방 위, 아래는 바닥 가운데 (PORTALS)
 // 무늬 (room_25.frag): 1 바닥 체크 · 5 Meshy 별 타일 · 8 스터드 · 10 네온 · 11 킬 브릭 · 12 하늘 돔 · 13 왁스(버터·공)
@@ -15,18 +15,21 @@
 static Material stud(glm::vec3 c) { return Material{ c, 0.2f, 24.0f, 0.0f, 8 }; }
 
 // ---------- 왁뿌 소품 묶음 ----------
-// 소품 하나(상자 여러 개)가 한 묶음: 밟고 서 있으면 다 같이 금이 번지다(재질 shininess = 금 0~1) 터져서 파편으로 사라지고, 몇 초 뒤 다시 생긴다.
+// 소품 하나(상자 여러 개)가 한 묶음: 밟고 서 있으면 다 같이 금이 번지다(재질 shininess = 금 0~1) 부서진다 (파편이 튀고 금이 꽉 차지만 발판은 남는다). 몇 초 비워 두면 다시 말랑해진다.
 // 묶음은 움직일 수도 있다 (왕복·회오리). 위에 선 플레이어를 같이 옮긴다. 상자는 Box::owner = &groups[i] 로 찾는다
-static const float WAX_RESPAWN = 4.0f;
+static const float WAX_HEAL = 6.0f;      // 부서진 소품을 이만큼(초) 안 밟으면 다시 말랑
 static const int MAX_GROUPS = 1024;
 struct Group {
-    float crack = 0.0f, brokenT = 0.0f, life = 1.0f;   // life: 계속 서 있으면 이만큼(초) 뒤에 터짐
-    bool wasOn = false, breakable = true;
+    float crack = 0.0f, healT = 0.0f, stepT = 0.0f, life = 1.0f;   // life: 계속 서 있으면 이만큼(초) 뒤에 부서짐
+    bool wasOn = false, breakable = true, broken = false;
+    int snd = 0;                    // 소리 재질: SND_NAMES 번호
     int motion = 0;                 // 0 가만히, 1 왕복 off = amp * sin(speed t + phase), 2 회오리 (방 가운데 세로축 둘레, 반지름 amp.x)
     glm::vec3 amp{ 0.0f }, off{ 0.0f };
     float speed = 0.0f, phase = 0.0f;
 };
 static Group groups[MAX_GROUPS];
+static const char* SND_NAMES[] = { "wax", "candy", "key", "popit", "plastic" };
+static int sndOf(int pattern) { return pattern == 13 ? 0 : pattern == 16 ? 1 : pattern == 15 ? 2 : pattern == 18 ? 3 : 4; }
 static int groupN = 0, groupStart = -1;
 static float roomT = 0.0f;
 
@@ -41,9 +44,11 @@ static void beginProp(bool breakable = true, int motion = 0, glm::vec3 amp = glm
 static void endProp() {
     if (groupStart < 0) return;
     Group& g = groups[groupN];
+    bool sndSet = false;
     for (int i = groupStart; i < (int)localBoxes.size(); ++i) {
         Box& b = localBoxes[i];
         if (b.mat.pattern == 11) continue;
+        if (!sndSet && b.solid) { g.snd = sndOf(b.mat.pattern); sndSet = true; }   // 처음 단단한 상자 재질
         b.owner = &g;
         if (g.motion) b.moving = true;
         if (g.breakable) b.mat.shininess = 0.0f;
@@ -69,7 +74,7 @@ static void butter(glm::vec3 c, glm::vec3 s, glm::vec3 col) {
 static void shatter(const Box& b) {
     std::mt19937 r((unsigned)(b.center.x * 131.0f + b.center.z * 71.0f + globalTime * 1000.0f));
     auto U = [&](float a, float z) { return std::uniform_real_distribution<float>(a, z)(r); };
-    int n = (int)glm::clamp(b.size.x * b.size.y * b.size.z * 6.0f, 6.0f, 24.0f);
+    int n = (int)glm::clamp(b.size.x * b.size.y * b.size.z * 3.0f, 4.0f, 12.0f);   // 겉 부스러기만
     for (int i = 0; i < n; ++i) {
         Shard s;
         s.pos = b.center + glm::vec3(U(-0.5f, 0.5f), U(-0.3f, 0.5f), U(-0.5f, 0.5f)) * b.size;
@@ -94,12 +99,12 @@ static void update(float dt) {
     glm::mat3 R3(M);
     bool upright = glm::dot(R3 * glm::vec3(0, 1, 0), glm::vec3(0, 1, 0)) > 0.99f;
     static glm::vec3 dW[MAX_GROUPS];
-    static bool on[MAX_GROUPS], blocked[MAX_GROUPS], breakNow[MAX_GROUPS], back[MAX_GROUPS];
+    static bool on[MAX_GROUPS], breakNow[MAX_GROUPS], back[MAX_GROUPS];
     for (int g = 0; g < groupN; ++g) {
         glm::vec3 o = groupOffset(groups[g], roomT);
         dW[g] = R3 * (o - groups[g].off);
         groups[g].off = o;
-        on[g] = blocked[g] = breakNow[g] = back[g] = false;
+        on[g] = breakNow[g] = back[g] = false;
     }
     // 1) 움직이기 전 자리로 밟았는지 보고, 옮기고, 위에 선 플레이어도 같이 옮긴다
     bool carried = false;
@@ -115,38 +120,48 @@ static void update(float dt) {
             if (player.onGround || groups[g].motion) on[g] = true;
             if (!carried && groups[g].motion) { player.pos += dW[g]; carried = true; }
         }
-        if (b.hidden && over && player.pos.y > lo.y - 2.0f && player.pos.y < hi.y + 0.5f) blocked[g] = true;
         b.center += dW[g];
     }
-    // 2) 묶음마다 금 · 터짐 · 다시 생김
+    // 2) 묶음마다 소리 · 금 · 부서짐 · 다시 말랑
+    auto sfx = [](const Group& w, const char* what, int n, float vol) {
+        playSound(std::string(SFX) + SND_NAMES[w.snd] + "_" + what + std::to_string(1 + rand() % n), vol, frand(0.88f, 1.15f));
+    };
+    float moveSpd = glm::length(glm::vec2(player.vel.x, player.vel.z));
     for (int g = 0; g < groupN; ++g) {
         Group& w = groups[g];
-        if (!w.breakable) continue;
-        if (w.brokenT > 0.0f) {
-            w.brokenT -= dt;
-            if (w.brokenT <= 0.0f && blocked[g]) w.brokenT = 0.5f;     // 그 자리에 사람이 있으면 조금 더 기다린다
-            if (w.brokenT <= 0.0f) { back[g] = true; w.crack = 0.0f; }
-        } else {
-            bool o = on[g] && player.onGround;
-            float before = w.crack;
-            if (o && !w.wasOn) { w.crack = std::min(1.0f, w.crack + 0.25f); playSound(SFX "crack", 0.8f, frand(0.9f, 1.15f)); }   // 착지하면 바로 쩍
-            if (o) w.crack += dt / w.life;
-            w.wasOn = o;
-            for (float th : { 0.5f, 0.8f })   // 금이 커질 때 바스락
-                if (before < th && w.crack >= th && w.crack < 1.0f) playSound(SFX "crackle", 0.6f, frand(0.9f, 1.2f));
-            if (w.crack >= 1.0f) { breakNow[g] = true; w.brokenT = WAX_RESPAWN; w.wasOn = false; playSound(SFX "break", 1.0f, frand(0.9f, 1.1f)); }
+        bool o = on[g] && player.onGround;
+        if (o && !w.wasOn) {                                  // 착지: 도각 · 쩍 · 뽁
+            sfx(w, "land", 6, 0.8f);
+            if (w.breakable && !w.broken) w.crack = std::min(1.0f, w.crack + 0.25f);
+            w.stepT = frand(0.2f, 0.35f);
         }
+        if (o && moveSpd > 1.0f && (w.stepT -= dt) <= 0.0f) { // 밟고 걸으면 자잘하게
+            sfx(w, "step", 6, w.broken ? 0.55f : 0.4f);
+            w.stepT = frand(0.22f, 0.4f) * (moveSpd > 7.0f ? 0.7f : 1.0f);
+        }
+        w.wasOn = o;
+        if (!w.breakable) continue;
+        if (!w.broken) {
+            float before = w.crack;
+            if (o) w.crack += dt / w.life;
+            for (float th : { 0.5f, 0.8f })                   // 금이 번질 때 바스락
+                if (before < th && w.crack >= th && w.crack < 1.0f) sfx(w, "crackle", 6, 0.6f);
+            if (w.crack >= 1.0f) { w.crack = 1.0f; w.broken = true; breakNow[g] = true; sfx(w, "break", 4, 1.0f); }
+        }
+        // 부서진 채로 두고, 한동안 아무도 안 밟으면 다시 말랑해진다
+        w.healT = (w.broken && !o) ? w.healT + dt : 0.0f;
+        if (w.healT > WAX_HEAL) { w.broken = false; w.crack = 0.0f; w.healT = 0.0f; back[g] = true; }
     }
-    // 3) 상자에 반영 (tex = -2 는 처음부터 안 단단한 장식)
-    static bool popped[MAX_GROUPS];
-    for (int g = 0; g < groupN; ++g) popped[g] = false;
+    // 3) 상자에 반영: 파편만 튀고 발판은 남는다
+    static bool once[MAX_GROUPS];
+    for (int g = 0; g < groupN; ++g) once[g] = false;
     for (Box& b : boxes) {
         const Group* gp = (const Group*)b.owner;
         if (gp < g0 || gp >= g0 + groupN) continue;
         int g = (int)(gp - g0);
         if (!groups[g].breakable) continue;
-        if (breakNow[g]) { shatter(b); b.solid = false; b.hidden = true; }
-        if (back[g]) { b.solid = b.mat.tex != -2; b.hidden = false; if (!popped[g]) playSoundAt(SFX "pop", b.center, 0.5f, frand(0.9f, 1.2f), 40.0f); popped[g] = true; }
+        if (breakNow[g] && !b.hidden) shatter(b);
+        if (back[g] && !once[g]) { playSoundAt(std::string(SFX "heal") + std::to_string(1 + rand() % 3), b.center, 0.45f, frand(0.9f, 1.2f), 40.0f); once[g] = true; }
         b.mat.shininess = std::min(groups[g].crack, 1.0f);
     }
 }
