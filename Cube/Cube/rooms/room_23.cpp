@@ -134,6 +134,28 @@ void cart(float x, float z, int k) {     // 팝콘·풍선 수레 + 파라솔
     bo::box({ x, 3.6f, z }, { 2.0f, 0.25f, 2.0f }, STRIPE, false);
 }
 
+void churros(float x, float z, float yaw) {     // 츄러스 가게 (노점 부스): 몸통·계산대·줄무늬 차양·불 켜진 간판 + 지붕 위 큰 츄러스. yaw = 앞 (0 = -z)
+    const glm::vec3 f(sinf(yaw), 0.0f, -cosf(yaw)), r(cosf(yaw), 0.0f, sinf(yaw));
+    auto sz = [&](float w, float h, float d) { return glm::abs(r) * w + glm::vec3(0, h, 0) + glm::abs(f) * d; };
+    const Material BODY = M({ 0.55f, 0.30f, 0.16f }, TEX_PANEL), CREAM = M({ 0.98f, 0.90f, 0.72f }, TEX_PANEL), CHURRO = M({ 0.80f, 0.52f, 0.22f }, TEX_CONCRETE, 2.0f);
+    const Material S1 = M({ 0.92f, 0.22f, 0.25f }, -1), S2 = M({ 0.99f, 0.96f, 0.90f }, -1);
+    glm::vec3 c(x, 0.0f, z);
+    bo::box(c + glm::vec3(0, 1.3f, 0), sz(3.0f, 2.6f, 2.2f), BODY);
+    bo::box(c + f * 1.25f + glm::vec3(0, 0.55f, 0), sz(3.0f, 1.1f, 0.3f), CREAM);                    // 계산대
+    bo::box(c + f * 1.12f + glm::vec3(0, 1.75f, 0), sz(2.4f, 0.9f, 0.05f), bo::glow({ 1.0f, 0.85f, 0.55f }, 1.0f), false);   // 창 안 불빛
+    for (int i = 0; i < 6; ++i)                                                                    // 줄무늬 차양 (앞으로 비스듬히)
+        bo::box(c + f * 1.6f + r * (-1.25f + i * 0.5f) + glm::vec3(0, 2.55f, 0), sz(0.5f, 0.12f, 1.0f), i & 1 ? S2 : S1, false);
+    bo::box(c + glm::vec3(0, 2.75f, 0), sz(3.3f, 0.3f, 2.5f), CREAM, false);                       // 지붕
+    bo::box(c + f * 1.0f + glm::vec3(0, 3.3f, 0), sz(2.6f, 0.8f, 0.15f), bo::glow({ 1.0f, 0.75f, 0.25f }, 1.4f), false);    // CHURROS 간판
+    for (int k = 0; k < 4; ++k) bo::box(c + f * 1.08f + r * (-0.9f + k * 0.6f) + glm::vec3(0, 3.3f, 0), sz(0.35f, 0.45f, 0.05f), S1, false);
+    for (int k = 0; k < 7; ++k) {                                                                  // 지붕 위 큰 츄러스 (비스듬히 선 별 모양 막대)
+        glm::vec3 q = c - f * 0.4f + r * (0.15f * k) + glm::vec3(0, 3.2f + 0.45f * k, 0);
+        bo::box(q, sz(0.55f, 0.5f, 0.55f), CHURRO, false);
+        bo::box(q, sz(0.75f, 0.12f, 0.2f), CHURRO, false);
+        bo::box(q, sz(0.2f, 0.12f, 0.75f), CHURRO, false);
+    }
+}
+
 void queueRails(float x0, float z0, int rows, float len) {     // 대기줄 지그재그 난간
     const Material R = bo::metal({ 0.75f, 0.70f, 0.55f });
     for (int r = 0; r <= rows; ++r) {
@@ -176,14 +198,14 @@ void pitDetails() {
     ring(RINK * 1.01f, PIT + 2.2f, PIT + 4.4f, SHOPD, false, 4, 4);
     ring(RINK * 1.0f, TER - 1.4f, TER - 0.2f, RED, false);
     ring(RINK * 1.0f, TER - 0.2f, TER, WHITE, false);
-    ring(RINK * 1.03f, TER, TER + 1.0f, GLASSR, true, 1, 1, true);
+    ring(RINK * 1.03f, TER, TER + 1.0f, GLASSR, false, 1, 1, true);     // 유리 난간은 보이기만 (넘어서 링크로 뛰어내릴 수 있게)
     ring(RINK * 1.03f, TER + 1.0f, TER + 1.15f, BRASS, false);
     // 지하 1층 (발코니) 가게 창, 광장 앞 빨간 띠 + 유리 난간 (광장 가장자리)
     ring(1.01f, TER + 1.0f, TER + 3.6f, SHOPW, false, 4, 2);
     ring(1.01f, TER + 1.0f, TER + 3.6f, SHOPD, false, 4, 4);
     ring(1.0f, -1.6f, -0.2f, RED, false);
     ring(1.0f, -0.2f, 0.0f, WHITE, false);
-    ring(1.03f, 0.0f, 1.0f, GLASSR, true, 1, 1, true);
+    ring(1.03f, 0.0f, 1.0f, GLASSR, false, 1, 1, true);
     ring(1.03f, 1.0f, 1.15f, BRASS, false);
     // 링크 위를 건너는 빨간 강철 아치 둘 (발코니에서 발코니로, 꼭대기 9m)
     for (float x : { -16.0f, 16.0f }) {
@@ -426,6 +448,9 @@ void details() {
     int ck = 0;
     for (glm::vec2 p : { glm::vec2(7.5f, 31), glm::vec2(-22.5f, -30), glm::vec2(22.5f, 30), glm::vec2(-7.5f, -31), glm::vec2(-92, 20), glm::vec2(80, -24) })
         cart(p.x, p.y, ck++);
+    for (glm::vec3 k : { glm::vec3(14.0f, -31.0f, PI), glm::vec3(-14.0f, 31.0f, 0.0f), glm::vec3(48.0f, 0.0f, -PI * 0.5f), glm::vec3(-48.0f, 0.0f, PI * 0.5f),
+                         glm::vec3(28.0f, 27.0f, 0.0f), glm::vec3(-28.0f, -27.0f, PI) })      // 모두 링크 쪽을 본다
+        churros(k.x, k.y, k.z);
     queueRails(72.0f, -21.0f, 5, 10.0f);       // 회전목마 대기줄
     queueRails(85.0f, -24.0f, 6, 10.0f);       // 코스터 승강장 대기줄
     pitDetails();
@@ -441,8 +466,8 @@ void details() {
             bo::box(a + glm::vec3(0, -0.7f, 0), { 1.8f, 0.2f, 1.8f }, TIE, false);
         }
         glm::vec3 p = coaster(0.0f);
-        bo::span({ p.x - 4.0f, p.y + 4.5f, -12.0f }, { p.x + 4.0f, p.y + 5.0f, 12.0f }, M({ 0.20f, 0.36f, 0.85f }, TEX_PANEL), false);   // 승강장 지붕
-        for (float z : { -11.5f, 11.5f }) for (float dx : { -3.5f, 3.5f }) bo::column(p.x + dx, z, p.y - 1.0f, p.y + 4.5f, 0.3f, TIE);
+        bo::span({ p.x - 4.0f, p.y + 4.5f, -7.5f }, { p.x + 4.0f, p.y + 5.0f, 7.5f }, M({ 0.20f, 0.36f, 0.85f }, TEX_PANEL), false);   // 승강장 지붕
+        for (float z : { -7.0f, 7.0f }) for (float dx : { -3.5f, 3.5f }) bo::column(p.x + dx, z, p.y - 1.0f, p.y + 4.5f, 0.3f, TIE);   // 궤도가 z ±8 부터 오르므로 지붕은 z ±7.5 까지
         bo::span({ p.x - 3.0f, p.y + 5.0f, -4.0f }, { p.x + 3.0f, p.y + 7.0f, 4.0f }, bo::glow({ 1.0f, 0.3f, 0.35f }, 2.0f), false);   // 간판
     }
     // ----- 모노레일: 구덩이 둘레 타원 (56 x 36), 기둥 위 7.5m. 청록 기둥·회색 레일 (열차는 draw) -----
@@ -1541,7 +1566,7 @@ void build() {
     // 승강장 (동쪽 끝, 궤도 높이)
     {
         glm::vec3 p = coaster(0.0f);
-        bo::slab(p.x - 6.0f, 0.0f, p.y - 1.0f, 8.0f, 24.0f, SLAB, 0.8f);
+        bo::slab(p.x - 6.0f, 0.0f, p.y - 1.0f, 8.0f, 14.0f, SLAB, 0.8f);
         bo::stairs({ p.x - 11.5f, 0.0f, -14.0f }, { 0, 0, 1 }, (int)((p.y - 1.0f) / 0.5f), 0.5f, 0.6f, 3.0f, SLAB);
     }
 
