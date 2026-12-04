@@ -1,5 +1,5 @@
-// 10번 칸: 호그와트 기숙사 (빈 방). 성수동을 밀고 새 테마를 준비하는 중. 자료조사·배치도는 assets/rooms/10/LAYOUT.md, concept.svg
-//   지금은 외벽 6면만 있고 포털은 벽 가운데 (portals = nullptr). 블록아웃은 기숙사를 고른 뒤에
+// 10번 칸: 호그와트 (빈 방, 대연회장·움직이는 계단 예정). 성수동을 밀고 새 테마를 준비하는 중. 자료조사·배치도는 assets/rooms/10/LAYOUT.md, concept.svg
+//   지금은 외벽 6면만 있고 포털은 벽 가운데 (portals = nullptr). 블록아웃은 후보를 고른 뒤에
 #include "../cube.h"
 
 namespace r10 {
@@ -10,4 +10,4 @@ void build() {
 
 }  // namespace r10
 
-REGISTER_ROOM(RoomDef{ 10, "HOGWARTS DORMS", nullptr, r10::build });
+REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", nullptr, r10::build });

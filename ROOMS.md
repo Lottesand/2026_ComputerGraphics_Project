@@ -104,7 +104,7 @@ python tools/check_shaders.py
 | 7 | 0,1,-1 | 귀칼 무한성 | 완성 (Meshy 목조 모듈 8종, LOD) | Claude |
 | 8 | 1,1,-1 | 도서관 프랙탈 구조 | 완성 | |
 | 9 | -1,-1,0 | 프루티거 에어로 | 완성 | Claude |
-| 10 | 0,-1,0 | 호그와트 기숙사 (휴게실·침실, 원작 요소를 180m 큐브에 맞게 새로 짬) | 빈 방 + 자료조사·컨셉 (assets/rooms/10/LAYOUT.md, concept.svg). 기숙사 선택 대기 | Claude |
+| 10 | 0,-1,0 | 호그와트 (대연회장·움직이는 계단·마법 천장, 원작 요소를 180m 큐브에 맞게 새로 짬) | 빈 방 + 자료조사·컨셉 (assets/rooms/10/LAYOUT.md, concept.svg). 후보 선택 대기 | Claude |
 | 11 | 1,-1,0 | 충칭 |  | |
 | 12 | -1,0,0 | 오버워치 킹스 로우 (원작 맵 이식, 밤, 176m 로 자름) | 이식 (tools/ow_crop_obj.py → py -3.13 tools/ow_decimate_obj.py → bake_level_room.py, --room 12) | |
 | 13 | 0,0,0 | 열차 허브 (기획 0번, `hub.cpp`) | 있음 | |
