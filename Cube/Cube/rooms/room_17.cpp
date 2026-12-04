@@ -103,7 +103,9 @@ static void build() {
             for (int s = 0; s < 4; ++s) bo::box(at(lat, y + s * 0.4f, 0.12f), sz3(2.2f, 0.18f, 0.06f), warm, false);
         }
         if (b.h > 14) bo::box(at(lm, 4.2f, 1.2f), sz3(std::min(len - 4, 10.0f), 0.3f, 2.4f), cornice);  // 가게 차양
-        bo::box(at(lm, 2.0f, 0.1f), sz3(std::min(len - 4, 9.0f), 2.4f, 0.2f), (i % 4 == 0) ? warm : darkGlass, false);
+        if (i % 4 == 0)     // 불 켜진 가게 창: 블라인드 살 여섯 (room_17.frag blindLight 가 같은 창으로 살 그림자를 거리에 드리운다)
+            for (int s = 0; s < 6; ++s) bo::box(at(lm, 0.8f + 0.4f * (s + 0.75f), 0.1f), sz3(std::min(len - 4, 9.0f), 0.2f, 0.2f), warm, false);
+        else bo::box(at(lm, 2.0f, 0.1f), sz3(std::min(len - 4, 9.0f), 2.4f, 0.2f), darkGlass, false);
     }
 
     // 비상계단 (오르는 길)
@@ -205,9 +207,9 @@ static void build() {
 
     // ---------------- 재즈 바 (B 1층 남쪽 면, 광장 쪽): 빨간 차양 띠, 흰 네온 간판, 밝은 유리창. 앞에 빨간 드레스 ----------------
     bo::box({ -28, 4.55f, 32.5f }, { 16, 0.35f, 3.0f }, bo::glow({ 0.8f, 0.02f, 0.02f }, 1.2f));
-    bo::box({ -28, 6.6f, 33.85f }, { 7, 1.4f, 0.1f }, bo::glow({ 1.0f, 1.0f, 1.0f }, 4.0f), false);
-    bo::box({ -28, 2.1f, 33.85f }, { 10, 2.6f, 0.1f }, warm, false);
-    bo::light({ -28, 3.0f, 30.5f }, lampC * 1.4f, 14.0f);
+    bo::box({ -28, 6.6f, 33.85f }, { 7, 1.4f, 0.1f }, bo::glow({ 1.0f, 1.0f, 1.0f }, 1.8f), false);
+    for (int s = 0; s < 6; ++s) bo::box({ -28, 0.8f + 2.6f / 6 * (s + 0.75f), 33.85f }, { 10, 0.22f, 0.1f }, bo::glow({ 1.0f, 0.78f, 0.45f }, 1.2f), false);
+    bo::light({ -28, 3.0f, 30.5f }, lampC * 0.6f, 12.0f);
     {
         const Material dress{ { 0.75f, 0.02f, 0.02f }, 0.5f, 40.0f, 0.0f, PAT_PLAIN };
         const Material ink = bo::mat({ 0.02f, 0.02f, 0.02f }, -1);
@@ -217,7 +219,7 @@ static void build() {
         bo::box({ dx, 1.45f, dz }, { 0.6f, 0.45f, 0.4f }, dress, false);
         bo::box({ dx, 1.8f, dz }, { 0.42f, 0.3f, 0.28f }, dress, false);
         bo::box({ dx, 2.1f, dz }, { 0.24f, 0.28f, 0.24f }, ink, false);
-        bo::light({ dx, 4.5f, dz + 1.0f }, lampC * 1.2f, 9.0f);
+        bo::light({ dx, 4.5f, dz + 1.0f }, lampC * 0.7f, 8.0f);
     }
 
     // ---------------- 거리: 큰 차, 가판대, 가로등 ----------------
@@ -335,6 +337,9 @@ static void build() {
 // 비구름 밤하늘 돔 (room_17.frag 무늬 13). 구조물 다음에 깊이 검사를 켠 채 빈 곳만 채운다
 static void draw() {
     if (shadowPass) return;
+    GLint cur = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+    if ((GLuint)cur == sceneProg) glUniform1f(U(sceneProg, "roomTime"), globalTime);   // 맨홀 김이 흐른다
     static Mesh sphere;
     if (!sphere.vao) {
         std::vector<float> d;
