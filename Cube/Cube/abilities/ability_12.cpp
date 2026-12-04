@@ -1,4 +1,5 @@
 // 능력 12: 토벌봉, 합동 토벌, 풀 뽑기 회복과 폴짝 회피
+// 에셋 (ABILITIES.md "능력 12 치이카와"): assets/characters/chiikawa/ 토벌봉·풀 (Meshy), assets/sounds/chiikawa/ (ElevenLabs SFX V3)
 #include "ability_shapes.h"
 #include <array>
 
@@ -18,11 +19,16 @@ const Material ivory{{1.0f, 0.98f, 0.94f}, 0.18f, 21, 0.16f, PAT_PLAIN};
 const Material blue{{0.27f, 0.63f, 0.85f}, 0.25f, 25, 0.14f, PAT_PLAIN};
 const Material amber{{0.99f, 0.76f, 0.39f}, 0.23f, 19, 0.13f, PAT_PLAIN};
 const Material leaf{{0.30f, 0.78f, 0.36f}, 0.14f, 18, 0.16f, PAT_PLAIN};
+const Material skin{{1.0f, 0.97f, 0.93f}, 0.16f, 20, 0.18f, PAT_PLAIN};   // 치이카와 손: 따뜻한 흰색
+const Material usagiFur{{1.0f, 0.92f, 0.70f}, 0.18f, 20, 0.14f, PAT_PLAIN};   // usagi 모델 털색 (봉을 쥔 손)
+const Material blush{{1.0f, 0.74f, 0.78f}, 0.16f, 20, 0.14f, PAT_PLAIN};
+Model* asset(const char* name) { return loadModel("assets/characters/chiikawa/", name, true); }
 
 struct HuntLane { glm::vec3 start{}, end{}; };
 struct Companion {
     glm::vec3 feet{}, facing{};
     float attackWait = 0, attackPose = 0, gait = 0;
+    int swings = 0;
 };
 std::array<HuntLane, 3> lanes{};
 std::array<Companion, 2> companions{};
@@ -33,6 +39,7 @@ void jab() {
     if (jabReady > 0 || harvest > 0) return;
     jabReady = 0.34f;
     jabPose = 0.22f;
+    playSound("chiikawa/jab", 0.8f);
     const glm::vec3 origin = eyePosition(), aim = forwardDir();
     const glm::vec3 end = clippedEnd(origin, origin + aim * 3.0f);
     Enemy* target = nullptr;
@@ -53,6 +60,7 @@ void shove() {
     if (shoveReady > 0 || harvest > 0) return;
     shoveReady = 2.6f;
     shovePose = 0.36f;
+    playSound("chiikawa/shove", 0.9f);
     const glm::vec3 aim = flatForward(), right = glm::cross(aim, glm::vec3(0, 1, 0));
     const glm::vec3 origin = player.pos + glm::vec3(0, 1.0f, 0);
     for (float side : {-1.6f, 0.0f, 1.6f}) {
@@ -85,6 +93,7 @@ void hunt() {
         lanes[i] = {from, clippedEnd(from, origin + forward * 12.0f + side * right * 0.65f)};
     }
     spawnSparks(origin, pink.color, 12, 3.0f);
+    playSound("chiikawa/call", 0.8f);
 }
 
 void huntHit() {
@@ -147,6 +156,8 @@ void fightNearby(Companion& ally, float dt, const Material& color) {
     if (ally.attackWait > 0) return;
     ally.attackWait = 0.82f;
     ally.attackPose = 0.32f;
+    playSoundAt("chiikawa/ally_hit", enemyCenter(*target), 0.7f);
+    if (ally.swings++ % 2 == 0) playSoundAt(&color == &blue ? "chiikawa/hachi" : "chiikawa/ura", origin, 0.8f);   // 목소리는 두 번에 한 번
     spawnSparks(enemyCenter(*target), color.color, 8, 2.6f);
     damageEnemy(*target, 0.58f, ally.facing);
 }
@@ -156,8 +167,11 @@ void tickHunt(float dt) {
     const float prev = huntAge;
     huntAge += dt;
     for (int i = 0; i < (int)ArrivalDelay.size(); ++i) {
-        if (prev < ArrivalDelay[i] && huntAge >= ArrivalDelay[i])
+        if (prev < ArrivalDelay[i] && huntAge >= ArrivalDelay[i]) {
             spawnSparks(lanes[i * 2].start, i == 0 ? blue.color : amber.color, 12, 2.0f);
+            playSoundAt("chiikawa/arrive", lanes[i * 2].start, 0.8f);
+            playSoundAt(i == 0 ? "chiikawa/hachi" : "chiikawa/yaha", lanes[i * 2].start, 0.8f);
+        }
     }
     if (huntAge < HuntLead) return;
     if (prev < HuntLead) {
@@ -165,6 +179,7 @@ void tickHunt(float dt) {
         startAssist();
     }
     if (huntAge >= HuntLead + AssistDuration) {
+        for (const Companion& ally : companions) playSoundAt("chiikawa/arrive", ally.feet, 0.6f, 1.25f);
         huntAge = -1;
         return;
     }
@@ -177,6 +192,7 @@ void startHarvest() {
     if (healReady > 0 || !player.onGround || player.hp >= stats.maxHp) return;
     healReady = 12.0f;
     harvest = 0.55f;
+    playSound("chiikawa/pluck", 0.9f);
 }
 
 void hop() {
@@ -188,6 +204,7 @@ void hop() {
     player.vel = direction * 9.0f + glm::vec3(0, 4.9f, 0);
     player.onGround = false;
     hopReady = 3.0f;
+    playSound("chiikawa/hop", 0.8f);
     spawnSparks(player.pos + glm::vec3(0, 0.12f, 0), cream.color, 12, 2.2f);
 }
 
@@ -220,6 +237,7 @@ void tick(float dt) {
             healPulse = 0.26f;
             spawnSparks(player.pos + glm::vec3(0, 0.5f, 0), leaf.color, 4, 1.0f);
         }
+        if (heal <= 0) playSound("chiikawa/heal", 0.7f);
         if (heal <= 0) player.hp = std::max(player.hp, std::min(stats.maxHp, player.hp + 1));
     }
 }
@@ -270,11 +288,15 @@ void pole(const glm::mat4& model, const Material& color) {
     }
 }
 
+// 원작처럼 손가락 없는 동그란 손: 짧고 통통한 팔 끝에 둥근 주먹, 안쪽에 엄지 혹 하나, 손바닥에 옅은 분홍
 void palm(const glm::mat4& model, glm::vec3 grip, glm::vec3 arm) {
     const glm::vec3 delta = grip - arm;
-    const glm::mat4 sleeve = glm::translate(model, glm::mix(arm, grip, 0.44f)) * orientTo(delta);
-    oval(sleeve, glm::vec3(0), {0.19f, 0.16f, glm::length(delta) + 0.08f}, cream);
-    oval(model, grip, {0.14f, 0.15f, 0.15f}, cream);
+    const glm::mat4 sleeve = glm::translate(model, glm::mix(arm, grip, 0.40f)) * orientTo(delta);
+    oval(sleeve, glm::vec3(0), {0.17f, 0.15f, glm::length(delta) + 0.10f}, skin);
+    const glm::mat4 fist = glm::translate(model, grip) * orientTo(delta);
+    oval(fist, glm::vec3(0), {0.16f, 0.15f, 0.15f}, skin);
+    oval(fist, {0, 0.06f, 0.015f}, {0.07f, 0.06f, 0.075f}, skin);          // orientTo 의 y 는 위쪽: 엄지 혹은 위, 분홍 바닥은 아래
+    oval(fist, {0, -0.055f, 0.0f}, {0.08f, 0.04f, 0.08f}, blush);
 }
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
@@ -284,8 +306,9 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         const glm::vec3 center(bx, -0.44f + by + pull * 0.19f, -0.57f);
         for (float side : {-1.0f, 1.0f})
             palm(invView, center + glm::vec3(side * 0.07f, 0, 0), glm::vec3(side * 0.39f, -0.65f, -0.27f));
-        for (int i = -2; i <= 2; ++i)
-            rod(invView, center, center + glm::vec3(0.043f * i, 0.22f - 0.026f * abs(i), -0.03f), 0.023f, leaf);
+        // 풀 한 포기 (Meshy): 흙덩이가 두 손 사이, 잎이 위로. 뽑을수록 살짝 흔들린다
+        drawModel(asset("grass"), glm::translate(invView, center + glm::vec3(0, 0.11f, -0.02f)) *
+            glm::rotate(glm::mat4(1), pull * 0.25f, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1), glm::vec3(0.30f)), modelMaterial());
         return;
     }
     if (heal > HealDuration - 0.38f) {
@@ -298,7 +321,12 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::mat4 model = glm::translate(invView, {bx + 0.10f, by - 0.38f + push * 0.08f,
         -0.84f - thrust * 0.34f - push * 0.22f}) * glm::rotate(glm::mat4(1),
         0.40f + thrust * 1.04f - push * 0.38f, glm::vec3(0, 1, 0));
-    pole(model, pink);
+    // 토벌봉 (Meshy): 메쉬는 +Z 끝이 흰 손잡이, -Z 끝이 갈래, 갈래는 X 로 벌어진다 → 코드 공간(손잡이 -X, 갈래 +X, 갈래는 Y)
+    static const glm::mat4 poleFit = glm::translate(glm::mat4(1), {0.13f, 0, 0}) *
+        glm::mat4(glm::vec4(0, 1, 0, 0), glm::vec4(0, 0, -1, 0), glm::vec4(-1, 0, 0, 0), glm::vec4(0, 0, 0, 1)) *
+        glm::scale(glm::mat4(1), glm::vec3(1.28f));
+    if (Model* m = asset("pole")) drawModel(m, model * poleFit, modelMaterial(glm::vec3(1.35f)));   // Meshy 색이 1인칭 조명에서 탁해 밝힌다
+    else pole(model, pink);
     for (float side : {-1.0f, 1.0f}) {
         const glm::vec3 arm(invView * glm::vec4(side * 0.43f, -0.57f, -0.46f, 1));
         const glm::vec3 holding(model * glm::vec4(0.24f * side, -0.015f, 0.016f, 1));
@@ -325,16 +353,25 @@ void drawWorld() {
             glm::rotate(glm::mat4(1), atan2f(heading.x, heading.z), glm::vec3(0, 1, 0)) *
             glm::scale(glm::mat4(1), glm::vec3(std::max(0.01f, scale)));
         const Material& color = i == 0 ? blue : amber;
-        const Material& coat = i == 0 ? cream : color;
-        oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
-        oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
-        if (i == 0) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
+        const Material& coat = i == 0 ? cream : usagiFur;
+        // 하치와레·우사기: 사용자가 준 원작 피규어 사진으로 만든 전신 (Meshy, 머리·귀·얼굴·팔다리가 한 덩어리, 얼굴 +Z, 키 1).
+        // 발이 -0.80 에 닿고 머리 폭이 같아지게: 하치와레 1.15 배, 우사기(귀가 길어 머리가 작다) 1.45 배
+        Model* shell = asset(i == 0 ? "hachi" : "usagi");
+        const float fit = i == 0 ? 1.15f : 1.45f;
+        if (shell) drawModel(shell, glm::translate(body, {0, -0.80f + 0.5f * fit, 0}) * glm::scale(glm::mat4(1), glm::vec3(fit)), modelMaterial());
+        else {
+            oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
+            oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
+            if (i == 0) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
+        }
+        const bool wholeModel = shell != nullptr;
         for (float side : {-1.0f, 1.0f}) {
-            oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
-                {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
-            oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
-            oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
-            oval(body, {side * 0.29f, -0.26f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);
+            if (!wholeModel) {
+                oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0}, {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
+                oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
+            }
+            if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
+            oval(body, {side * 0.29f, -0.26f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);   // 봉을 쥔 손
         }
         const glm::mat4 weapon = glm::translate(body, {0, -0.25f, 0.41f + attack * 0.33f}) *
             glm::rotate(glm::mat4(1), -attack * 0.84f, glm::vec3(0, 1, 0));
