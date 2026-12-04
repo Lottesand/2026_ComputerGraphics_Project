@@ -2,15 +2,15 @@
 // - 1층 대연회장 (y 0~62): 긴 탁자 4줄(엄폐물, 가운데 z -8~8 끊김), -z 쪽 교직원석 단 + 부엉이 연설대 + 모래시계 4개,
 //   -z 벽 장미창·깃발, ±x 벽 뾰족 아치 창 5개 + 벽난로 4개, +z 벽 참나무 정문, y 62 나무 트러스, 떠 있는 촛불.
 // - 2층 (y 62~140): 네 벽 돌 회랑 3층(y 62/100/138), 초상화, 벽 포털 앞 착지대(y 83), 떠 있는 계단참 6개를 잇는 계단.
-//   계단은 지금 고정. 계단참을 축으로 도는 건 나중에 update 로.
+//   아래 계단참 4곳의 나가는 계단은 6초 머물고 4초 동안 90도 돈다 (update). 촛불은 위아래로 떠다니고 줄을 걸 수 있다.
 // - 3층 (y 140~179): 천장과 벽 윗부분을 밤하늘 판(달·별·구름), +z 벽 위 큰 시계판.
 #include "blockout.h"
 
 namespace r10 {
 
 const float H = bo::H;
-static Material STONE, FLAG, OAK, GOLD, CLOTH, CREAM, FLAME, WINDOW, ROSE, SKY, STAR, MOON, CLOUD, EMBER, CANVAS;
-static Material BANNER[4], SAND[4];
+static Material STONE, FLAG, OAK, GOLD, CLOTH, CREAM, FLAME, WINDOW, ROSE, SKY, EMBER, CANVAS;
+static Material BANNER[4], SAND[4], CLOCK;
 static std::mt19937 rng(10);
 static float U(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
 
@@ -38,13 +38,30 @@ static void lancet(int k, float u, float y0, float w, float h, const Material& m
     wallPanel(k, u, y0 + h * 0.4f, w, h * 0.8f, 0.25f, 0.3f, m);
     for (int i = 0; i < 4; ++i) wallPanel(k, u, y0 + h * (0.8f + 0.05f * (i + 0.5f)), w * (1.0f - 0.22f * (i + 1)), h * 0.05f, 0.25f, 0.3f, m);
 }
-// 벽에 붙인 원판 (장미창·시계판): 가로줄을 쌓아 원 모양
-static void wallDisc(int k, float u, float y, float r, float off, const Material& m) {
-    const int N = 12;
-    for (int i = 0; i < N; ++i) {
-        float t = (i + 0.5f) / N * 2.0f - 1.0f;
-        wallPanel(k, u, y + t * r, 2.0f * r * sqrtf(1.0f - t * t), 2.0f * r / N, off, 0.3f, m);
-    }
+// 움직이는 계단: 계단참 가운데를 축으로, 위 회랑에 닿는 방향 a0 ↔ 90도 돌아 허공으로 뻗는 방향 a1.
+// 6초 머물고 4초 동안 돈다. 상자는 축 정렬만 되므로 충돌은 칸마다 2.6m 네모(moving), 모양은 draw 에서 돌린 상자로 그린다
+struct Swing { glm::vec3 pivot; float a0, a1, phase; };
+static std::vector<Swing> swings;
+const int SW_N = 38;                                         // 19m 를 0.5m 씩
+const float SW_START = 5.0f, SW_RUN = 25.7f / SW_N, SW_T = 0.8f, TAG = 2000.0f;
+static float t10 = 0.0f;
+static float swingAngle(const Swing& s) {
+    const float HOLD = 6.0f, TURN = 4.0f;
+    float u = fmodf(t10 + s.phase, 2.0f * (HOLD + TURN));
+    if (u < HOLD) return s.a0;
+    if ((u -= HOLD) < TURN) return glm::mix(s.a0, s.a1, glm::smoothstep(0.0f, 1.0f, u / TURN));
+    if ((u -= TURN) < HOLD) return s.a1;
+    return glm::mix(s.a1, s.a0, glm::smoothstep(0.0f, 1.0f, (u - HOLD) / TURN));
+}
+// 떠 있는 촛불: (자리, 위상). 지금 바닥 가운데 = 자리 + 위아래 0.8m 흔들림
+static std::vector<glm::vec4> candles;
+const float CANDLE_TAG = 5000.0f, CANDLE_H = 2.4f;
+static glm::vec3 candlePos(const glm::vec4& c) {
+    return glm::vec3(c) + glm::vec3(0.25f * sinf(t10 * 0.31f + c.w * 1.7f), 0.8f * sinf(t10 * 0.55f + c.w) - CANDLE_H * 0.5f, 0.25f * cosf(t10 * 0.27f + c.w));
+}
+static glm::vec3 stepPos(const Swing& s, int i, float a) {   // 칸 i 가운데 (방 좌표)
+    float r = SW_START + SW_RUN * (i + 0.5f);
+    return s.pivot + glm::vec3(cosf(a) * r, 0.5f * (i + 1) - SW_T * 0.5f, sinf(a) * r);
 }
 
 // Meshy 모델 (tools/hogwarts_meshy_gen.py → bake_model.py). bake 때 가장 긴 축 = 1, 바닥 y = 0, 앞이 +z
@@ -91,8 +108,7 @@ static void greatHall() {
         bo::light({ x, 9.0f, -80 }, glm::vec3(SAND[i].color) * 0.6f, 14.0f);
     }
     // -z 벽: 장미창 (지름 30) + 아치 창 4개 + 기숙사 깃발 4장 (길이 36)
-    wallDisc(0, 0, 38.0f, 15.0f, 0.3f, ROSE);
-    wallDisc(0, 0, 38.0f, 16.5f, 0.15f, STONE);
+    wallPanel(0, 0, 38.0f, 33.0f, 33.0f, 0.3f, 0.3f, ROSE);   // 둥근 장미창은 room_10.frag 무늬 23
     for (float u : { -68.0f, -37.0f, 37.0f, 68.0f }) lancet(0, u, 10.0f, 9.0f, 40.0f, WINDOW);
     for (int i = 0; i < 4; ++i) {
         float u = (i < 2 ? -1.0f : 1.0f) * (i % 2 ? 22.0f : 52.0f);
@@ -122,38 +138,21 @@ static void greatHall() {
         }
     }
     for (float x : { -40.0f, 40.0f }) bo::box({ x, 62.4f, 0 }, { 1.4f, 1.2f, 143.4f }, OAK);
-    // 떠 있는 촛불 (y 9~58): 크림색 초 + 불꽃. 점광원은 무리마다 하나
+    // 떠 있는 촛불 (y 9~58): 위아래로 천천히 떠다닌다 (draw 가 그림). 줄을 걸 수 있게 보이지 않는 움직이는 상자를 하나씩
     for (int i = 0; i < 180; ++i) {
         glm::vec3 p(U(-66, 66), U(9, 58), U(-66, 70));
         if (fabsf(p.x) < 9 && fabsf(p.z) < 9) continue;
-        if (mCandle) put(mCandle, p - glm::vec3(0, 0.8f, 0), 0, glm::vec3(1.6f), glm::vec3(1.0f), false);
-        else bo::box(p, { 0.35f, 1.6f, 0.35f }, CREAM, false);
-        bo::box(p + glm::vec3(0, 1.05f, 0), { 0.22f, 0.5f, 0.22f }, FLAME, false);
+        candles.push_back(glm::vec4(p, U(0.0f, 2.0f * PI)));
+        Box b{ candlePos(candles.back()) + glm::vec3(0, 0.3f, 0), { 1.4f, 3.0f, 1.4f }, FLAME, true };
+        b.hidden = b.moving = true;
+        b.mat.texScale = CANDLE_TAG + (float)(candles.size() - 1);
+        localBoxes.push_back(b);
     }
     // 촛불 빛: 탁자 위 낮게 (감쇠가 빨라서 높이 두면 바닥까지 안 닿는다) + 단 위
     for (float x : { -24.0f, 24.0f })
         for (float z : { -40.0f, -18.0f, 22.0f, 48.0f }) bo::light({ x, 10.0f, z }, { 1.0f, 0.66f, 0.34f }, 36.0f);
     for (float x : { -60.0f, 60.0f }) bo::light({ x, 12.0f, 0 }, { 1.0f, 0.66f, 0.34f }, 30.0f);
     bo::light({ 0, 10.0f, -74 }, { 1.0f, 0.7f, 0.4f }, 34.0f);
-}
-
-// 움직이는 계단: 계단참 가운데를 축으로, 위 회랑에 닿는 방향 a0 ↔ 90도 돌아 허공으로 뻗는 방향 a1.
-// 14초 머물고 5초 동안 돈다. 상자는 축 정렬만 되므로 충돌은 칸마다 2.6m 네모(moving), 모양은 draw 에서 돌린 상자로 그린다
-struct Swing { glm::vec3 pivot; float a0, a1, phase; };
-static std::vector<Swing> swings;
-const int SW_N = 38;                                         // 19m 를 0.5m 씩
-const float SW_START = 5.0f, SW_RUN = 25.7f / SW_N, SW_T = 0.8f, TAG = 2000.0f;
-static float t10 = 0.0f;
-static float swingAngle(const Swing& s) {
-    float u = fmodf(t10 + s.phase, 38.0f);
-    if (u < 14.0f) return s.a0;
-    if ((u -= 14.0f) < 5.0f) return glm::mix(s.a0, s.a1, glm::smoothstep(0.0f, 1.0f, u / 5.0f));
-    if ((u -= 5.0f) < 14.0f) return s.a1;
-    return glm::mix(s.a1, s.a0, glm::smoothstep(0.0f, 1.0f, (u - 14.0f) / 5.0f));
-}
-static glm::vec3 stepPos(const Swing& s, int i, float a) {   // 칸 i 가운데 (방 좌표)
-    float r = SW_START + SW_RUN * (i + 0.5f);
-    return s.pivot + glm::vec3(cosf(a) * r, 0.5f * (i + 1) - SW_T * 0.5f, sinf(a) * r);
 }
 
 static void staircaseTower() {
@@ -222,7 +221,7 @@ static void staircaseTower() {
         bo::box(L - glm::vec3(0, 0.6f, 0), { 10.0f, 1.2f, 10.0f }, FLAG);
         bo::box(L - glm::vec3(0, 3.0f, 0), { 4.0f, 3.6f, 4.0f }, STONE);          // 계단참 아래 받침 덩어리
         flightAB(rot({ -45, 62, -(H - 18.0f) }, k), rot({ -45, 81, -50 }, k), 2.6f, FLAG);
-        swings.push_back({ L, PI + k * PI * 0.5f, PI * 0.5f + k * PI * 0.5f, k * 9.5f });   // 나가는 계단은 움직인다 (아래)
+        swings.push_back({ L, PI + k * PI * 0.5f, PI * 0.5f + k * PI * 0.5f, k * 5.0f });   // 나가는 계단은 움직인다 (아래)
     }
     for (int f = 0; f < (int)swings.size(); ++f)
         for (int i = 0; i < SW_N; ++i) {
@@ -247,35 +246,20 @@ static void enchantedCeiling() {
     const float T = 15.0f;
     for (float x = -H + T * 0.5f; x < H; x += T)
         for (float z = -H + T * 0.5f; z < H; z += T) {
-            if (fabsf(x) < 10.0f && fabsf(z) < 10.0f) continue;
+            if (fabsf(x) < 10.0f && fabsf(z) < 10.0f) {         // 포털 둘레 칸은 잘게 나눠 포털 구멍만 비운다
+                for (float dx = -5.0f; dx <= 5.0f; dx += 5.0f)
+                    for (float dz = -5.0f; dz <= 5.0f; dz += 5.0f)
+                        if (fabsf(x + dx) > 6.0f || fabsf(z + dz) > 6.0f) bo::box({ x + dx, bo::TOP - 0.4f, z + dz }, { 5.0f, 0.2f, 5.0f }, SKY, false);
+                continue;
+            }
             bo::box({ x, bo::TOP - 0.4f, z }, { T, 0.2f, T }, SKY, false);
         }
     // 벽 윗부분 (y 140~179) 도 밤하늘. 벽마다 띠 하나
     for (int k = 0; k < 4; ++k) wallPanel(k, 0, 159.5f, 2 * H - 1.0f, 39.0f, 0.15f, 0.2f, SKY);
-    // 달, 별, 구름
-    bo::box({ 38, bo::TOP - 0.8f, -42 }, { 14.0f, 0.2f, 14.0f }, MOON, false);
-    bo::box({ 38, bo::TOP - 0.7f, -42 }, { 18.0f, 0.1f, 10.0f }, MOON, false);
-    for (int i = 0; i < 260; ++i) {
-        glm::vec3 p(U(-88, 88), bo::TOP - 0.7f, U(-88, 88));
-        if (fabsf(p.x) < 12 && fabsf(p.z) < 12) continue;
-        float s = U(0.25f, 0.7f);
-        bo::box(p, { s, 0.1f, s }, STAR, false);
-    }
-    for (int i = 0; i < 14; ++i) {
-        glm::vec3 p(U(-75, 75), U(160, 172), U(-75, 75));
-        if (fabsf(p.x) < 18 && fabsf(p.z) < 18) continue;
-        bo::box(p, { U(14, 30), U(1.5f, 3.0f), U(8, 16) }, CLOUD, false);
-    }
+    // 달·별·구름은 room_10.frag 의 하늘 무늬(18)가 그린다 (둥근 달, 반짝이는 별, 흐르는 구름)
     for (int k = 0; k < 4; ++k) bo::light(rot({ 0, 155, -50 }, k), { 0.42f, 0.5f, 0.85f }, 70.0f);   // 달빛 남색
-    // +z 벽 위 시계판 (지름 32): 돌 테두리 + 빛나는 판 + 시침·분침 + 숫자 자리 12칸
-    wallDisc(2, 0, 158.0f, 17.5f, 0.4f, STONE);
-    wallDisc(2, 0, 158.0f, 15.5f, 0.7f, CREAM);
-    for (int i = 0; i < 12; ++i) {
-        float a = i * PI / 6.0f;
-        wallPanel(2, sinf(a) * 13.0f, 158.0f + cosf(a) * 13.0f, 1.6f, 1.6f, 1.0f, 0.3f, OAK);
-    }
-    wallPanel(2, 0, 163.0f, 1.2f, 10.0f, 1.2f, 0.3f, OAK);
-    wallPanel(2, 4.0f, 158.0f, 8.0f, 1.2f, 1.2f, 0.3f, OAK);
+    // +z 벽 위 시계판 (지름 34): 판 하나에 room_10.frag 무늬 22 가 둥근 시계를 그린다 (바늘이 돈다). 줄을 걸 수 있게 단단하게
+    bo::box(rot({ 0, 158.0f, -H + 0.6f }, 2), { 34.0f, 34.0f, 0.6f }, CLOCK);
     bo::light(rot({ 0, 158, -H + 10 }, 2), { 0.9f, 0.85f, 0.7f }, 30.0f);
 }
 
@@ -285,10 +269,18 @@ static void update(float dt) {
     bool carried = false, hookMoved = false;
     for (Box& b : boxes) {
         if (!b.moving) continue;
-        int id = (int)(b.mat.texScale - TAG + 0.5f), f = id / 64, i = id % 64;
-        if (id < 0 || f >= (int)swings.size()) continue;
+        glm::vec3 target;
+        if (b.mat.texScale >= CANDLE_TAG) {
+            int c = (int)(b.mat.texScale - CANDLE_TAG + 0.5f);
+            if (c >= (int)candles.size()) continue;
+            target = candlePos(candles[c]) + glm::vec3(0, CANDLE_H * 0.5f, 0);
+        } else {
+            int id = (int)(b.mat.texScale - TAG + 0.5f), f = id / 64, i = id % 64;
+            if (id < 0 || f >= (int)swings.size()) continue;
+            target = stepPos(swings[f], i, swingAngle(swings[f]));
+        }
         glm::vec3 lo = b.bmin(), hi = b.bmax();
-        glm::vec3 d = ROOM_C + worldOrient * (stepPos(swings[f], i, swingAngle(swings[f])) - ROOM_C) - b.center;
+        glm::vec3 d = ROOM_C + worldOrient * (target - ROOM_C) - b.center;
         if (glm::dot(d, d) < 1e-10f) continue;
         b.center += d;
         if (!carried && !player.dead && fabsf(player.pos.y - hi.y) < 0.4f &&
@@ -317,10 +309,18 @@ static void draw() {
         for (int i = 0; i < SW_N; ++i)
             drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), stepPos(s, i, a)) * R * glm::scale(glm::mat4(1.0f), { SW_RUN, SW_T, 2.6f }), FLAG);
     }
+    const Material cm = modelMaterial();
+    for (const glm::vec4& c : candles) {
+        glm::vec3 p = candlePos(c);
+        if (mCandle) drawModel(mCandle, W * glm::translate(glm::mat4(1.0f), p) * glm::scale(glm::mat4(1.0f), glm::vec3(CANDLE_H)), cm);
+        else drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), p + glm::vec3(0, CANDLE_H * 0.5f, 0)) * glm::scale(glm::mat4(1.0f), { 0.5f, CANDLE_H, 0.5f }), CREAM);
+        if (!shadowPass) drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), p + glm::vec3(0, CANDLE_H + 0.3f, 0)) * glm::scale(glm::mat4(1.0f), { 0.3f, 0.7f, 0.3f }), FLAME);
+    }
 }
 
 void build() {
     swings.clear();
+    candles.clear();
     STONE = bo::mat({ 0.54f, 0.49f, 0.42f }, TEX_CONCRETE, 8.0f);
     FLAG = bo::mat({ 0.66f, 0.61f, 0.52f }, TEX_TILE, 6.0f);
     OAK = bo::mat({ 0.23f, 0.165f, 0.12f }, TEX_PANEL, 4.0f, 0.25f, 24.0f);
@@ -332,14 +332,15 @@ void build() {
     WINDOW = bo::glow({ 0.42f, 0.5f, 0.7f }, 0.9f);
     ROSE = bo::glow({ 0.55f, 0.38f, 0.62f }, 1.2f);
     SKY = bo::glow({ 0.106f, 0.137f, 0.25f }, 0.7f);
-    STAR = bo::glow({ 1.0f, 0.97f, 0.85f }, 3.0f);
-    MOON = bo::glow({ 0.92f, 0.9f, 0.8f }, 2.5f);
-    CLOUD = bo::glow({ 0.29f, 0.31f, 0.47f }, 0.5f);
     EMBER = bo::glow({ 1.0f, 0.42f, 0.12f }, 2.5f);
     CANVAS = bo::mat({ 0.25f, 0.2f, 0.16f }, -1);
     const glm::vec3 house[4] = { { 0.55f, 0.08f, 0.1f }, { 0.08f, 0.35f, 0.18f }, { 0.1f, 0.18f, 0.5f }, { 0.85f, 0.65f, 0.12f } };
     SKY.pattern = 18;                    // room_10.frag: 밤하늘
-    WINDOW.pattern = ROSE.pattern = 19;  // room_10.frag: 스테인드글라스
+    FLAG.pattern = 21;                   // room_10.frag: 요크석 판석
+    CLOCK = bo::glow({ 0.95f, 0.9f, 0.78f }, 1.0f);
+    CLOCK.pattern = 22;                  // room_10.frag: 둥근 시계
+    WINDOW.pattern = 19;                 // room_10.frag: 스테인드글라스
+    ROSE.pattern = 23;                   // room_10.frag: 둥근 장미창
     for (int i = 0; i < 4; ++i) {
         BANNER[i] = bo::mat(house[i], -1);
         SAND[i] = bo::glow(house[i] * 1.4f, 1.5f);
