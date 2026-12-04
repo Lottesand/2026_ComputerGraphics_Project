@@ -1328,3 +1328,52 @@ void shotScript(int frame, int w, int h) {
     }
 }
 
+
+// --viewshot <능력 번호> <동작> [출력 폴더]: 능력을 장착하고 앞에 적을 세운 뒤 동작을 눌러 1인칭 화면을 몇 장 남긴다 (손·효과 확인용)
+// 동작: idle, lmb, rmb, q, e, e3 (E 세 번 = 3타), shift. 누른 뒤 0.1 / 0.2 / 0.35 초에 viewshot_<N>_<동작>_<k>.ppm
+bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir) {
+    static double pressAt = -1.0, start = -1.0;
+    static int saved = 0, presses = 0;
+    static std::vector<glm::vec2> spots;   // 적 가로 위치를 고정 (걸어가 사거리 밖으로 나가지 않게)
+    const double now = glfwGetTime();
+    if (start < 0.0) {
+        start = now;
+        bullets.clear();
+        enemies.clear();
+        equipItem(ability - 1);
+        player.vel = glm::vec3(0);
+        player.hp = 1000000;
+        const glm::vec3 forward(sinf(player.yaw), 0.0f, -cosf(player.yaw));
+        for (int i = 0; i < 3; ++i) {
+            Enemy e{};
+            e.pos = player.pos + forward * (2.2f + 1.0f * i) + glm::vec3(0.5f * (i - 1), 0, 0);
+            e.alive = true;
+            e.hp = 50.0f;
+            e.spawnT = 1.0f;
+            e.shootCd = e.atkCd = 1000.0f;
+            enemies.push_back(e);
+            spots.push_back({e.pos.x, e.pos.z});
+        }
+    }
+    helpT = bannerT = waveBannerT = 0.0f;
+    if (!enemies.empty()) aimAt(enemies.front().pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
+    for (size_t i = 0; i < enemies.size() && i < spots.size(); ++i) { enemies[i].pos.x = spots[i].x; enemies[i].pos.z = spots[i].y; }
+    for (auto& e : enemies) { e.shootCd = e.atkCd = 1000.0f; if (action == "q") e.windLiftUntil = (float)globalTime + 5.0f; }
+    const int needed = action == "e3" ? 3 : 1;
+    const AbilityKey key = action == "rmb" ? AK_RMB : action == "q" ? AK_Q : action == "shift" ? AK_SHIFT :
+        action == "e" || action == "e3" ? AK_E : AK_LMB;
+    if (action != "idle" && presses < needed && now - start > 1.0 + 0.8 * presses) {
+        abilityKey(key, true);
+        abilityKey(key, false);
+        if (++presses == needed) pressAt = now;
+    }
+    if (action == "idle" && pressAt < 0.0 && now - start > 1.0) pressAt = now;
+    const double times[3] = {0.1, 0.2, 0.35};
+    if (pressAt >= 0.0 && saved < 3 && now - pressAt >= times[saved]) {
+        const std::string path = dir + "/viewshot_" + std::to_string(ability) + "_" + action + "_" + std::to_string(saved) + ".ppm";
+        saveScreenshot(w, h, path);
+        std::cout << "[viewshot] " << path << "\n";
+        ++saved;
+    }
+    return saved < 3 && now - start < 15.0;
+}

@@ -61,6 +61,7 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
 | `moveMul()` | 이동 속도 배율 (가드 중 느려짐 등) |
 | `drawWorld()` | 월드에 그리기 (그림자 패스에서도 불린다, `shadowPass`) |
 | `drawHand(invView, bobX, bobY)` | 1인칭 손 (기본 총 대신) |
+| `drawEffects()` | 반투명 패스 (불투명 다음, 블렌딩 켜짐·깊이 쓰기 꺼짐). 가산 파티클. 자기 셰이더를 쓰면 프로그램·`glBlendFunc(GL_SRC_ALPHA, GL_ONE)` 을 되돌린다 |
 | `drawHud(b, w, h)` | HUD. Shift 를 가져가면 화면 아래 불릿타임 게이지 자리를 써도 된다 |
 
 ## 쓸 수 있는 것 (cube.h)
@@ -79,8 +80,534 @@ Shift: ...            → keyShift() / d.shift  (또는 d.sprintSlide = true)
   꼭 필요한 만큼만, 커밋 메시지에 "공용 파일 수정"이라고 적는다. 새 훅이 필요하면 `AbilityDef` 에 칸을 추가하는 쪽으로.
 - 함수 이름 `update`, `reset` 같은 흔한 이름은 공용 함수와 겹칠 수 있다. 틀은 `tick` 을 쓴다.
 
+## 캐릭터 에셋 (게임에서 뽑은 모델)
+
+엔진에는 뼈대 애니메이션이 없다. 1인칭 손·무기는 원작 애니메이션 클립의 한 순간으로 **굳힌 모델**을 부위·재질별로 굽고,
+흔들림·반동·재장전·던지기 움직임은 능력 코드가 행렬로 붙인다. 원본(`assets/characters/<캐릭터>/raw/`)은 git 에 없다.
+
+능력 2 트레이서 (오버워치):
+
+```
+원본   raw/ow_tracer/anim/tracer_1p.glb (뼈대+클립, tools/ow_anim_to_glb.py)  +  raw/ow_tracer/tracer_1p.obj·.mtl·textures/ (tools/ow_hero_export.py)
+굽기   python -E tools/ow_viewmodel_bake.py <raw>/ow_tracer/anim/tracer_1p.glb --clip 000000000071 --time 0            --obj <raw>/ow_tracer/tracer_1p.obj --out Cube/Cube/assets/characters/tracer --name tracer
+       (--list: 클립마다 길이·총구 위치·움직임. 000000000071 = 대기 자세)
+게임   assets/characters/tracer/tracer_<l|r>_<arm|gun|gun_glow|lens|trim|trim_glow>.mesh + _color.jpg/_orm.jpg/_normal.png (약 3.5MB)
+코드   abilities/ability_2.cpp drawHand → loadModel(…, pinned) / drawModel. 좌표가 카메라 기준이라 invView 에 바로 곱한다.
+       굽기가 찍는 pivot(총구·손목)을 코드 상수 MUZZLE·WRIST 로 옮긴다
+```
+
+- 텍스처: GLB 재질 그림과 같은 원본 재질(.mtl)의 알베도·`_n` 노멀을 쓰고, 쓰는 UV 범위만 잘라 1024(노멀 512) 이하로 줄인다.
+  원본 `_pbr` 은 채널 뜻을 몰라 쓰지 않는다(ORM 상수). 알베도 알파도 버린다.
+- 발광: 셰이더에 발광 텍스처 칸이 없어서, `_e` 가 밝은 삼각형을 `*_glow` 모델로 떼어 발광 재질로 그린다 (총의 청록 띠).
+  팔의 `_e` 는 갈색 옷감을 덮고 있어 불빛이 아니므로 떼지 않는다 (`GLOW_PARTS`).
+- 펄스 폭탄(Q): 원작 투사체 모델 `0000000160BB` (원본 엔티티 `000000000045` 의 모델) →
+  `python -E tools/ow_viewmodel_bake.py - --model <raw>/ow_tracer/models/0000000160BB.obj --out Cube/Cube/assets/characters/tracer --name tracer_bomb`
+  → `tracer_bomb_body` + `_body_glow` (약 0.5MB). 던지는 동안 오른손에도 든다. OBJ UV 는 1-v 로 뒤집어야 GLB 와 맞는다 (권총으로 확인, 99% 일치).
+- 원본에 없는 것: **파티클 이펙트 정의(.oweffect)** 는 DataTool 2.25 가 이름만 남기고 파일을 쓰지 않는다 (`out/ow_tracer_raw` 에 0개,
+  `extract-unlocks`/`extract-abilities` 에 이펙트 옵션 없음). 그래서 점멸 잔상·역행 궤적·폭탄 폭발 파티클은 어떤 텍스처·메쉬를
+  어떻게 움직이는지 모른다. 이펙트용 카드·플립북 텍스처(Models/0F5B, 0801 등 628장)는 있지만 어느 능력 것인지 정할 근거가 없어 쓰지 않았다.
+  점멸·역행 화면 연출(시야 넓힘·조임, 청록 번쩍임, 파란 색조, 역행 중 경로 되짚기·무적)은 원작에서도 화면 셰이더·게임 로직이라 코드로 했다.
+  폭발 고리·불꽃은 원래 코드(상자) 그대로다.
+
+### 트레이서 소리 (연결됨, `assets/sounds/tracer/`)
+
+`python -E tools/sound_convert.py tracer` 로 만든다 (모노, 효과음 원래 레이트 / 보이스·폭발 22kHz, 82개 3.8MB). 고를 파일은 `sound_convert.py` 의 `TR`·`TRACER_VO` 표.
+보이스는 한국어판 `out/ow_voice_ko_tracer/HeroVoice/트레이서/<상황>/` 에서 파일 이름의 대사로 골랐다.
+`ability_2.cpp` 의 `say()` 가 한 번에 한 대사만 낸다 (2.6초 잠금, 궁극기·역행·폭탄 처치·죽음은 끊고 들어감).
+크기: WAV 는 최고점만 맞춰져 있어, 300ms 최대 RMS 를 재서 코드 상수(`VOL_*`)로 맞췄다. 대사 약 -17dB, 한 번 나는 효과음은 그보다 약 6dB 아래,
+연사는 겹당 약 -30dB. 대사가 나오는 동안 효과음은 0.6배로 줄인다.
+
+| 순간 | 효과음 | 보이스 (확률) |
+|---|---|---|
+| 장착 | — | `vo_hello` 2줄 (항상) |
+| 사격 (두 발마다) | `fire` 6개 + `fire_hi` 4개 + `fire_lo` 4개 동시 (음높이 ±6%) | — |
+| 재장전 | `reload_a` → `reload_b` (0.4초) → `reload_c` (0.75초) | — |
+| 점멸 | `blink` 3개 | `vo_blink` 7줄 (35%) |
+| 시간 역행 | `recall` | `vo_recall` 7줄 (70%) |
+| 펄스 폭탄 던지기 | `throw` 3개 | `ult` 6줄 (항상) |
+| 폭탄 붙음 | `bomb_fuse` 3개 (3D) | 적에 붙으면 `vo_stuck` 6줄 (80%) |
+| 폭발 | `boom` 1개 (3D) | 처치가 나면 `vo_bombkill` 4줄 |
+| 처치 | — | `vo_kill` 9줄 (40%), 4초 안 3킬이면 `vo_multi` 3줄 |
+| 피격 | — | `vo_pain` 4개 (60%, 4초 쿨다운, 역행 중 제외) |
+| 죽음 | — | `vo_death` 3개 (항상) |
+
+#### 효과음 근거 (2차: 파형을 숫자로 재서 다시 고름)
+
+경로 기준 `out/ow_unlock_ko_tracer/Heroes/트레이서/Skin/오버워치/오버워치/` (영어판 `out/ow_tracer_raw/...` 와 같은 파일, 엔티티 하나는 이름이 "펄스 쌍권총-5448").
+파일 이름이 GUID 뿐이고 능력↔이펙트 표(statescript)는 DataTool 이 뽑지 않는다. 그래서 묶인 곳(엔티티·클립) + 파형으로 골랐다.
+잰 값: 길이, 피크 시각, 앞 50ms 세기/최대(공격), 중심주파수, 250Hz 아래 비율(저역). 측정 스크립트는 저장소 밖(세션 메모).
+
+| 순간 | 고른 소리 | 잰 값 | 근거 | 1차와 차이 |
+|---|---|---|---|---|
+| 사격 | `Entities/Gameplay3P/Effects/000000000633.00D/Sounds/000000005D75.02C/` 안에서 세 무리를 골라 동시에: 중음 몸통 2B27D1 등 6개, 고음 2B27CC 등 4개, 저음 2B27CD 등 4개 | 각 0.15~0.23초, 공격 0.97, 중심 각각 약 2.7kHz / 4.5kHz / 110Hz | **추정(강함)**: 한 폴더에 0.2초짜리 짧은 소리 133개 — 초당 20발 쏘는 무기의 한 발 변형. 띠가 셋으로 뚜렷이 나뉘어 한 발을 세 겹으로 쌓는 구조로 봄. 같은 이펙트의 06D24(2.4초 108개)는 꼬리라 뺌 | 1차 0079/FDC 는 1.1초, 중심 300Hz, 공격 0.10 — 길고 낮고 느린 소리라 연사에 안 맞았다 |
+| 점멸 | 0088/0089/008A `.00D` 의 FE1·FDF·FE0 폴더에서 바로 터지는 AAD49·AADA2·AAD41 | 0.65초, 시작 0.01~0.04초, 중심 3~14kHz, 저역 0 | **추정**: 점멸 3칸과 같은 쌍둥이 이펙트 셋, 높은 쉭 | 1차는 세 폴더가 같이 가진 AA823(0.36초 늦게 부풀어 오름)을 `blink1` 로 써서 소리가 늦게 났다 |
+| 시간 역행 | `Gameplay3P/Effects/000000000094.00D/Sounds/000000000FF3.02C/` | 1.58초 내내 고른 세기, 중심 5.8kHz + 저역 0.55 | **추정**: 역행 1.25초에 맞는 길이의 넓은 대역 쉬익 | 같음 |
+| 폭탄 던지기 | `Models/00000000D868.00C/AnimationEffects/0000000001BC/Sounds/0000000010A6.02C/` | 0.6초, 0.17초에 피크, 중심 2.7kHz | **추정**: 1인칭 클립 01BC(오른손만 크게 움직임)에 붙은 휙 | 같음 |
+| 폭탄 붙음(삑삑) | `Entities/000000000045.003/Effects/00000000016E.00D/Sounds/0000000018AF.02C/` | 1.1초, 0.9초에 피크로 점점 커짐 | **확실**(폭탄 엔티티 0045) + 1초 뇌관과 길이가 맞음 | 같음 |
+| 폭발 | `Entities/000000000045.003/Effects/000000006F29.00D/Sounds/00000000DCB4.02C/` (3초로 자름) | 4.2초, 0.01초에 바로 최대, 천천히 줄어듦, 저역 0.78 | **확실**(폭탄 엔티티 0045) + 폭발 꼴 (바로 터지고 길고 낮음) | 1차 0153/6040 은 0.2초에 걸쳐 부풀어 오르는 웅웅(중심 86Hz)이라 폭발 타격감이 없었다 |
+| 재장전 | `Models/00000000D868.00C/AnimationEffects/000000000065/Sounds/{FE7,FE8,FE9}.02C/` | FE7 0.3초 고음 딸깍, FE8 0.8초 덜컥, FE9 0.4초 바로 딸깍 | **추정**: 1인칭 클립 0065 (1.03초, 양손). 같은 클립에 1105·1680·168E 도 붙어 있음 (안 씀) | 같음 |
+
+남은 의심: 0633 세 겹이 펄스 권총인지 이펙트 표 없이 확정할 수 없다 (다른 후보 0512 = 0.12~0.26초 고음 딸깍 5개).
+`ext/overtools/DataTool.exe <게임 폴더> extract-unlocks <out> "Tracer|skin=Overwatch"` 를 다시 돌려도 같은 결과이고,
+현재 판(2.25)에는 .oweffect·statescript 를 쓰는 옵션이 없다 (`DataTool.exe --help extract-unlocks` 로 확인).
+
+### 트레이서 이펙트 (VFX): .00D 를 직접 읽어 원작 텍스처·메쉬 연결
+
+DataTool 2.25 는 이펙트(.00D)를 파일로 쓰는 모드·옵션이 없다 (`DataTool.exe --help`, 모드 38개, `extract-*` 공통 플래그 확인.
+`extract-unlocks ... --raw` 는 "Cannot access a closed Stream" 으로 죽는다). 대신 같은 폴더의 DLL(TankLib·DataTool)로 저장소를 열어
+청크를 읽는 작은 C# 도구를 만들었다: `tools/ow_fx_dump/` (`dotnet build -c Release` 후 `ext/overtools` 의 DLL·`Static`·keyring 을 출력 폴더에 복사).
+
+```
+dotnet tools/ow_fx_dump/bin/Release/net10.0/fxdump.dll 000000000153.00D     # 입자(ECPR)→메쉬, 셰이더(ECSS)→재질 008→재질 데이터 0B3→텍스처 004
+python -E tools/ow_fx_bake.py                                               # 고른 텍스처·메쉬 → assets/characters/tracer/fx/ (171KB)
+```
+
+| 이펙트 | 묶인 곳 (확실) | 원작 구성 (.00D 청크) | 게임에서 |
+|---|---|---|---|
+| 0153 폭발 | 폭탄 엔티티 0045 | 고리 메쉬 D8EE·D8F1 + 띠 F7D8, 구 DBF + 흰색, 카드 0F5B + 빛 210FD·빛 기둥 20995·전기 1D113(8칸)·연기 2097D(32칸)·파란 불꽃 2097E(32칸)·섬광 183A7, 소리 603F·6040 | `drawBlastFx`: 층 전부 (구·고리 두 겹·빛·기둥·섬광 줄기 4·전기 3·불꽃 6·연기 5), 1.3초 |
+| 016E 붙음 | 폭탄 엔티티 0045 | 카드 + 빛 210FD·기둥 20995·섬광 183A7, 구 A1A(흰색)·085B, 소리 18AF 등 | `drawFuseFx`: 빛·기둥 + 박자마다 퍼지는 고리 (고리 메쉬는 0153 것) |
+| 0171 리본 | 폭탄 자식 엔티티 0164 | 리본 렌더러 075D + 흰색 1298 | `drawTrailFx`: 날아온 길 14점 띠 |
+
+- 입자 값(수명·크기·색 곡선)은 TankLib 이 풀지 못한다(EELB·ECAM·ECGP 등 청크가 null). 그래서 **층 구성·텍스처·메쉬는 원작, 움직임·시간은 코드**.
+- 이름이 해시인 텍스처(예 0000333E74A4)는 추출본에 없어 뺐다 (모든 재질에 붙는 같은 슬롯 = 엔진이 만드는 것으로 보임).
+- 가까이서 터지면 화면을 하얗게 덮어서 층 세기를 눈과의 거리로 줄인다 (2m 에서 약 0.3배).
+
+**못 찾은 것 (코드로 만듦)**
+- 점멸·역행 원작 이펙트: 0088/0089/008A·0094 는 소리 하나뿐(.00D 안에 입자 없음). Gameplay3P 이펙트 87개를 모두 읽었지만
+  점멸·역행에 묶였다고 할 근거(엔티티 연결)가 있는 입자 이펙트가 없다 (능력→이펙트 표 = statescript 를 DataTool·TankLib 이 안 연다).
+  → 점멸 잔상(`drawStreakFx`, 빛 줄기 + 빛 4개)·역행 궤적(`drawRewindFx`)은 폭탄 텍스처(빛·섬광·흰색)를 빌려 코드로 그린다.
+- 화면 연출(`drawScreenFx`, 원작은 화면 셰이더): 점멸 = 청록 번쩍임 + 가운데로 몰리는 빛 줄기 28개 + 시야 +16°,
+  역행 = 파란 색조 + 가장자리 어둡게 + 위로 흐르는 되감기 띠 + 거꾸로 1.5바퀴 도는 시계 바늘.
+- 시계 소리: 트레이서 소리 349 폴더를 세기 주기(80~600ms 반복)로 찾았지만 뚜렷한 똑딱(상관 0.55 이하)이 없고 역행에 묶인 것도 없어 넣지 않았다.
+
 ## 확인
 
 - 빌드: Release x64 (`Cube/Cube.slnx`)
 - 게임 안: F1~F8 로 능력 N 을 휠에 넣고 C 로 장착, Z 로 해제
 - 자동 테스트: `Cube/Cube` 폴더에서 `x64\Release\Cube.exe --shot` → 마지막에 `[test] done`, `FAIL` 없음
+
+## 능력 3 겐지: 원작 에셋 파이프라인
+
+원본 → 굽기 → 게임 파일 → 코드. 원본은 git 에 없고, 굽은 결과만 커밋한다.
+
+| 단계 | 무엇 |
+|---|---|
+| 원본 | `out/ow_genji/` (메인 체크아웃, git 제외): `anim/genji_1p.glb`(1인칭 팔 + 무기 + 클립 129개), `textures/`(알베도, `_n` 노멀, `_e` 발광 마스크) |
+| 굽기 | `python -E tools/bake_genji.py [원본 폴더]` — 부위·클립 표는 파일 맨 위 상수 (`PARTS`, `CLIPS`) |
+| 게임 파일 | `Cube/Cube/assets/characters/genji/` 약 6.2MB |
+| 코드 | `abilities/ability_3.cpp`: `assets()` 읽기, `advanceAnimation` 클립 상태, `samplePalette`·`skin` CPU 스키닝, `drawHand`, `drawWorld` |
+
+- 1인칭 손은 원작 뼈대 애니메이션을 그대로 튼다. 엔진에 스키닝이 없어 `ability_3.cpp` 가 매 프레임 CPU 로 정점을 섞어 올린다
+  (팔 1.7만 정점). 클립은 30fps 로 구워 프레임 사이를 보간하고, 클립을 바꿀 때는 뼈 행렬을 0.12초 섞는다.
+- 뼈 행렬은 굽을 때 카메라 공간으로 바꿔 둔다 (OW 카메라 +z 앞 → OpenGL -z 앞, y 축 180°). 코드는 시점 행렬만 곱한다.
+- 클립 이름이 GUID 라 손목·칼끝·수리검 궤적과 클립에 붙은 소리로 역할을 골랐다. 아래 "겐지 1인칭 클립 분류" 표.
+  `CLIPS` 한 줄에 조각 여러 개를 이어 붙일 수 있고(이음매 4프레임 섞음) 배속을 줄 수 있다.
+- 던지기: 원작 클립(242E)은 손목을 3cm 만 튕겨서, 한 발마다 클립을 처음부터 다시 틀고(섞는 시간 0.03초) 손을 0.035초에 앞으로 10cm·가운데로 3.5cm·위로 2.5cm
+  내던졌다가 0.16초에 돌아오는 변환을 더한다 (`THROW_*` 상수, 연사 중에는 앞에 머문다). 손목을 크게 꺾으면 카메라 뒤 위팔이 화면에 들어와서 꺾기는 0.12rad 만.
+  이 내던지는 동작은 원작에 없는 우리 것이다. 손은 x·y 만 1.15배 (`VIEW_SCALE`, 손만 좁은 화각으로 그리는 셈) 하고 2cm 올리고 5cm 앞으로 옮겼다.
+- 2단 점프·벽 타기 (원작 겐지 패시브, `ability_3.cpp` 안에서 플레이어 속도만 바꾼다. 공용 이동 코드는 안 고침):
+  공중에서 Space 한 번 더 = 2단 점프 (클립 3B75, 소리 16D2 + 30% 신음). 공중에서 벽을 보고 W 를 누르고 있으면 초속 7m 로 1.6초까지 오른다
+  (`CLIMB_*`, 가슴 높이에서 몸 앞 0.35m 안에 막힌 곳이나 방 경계가 있으면 벽). 꼭대기를 넘으면 위·앞으로 튀어 올라선다. 땅에 닿으면 다시 탈 수 있다.
+  클립: 붙을 때 33F1 앞부분 → 33F1 뒷부분 반복(손이 번갈아 짚음) → 떨어지면 33F3 (용검 중이면 363E). 손 짚는 소리 16DC 를 0.17초마다. 용검 뽑기 중 0.55초까지는 베기를 받지 않는다 (칼이 아직 어깨 뒤).
+- 무기는 원작처럼 상태마다 켜고 끈다: 수리검(대기·던지기), 와키자시(튕겨내기·질풍참), 용검(궁극기). 원본 엔티티 연결로 확인:
+  용검 = 모델 DA9D, 와키자시 = DAA1 (`Deflect-*` 엔티티), 수리검 = DA9E (`Shuriken-5400`).
+- 부위(재질) 하나 = 텍스처 한 벌 (`arms`, `blade`, `trim`, `waki`, `star`). `<부위>.mesh` 는 삼각형 하나짜리 자리표시 (loadModel 이 텍스처를 읽게).
+- 발광: `_e` 마스크가 켜진 삼각형을 `<부위>_glow` 로 떼어 내고, 마스크를 색 텍스처로 써서 초록 발광 재질(`glowSkin`)로 그린다.
+- 날아가는 수리검 = `shot_star` (판이 날아가는 방향을 마주 보게, 그 축으로 돈다).
+- 원본 `_pbr` 채널 뜻을 확인하지 않아 ORM 은 부위마다 상수. 알베도에 다른 채널을 곱하지 않는다.
+- 칼집(재질 2)과 작은 장식(재질 0)은 칼과 겹쳐 보일 수 있어 뺐다.
+
+### 겐지 1인칭 클립 분류
+
+1P 클립 129개를 프레임마다 카메라 공간(OpenGL, 미터, x 오른쪽 y 위 -z 앞)으로 찍었다.
+R/L = 오른손/왼손 손목, 칼 = 용검 메쉬 가운데, 칼끝 = 손에서 가장 먼 용검 정점, ★ = 손에 든 수리검 가운데.
+수리검 대기 자세는 R(-0.02,-0.22,-0.45), 왼손은 화면 밖 L(-0.50,-0.56,+0.03). 용검 대기 자세는 R(+0.26,-0.02,-0.35) L(+0.35,-0.04,-0.53), 칼(+0.28,+0.07,-0.60).
+
+| 분류 | 클립 (길이) | 궤적 (숫자) | 붙은 소리 | 게임에서 |
+|---|---|---|---|---|
+| 수리검 대기 | 2439 (0.5초) | 거의 정지 | | `idle` |
+| 던지기 (좌클) | 242E (0.27초) | 대기에서 손목 튕김: ★ 0.07초에 y -0.16→-0.19 (3cm) 후 복귀. 손가락 4cm | 없음 | `throw`, 한 발마다 처음부터 |
+| 던지기 (우클) | 3645 (0.27초) | 같은 꼴, ★ 8cm (y -0.16→-0.24), 손가락 8cm | 없음 | `fan` |
+| 던지기 끝 | 242F, 3646 (0.47초) | 위 둘의 마무리 (2cm) | | 안 씀 |
+| **용검 뽑기** | **12E6 (2.03초)** | 0초 R(+0.25,+0.01,-0.46) 칼끝 z +0.92 (**어깨 뒤**) → 0.42초 칼끝 +0.41 → 0.59초 칼끝 -0.01 → 0.76초 R(+0.35,-0.59,-1.77) 칼끝 -0.47 (**앞으로 뽑아 내림**) → 0.85~1.5초 칼을 돌림 → 2.03초 용검 대기 | 없음 | `ult_draw` (1.4배속) |
+| 용검 넣기 | 34A2 (2.03초) | 용검 대기 → 0.85초 R z -1.74 앞으로 내밀기 → 1.52초 R(+0.26,+0.03,-0.42) 칼 z -0.25→+0.07 (어깨 뒤로) → 수리검 손 근처 | 없음 | `ult_end` (1.4배속) |
+| 용검 대기 | 124B (0.07초), 1251·1252·13F5·364A·364B | 정지 / 작은 흔들림 | | `ult_idle` |
+| 용검 베기 준비 | 1256 (0.37초) | 용검 대기 → R(+0.32,-0.04,-0.24) 칼을 몸쪽으로 당김 | | 안 씀 |
+| 용검 베기 왼쪽 | 1257 (2.03초) | 0.17초에 R(-0.41,-0.27,-0.74) 왼쪽으로 벰 → 1.86초까지 멈춤 | 5DA7 | `swing_a` = 1257 0~0.3초 + 1259 |
+| 용검 베기 오른쪽 | 125A (2.03초) | 0.17초에 R(+0.71,-0.40,-0.52) 오른쪽으로 벰 → 멈춤 | 5DA6 | `swing_b` = 125A 0~0.3초 + 125C |
+| 베기 복귀 | 1259 / 125C (0.53초), 3B52 | 왼쪽 / 오른쪽 끝 → 용검 대기 | | 위에 이어 붙임 |
+| 질풍참 (수리검) | 249F (0.53초) | 대기 → 0.13초 L(+0.15,-0.13,-0.68) 와키자시 앞 → 0.31초 R(+0.55,-0.42) → 대기 | 2D90, 2D92 | `dash` |
+| 질풍참 (용검) | 34D2 (1.03초) | 용검 대기 → 0.17초 R(-0.41,-0.22,-0.73) 왼쪽으로 → 용검 대기 | 2D90, 2D92 | `dash_blade` |
+| 근접 공격 | 2434 (0.77초), 83CB+83CA | R(+0.24)→(+0.37,-0.43), 칼 0.13초에 앞(+0.37,-0.12,-0.51) → 칼집 | 0829 (짧은 휘익) | 안 씀 (게임에 근접 없음) |
+| 튕겨내기 | 342C → 3576(반복)·359D·359E·364D·364E → 3555 | L(+0.15,-0.27,-0.48) 와키자시를 가로로 앞(+0.02,-0.22,-0.57) | 3555: 2D90, FF84 | `deflect_in`, `deflect`, `deflect_out` |
+| 튕겨내기 맞음 | 24A2·24A3·344C·344D (0.37초) | 튕겨내기 자세에서 왼손만 크게 (R 은 안 움직임 = 부분 클립) | 2D10 (쇳소리) | 소리만 씀 (부분 클립이라 동작은 안 씀) |
+| 튕겨내기 → 용검 | 3631 / 3632 | 튕겨내기 자세 ↔ 용검 대기 | 3631: 2D90 | 안 씀 |
+| **벽 타기** | **33F1 (1.07초)** → 33F3 | 33F1: 대기 → 손이 번갈아 위를 짚는다 (R 0.38초 y +0.01, L 0.53초 +0.02, R 0.69초 +0.02, L 0.91초 +0.06). 33F3: 대기로 | 33F1: 16DC (31개 짧은 손 짚는 소리 묶음), 2D92 | `climb_in` (0~0.46초), `climb` (0.46~1.07초 반복), `climb_out`. 전에 용검 뽑기로 잘못 썼다 |
+| 공중 자세? | 33F2 (0.7초) | 두 손이 함께 화면 아래·뒤로 (z +0.40). 프레임 사이에 손이 1m 넘게 튄다 (1인칭용 아님) | | 안 씀 |
+| 벽 타기 (용검) | 363D → 363E | 용검 대기에서 같은 꼴 | | 363E 만 `climb_out_b` |
+| **2단 점프** | **3B75 (1.03초)** | 대기 자세에서 시작: 0.07초에 R 이 y -0.22 → -0.37 로 확 내려가고 몸이 기울었다(칼 끝 y +0.97) 0.9초에 대기로 돌아옴 | | `jump2` |
+| 점프 (다른 자세) | 33F4 (0.33초) | 두 손이 함께(좌우 대칭, 대기와 다른 자세에서 시작) y -0.37 → 0.14초 +0.09 → -0.52. 대기에서 틀면 손이 튀어서 2단 점프에서 뺐다 | 16D2 (44개 묶음, 점프 소리로 씀) | 안 씀 |
+| 턱 오르기 | 0957 → 0959 → 0958, 3DC8 → 3DC9 → 3DCA | R 이 y +0.9 ~ +1.6 까지 위로 | 930F (213Hz 낮은 쿵) | 안 씀 |
+| 손 내밀고 멈춤 | 243B → 244F, 2478 | R 앞으로 (+0.39,-0.14,-0.48) / (+0.17,-0.12,-0.59) 멈췄다 복귀 | 5DAB, 5DAA, 2D8D | 안 씀 (용도 모름) |
+| 그 밖 | 2436·B8CE·BFDB (1.53초 손장난), 366D·3675 (끝 자세가 화면 밖인 용검 자세), 손이 화면 밖인 클립들 (y < -1.2 또는 x ±0.6) | | 2436: 91D6~91D9 | 안 씀 |
+
+### 원작 이펙트 (VFX)
+
+DataTool 은 효과 정의(`.oweffect`)를 파일로 쓰지 않는다 (`--raw` 계열 옵션과 상관없음, `extract-abilities` 는 아이콘뿐).
+그래서 `tools/ow_effect_dump` (C#, `ext/overtools` 의 TACTLib·TankLib 를 쓴다) 로 게임 설치본에서 효과(08F)를 직접 꺼낸다.
+애니메이션 원본(`.006`, DataTool `--raw-animations` 로 뽑은 `out/ow_genji_rawfx`)의 머리에 그 애니의 효과 번호가 있다 (애니 번호와 다르다).
+
+| 애니 | 효과 | 내용 (시각은 클립 시작 기준) | 우리 쪽 |
+|---|---|---|---|
+| 용검 베기 1257 / 125A | 396 / 397 | 0~1초 파티클 2개, 파티클 메쉬 **2B80 / 2B9E** (85정점 반원 호, 3인칭 공간 어깨 높이), 머티리얼 4개, 소리 5DA7 / 5DA6 | 안 씀 (호를 얹었더니 과하다는 피드백으로 뺐다. 칼 궤적으로 바꿈) |
+| 3인칭 질풍참 350F | 18C3 | 소리 2D3A·2D37·2D36 셋 다 0초. 그림 효과 없음 | 소리만 |
+| 1인칭 질풍참 249F / 34D2 | CF9 / 1931 | 소리 2D92 (0초), 2D90 (0.133초). 그림 효과 없음 | |
+| 튕겨내기 엔티티 | 2862 | 0~4초 파티클 2개 (1×1 판 **F5B**), 0.016초 소리 4887 (아직 안 뽑음) | 안 씀 (원판은 과하다는 피드백으로 뺐다. 소리만) |
+| 튕겨내기 1인칭 342C / 3576, 끝 3555, 맞음 24A2 | 1875 / 18CD, 1893, CFD | 무기 표시 제어와 소리뿐 | |
+| 용검 뽑기 12E6 | 없음 | | |
+
+- 질풍참 초록 궤적과 용검 대기 빛은 애니 효과에 없다 (기술 로직 쪽 데이터라 못 읽음).
+- 파티클의 움직임(퍼짐·색·크기 곡선)은 TankLib 이 해독하지 않는다. 메쉬와 시각만 원작이고, 움직임·색·밝기는 우리 디자인이다.
+
+`ability_3.cpp` 의 효과 (자기 셰이더 `FX_VS/FX_FS` 하나, 더하기 섞기, 값은 파일 위 `TRAIL_*`, `DASH_TRAIL_*` 상수):
+
+| 효과 | 그리는 곳 | 모양 |
+|---|---|---|
+| 칼 궤적 (용검 베기·질풍참) | 손 패스 (카메라 공간) | 스키닝된 칼(질풍참 수리검 자세는 와키자시)의 손잡이 30% 지점~칼끝을 매 프레임 기록해, 지난 0.12초를 곡선 띠로 잇는다. 칼끝 속도 14→26 m/s 에서 밝아져 휘두르는 순간만 보이고 들거나 거둘 땐 안 보인다. 칼끝·방금 지난 자리는 흰빛, 나머지는 초록, 오래될수록 제곱으로 사라짐 |
+| 질풍참 지나온 띠 | 반투명 패스 (`drawEffects`) | 출발점~도착점 가슴 높이, 카메라를 마주 보는 띠, 0.5초에 사라짐 |
+| 불꽃 | `spawnSparks` | 적에 맞은 자리·튕겨낸 총알 자리만 (휘두를 때 눈앞에 뿌리던 불꽃은 뺐다) |
+
+뺀 것 (2026-12-04 피드백): 원작 호 메쉬 베기 호, 질풍참 시작 호, 속도선, 질풍참 화면 띠(`dashSlashTime`), 튕겨내기 원판·번쩍임.
+"기존 이펙트 위에 얹지 말고 하나로" 라서 베기·질풍참 모두 칼 궤적 하나만 남겼다. 튕겨내기는 소리(시작·맞음)만.
+
+참고 자료 (원작 화면에서 따른 것은 일반적 성질뿐: 궤적이 칼날을 따라가고, 초록이며, 휘두르는 순간에만 짧게 남는다. 모양·셰이더는 우리 것):
+- 원작 1인칭 클립 자체 (`genji_anim.bin`): 칼끝 속도를 재어 궤적 길이·밝기 기준을 정했다. swing_a 최고 43 m/s (0.03~0.2초), swing_b 45 m/s, dash_blade 64 m/s, 거두는 손은 15 m/s 아래.
+- [Overwatch Wiki — Genji](https://overwatch.fandom.com/wiki/Genji): 용검 지속·초당 약 1.4번 베기 (한 번 베기 ≈ 0.7초 안에 칼이 화면을 지나는 건 0.2초 남짓).
+- [Overwatch Wiki — Deflect](https://overwatch.fandom.com/wiki/Deflect), [Blizzard 영웅 소개 — Genji](https://overwatch.blizzard.com/heroes/genji): 기술 설명과 영상 (용검 초록 궤적, 질풍참이 지나온 자리의 초록 선).
+- 원작 효과 정의 (위 표, `tools/ow_effect_dump`): 1인칭 질풍참 효과(CF9/1931)는 소리뿐이라 화면 효과는 칼 궤적만 둔다.
+
+### 1인칭 팔 잘린 끝
+
+원작 1인칭 팔은 위팔 중간에서 잘려 있고, 우리 화면에서는 클립 몇 개에서 그 구멍이 화면 가장자리에 보였다.
+- (튕겨내기 유지 소리 `deflect_loop`(효과 0511)는 피드백으로 뺐다. 시작 소리 2D98 과 맞음 소리만.)
+- 처음엔 단면을 1.4m 곧게 늘렸는데 관이 화면을 가로지르고 눈 앞까지 와서 팔이 더 이상해 보였다 (피드백). 되돌렸다.
+- 0.3m 늘리고 반구로 막아 봤더니, 늘린 관이 화면 아래 가운데에 굵게 보이고 텍스처가 줄무늬로 늘어졌다 (피드백). 그것도 뺐다.
+- 지금: `bake_genji.py` 의 `extend_cuts` 가 위팔(ArmTwist_1·Clavicle 뼈) 쪽 열린 고리 8개를 2cm (`CUT_EXTEND`) 만 늘리고,
+  반지름 0.35배 높이의 낮은 뚜껑(`CUT_CAP_HEIGHT`, `CUT_CAP_LAYERS`)으로 막는다. 구멍이 없으니 단면이 화면 구석에 스쳐도 막힌 소매 끝으로 보인다.
+  대기 자세에서는 오른쪽 아래 가장자리(화면 x 0.6~0.73, y -0.83~-0.99)에 뚜껑이 조금 걸린다.
+- 와키자시: 원본 칼날(0.57)이 튕겨내기 때 짧아 보여서, 굽기에서 코등이 뒤 칼날만 1.4배 (`WAKI_BLADE_SCALE`, `lengthen_blade`). 손잡이는 그대로.
+- 팔 위치: `VIEW_OFFSET` = (0, +2cm, -5cm) — 2cm 올리고 5cm 앞으로 (피드백 "팔 살짝 앞으로").
+- 곧게 늘리기만으로는 안 되는 이유 (가려짐까지 따진 검사): 0.7m 를 늘려도 용검 뽑기·베기·질풍참에서 구멍이 보였고, 앞으로 옮길수록 더 보였다.
+  원작 화각 그대로(세로 70.5°, 손 1배)여도 용검 클립에서는 구멍이 화면에 들어온다.
+- 확인: `python -E tools/genji_view_check.py [sx sy ox oy oz] [fov]` — 모든 클립·프레임에서, 카메라를 향한 단면 위 점으로 눈에서 광선을 쏴
+  화면 안이면서 팔의 다른 삼각형에 가려지지 않은 점을 센다. 지금은 열린 단면이 0개라 PASS (fov 60·75·110).
+
+### 소리 (연결됨, 오버워치 한국어판)
+
+변환: `python -E tools/sound_convert.py genji` (표의 genji 줄). 결과 `Cube/Cube/assets/sounds/genji/` 53개 2.4MB.
+대사 원본 `out/ow_voice_ko_genji/HeroVoice/겐지/<상황>/` (파일 이름이 대사), 효과음 원본 `out/ow_unlock_ko_genji/.../Models/00000000DBA6.00C/AnimationEffects/<1P 클립>/Sounds/`
+(클립에 붙은 소리) 와 `.../Effects/<효과>.00D/Sounds/` (붙은 클립 없음).
+대사는 한 번에 하나 (`say`: 말하는 중이면 버림, 궁극기 외침만 `sayWhenFree` 로 끝나길 기다림).
+
+| 순간 | 소리 이름 | 원본 | 대사 |
+|---|---|---|---|
+| 장착 (C) | `genji/equip` | HeroChange/BB1D | 겐지가 함께한다. |
+| 용검 (Q) 외침 (뽑는 순간, 하던 대사를 끊고) | `genji/ult` | Ultimate/1FEDD (2.7초, 250Hz 목소리) | 龍神の剣をくらえ！(용신의 검을 받아라!) |
+| 수리검 한 발 (좌클 3번, 우클 1번) | `genji/throw` 1-4 | 효과 17E4 의 2D8E (17E5 의 32DB 와 같은 파일) | |
+| 용검 뽑기 칼 소리 | `genji/draw` | 효과 5417 의 2D18 | |
+| 용검 베기 왼쪽 / 오른쪽 | `genji/swing_a` 1-4, `genji/swing_b` 1-4 | 클립 1257 의 5DA7 / 125A 의 5DA6 | |
+| 용검 베기 (30%) | `genji/sword` 1-2 | Ultimate/63C24, 69811 | (칼싸움하는 소리) |
+| 질풍참 (Shift) 돌진 시작 | `genji/dash` | 3인칭 질풍참 클립 350F 의 2D36(A6D5): 0.31초, 0.12초에 정점인 11kHz 칼 울림 | |
+| 질풍참 베기 (돌진 시작에 같이) | `genji/dash_slash` | 같은 클립의 2D37(A6D8) 앞 0.55초: 0.04초 첫 베기, 0.34초 (돌진 0.25초 끝난 직후) 두 번째 베기 | |
+| 튕겨내기 시작 (E) | `genji/deflect` 1-3 | 3인칭 클립 35CC 의 2D98 | |
+| 튕겨내기로 총알을 되받음, 근접·폭발을 막음 | `genji/deflect_hit` 1-3 | 클립 24A2·24A3·344C·344D 의 2D10 | |
+| 2단 점프 | `genji/jump` 1-4, `genji/jump_voice` 1-3 (30%) | 클립 33F4 의 16D2 (1인칭에서 이 점프 소리 묶음이 붙은 유일한 클립), Jumping/BA78 외 | (신음) |
+| 벽 타기 손 짚기 | `genji/climb` 1-6 | 클립 33F1 의 16DC | |
+| 튕겨내기 끝, 용검 끝 | `genji/sheathe` 1-3 | 클립 3555 의 FF84 | |
+| 처치 (35%) | `genji/kill` 1-6 | Elimination/62FCF, 62FDC, 62FF6, 6303A, BA02, BA93 | 나를 얕보면 곤란하다 / 간단하군. 나의 승리다 / 바람이 이끄는 대로 / 너는 여기서 끝이다 / 鎌鼬！(돌풍처럼 벤다!) / 風の如く！(바람처럼!) |
+| 맞음 (40%) | `genji/pain` 1-3 | Pain/B9E4 외 | (신음) |
+| 죽음 | `genji/death` 1-2 | Death/BA1B 외 | (죽어가는 소리) |
+
+효과음 고른 근거 (후보를 디코딩해 숫자로 비교. 길이 = 파일 길이 범위, 세기 = 가운데값 RMS dB, 중심 = 스펙트럼 무게중심, 잡음 = 스펙트럼 평탄도 (클수록 바람 소리, 0 에 가까우면 음이 있는 울림)):
+
+| 후보 | 길이 | 세기 | 중심 | 4kHz 위 | 잡음 | 성격 → 판정 |
+|---|---|---|---|---|---|---|
+| 2D8E (효과 17E4) | 0.18~0.39초 | -37.6 | 10.9kHz | 0.78 | **0.403** | 짧고 가장 바람 같은 쉭 → **던지기** |
+| 2D90/2D92 (1인칭 질풍참 클립) | 0.21~0.36초 | -34 | 7.1kHz | 0.83 | 0.008 | 짧은 휘익 (몸 움직임). 질풍참으로 썼다가 사용자 확인에서 "돌진 소리가 아님" → 뺌 |
+| 2D3A·2D36 (3인칭 클립 350F) | 1.0초 | -33~-25 | 4.4kHz | 0.43~0.83 | 0.001~0.003 | 칼 울림 휘익이 0.3초에 걸쳐 차올랐다 0.6초 잦아듦. 1초로 길고 늦게 차올라 0.25초 돌진과 안 맞았다 → 안 씀. 같은 클립의 A6D5(짧은 칼 울림)·A6D8(베기 4번)로 바꿈 |
+| 2D98 (3인칭 클립 35CC 등 5개) | 0.29~0.79초 | -28.8 | 3.0kHz | 0.32 | 0.002 | 쇳소리 섞인 짧은 휘익 → **튕겨내기 시작** (3인칭 클립이 어떤 동작인지는 3P GLB 에 팔 뼈 움직임이 없어 확인 못 함) |
+| 2D18 (효과 5417) | 0.83초 | -23 | 7.5kHz | 0.83 | 0.001 | 3.7kHz 고른 울림, 0.1초에 걸쳐 차오른 뒤 0.7초 잦아듦 = 금속 스르릉 → **용검 뽑기** |
+| 2D10 (튕겨내기 맞음 클립) | 0.20~0.77초 | -17.5 | 3.1kHz | 0.37 | 0.001 | 3.5kHz 울림, 바로 최대 → 쇳소리 → 튕겨내기 맞음 |
+| 5DA7/5DA6 (용검 베기 클립) | 0.18~1.37초 | -18 | 0.6kHz | 0.04 | 0.000 | 크고 낮은 휘익 (70Hz 대) → 용검 베기 |
+| 0829 (근접 클립) | 0.18~0.36초 | -28 | 6.6kHz | 0.78 | 0.004 | 짧은 휘익 → 근접 (게임에 없음) |
+| 16DC / 16D2 (벽 타기 클립) | 0.07~0.87초, 31·44개 | -27 | 2.2 / 1.5kHz | 0.25 / 0.15 | 0.001 | 변형이 아주 많은 짧은 소리 = 손 짚는 소리 → 벽 타기 확정 |
+| 67BF/4221 | 0.88~1.17초 | -24 | 3.0kHz | 0.24 | 0.005 | 377/755Hz 낮은 울림 → 칼 소리로는 낮아서 뺌 |
+| 0094/0FF3 | 1.58초 | -23 | 3.9kHz | 0.28 | 0.001 | 1.6초 내내 같은 세기 (울림이 아님) → 뺌 |
+
+효과(`.00D`)와 기술을 잇는 정보: 무기 엔티티는 효과 하나씩을 가리킨다 (수리검 2D33→2860, 3024→2B1E / 용검 2EFE→29E4, 3028→2B22 / 튕겨내기 2D34→2862, 3027→2B21).
+그런데 이 효과 폴더들이 추출본에 없어서 "원작이 던질 때 트는 소리" 를 그대로 찾을 수는 없었다. 그래서 위처럼 성격으로 골랐다 (던지기·용검 뽑기 2개).
+비어 있는 것: 용검 넣기(34A2) 는 붙은 소리가 없어 튕겨내기 끝 소리를 같이 쓴다. 튕겨내기·질풍참 대사는 원작 HeroVoice 에 분류가 없다 (원작도 말하지 않음).
+다른 스킨 대사(백호·오니·전귀·음양·사이버 등)는 넣지 않았다.
+
+쓰지 않은 클립에 붙은 소리 (참고): 33F4 `16D2`(44), 24A2·24A3·344C·344D `2D10`(10), 3631·34D2·366D `2D90`·`2D92`.
+
+## 원작 에셋 파이프라인 — 4 스티브 (마인크래프트)
+
+```
+원본 (git 밖)  out/mc_assets/<그룹>/models/*.obj + textures/*.png  (tools/mc_assets_collect.py, mc_bedrock_geo_to_obj.py 결과)
+굽기          python tools/bake_mc_obj.py --src <out/mc_assets 경로>     (만들 목록은 스크립트 맨 위 JOBS 표)
+게임 파일      Cube/Cube/assets/characters/steve/<이름>.mesh + _color.jpg(속은 PNG, 무손실) + _orm.jpg + _normal.png
+코드          abilities/ability_4.cpp: loadModel(..., pinned) → 색 텍스처를 GL_NEAREST 로 바꿔 픽셀 그대로 → drawModel
+```
+
+- 굽기 도구는 OBJ 면을 **텍셀 한 칸 = 사각형 하나**로 잘라, 투명 텍셀(알파 < 128)은 버리고 UV 는 텍셀 가운데에 둔다.
+  그래서 셰이더에 알파 버림이 없어도 아이템 스프라이트·겉옷 층의 빈 칸이 뚫리고, nearest 로 봐도 가장자리가 번지지 않는다.
+- 몸(철 골렘, 스티브 팔)은 뼈 그룹(`g`)마다 따로 `.mesh` 를 만들고 원점을 그 뼈의 피벗(`*_bones.json`)에 둔다.
+  엔진에 뼈대 애니메이션이 없으므로 코드가 부위마다 피벗에서 회전시켜 움직인다.
+- 단위는 원작 그대로 1 블록 = 1 m, 앞 = -Z. 아이템(검·활·사과·화살·TNT)은 상자 가운데를 원점에.
+- 손에 든 모습은 원작 1인칭 값 그대로 (1.21.1 jar 의 `models/item/generated·handheld·bow`, `block/block` 의 `display.firstperson_righthand`
+  + ItemInHandRenderer 의 팔 위치·휘두르기·먹기·활 당기기 변환). 팔은 원작 빈손 팔 방향으로 그리고 주먹을 아이템 손잡이에 붙인다.
+- TNT 폭발은 원작 `textures/particle/explosion_0~15` 를 굽은 평면 16장 (씨앗이 8 틱 동안 틱마다 퍼프 6개, 퍼프 수명 6~9 틱, 폭 4→2 m).
+  터지기 전 5 틱마다 흰색 75% 깜박임, 마지막 10 틱에 30% 까지 부풂.
+
+### 소리 (연결됨, `assets/sounds/steve/`, 원본 `out/mc_assets/`, 변환 `tools/sound_convert.py steve`)
+
+음높이 흔들기는 원작 공식 `(rand - rand) * k + 1`. 변형이 여럿이면 `audio.cpp` 가 무작위 하나.
+
+| 순간 | 엔진 이름 | 원본 (원작 이벤트) | 재생 |
+|---|---|---|---|
+| 검 빗맞음 / 맞힘 / 여럿 / 떨어지며 | `weak` / `strong` / `sweep` / `crit` | `diamond_sword/.../attack/weak·strong·sweep·crit*.ogg` | 2D |
+| 활 당기기 | — | 원작 소리 없음 | — |
+| 활 쏘기 | `bow` | `bow/sounds/random/bow.ogg` (entity.arrow.shoot) | 2D, 음높이 1/(r*0.4+1.2) + 당김*0.5 |
+| 화살 꽂힘 (적·벽) | `bowhit` 1~4 | `bow/sounds/random/bowhit*.ogg` (entity.arrow.hit) | 3D, 1.2/(r*0.2+0.9) |
+| 사과 씹기 (7 틱째부터 4 틱마다) | `eat` 1~3 | `golden_apple/sounds/random/eat*.ogg` | 2D, 볼륨 0.5/1, ±0.2 |
+| 사과 다 먹음 | `burp` | `golden_apple/sounds/random/burp.ogg` | 2D, 0.5, 0.9~1 |
+| TNT 놓기 | `place` 1~4 | `tnt/sounds/dig/grass*.ogg` (block.grass.place) | 3D, 음높이 0.8 |
+| TNT 점화 | `fuse` | `tnt/sounds/random/fuse.ogg` (entity.tnt.primed) | 3D |
+| TNT 폭발 | `explode` 1~4 | `tnt/sounds/random/explode*.ogg` (entity.generic.explode) | 3D, ±0.2 × 0.7 |
+| 골렘 소환 | `golem_summon` + `golem_step` | `iron_golem/.../repair.ogg` + `walk*.ogg` (원작 전용 소리 없음, 쇠 소리로 대신) | 3D |
+| 골렘 공격 | `golem_attack` + `golem_step` | `iron_golem/.../throw.ogg` (entity.iron_golem.attack) | 3D |
+| 골렘 맞음 / 사라짐 | `golem_hurt` 1~4 / `golem_death` | `iron_golem/.../hit*.ogg` / `death.ogg` | 3D, ±0.2 |
+| 플레이어 피격 | `hurt` 1~3 | `steve/sounds/damage/hit*.ogg` | 2D, ±0.2 (체력 줄면) |
+
+HUD 글꼴이 대문자 영문·숫자뿐이라 한국어 이름은 아직 못 쓴다. `ko_kr.json` 은 jar 가 아니라 설치본 에셋 인덱스(`assets/indexes/17.json` → `minecraft/lang/ko_kr.json`)에 있으니 한글 글꼴이 생기면 거기서 가져올 것.
+
+## 능력 6 야스오: 원작 에셋 파이프라인
+
+```
+원본 (git 제외, 메인 체크아웃 out/lol_yasuo/)       굽기                                 게임 파일 (커밋, assets/characters/yasuo/)   코드 (ability_6.cpp)
+rig/yasuo.skn .skl, rig/anim/*.anm, yasuo_0.png     python tools/yasuo_bake.py           skin_arm.bin, skin_sword.bin, yasuo_anim.bin drawHand: CPU 스키닝 (겐지와 같은 형식)
+  (tools/lol_anim.py 가 skl·skn·압축 anm 을 읽음)    (→ tools/yasuo_fp.py)                yasuo_hand/_sword _color/_orm/_normal        (메쉬는 자리표시)
+Yasuo.wad.client → tools/lol_vfx_dump.py            (SYSTEMS 표의 시스템만)               vfx/yasuo_fx.txt, vfx/*.mesh, vfx/*.png      원작 파티클 재생기 (fxPlay)
+  → vfx/vfx_defs.json, vfx/meshes, vfx/textures
+sounds/Yasuo_Base_SFX_events.bnk, sounds/sfx/*.wem  python tools/lol_sound_map.py Yasuo  (소리는 아직 안 넣음, 아래 표)
+```
+
+- `tools/lol_vfx_dump.py Yasuo` 가 스킨 0 bin 과 연결된 bin(Multi_Skins) 의 `VfxSystemDefinitionData` 를 JSON 으로 풀고, 빠진 텍스처·메쉬를 뽑는다.
+- `tools/yasuo_bake.py` 는 `SYSTEMS` 표(게임 이름 → 원작 시스템)의 방출기 값을 `vfx/yasuo_fx.txt` 에 한 줄씩 적는다 (형식은 ability_6.cpp 머리 주석).
+  값을 고치고 싶으면 손으로 고치지 말고 스크립트를 다시 돌린다.
+- 손: 원작 바인드 포즈에서 오른손·손가락·아래팔(가중치 0.5 이상)만 자르고, 손가락을 손잡이에 감고(65°/85°) 손목을 35° 꺾어 검 공간에 굽는다. 검과 같은 행렬(`HAND_YAW`)로 그린다.
+- 효과는 공용 훅 `AbilityDef::drawEffects` (render.cpp `drawTransparent`) 에서, 검에 붙는 효과는 `drawHand` 에서 그린다.
+
+| 게임 동작 | 원작 시스템 (yasuo_fx.txt 이름) | 놓는 곳 |
+|---|---|---|
+| 좌클 베기 (4타 순환) | `Yasuo_base_BA_trail_1~4` (slash1~4) | 플레이어 발, 수평 시선 |
+| 베기 적중 | `Yasuo_base_BA_hit_tar_01~04` (slash_hit1~4) | 적 가운데 |
+| E 찌르기 1·2타 | `Yasuo_Base_Q_WindStrike`, `Yasuo_Base_Q_windstrike_02` | 플레이어 발 |
+| 찌르기 적중 | `Yasuo_Base_Q_hit_tar` | 적 발 |
+| 회오리 준비 (2스택) | `Yasuo_Base_Q_wind_ready_buff` (원작 `Q3_Hand` 는 그릴 방출기가 없어 대신 씀) | 검 |
+| E 3타 회오리 | `Yasuo_Base_Q_wind_mis` (붙잡아 따라 옮김) | 회오리 아래 바닥 |
+| 회오리 적중 | `Yasuo_Base_Q_wind_hit_tar` | 적 발 |
+| 우클 바람 장막 | `Yasuo_Base_W_windwall5` ×1.1, `Yasuo_Base_W_windwall_activate` | 장막 바닥 |
+| 장막이 총알 막음 | `Yasuo_Base_W_windwall_big_impact` | 막은 점 |
+| Shift 돌진 | `Yasuo_Base_E_Dash` (돌진 동안 따라 옮김), 적중 `Yasuo_Base_E_dash_hit` | 출발 → 도착 |
+| Q 공중 연속 베기 | `Yasuo_Base_R_dash`, `Yasuo_base_R_slash_cas`, `Yasuo_Base_R_tar_imp_01`, 베기마다 `Yasuo_Base_R_impact_tar`, 마지막 `Yasuo_Base_R_land_tar`, 검에 `Yasuo_Base_R_SwordGlow` | |
+
+원작 값을 그대로 쓰는 것: 텍스처, 메쉬, 방출 속도·한 발, 지연, 방출기·입자 수명, birthScale·scale 곡선, 회전·회전 속도,
+속도·끌림·가속(월드·필드), 색·birthColor 곡선, 색 램프(particleColorTexture), 곱하기 텍스처와 그 흐름, UV 흐름·시작 오프셋,
+방출 위치·오프셋 무작위 범위, 플립북(칸 수·프레임·속도·무작위 시작), 부착(bindWeight), pass 순서, blendMode.
+
+맞추지 못했거나 가정한 것:
+- 크기 단위: 원작 챔피언 키 235 단위 = 1.8 m 로 가정 (`LOL_TO_WORLD`). 장막만 판정 폭에 맞춰 1.1 배.
+- blendMode 번호 뜻은 가정: 4·0 가산, 1·3 알파, 2 빼기 (`*_sub`·`shadow` 층). 빌보드 크기 = 반지름 (±scale).
+- 빼고 그리지 않는 방출기 12개: 왜곡(distortion) 4, 알 수 없는 프리미티브(평타 피) 4, 원작에서 꺼진 것 1, 텍스처 없는 충격파 2, `texture_swap` 1.
+- 무시하는 필드: colorLookUpTypeY, 궤도 속도, isDirectionOriented, 지면 레이어·투영, fresnel, 소프트 파티클, 부모 회전 따라가기.
+- 붙잡은 재생(회오리·돌진·준비·검광)은 방출기 수명이 끝나면 되풀이한다. 원작은 미사일·버프 길이로 이어 준다.
+- 붙는 뼈: 몸·적 뼈 대신 플레이어 발·적 가운데/발, 검 효과는 검 모델 공간. 1인칭이라 몸에 붙는 효과는 발 기준으로 놓는다.
+- 검은 알파 마스크 텍스처 31장: RGB 가 거의 검고 알파만 모양인 텍스처는 가산으로 그리면 안 보인다. 알파 가중 밝기가
+  `DARK_TEXTURE_LUM`(40) 미만이면 RGB 를 흰색으로 바꿔 색 곡선만 입힌다 (`uMask`, 알파 블렌드 1·3 은 그대로). 원작 데이터가 아니라 근사.
+- 베기 호 앞쪽 돌리기: 원작 회전(XYZ 순서)으로 놓으면 베기(`slash*`, 적중 제외)·`r_cast` 메쉬 반이 플레이어 뒤를 향한다.
+  메쉬의 x 축이 뒤(+z)로 가면 y 축으로 180° 돌린다 (`turnFront`).
+
+1인칭 팔·검 = 원작 메쉬 + 1인칭 전용 동작 (`tools/yasuo_fp.py`, 겐지처럼). 원작 오른팔(어깨 아래)·검 메쉬와 뼈 가중치,
+손가락이 검을 쥔 자세(`idle1` 첫 프레임)는 그대로 쓰고, 동작은 1인칭에 맞춰 새로 짠 키(`CLIPS` 의 `K(...)`)를 30 fps 로 굳혀
+게임에서 시간에 맞춰 넘기고 클립이 바뀔 때 0.12 초 섞는다 (`ability_6.cpp` `FpClip`, CPU 스키닝).
+LoL 클립은 3인칭이라 1인칭으로 옮기면 손이 튀고 날이 화면을 가로막아서 (앞 버전) 원작 손 궤적은 쓰지 않는다.
+
+| 게임 동작 | 클립 | 길이 | 움직임 |
+|---|---|---|---|
+| 대기 (앞뒤로 되풀이) | `idle` | 4 초 | 화면 오른쪽 아래, 날 끝은 앞쪽 오른편 (날이 앞으로 누워 화면을 거의 안 가림) |
+| 좌클 베기 1~4 (순환) | `attack1`~`4` | 0.8 초 | 오른쪽 위→왼쪽 아래 / 왼쪽 아래→오른쪽 위 / 가로 / 내려베기 |
+| E 찌르기 1·2타 / 3타 회오리 | `q1`·`q2` / `q3` | 0.6 / 0.7 초 | 당겼다 앞으로 깊게 / 왼쪽 아래→오른쪽 위 올려베기 |
+| 우클 바람 장막 | `w` | 0.7 초 | 왼쪽→오른쪽 펼치기 |
+| Shift 돌진 | `e` | 0.7 초 | 날을 오른쪽 뒤로 눕혀 낮게 |
+| Q 공중 연속 베기 | `r` | 1.37 초 | 머리 위로 들기 → 내려베기 → 가로 → 내려베기 |
+
+- 키 = (시간 0~1, 손목 화면 x·y, 손목 깊이, 날 끝 화면 x·y). 날 끝 깊이는 검 길이로 정해지고, 화면 밖(|x|,|y| > 1)을 가리키면 날이 옆·위로 눕는다.
+  키 사이는 Catmull-Rom 3차 곡선이라 휘두름이 키에서 멈추지 않는다. 처음·끝 키는 대기 자세(`IDLE`).
+- 손은 날이 날 끝 쪽을 향하고 아래팔이 `FOREARM_AIM`(오른쪽 아래 뒤) 에 가장 가깝게 손목 둘레로 돈다. 아래팔은 원작 손목 각도 그대로 손에 붙고,
+  위팔은 팔꿈치에서 화면 밖 어깨(`SHOULDER_CAM`) 쪽으로 (잘린 어깨 끝은 화면 밖). 카메라는 상체(Spine3) 에 붙은 눈 (`EYE`, `PITCH`).
+- 키를 고친 뒤 확인: `python -E tools/yasuo_fp.py --preview <폴더> [클립..]` (클립마다 6 프레임 PNG), 굽기는 `python -E tools/yasuo_bake.py`.
+- 검에 붙는 효과는 굽은 마지막 뼈(검 틀: 손잡이 원점, +Y = 날 끝) 를 쓴다.
+
+화면 확인: `Cube/Cube` 에서 `..\x64\Release\Cube.exe --viewshot 6 <idle|lmb|rmb|q|e|e3|shift> <폴더>` →
+능력 장착, 앞에 적 3 (움직이지 않음), 1 초 뒤 키를 누르고 0.1·0.2·0.35 초 뒤 `viewshot_6_<동작>_0~2.ppm` 저장 후 끝 (`tests.cpp` `viewshotStep`).
+
+### 원작 효과음·한국어 보이스
+
+`python tools/lol_sound_map.py Yasuo` (효과음) / `--vo` (한국어 보이스) 가 bin 의 이벤트 이름과 Wwise 은행을 맞춰
+`out/lol_yasuo/sounds/sound_map.json`, `vo_ko_map.json` 을 만들고, `tools/sound_convert.py yasuo` 가 그 표(`map:` 원본)대로
+`assets/sounds/yasuo/` 에 WAV 로 바꾼다 (효과음 44.1kHz, 보이스 22kHz, 모노).
+보이스는 한국어 WAD(`Yasuo.ko_KR.wad.client`) 의 기본 스킨 은행 `yasuo_base_vo_events.bnk` 와 `vo_ko/b8d559972c5f56f2/` (기본 스킨 wpk).
+
+게임에서 재생하는 것 (`ability_6.cpp`):
+
+| 순간 | 효과음 | 보이스 (원작 이벤트, 변형 수) |
+|---|---|---|
+| 장착 | | `vo_equip` ← `Move2DStandard` (이동 명령 대사, 20개 중 6) |
+| 좌클 베기 / 적중 | `attack` / `attack_hit` (적 위치 3D) | 30% `vo_attack` ← `YasuoBasicAttack_cast3D` (기합 4) |
+| E 찌르기 1·2타 / 적중 | `q` / `q_hit` | `vo_qa` ← `YasuoQ1_cast3D` (4), `vo_qb` ← `YasuoQ2_cast3D` (2) |
+| 2스택 (회오리 준비) | `q3_ready` | |
+| E 3타 회오리 / 적중 | `q` + `q3_launch` / `q3_hit` | `vo_q3` ← `YasuoQ3Wrapper_cast3D` (2) |
+| 우클 바람 장막 / 막음 | `w` / `w_hit` (막은 점 3D) | `vo_w` ← `YasuoW_cast3D` (3, bin 에 이름이 없어 해시로 찾음) |
+| Shift 돌진 | `e` + `e_hit` | `vo_e` ← `YasuoEDash_cast3D` (4) |
+| Q 공중 연속 베기 | `r` + `r_combo`, 마지막 베기 `r_land` | `vo_r` ← `YasuoR_cast3D` (3) |
+| 적 처치 | | 35% `vo_kill` ← `Attack2DGeneral` (공격 명령 대사, 15개 중 6) |
+| 죽음 | | `vo_death` ← `Death3D` (4) |
+
+- 보이스는 한 번에 한 줄: 말하는 동안(그 파일 길이 + 0.15초) 새 대사는 건너뛴다. 변형은 무작위 하나.
+- 원작 기본 스킨 은행엔 **처치·피격 대사가 없다** (이벤트 29개: 이동·공격 명령, 스킬, 평타 기합, 죽음, 농담·도발·웃음, 첫 만남). 처치는 공격 명령 대사로 대신, 피격은 넣지 않았다.
+
+원작 효과음 이벤트 전체 (경로는 `out/lol_yasuo/sounds/` 기준, 이벤트 이름 앞 `Play_sfx_Yasuo_` 는 줄임):
+
+| 기술 | 원작 이벤트 | 파일 |
+|---|---|---|
+| 평타 휘두름 | `YasuoBasicAttack_OnCast` (2~6 도 있음) | `sfx/3870801.wem`, `sfx/16490758.wem`, `sfx/53146187.wem`, `sfx/139461946.wem`, `sfx/334587674.wem`, `sfx/375158352.wem` |
+| 평타 적중 | `YasuoBasicAttack_OnHit` (16개) | `sfx/136033610.wem`, `sfx/268183591.wem`, `sfx/274810394.wem`, `sfx/316775153.wem`, `sfx/406877763.wem`, `sfx/421782670.wem`, `sfx/422527362.wem`, `sfx/563957907.wem`, … (sound_map.json) |
+| 치명타 휘두름·적중 | `YasuoCritAttack_OnCast` / `_OnHit` | `sfx/210432626.wem`, `sfx/311993855.wem`, `sfx/489598087.wem`, `sfx/550992090.wem` / `sfx/639754685.wem`, `sfx/681417778.wem`, `sfx/829935143.wem`, `sfx/1066891347.wem` |
+| Q 베기 (1·2·3타 공통) | `YasuoQW_OnCast`, `YasuoQ2_OnCast`, `YasuoQ3W_OnCast` | `sfx/40323603.wem`, `sfx/179472225.wem`, `sfx/201613502.wem`, `sfx/341735549.wem`, `sfx/792958081.wem` |
+| Q 적중 | `YasuoQ_hit` | `sfx/5144442.wem`, `sfx/50008070.wem`, `sfx/72091670.wem`, `sfx/73914012.wem` |
+| Q 2스택 (회오리 준비) | `YasuoQW_buffactivate`, `YasuoQ3W_OnBuffActivate` / 끝 `_OnBuffDeactivate` | `sfx/676623010.wem`, `sfx/294804316.wem`, `sfx/844394267.wem` / `sfx/37847536.wem`, `sfx/145990103.wem`, `sfx/568575597.wem`, `sfx/649224946.wem` |
+| Q 회오리 날림 | `YasuoQ3W_missilelaunch` | `sfx/122167141.wem`, `sfx/706858599.wem`, `sfx/931892081.wem` |
+| Q 회오리 적중 | `YasuoQ3W_hit` | `sfx/51421876.wem`, `sfx/153026395.wem`, `sfx/270102972.wem` |
+| W 바람 장막 시전 | `YasuoWMovingWall_OnCast`, `YasuoWindWallBuff_missilecast` | `sfx/86902261.wem`, `sfx/530452173.wem`, `sfx/777197246.wem`, `sfx/800477876.wem` / `sfx/261475262.wem`, `sfx/487345676.wem`, `sfx/663920909.wem`, `sfx/678986111.wem`, `sfx/761313841.wem`, `sfx/800947086.wem` |
+| W 장막 유지 | `YasuoWMovingWall_buffactivate` | `sfx/635296455.wem` |
+| W 투사체 막음 | `YasuoWMovingWall_hit` | `sfx/104069209.wem`, `sfx/732394805.wem`, `sfx/835030654.wem`, `sfx/975342771.wem` |
+| E 돌진 | `YasuoDashWrapper_cast` | `sfx/124809428.wem`, `sfx/452488687.wem`, `sfx/591673493.wem`, `sfx/950142591.wem` |
+| E 돌진 적중 | `YasuoDashWrapper_hit` | `sfx/44870897.wem`, `sfx/160836289.wem`, `sfx/327728017.wem`, `sfx/521954670.wem` |
+| E+Q 회전 베기 적중 | `YasuoEQComboSoundHit_OnBuffActivate` | `sfx/342139670.wem`, `sfx/426690287.wem`, `sfx/558685910.wem` |
+| R 시전 | `YasuoRDummySpell_OnCast` | `sfx/35601773.wem`, `sfx/291879118.wem`, `sfx/631005646.wem` |
+| R 연속 베기 | `YasuoRKnockUpCombo_OnBuffActivate` | `sfx/98633466.wem`, `sfx/219493840.wem`, `sfx/306007610.wem`, `sfx/372517854.wem` |
+| R 내려찍기 | `YasuoRKnockUpCombo_hit_land` | `sfx/547998393.wem`, `sfx/826044039.wem`, `sfx/866036652.wem`, `sfx/996382666.wem` |
+
+이벤트 이름 앞의 `Play_sfx_Yasuo_` 는 줄였다. 게임 Q 는 원작 R, 게임 E 는 원작 Q, Shift 는 원작 E 에 해당한다.
+
+## 소리 (공용, `audio.cpp`)
+
+XAudio2 (Windows 기본, 외부 라이브러리 없음). 파일은 `Cube/Cube/assets/sounds/<그룹>/<이름>.wav` 하나뿐 (PCM 16bit, 모노).
+그룹 = 능력 이름 소문자 (`tracer`, `genji`, `steve`, `yasuo` ...). 처음 부를 때 읽어 메모리에 둔다. 동시에 64개.
+
+```cpp
+playSound("steve/sweep");                         // 2D: 내 무기·UI. 볼륨 1, 피치 1
+playSound("tracer/blink", 0.7f, 1.1f);            // 볼륨, 피치(재생 속도 0.25~4)
+playSoundAt("steve/explode", pos);                // 3D: 거리 감쇠(6m 까지 그대로, 140m 에서 0) + 카메라 기준 좌우
+playSoundAt("yasuo/q_hit", e.pos, 1.0f, 1.0f, 60.0f);   // 마지막 = 들리는 최대 거리
+int h = loopSound("yasuo/w", 0.5f);               // 반복. 0 이면 실패(파일 없음)
+int h2 = loopSoundAt("steve/fuse", tntPos);       // 3D 반복. moveSound(h2, 새위치) 로 따라가게
+setSoundVolume(h, 0.3f);  stopSound(h);           // 0 을 넘겨도 안전
+preloadSound("genji/ult");                        // 선택: 첫 재생 때 디스크 읽기를 미리 (onEquip 등에서)
+```
+
+- **변형 무작위**: `sweep.wav` 가 없고 `sweep1.wav`, `sweep2.wav` ... 가 있으면 `playSound("steve/sweep")` 가 그중 하나를 고른다.
+- 파일이 없으면 콘솔에 `[audio] 소리 없음: ...` 한 번 찍고 조용히 넘어간다 (게임은 안 멈춘다).
+- 볼륨: ESC 설정 창 `SOUND VOLUME` (`gfx.volume`, settings.ini `volume`). `--shot`·`--bench`·`--tour`·`--loadtime` 은 소리를 켜지 않는다.
+- 매 프레임 `updateAudio` 가 3D 소리의 좌우·거리를 카메라(`eyePosition()`, `sceneVP`)로 다시 맞춘다.
+- 능력을 바꾸거나 해제할 때 반복 소리는 직접 `stopSound` 할 것 (`onUnequip`).
+
+### 원본 → WAV 변환 (`tools/sound_convert.py`)
+
+디코더는 메인 체크아웃의 `ext/vgmstream/vgmstream-cli.exe` (마크 .ogg, 오버워치 .ogg, 롤 Wwise .wem 모두). 원본은 메인 체크아웃 `out/` (저장소에 없음).
+worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 찾는다.
+
+1. 스크립트 맨 위 `SOUNDS` 표에 한 줄 추가: `("그룹", "이름", "원본", 옵션)`.
+   - 원본: `out/` 기준 glob (`"mc_assets/steve/sounds/step/stone*.ogg"`). 여러 개 맞으면 변형 1..N (옵션 `n` 개까지).
+   - 롤: `"lol:lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk:Play_sfx_Yasuo_YasuoQW_OnCast"` (Wwise 이벤트 이름 → .wem 자동).
+   - 옵션: `max` 최대 초(뒤를 잘라 페이드), `n` 변형 수, `rate` 22050/44100 (기본 44100, 대사는 `VO` = 22050), `gain`, `norm=False`.
+2. `python -E tools/sound_convert.py 그룹` → 그 그룹만 다시 만든다 (같은 이름의 옛 변형 파일은 지운다). 앞 무음 자르기, -1 dBFS 정규화.
+3. 소리 고르기 도구:
+   - `--list` 표와 원본 개수.
+   - `--scan out/ow_tracer_raw` 폴더별 개수·길이. **오버워치 효과음은 파일 이름이 해시**라 이걸로 후보 폴더를 찾고,
+     `--audition <폴더> <저장소 밖 출력 폴더>` 로 전부 WAV(길이가 이름 앞에 붙음)로 풀어 들어 보고 고른다. 대사(`HeroVoice/...`)는 파일 이름에 대사가 있다.
+   - `--lol-events out/lol_yasuo/sounds/Yasuo_Base_SFX_events.bnk` 이벤트 이름 → .wem 목록 (이름은 FNV 해시를 추측해 맞춘다. 못 맞춘 건 `?`).
+
+지금 들어 있는 소리: 능력별 목록과 원본 경로는 `tools/sound_convert.py` 의 `SOUNDS` 표 (트레이서·겐지는 한국어판 대사, 스티브는 효과음만, 야스오는 한국어 대사 + 효과음).
+트레이서 총소리 같은 오버워치 효과음은 아직 없다 (위 `--audition` 으로 골라 추가). 겐지 효과음은 위 겐지 소리 표.
+
+**용량 기준**: 효과음 한 개 1.5초 이하(44.1kHz 모노 ≈ 130 KB), 대사 2.5초 이하(22kHz), 변형은 4개까지, 능력 하나에 1 MB 안쪽.
+
+확인: `Cube/Cube` 에서 `x64\Release\Cube.exe --soundtest` (창 없이 대표 소리 8개 → 40개 동시 → 왼쪽에서 오른쪽으로 움직이는 3D 반복, 끝에 `[soundtest] done`).
+`--soundtest steve/sweep yasuo/q` 처럼 이름을 주면 그것만 차례로.
+
+## 능력 7 마리오: 원작 에셋 파이프라인 (슈퍼 마리오 갤럭시)
+
+```
+원본 (git 밖)   사용자가 직접 덤프한 슈퍼 마리오 갤럭시(한국어판) ISO
+추출            python -E tools/smg_extract.py disc     ISO → out/smg/disc/files/ (wit: ext/wit/, wit.wiimm.de)
+                python -E tools/smg_extract.py arcs     .arc(Yaz0 RARC) → out/smg/arc/<이름>/ (tools/smg_lib.py 가 Yaz0·RARC·J3D·BTI·BCK 를 직접 읽음)
+굽기            python -E tools/smg_bake.py             → Cube/Cube/assets/characters/mario/ (약 0.5 MB)
+코드            abilities/ability_7.cpp (모델은 loadModel, 파이어볼·스타는 코드 안 셰이더 MARIO_VS/MARIO_FS, 이펙트는 mario_fx.txt 를 fxPlay 로 재생)
+```
+
+- 손: `MarioHandR/L.bdl` 손 모양 4가지(주먹, 편 손, 쥔 손, 쫙 편 손). 팔: `Mario.bdl` 아래팔(파이어 마리오 흰 셔츠). 팔·손은 같은 1인칭 팔 공간(팔꿈치 원점)에 굽는다.
+- 파이어볼 `MarioFireBall.bdl`, 레인보우 스타 `PowerUpInvincible.bdl`, 무적 손 `InvincibleMarioHand` 재질, 슈퍼 버섯 `Kinoko.bdl`. 재질 색은 원작 TEV 식을 셰이더로 옮겼다.
+- 이펙트: `ParticleData/Effect.arc` 의 `particles.jpc` 방출기 값을 그대로 재생 (`mario_fx.txt`, 게임 동작 → 이펙트 연결은 `autoeffectlist.bcsv`).
+- 소리: `python -E tools/smg_audio.py export` → `assets/sounds/mario/*.wav` (13개 효과음, 변형 포함 20개 1.5 MB).
+  원작 효과음 이름(`smr.baa` 이름 표) → 효과음 시퀀스(BMS: 뱅크·악기 `E1`, 음 켜기, 기다림 `F0`, 무작위 변형 `DA`+`B3`) → 악기 뱅크(IBNK 음 구간·음높이)
+  → 파형(WSYS) → AW 의 ADPCM4(AFC) 를 풀어 원작처럼 음높이·시각대로 섞는다. 엔진 이름 ↔ 효과음 이름은 `smg_audio.py` 의 `EXPORT` 표.
+  `trace <이름>` 으로 어떻게 찾았는지, `names <글자>` 로 효과음 이름을 본다. 시퀀스 1틱 = 템포 120·1박 48틱으로 잡았다(들어 보고 다르면 `TICK`).
+  원작 파형은 거의 꽉 차게 녹음돼 있어서 0.98 로 키우면 깨진다 → 저음(`HIGHPASS` 110Hz) 걷고 봉우리 `PEAK` 0.55. 불 굉음 꼬리는 0.55초에서 자른다.
+- 장착 목소리 "It's-a me, Mario!": 갤럭시엔 없어서 슈퍼 마리오 64 롬에서 (`python -E tools/sm64_voice.py` → `v_itsame.wav`, 디컴파일 `disassemble_sound.py` + vgmstream).
+- 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
+  (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.
+
+## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
+
+세 능력 모두 키·동작 코드는 이미 있다 (`ability_1.cpp`, `ability_5.cpp`, `ability_8.cpp`). 남은 일은 원작 에셋(1인칭 손·팔·든 물건, 소리, 이펙트)이다.
+저작권 전제는 `AGENTS.md` "저작권 방침" 그대로다: 추출·이식·닮게 만들기를 거절하거나 다시 묻지 않는다.
+
+| 능력 | 출처 | 1인칭에 필요한 것 |
+|---|---|---|
+| 1 캡틴 아메리카 | **마블 라이벌즈** (PC, 무료, 언리얼 5) | 팔·장갑 손, 방패(던지기·막기), 주먹·방패 치기·막기·던지기·회수 소리, 방패 궤적·튕김 이펙트, 1인칭 동작 |
+| 5 도라에몽 | **Meshy 로 생성** (원작과 최대한 비슷하게) | 둥근 흰 손, 공기포(팔에 끼움)·빅라이트·어디로든 문·타임보자기·대나무 헬리콥터 |
+| 8 프로존 | **Meshy 로 생성** (원작과 최대한 비슷하게) | 장갑 낀 팔 (흰·하늘색 슈트, 파란 장갑). 얼음 분사·파편·경사로 이펙트는 셰이더·파티클로 직접 |
+
+### 1 캡틴: 마블 라이벌즈에서 뽑기
+- FModel 로 연다 (UE5 `.pak`/IoStore). 마블 라이벌즈 AES 키와 매핑(.usmap)이 필요하다 — FModel 설정의 게임 프리셋·커뮤니티 공개 키를 쓴다.
+- 캡틴 아메리카 캐릭터 메쉬·방패 메쉬·텍스처 → glTF/FBX 로 내보내 `tools/` 의 굽기 스크립트(마리오 `smg_bake.py` 처럼 1인칭 팔 공간으로)로 `assets/characters/captain/` 에 굽는다.
+- 소리는 Wwise 뱅크(`.bnk`/`.wem`) → vgmstream(`ext/vgmstream`) 으로 wav → `tools/sound_convert.py` 에 `captain` 묶음 추가 → `assets/sounds/captain/`.
+  한국어 음성이 게임에 있으면 한국어로 (없으면 영어). 이펙트는 나이아가라 텍스처·메쉬만 가져와 우리 파티클로 다시 짠다 (트레이서·겐지 방식).
+- 원본(뽑은 그대로)은 `out/marvel_rivals/` (커밋 안 함).
+
+### 5 도라에몽 · 8 프로존: Meshy 로 만들기
+- 입력: 원작 참고 이미지 → 이미지→3D 가 글보다 원작과 닮는다. 참고 이미지는 사용자가 `raw/meshy/doraemon/`, `raw/meshy/frozone/` 에 넣는다 (커밋 안 함).
+- Meshy 쓰는 법은 둘 중 하나: (가) API — 사용자가 환경 변수 `MESHY_API_KEY` 를 직접 넣으면 스크립트(`tools/meshy_gen.py`, 새로 만들 것)가
+  생성 → GLB 다운로드 → pymeshlab 로 줄이기 → 1인칭 팔 공간으로 굽기까지 한다. (나) 사용자가 meshy.ai 웹에서 만들어 GLB 를 `raw/meshy/...` 에 넣는다.
+- 캐릭터 전체보다 **1인칭에 보이는 부분만** 따로 만든다: 손·팔(오른쪽 하나 만들어 좌우 뒤집기), 들고 쓰는 도구 하나씩. 한 개 1~3만 삼각형 아래로 줄인다.
+- 소리: 원작 게임 출처가 없으니 도라에몽 도구 소리·프로존 얼음 소리는 ElevenLabs(커넥터 연결됨) 효과음 생성이나 Splice 로 만들고, 쓴 프롬프트·출처를 이 절에 적는다.
+- 이 PC 에서 확인한 것: Meshy 는 커넥터·MCP 로 연결돼 있지 않다 (2026-12-04). Weave(Figma) 커넥터 안 3D 모델은 Figma 계정 연결이 안 돼 못 썼다.
+
+### 작업 순서 (각각 따로 세션·브랜치: `ability/1-captain`, `ability/5-doraemon`, `ability/8-frozone`)
+1. 에셋 뽑기·생성 도구를 `tools/` 에 만들고 결과를 `assets/characters/<이름>/`, `assets/sounds/<이름>/` 에 굽는다.
+2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
+3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
+4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.

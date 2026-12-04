@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseWindowsForms>false</UseWindowsForms>
+    <NoWarn>CS0618;CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DataTool"><HintPath>C:\Users\User\source\repos\2026_ComputerGraphics_Project\ext\overtools\DataTool.dll</HintPath></Reference>
+    <Reference Include="TankLib"><HintPath>C:\Users\User\source\repos\2026_ComputerGraphics_Project\ext\overtools\TankLib.dll</HintPath></Reference>
+    <Reference Include="TACTLib"><HintPath>C:\Users\User\source\repos\2026_ComputerGraphics_Project\ext\overtools\TACTLib.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
