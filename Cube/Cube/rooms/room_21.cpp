@@ -15,7 +15,7 @@ static bool onRoad(float x, float z, float pad) { return fabsf(x - roadX(z)) < r
 
 // Meshy 모델 (assets/rooms/21, bake 때 가장 긴 축 = 1, 바닥 y = 0). 없으면 상자 장식으로 대신한다
 static const std::string DIR = "assets/rooms/21/";
-static Model *mStump, *mLauncher, *mWagon, *mLog, *mTrunk, *mBranch, *mLeaves;
+static Model *mStump, *mLauncher, *mWagon, *mLog, *mTrunk, *mBranch;
 const float TRUNK_R = 0.144f;   // 줄기 토막 모델 반지름 (높이 1 기준, 잰 중간값)
 // 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
 const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
@@ -97,8 +97,25 @@ static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = fa
              modelMaterial(tint), collide);
 }
 
-// 잎 모델 색 (모델 색이 밝은 연두라 숲 그늘 쪽으로 눌러 준다)
-const glm::vec3 LEAF_TINT[3] = { { 0.62f, 0.72f, 0.55f }, { 0.5f, 0.62f, 0.45f }, { 0.75f, 0.82f, 0.6f } };
+// 잎 판: 얇은 상자에 room_21.frag(무늬 8)가 잎을 그리고 잎 바깥은 오려낸다. 그림자 패스는 오려내기를 못 해 draw 에서 따로 그린다
+struct Card { glm::mat4 m; Material mat; };
+static std::vector<Card> cards;
+// 잎 뭉치: 가운데 c, 반지름 rad(타원), 판 n 장. 판은 방향을 엇갈려 겹치고, 아래·안쪽 판은 그늘(objColor.g)로 어둡다
+static void clump(glm::vec3 c, glm::vec3 rad, int n, float size) {
+    if (hitsPortal(c, rad * 2.0f)) return;
+    for (int i = 0; i < n; ++i) {
+        glm::vec3 d(rf(-1, 1), rf(-1, 1), rf(-1, 1));
+        if (glm::length(d) > 1.0f) d *= 0.7f / glm::length(d);
+        glm::vec3 p = c + d * rad * 0.75f;
+        float out = glm::length(d), up = d.y;
+        float ao = glm::clamp(0.45f + 0.35f * out + 0.25f * up, 0.35f, 1.0f);
+        float sz = size * rf(0.8f, 1.2f);
+        glm::mat4 M = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), rf(0, 6.28f), glm::vec3(0, 1, 0)) *
+                      glm::rotate(glm::mat4(1.0f), rf(-1.1f, 1.1f), glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), rf(-1.1f, 1.1f), glm::vec3(0, 0, 1)) *
+                      glm::scale(glm::mat4(1.0f), { sz, 0.04f, sz * rf(0.8f, 1.1f) });
+        cards.push_back({ M, Material{ { rf(0, 1), ao, 0.0f }, 0.0f, 1.0f, 0.0f, 8, -1, 1.0f } });
+    }
+}
 
 struct Mats {
     Material bark, barkL, barkD, moss, leaves, leavesL, planks, planksD, rope, rock, crate, iron, road, roadD, fern, lamp;
@@ -182,15 +199,13 @@ static void branch(const Tree& t, float h, float ang, float ln, float th, const 
     }
     hidChain(p0 + glm::vec3(0, th * 0.45f, 0), p1 + glm::vec3(0, th * 0.45f, 0), th * 0.8f, th * 0.8f, th * 0.7f);
     hidChain(p1, p2, th * 0.55f, th * 0.55f, th * 0.5f);
-    int nl = mLeaves ? 1 : 2 + (int)(rng() % 2);   // 모델 잎은 한 뭉치를 크게 (삼각형 예산)
-    for (int k = 0; k < nl; ++k) {
-        glm::vec3 c = p2 + glm::vec3(rf(-4, 4), rf(0.5f, 4.0f), rf(-4, 4));
-        float s = mLeaves ? rf(8, 12) : rf(5, 8);
-        c.x = glm::clamp(c.x, -87.0f + s * 0.5f, 87.0f - s * 0.5f);
-        c.z = glm::clamp(c.z, -87.0f + s * 0.5f, 87.0f - s * 0.5f);
-        if (mLeaves) put(mLeaves, c - glm::vec3(0, s * 0.35f, 0), rf(0, 6.28f), { s, s * 0.7f, s }, false, LEAF_TINT[k % 3]);
-        else D(c, { s, s * 0.55f, s }, rf(0, 6.28f), 0.0f, k % 2 ? M.leaves : M.leavesL);
-    }
+    // 잎: 가지 끝에 큰 뭉치, 가지 중간에 작은 뭉치
+    float s = rf(5.0f, 7.0f);
+    glm::vec3 c = p2 + glm::vec3(0, s * 0.35f, 0);
+    c.x = glm::clamp(c.x, -87.0f + s, 87.0f - s);
+    c.z = glm::clamp(c.z, -87.0f + s, 87.0f - s);
+    clump(c, { s, s * 0.6f, s }, 18, s * 1.1f);
+    clump(glm::mix(p0, p1, rf(0.5f, 0.8f)) + glm::vec3(0, th + 1.5f, 0), glm::vec3(3.5f, 2.2f, 3.5f), 8, 5.0f);
 }
 
 // 줄기를 두른 고리 발판 (폭 2.2m): 판 + 버팀대 + 숨은 상자 고리
@@ -260,15 +275,15 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
 
 static void build() {
     rng.seed(2124u);
-    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "trunkseg", "branch", "leaves" });
+    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "trunkseg", "branch" });
+    cards.clear();
     mTrunk = loadModel(DIR, "trunkseg");
     mBranch = loadModel(DIR, "branch");
-    mLeaves = loadModel(DIR, "leaves");
     mStump = loadModel(DIR, "stump");
     mLauncher = loadModel(DIR, "launcher");
     mWagon = loadModel(DIR, "wagon");
     mLog = loadModel(DIR, "log");
-    for (Model* m : { mStump, mLauncher, mLog, mTrunk, mBranch, mLeaves }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
+    for (Model* m : { mStump, mLauncher, mLog, mTrunk, mBranch }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
     bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.20f, 0.23f, 0.13f });   // 숲 바닥: 그늘진 풀흙
 
     Mats M;
@@ -323,12 +338,8 @@ static void build() {
             cc.z = glm::clamp(cc.z, -88.0f + s.z * 0.5f, 88.0f - s.z * 0.5f);
             cc.y = std::min(cc.y, bo::TOP - s.y * 0.5f - 0.5f);
             float yaw = rf(0, 6.28f);
-            if (mLeaves) {   // 잎 뭉치 모델 하나 (삼각형 예산)
-                put(mLeaves, cc - glm::vec3(0, s.y * 0.6f, 0), yaw, s * glm::vec3(1.15f, 1.3f, 1.15f), false, LEAF_TINT[c % 3]);
-            } else {
-                D(cc, s, yaw, 0.0f, c % 2 ? M.leaves : M.leavesL);
-                D(cc + glm::vec3(0, s.y * 0.3f, 0), s * glm::vec3(0.75f, 0.7f, 0.75f), yaw + 0.785f, 0.0f, c % 2 ? M.leavesL : M.leaves);
-            }
+            (void)yaw;
+            clump(cc, s * 0.5f, 34, 10.0f);   // 덮개 덩어리 = 큰 잎 판 뭉치
             hid(cc, s * glm::vec3(0.68f, 0.8f, 0.68f));
         }
         // 덩굴 둘 (덮개에서 아래로)
@@ -404,8 +415,8 @@ static void build() {
         glm::vec2 c(rf(-86, 86), rf(-86, 86));
         if (onRoad(c.x, c.y, 0.5f)) continue;
         float s = rf(1.2f, 3.0f), a = rf(0, 6.28f);
-        D({ c.x, 0.35f, c.y }, { s, 0.7f, s * 0.6f }, a, 0.0f, M.fern);
-        D({ c.x, 0.45f, c.y }, { s * 0.8f, 0.9f, s * 0.5f }, a + 1.2f, 0.0f, M.leaves);
+        (void)a;
+        clump({ c.x, s * 0.4f, c.y }, { s * 0.6f, s * 0.3f, s * 0.6f }, 5, s * 1.4f);   // 바닥 덤불도 잎 판 뭉치
     }
 
     // ---------- 함정 길목: 부서진 보급 마차, 짐수레 바퀴, 상자 더미 (빈 땅을 절반 넘게 남긴다) ----------
@@ -437,6 +448,13 @@ static void build() {
         bo::light(p, { 0.72f, 0.84f, 0.58f }, 40.0f);
 }
 
+// 잎 판은 그림자 패스에서 빼고 그린다 (그림자 셰이더는 잎 모양을 오려낼 수 없어 네모 그림자가 된다)
+static void draw() {
+    if (shadowPass) return;
+    glm::mat4 W = roomToWorld();
+    for (const Card& c : cards) drawMesh(cubeMesh, W * c.m, c.mat);
+}
+
 }  // namespace r21
 
-REGISTER_ROOM(RoomDef{ 21, "TITAN", nullptr, r21::build, nullptr, nullptr, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 21, "TITAN", "rooms/room_21.frag", r21::build, nullptr, r21::draw, STYLE_REAL });
