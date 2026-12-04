@@ -7,6 +7,37 @@
 // 오르는 길: 역 계단 (바닥 → 고가 24), 비상계단 셋 (N2 남쪽 면 → 48 옥상·40 육교, S5 북쪽 면 → 48, W1 동쪽 면 → 32).
 #include "blockout.h"
 
+// 계단 한 줄: 얇은 디딤판(0.14m, 밟힌다) + 양옆 기울어진 옆판 + 난간 살 + 기울어진 손잡이. 옆판·살은 막지 않고 손잡이만 막는다.
+// 기울기는 축 정렬 상자로만 그릴 수 있어 한 칸을 sub 조각으로 나눠 높이를 조금씩 올린다
+static void stairs17(glm::vec3 from, glm::vec3 dir, int n, float rise, float run, float width,
+                     const Material& tread, const Material& rail, int sub = 2) {
+    glm::vec3 side = glm::abs(glm::vec3(dir.z, 0, dir.x)), along = glm::abs(dir);
+    glm::vec3 sideV = glm::vec3(dir.z, 0, -dir.x);
+    // s = 계단 시작에서 잰 거리, yOff = 디딤 모서리 선에서 위로, h = 두께
+    auto bar = [&](float sgn, float yOff, float h, float w, bool solid) {
+        for (int j = 0; j < n * sub; ++j) {
+            float s = run * (j + 0.5f) / sub;
+            glm::vec3 c = from + dir * s + sideV * sgn;
+            float y = from.y + rise * (s / run + 0.5f) + yOff;
+            bo::box({ c.x, y, c.z }, side * w + along * (run / sub) + glm::vec3(0, h + rise / sub, 0), rail, solid);
+        }
+    };
+    for (int i = 0; i < n; ++i) {
+        float top = from.y + rise * (i + 1);
+        glm::vec3 c = from + dir * (run * (i + 0.5f));
+        bo::box({ c.x, top - 0.07f, c.z }, side * width + along * run + glm::vec3(0, 0.14f, 0), tread);
+        if (i % 2 == 0)
+            for (float sgn : { -1.0f, 1.0f }) {
+                glm::vec3 b = c + sideV * (sgn * (width * 0.5f - 0.05f));
+                bo::box({ b.x, top + 0.47f, b.z }, glm::vec3(0.05f, 0.94f, 0.05f), rail, false);
+            }
+    }
+    for (float sgn : { -1.0f, 1.0f }) {
+        bar(sgn * (width * 0.5f + 0.04f), -0.3f, 0.4f, 0.08f, false);   // 옆판
+        bar(sgn * (width * 0.5f - 0.05f), 0.95f, 0.06f, 0.07f, true);   // 손잡이
+    }
+}
+
 // 비상계단: 건물 면 앞 지그재그. alongX 면 = z 가 face 인 면(아니면 x 가 face), out = 바깥 방향 ±1,
 // a0..a1 = 면을 따라 쓰는 범위(14m 이상), floors 층 (한 층 4m, 칸 8개 0.5m씩). 층계참은 두 줄을 덮는다
 static void fireEscape(bool alongX, float face, float out, float a0, float a1, int floors, const Material& m) {
@@ -14,13 +45,24 @@ static void fireEscape(bool alongX, float face, float out, float a0, float a1, i
     auto P = [&](float a, float depth, float y) {
         return alongX ? glm::vec3(a, y, face + out * depth) : glm::vec3(face + out * depth, y, a);
     };
+    auto S = [&](float a, float depth) { return alongX ? glm::vec3(a, 0, depth) : glm::vec3(depth, 0, a); };
     glm::vec3 ax = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
     for (int k = 0; k < floors; ++k) {
         bool even = (k % 2) == 0;
-        bo::stairs(P(even ? a0 + 3 : a1 - 3, even ? 0.6f : 1.8f, 4.0f * k), even ? ax : -ax, 8, 0.5f, run, 1.2f, m);
-        float la = even ? a1 - 1.5f : a0 + 1.5f;
-        bo::box(P(la, 1.2f, 4.0f * (k + 1) - 0.15f), alongX ? glm::vec3(3, 0.3f, 2.4f) : glm::vec3(2.4f, 0.3f, 3), m);
-        bo::box(P(la, 2.35f, 4.0f * (k + 1) + 0.5f), alongX ? glm::vec3(3, 1.0f, 0.1f) : glm::vec3(0.1f, 1.0f, 3), m);
+        stairs17(P(even ? a0 + 3 : a1 - 3, even ? 0.6f : 1.8f, 4.0f * k), even ? ax : -ax, 8, 0.5f, run, 1.2f, m, m);
+        float la = even ? a1 - 1.5f : a0 + 1.5f, end = even ? a1 - 0.05f : a0 + 0.05f, y = 4.0f * (k + 1);
+        bo::box(P(la, 1.2f, y - 0.07f), S(3, 2.4f) + glm::vec3(0, 0.14f, 0), m);              // 층계참 (얇은 판)
+        // 층계참 난간: 바깥 긴 변과 끝 짧은 변에 손잡이(막음) + 가운데 가로대 + 살
+        bo::box(P(la, 2.35f, y + 1.0f), S(3, 0.07f) + glm::vec3(0, 0.07f, 0), m);
+        bo::box(P(end, 1.2f, y + 1.0f), S(0.07f, 2.4f) + glm::vec3(0, 0.07f, 0), m);
+        bo::box(P(la, 2.35f, y + 0.5f), S(3, 0.05f) + glm::vec3(0, 0.05f, 0), m, false);
+        bo::box(P(end, 1.2f, y + 0.5f), S(0.05f, 2.4f) + glm::vec3(0, 0.05f, 0), m, false);
+        for (int b = 0; b < 6; ++b) {
+            bo::box(P(la - 1.25f + b * 0.5f, 2.35f, y + 0.5f), glm::vec3(0.04f, 1.0f, 0.04f), m, false);
+            if (b < 5) bo::box(P(end, 0.2f + b * 0.5f, y + 0.5f), glm::vec3(0.04f, 1.0f, 0.04f), m, false);
+        }
+        bo::column(alongX ? la + 1.45f * (even ? 1.0f : -1.0f) : face + out * 2.35f, alongX ? face + out * 2.35f : la + 1.45f * (even ? 1.0f : -1.0f),
+                   y - 4.0f, y, 0.08f, m);                                                      // 층계참을 받치는 기둥
     }
 }
 
@@ -116,6 +158,11 @@ static void build() {
     for (int k = 1; k < 10; ++k) {
         bo::box({ 40, 4.0f * k, 29 }, { 8, 0.3f, 2.2f }, iron);   // N4 남쪽 면
         bo::box({ -36, 4.0f * k, -28.9f }, { 8, 0.3f, 2.2f }, iron);  // S2 북쪽 면
+        for (auto [x, z] : { std::pair{ 40.0f, 27.95f }, std::pair{ -36.0f, -27.85f } }) {   // 발코니 난간: 손잡이 + 가로대 + 살
+            bo::box({ x, 4.0f * k + 1.1f, z }, { 8, 0.07f, 0.07f }, iron, false);
+            bo::box({ x, 4.0f * k + 0.6f, z }, { 8, 0.05f, 0.05f }, iron, false);
+            for (int b = 0; b <= 16; ++b) bo::box({ x - 4 + b * 0.5f, 4.0f * k + 0.6f, z }, { 0.04f, 1.0f, 0.04f }, iron, false);
+        }
     }
 
     // ---------------- 고가철도 (윗면 24) ----------------
@@ -145,8 +192,8 @@ static void build() {
     for (float x : { -24.0f, -17.0f, -10.0f })
         for (float z : { -21.8f, -6.2f }) bo::column(x, z, EY, EY + 4.6f, 0.4f, iron);
     bo::box({ -17, EY + 4.0f, -5.6f }, { 6, 0.8f, 0.1f }, neonBlue, false);
-    bo::stairs({ -56, 0, -8 }, { 1, 0, 0 }, 48, 0.5f, 0.8f, 4, walk);
-    bo::span({ -56, 0, -10.2f }, { -18, 1.2f, -10 }, iron);  // 계단 아래 가림 난간
+    stairs17({ -56, 0, -8 }, { 1, 0, 0 }, 48, 0.5f, 0.8f, 4, walk, iron);
+    for (float x = -54; x < -17; x += 4) bo::column(x, -8, 0, 0.5f * (x + 56) / 0.8f - 0.2f, 0.25f, iron);  // 계단 받침 기둥
     bo::light({ -17, EY + 3.5f, -10 }, blueC * 1.6f, 16.0f);
     bo::light({ -40, 12, -8 }, lampC * 1.2f, 16.0f);
 
@@ -186,7 +233,7 @@ static void build() {
     // ---------------- 모텔 (E1) 과 네온 간판 ----------------
     bo::slab(43.5f, 0, 6, 5, 28, walk, 0.4f);                       // 2층 바깥 복도
     bo::span({ 41.2f, 6, -14 }, { 41.4f, 7.1f, 14 }, iron);
-    bo::stairs({ 43, 0, -23.6f }, { 0, 0, 1 }, 12, 0.5f, 0.8f, 2, walk);
+    stairs17({ 43, 0, -23.6f }, { 0, 0, 1 }, 12, 0.5f, 0.8f, 2, walk, iron);
     for (int fl = 0; fl < 2; ++fl)
         for (int r = 0; r < 5; ++r) {
             float z = -11.0f + r * 5.5f, y = 1.4f + fl * 6.0f;
