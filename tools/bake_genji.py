@@ -211,6 +211,31 @@ def main():
             total += write_mesh(OUT / "shot_star_glow.mesh", Q, N @ B.T, uv, lit)
             print(f"  shot   size {np.ptp(Q, 0).round(3)}")
 
+    # 용검 베기 호: 원작 베기 이펙트(396/397, ABILITIES.md)가 파티클 메쉬로 쓰는 2B80(왼쪽)·2B9E(오른쪽).
+    # 3인칭 모델 공간에 몸을 감싸는 호로 놓여 있어, 호가 놓인 평면(PCA)으로 펴서 원 중심을 원점, 반지름 최대 1 로 맞춘다.
+    # UV 는 셰이더용으로 새로 쓴다: u = 호를 따라 0→1 (베는 방향), v = 안쪽 0 → 바깥 1
+    for name, obj in (("slash_a", "000000002B80"), ("slash_b", "000000002B9E")):
+        lines = (src / "models" / f"{obj}.obj").read_text().split("\n")
+        P = np.array([l.split()[1:4] for l in lines if l.startswith("v ")], float)
+        F = np.array([[int(t.split("/")[0]) - 1 for t in l.split()[1:4]] for l in lines if l.startswith("f ")])
+        c = P.mean(0)
+        _, _, vt = np.linalg.svd(P - c, full_matrices=False)
+        X = (P - c) @ vt[:2].T                                   # 호 평면 좌표
+        A = np.c_[2 * X, np.ones(len(X))]                        # 원 맞추기: |x - o|^2 = r^2
+        o = np.linalg.lstsq(A, (X ** 2).sum(1), rcond=None)[0][:2]
+        Y = X - o
+        a = np.arctan2(Y[:, 1], Y[:, 0])
+        a = np.where(a < a.mean() - np.pi, a + 2 * np.pi, np.where(a > a.mean() + np.pi, a - 2 * np.pi, a))
+        r = np.hypot(Y[:, 0], Y[:, 1])
+        e1, e2 = Y[F[:, 1]] - Y[F[:, 0]], Y[F[:, 2]] - Y[F[:, 0]]
+        if (e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).mean() < 0: F = F[:, ::-1]   # 앞(+z)에서 반시계
+        uv = np.c_[(a - a.min()) / np.ptp(a), (r - r.min()) / np.ptp(r)]
+        mid = (a.min() + a.max()) / 2 - np.pi / 2               # 호 가운데를 +y 로 돌린다 (그리면 앞쪽), u 는 오른쪽(+x) → 왼쪽
+        Y = Y @ np.array([[np.cos(mid), -np.sin(mid)], [np.sin(mid), np.cos(mid)]])
+        Q = np.c_[Y / r.max(), np.zeros(len(Y))]
+        total += write_mesh(OUT / f"{name}.mesh", Q, np.tile([0, 0, 1.0], (len(Q), 1)), uv, F.ravel())
+        print(f"  {name} {obj}: {len(P)} verts, arc {np.degrees(np.ptp(a)):.0f} deg, r {r.min() / r.max():.2f}-1")
+
     # 코드의 기준점 확인용: 대기 자세의 손 수리검, 튕겨내기 자세의 와키자시 가운데 (카메라 공간)
     for clip_role, part in (("idle", "star"), ("deflect", "waki")):
         clip = {r: p[0][0] for r, p, _ in CLIPS}[clip_role]
