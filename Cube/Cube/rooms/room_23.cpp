@@ -238,33 +238,12 @@ void details() {
             bo::box({ x, 25.4f, 48.0f }, { 4.2f, 0.9f, 2.3f }, WINDOW, false);
         }
     }
-    // ----- 풍선: 줄무늬 띠 + 버너 불빛 -----
-    for (int i = 0; i < 8; ++i) {
-        float a = 2.0f * PI * i / 8 + 0.2f;
-        glm::vec3 p(62.0f * cosf(a), 44.0f, 18.0f * sinf(a));
-        bo::box({ p.x, p.y - 7.0f, p.z }, { 6.1f, 0.6f, 6.1f }, M({ 0.98f, 0.97f, 0.92f }, -1), false);
-        bo::box({ p.x, p.y - 9.6f, p.z }, { 3.0f, 1.0f, 3.0f }, M({ 0.98f, 0.97f, 0.92f }, -1), false);
-        bo::box({ p.x, p.y - 10.4f, p.z }, { 0.6f, 0.4f, 0.6f }, bo::glow({ 1.0f, 0.6f, 0.2f }, 3.0f), false);
-        for (float dx : { -0.9f, 0.9f }) for (float dz : { -0.9f, 0.9f })
-            bo::box({ p.x + dx, p.y - 10.3f, p.z + dz }, { 0.06f, 1.6f, 0.06f }, RAILM, false);
-    }
-    // ----- 회전목마 더: 바깥 고리 말, 장식 띠, 꼭대기 깃발 -----
+    // ----- 회전목마 더: 조명 띠, 꼭대기 깃발 (말·기둥은 draw 에서 돌린다) -----
     {
         const float cx = -45.0f;
-        const Material HORSE[3] = { M({ 0.97f, 0.97f, 0.95f }, -1), M({ 0.95f, 0.75f, 0.80f }, -1), M({ 0.70f, 0.55f, 0.40f }, -1) };
-        for (int k = 0; k < 16; ++k) {
-            float a = 2.0f * PI * (k + 0.5f) / 16;
-            glm::vec3 p(cx + cosf(a) * 4.6f, 0.0f, sinf(a) * 4.6f);
-            bo::column(p.x, p.z, 0.8f, 9.0f, 0.15f, RAILM);
-            bo::box({ p.x, 2.0f, p.z }, { 0.7f, 0.9f, 0.7f }, HORSE[k % 3], false);
-            bo::box({ p.x, 2.7f, p.z }, { 0.35f, 0.6f, 0.35f }, HORSE[k % 3], false);
-        }
-        for (int k = 0; k < 12; ++k) {      // 바깥 말 머리·꼬리 (기존 말에 덧붙임)
-            float a = 2.0f * PI * k / 12;
-            bo::box({ cx + cosf(a) * 7.0f, 3.2f, sinf(a) * 7.0f }, { 0.4f, 0.7f, 0.4f }, HORSE[k % 3], false);
-        }
-        bo::box({ cx, 8.6f, 0.0f }, { 21.2f, 0.6f, 15.2f }, LAMP, false);
-        bo::box({ cx, 8.6f, 0.0f }, { 15.2f, 0.6f, 21.2f }, LAMP, false);
+        const Material BULB = bo::glow({ 1.0f, 0.85f, 0.55f }, 0.7f);    // 지붕 밑 꼬마전구 띠 (너무 밝으면 블룸으로 하얗게 번진다)
+        bo::box({ cx, 8.6f, 0.0f }, { 21.2f, 0.3f, 15.2f }, BULB, false);
+        bo::box({ cx, 8.6f, 0.0f }, { 15.2f, 0.3f, 21.2f }, BULB, false);
         bo::column(cx, 0.0f, 11.8f, 14.0f, 0.15f, RAILM);
         bo::box({ cx + 0.8f, 13.5f, 0.0f }, { 1.4f, 0.8f, 0.05f }, M({ 0.9f, 0.2f, 0.3f }, -1), false);
     }
@@ -337,6 +316,116 @@ void details() {
     bo::light({ -85.0f, 8.0f, 42.0f }, { 1.0f, 0.85f, 0.6f }, 28.0f);
 }
 
+// ===================================================================
+// 움직이는 것: 회전목마 (말 28마리가 돌며 오르내림), 풍선 8개 (천장 레일을 따라 돌고 살짝 흔들림)
+//   그림은 draw 에서 매 프레임 블록으로, 풍선 충돌은 숨은 상자를 update 에서 옮긴다 (방 9 방식: 위에 선 플레이어·걸린 줄도 같이)
+// ===================================================================
+float t23 = 0.0f;
+const int NB = 8;
+const float CX = -45.0f, BR_Y = 44.0f;
+const float CAROUSEL_W = 0.35f;            // 회전목마 각속도 (rad/s, 한 바퀴 약 18초)
+const float BALLOON_W = 0.06f;             // 풍선 레일 각속도 (한 바퀴 약 105초, 레일 둘레 약 270m → 2.6m/s)
+
+glm::vec3 balloonPos(int i, float t) {     // 풍선 매단 자리 (레일 위)
+    float a = 2.0f * PI * i / NB + 0.2f + t * BALLOON_W;
+    return { 62.0f * cosf(a), BR_Y, 18.0f * sinf(a) };
+}
+
+const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
+const float TAG = 1000.0f;
+void movingBox(int id, glm::vec3 c, glm::vec3 s) {
+    Box b{ c, s, HIDDEN, true };
+    b.hidden = true;
+    b.moving = true;
+    b.mat.texScale = TAG + (float)id;
+    localBoxes.push_back(b);
+}
+
+void update(float dt) {
+    t23 += dt;
+    bool carried = false, hookMoved = false;
+    for (Box& b : boxes) {
+        if (!b.moving) continue;
+        int id = (int)(b.mat.texScale - TAG + 0.5f);
+        if (id < 0 || id >= NB * 2) continue;
+        glm::vec3 p = balloonPos(id / 2, t23) + glm::vec3(0, id % 2 ? -11.5f : -7.0f, 0);
+        glm::vec3 lo = b.bmin(), hi = b.bmax();
+        glm::vec3 d = ROOM_C + worldOrient * (p - ROOM_C) - b.center;
+        b.center += d;
+        if (!carried && !player.dead && fabsf(player.pos.y - hi.y) < 0.4f &&
+            player.pos.x > lo.x - PLAYER_R && player.pos.x < hi.x + PLAYER_R && player.pos.z > lo.z - PLAYER_R && player.pos.z < hi.z + PLAYER_R) {
+            player.pos += d;
+            carried = true;
+        }
+        if (!hookMoved && grap.active && !grap.onTrain && !grap.portal &&
+            glm::all(glm::greaterThan(grap.anchor, lo - 0.6f)) && glm::all(glm::lessThan(grap.anchor, hi + 0.6f))) {
+            grap.anchor += d;
+            hookMoved = true;
+        }
+    }
+}
+
+void draw() {
+    const glm::mat4 W = roomToWorld();
+    auto part = [](const glm::mat4& F, glm::vec3 c, glm::vec3 s, const Material& m) {
+        drawPart(F * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), m);
+    };
+    // ----- 회전목마: 바깥 고리 12마리 + 안쪽 고리 16마리, 이웃끼리 반대로 오르내림 -----
+    {
+        static const Material HORSE[3] = { bo::mat({ 0.97f, 0.97f, 0.95f }, -1), bo::mat({ 0.95f, 0.75f, 0.80f }, -1), bo::mat({ 0.70f, 0.55f, 0.40f }, -1) };
+        static const Material POLE = bo::metal({ 0.92f, 0.74f, 0.32f }), SADDLE = bo::mat({ 0.80f, 0.15f, 0.25f }, -1);
+        glm::mat4 F = W * glm::translate(glm::mat4(1.0f), glm::vec3(CX, 0.0f, 0.0f)) *
+                      glm::rotate(glm::mat4(1.0f), t23 * CAROUSEL_W, glm::vec3(0, 1, 0));
+        for (int ring = 0; ring < 2; ++ring) {
+            int n = ring ? 16 : 12;
+            float R = ring ? 4.6f : 7.0f;
+            for (int k = 0; k < n; ++k) {
+                float a = 2.0f * PI * (k + ring * 0.5f) / n;
+                float bob = 0.6f * sinf(t23 * 2.2f + k * PI);       // 이웃끼리 반대로
+                glm::mat4 H = F * glm::rotate(glm::mat4(1.0f), -a, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1.0f), glm::vec3(R, 0, 0));
+                // H 의 -z 가 도는 방향: 말 몸은 z 로 길게
+                const Material& m = HORSE[k % 3];
+                part(H, { 0, 4.9f, 0 }, { 0.15f, 8.2f, 0.15f }, POLE);
+                part(H, { 0, 2.3f + bob, 0 }, { 0.6f, 0.8f, 1.6f }, m);              // 몸
+                part(H, { 0, 3.0f + bob, -0.9f }, { 0.4f, 0.9f, 0.45f }, m);         // 목·머리
+                part(H, { 0, 3.35f + bob, -1.2f }, { 0.35f, 0.35f, 0.6f }, m);
+                part(H, { 0, 2.75f + bob, 0.2f }, { 0.65f, 0.15f, 0.6f }, SADDLE);   // 안장
+                for (float lz : { -0.6f, 0.6f }) part(H, { 0, 1.6f + bob, lz }, { 0.4f, 0.7f, 0.2f }, m);   // 다리
+                part(H, { 0, 2.5f + bob, 0.9f }, { 0.15f, 0.6f, 0.25f }, m);         // 꼬리
+            }
+        }
+        static const Material CANOPY = bo::mat({ 0.98f, 0.92f, 0.80f }, -1), TRIM2 = bo::mat({ 0.85f, 0.25f, 0.35f }, -1);
+        for (int k = 0; k < 16; ++k) {        // 지붕 밑 둘레 장식판 (같이 돈다)
+            glm::mat4 H = F * glm::rotate(glm::mat4(1.0f), 2.0f * PI * k / 16, glm::vec3(0, 1, 0));
+            part(H, { 9.6f, 8.0f, 0 }, { 0.15f, 1.0f, 3.8f }, k & 1 ? CANOPY : TRIM2);
+        }
+    }
+    // ----- 풍선: 레일 따라 돌고, 진행 방향으로 살짝 흔들림 -----
+    {
+        static const Material BAL[4] = { bo::mat({ 0.95f, 0.30f, 0.30f }, -1), bo::mat({ 0.98f, 0.80f, 0.25f }, -1),
+                                         bo::mat({ 0.35f, 0.65f, 0.95f }, -1), bo::mat({ 0.55f, 0.85f, 0.45f }, -1) };
+        static const Material WHITE = bo::mat({ 0.98f, 0.97f, 0.92f }, -1), ROD = bo::metal({ 0.92f, 0.93f, 0.95f });
+        static const Material BASKET = bo::mat({ 0.65f, 0.45f, 0.25f }, TEX_PANEL, 2.0f), FIRE = bo::glow({ 1.0f, 0.6f, 0.2f }, 3.0f);
+        for (int i = 0; i < NB; ++i) {
+            glm::vec3 p = balloonPos(i, t23), q = balloonPos(i, t23 + 0.5f);
+            float yaw = atan2f(q.x - p.x, q.z - p.z);
+            float sway = 0.05f * sinf(t23 * 0.9f + i * 1.7f);
+            glm::mat4 F = W * glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) *
+                          glm::rotate(glm::mat4(1.0f), sway, glm::vec3(1, 0, 0));
+            const Material& m = BAL[i % 4];
+            part(F, { 0, -2.0f, 0 }, { 0.3f, 4.0f, 0.3f }, ROD);
+            part(F, { 0, -7.0f, 0 }, { 6.0f, 4.0f, 6.0f }, m);
+            part(F, { 0, -7.0f, 0 }, { 4.6f, 6.0f, 4.6f }, m);
+            part(F, { 0, -7.0f, 0 }, { 6.1f, 0.6f, 6.1f }, WHITE);         // 줄무늬 띠
+            part(F, { 0, -5.4f, 0 }, { 5.0f, 0.5f, 5.0f }, WHITE);
+            part(F, { 0, -9.6f, 0 }, { 3.0f, 1.0f, 3.0f }, WHITE);
+            part(F, { 0, -10.4f, 0 }, { 0.6f, 0.4f, 0.6f }, FIRE);
+            for (float dx : { -0.9f, 0.9f }) for (float dz : { -0.9f, 0.9f }) part(F, { dx, -10.3f, dz }, { 0.06f, 1.6f, 0.06f }, ROD);
+            part(F, { 0, -11.5f, 0 }, { 2.2f, 1.6f, 2.2f }, BASKET);
+        }
+    }
+}
+
 void build() {
     roomOpen = true;                         // 껍데기 없음: 건물 벽·지붕이 방을 닫는다
     roomHalfLocal = glm::vec3(HX, ROOM_HALF, HZ);
@@ -360,8 +449,6 @@ void build() {
                                 bo::mat({ 0.96f, 0.66f, 0.72f }, TEX_PANEL), bo::mat({ 0.72f, 0.80f, 0.95f }, TEX_PANEL),
                                 bo::mat({ 0.98f, 0.90f, 0.60f }, TEX_PANEL) };
     const Material SIGN = bo::glow({ 1.0f, 0.85f, 0.55f }, 2.0f);
-    const Material BALLOON[4] = { bo::mat({ 0.95f, 0.30f, 0.30f }, -1), bo::mat({ 0.98f, 0.80f, 0.25f }, -1),
-                                  bo::mat({ 0.35f, 0.65f, 0.95f }, -1), bo::mat({ 0.55f, 0.85f, 0.45f }, -1) };
 
     // ===== 바닥·벽·지붕 =====
     Box fl{ glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(HX * 2.0f, 1.0f, HZ * 2.0f), FLOOR, true };
@@ -473,19 +560,13 @@ void build() {
     }
 
     // ===== 풍선 비행: 볼트 밑 천장 레일 (44m) + 풍선 8개 =====
-    const float BR_Y = 44.0f;
     for (int i = 0; i < 96; ++i) {
         float a0 = 2.0f * PI * i / 96, a1 = 2.0f * PI * (i + 1) / 96;
         beam({ 62.0f * cosf(a0), BR_Y, 18.0f * sinf(a0) }, { 62.0f * cosf(a1), BR_Y, 18.0f * sinf(a1) }, 0.8f, RIB, false);
     }
-    for (int i = 0; i < 8; ++i) {
-        float a = 2.0f * PI * i / 8 + 0.2f;
-        glm::vec3 p(62.0f * cosf(a), 0.0f, 18.0f * sinf(a));
-        const Material& m = BALLOON[i % 4];
-        bo::box({ p.x, BR_Y - 2.0f, p.z }, { 0.3f, 4.0f, 0.3f }, RIB, false);
-        bo::box({ p.x, BR_Y - 7.0f, p.z }, { 6.0f, 4.0f, 6.0f }, m);           // 풍선 몸통 (가운데 굵게)
-        bo::box({ p.x, BR_Y - 7.0f, p.z }, { 4.6f, 6.0f, 4.6f }, m);
-        bo::box({ p.x, BR_Y - 11.5f, p.z }, { 2.2f, 1.6f, 2.2f }, GOLD);       // 바구니
+    for (int i = 0; i < NB; ++i) {          // 풍선은 draw 에서 그리고, 충돌은 따라 움직이는 숨은 상자 (몸통·바구니)
+        movingBox(i * 2, balloonPos(i, 0.0f) + glm::vec3(0, -7.0f, 0), { 6.0f, 6.0f, 6.0f });
+        movingBox(i * 2 + 1, balloonPos(i, 0.0f) + glm::vec3(0, -11.5f, 0), { 2.2f, 1.6f, 2.2f });
     }
 
     // ===== 회전목마 (아트리움 서쪽 1층, 지름 20m) =====
@@ -497,12 +578,6 @@ void build() {
         bo::box({ cx, 9.4f, cz }, { 21.0f, 0.8f, 15.0f }, ROOFBLUE);
         bo::box({ cx, 9.4f, cz }, { 15.0f, 0.8f, 21.0f }, ROOFBLUE);
         bo::box({ cx, 10.8f, cz }, { 8.0f, 2.0f, 8.0f }, ROOFBLUE);
-        for (int k = 0; k < 12; ++k) {
-            float a = 2.0f * PI * k / 12;
-            glm::vec3 p(cx + cosf(a) * 7.0f, 0.0f, cz + sinf(a) * 7.0f);
-            bo::column(p.x, p.z, 0.8f, 9.0f, 0.2f, GOLD);
-            bo::box({ p.x, 2.4f, p.z }, { 1.0f, 1.2f, 1.0f }, CASTLE);          // 말 (나중에 모델)
-        }
         bo::light({ cx, 8.0f, cz }, { 1.0f, 0.8f, 0.5f }, 30.0f);
     }
 
@@ -529,4 +604,4 @@ void build() {
 
 }  // namespace r23
 
-REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", nullptr, r23::build, nullptr, nullptr, STYLE_REAL, r23::PORTALS });
+REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", nullptr, r23::build, r23::update, r23::draw, STYLE_REAL, r23::PORTALS });
