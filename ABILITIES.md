@@ -533,3 +533,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   원작 효과음 이름(`smr.baa` 이름 표) → 효과음 시퀀스(BMS: 뱅크·악기 `E1`, 음 켜기, 기다림 `F0`, 무작위 변형 `DA`+`B3`) → 악기 뱅크(IBNK 음 구간·음높이)
   → 파형(WSYS) → AW 의 ADPCM4(AFC) 를 풀어 원작처럼 음높이·시각대로 섞는다. 엔진 이름 ↔ 효과음 이름은 `smg_audio.py` 의 `EXPORT` 표.
   `trace <이름>` 으로 어떻게 찾았는지, `names <글자>` 로 효과음 이름을 본다. 시퀀스 1틱 = 템포 120·1박 48틱으로 잡았다(들어 보고 다르면 `TICK`).
+  원작 파형은 거의 꽉 차게 녹음돼 있어서 0.98 로 키우면 깨진다 → 저음(`HIGHPASS` 110Hz) 걷고 봉우리 `PEAK` 0.55. 불 굉음 꼬리는 0.55초에서 자른다.
+- 장착 목소리 "It's-a me, Mario!": 갤럭시엔 없어서 슈퍼 마리오 64 롬에서 (`python -E tools/sm64_voice.py` → `v_itsame.wav`, 디컴파일 `disassemble_sound.py` + vgmstream).
+- 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
+  (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.

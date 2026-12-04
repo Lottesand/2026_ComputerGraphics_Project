@@ -49,6 +49,8 @@ float megaBite = 0.0f, growth = 0.0f;
 float megaReadyAt = 0.0f, starReadyAt = 0.0f, fireReadyAt = 0.0f, jumpReadyAt = 0.0f;
 float contactReadyAt = 0.0f;
 int starFx = 0, glowFx = 0;
+int starBgm = 0;                // 무적 스타 음악 (원작 시퀀스 smg_ev_mutekistar_a 를 tools/smg_music.py 로 연주해 구움)
+constexpr float STAR_BGM_VOLUME = 0.55f, STAR_BGM_FADE = 0.6f;
 bool throwLeft = false;
 // 걸음·점프·착지 소리 (원작 SE_PM_FOOTNOTE / SE_PM_JUMP_M + SE_PV_JUMP_S / SE_PM_LAND)
 bool wasGround = true, stepLeft = false;
@@ -886,6 +888,8 @@ void startStar() {
     glowFx = fxPlay("star_glow", cameraToWorld(palmCamera(0)), 0.5f, true);
     playSound("mario/star_get");
     playSound("mario/v_star", 0.9f);
+    if (starBgm) stopSound(starBgm);
+    starBgm = loopSound("mario/star_bgm", STAR_BGM_VOLUME);
 }
 
 bool blocksDamage(glm::vec3, Bullet*) { return starTime > 0.0f; }
@@ -930,6 +934,7 @@ void tickContact() {
 }
 
 void clearRoom() {
+    if (starBgm) { stopSound(starBgm); starBgm = 0; }
     fireballs.clear();
     emitters.clear();
     pound = Pound::None;
@@ -995,6 +1000,10 @@ void tick(float dt) {
     if (starTime > 0.0f && !starFx && powerPose <= 0.0f) starFx = fxPlay("invincible", player.pos, bodyScale(), true);
     if (starFx) fxMove(starFx, player.pos + glm::vec3(0, 0.7f * bodyScale(), 0));
     if (starWas && starTime <= 0.0f) { fxStop(starFx); starFx = 0; }
+    if (starBgm) {                                   // 스타가 끝나 갈 때 음악을 줄이고, 끝나면 멈춘다
+        if (starTime <= 0.0f) { stopSound(starBgm); starBgm = 0; }
+        else if (starTime < STAR_BGM_FADE) setSoundVolume(starBgm, STAR_BGM_VOLUME * starTime / STAR_BGM_FADE);
+    }
     tickPoundAndStomp(dt);
     previousFeet = player.pos;
     tickFire(dt);
@@ -1086,10 +1095,10 @@ void equip() {
     for (const char* n : {"arm_r", "arm_l", "kinoko"}) part(n);
     for (const char* s : {"r_", "l_"}) for (const char* h : HAND_NAMES) part((std::string("hand_") + s + h).c_str());
     for (const char* n : {"mario/fire", "mario/fire_bound", "mario/hipdrop", "mario/hipdrop_land", "mario/star_get",
-                          "mario/jump", "mario/v_jump", "mario/land", "mario/step_l", "mario/step_r"}) preloadSound(n);
+                          "mario/jump", "mario/v_jump", "mario/land", "mario/step_l", "mario/step_r", "mario/star_bgm"}) preloadSound(n);
     wasGround = player.onGround;
     stepIndex = (int)floorf(player.bobPhase / PI);
-    playSound("mario/v_select", 0.8f);          // 장착 목소리 (원작 3단 점프 환호 변형 중 하나)
+    playSound("mario/v_itsame", 0.9f);          // 장착 목소리 "It's-a me, Mario!" (슈퍼 마리오 64 타이틀, tools/sm64_voice.py)
 }
 
 AbilityDef definition() {

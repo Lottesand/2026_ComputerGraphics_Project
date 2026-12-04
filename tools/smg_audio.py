@@ -180,10 +180,11 @@ def se_notes(d, ch, gi, k):
 TICK = 60.0 / (120.0 * 48.0)     # 효과음 시퀀스 1틱 (공통 서브루틴의 템포 120, 1박 48틱)
 OUT_RATE = 32000
 MAX_LEN = 2.5                    # 효과음 하나 최대 길이 (초)
+HIGHPASS = 110.0                 # 이 아래 저음은 걷어 낸다 (마리오 목소리 기본음은 200Hz 위)
 PEAK = 0.55                      # 내보낼 때 봉우리 크기 (0.98 로 꽉 채우면 깨져 들린다)
 
 
-def render(d, ch, banks, wss, tracks, pick=None, max_len=None):
+def render(d, ch, banks, wss, tracks, pick=None, max_len=None, highpass=None):
     """트랙들 → int16 (OUT_RATE). pick: 무작위 변형 트랙에서 고를 음 하나 (None 이면 첫 음). max_len: 이 길이(초)에서 자르고 줄여 끝낸다"""
     buf = np.zeros(int(OUT_RATE * (MAX_LEN + 0.5)), np.float64)
     cache = {}
@@ -216,13 +217,15 @@ def render(d, ch, banks, wss, tracks, pick=None, max_len=None):
                 continue
             e = min(len(buf), s + n)
             buf[s:e] += x[:e - s] * gain
-    # 원작 파형은 거의 꽉 차게 녹음돼 있고 AFC 특성상 낮은 주파수 쏠림(DC)이 쌓인다 → 30Hz 아래를 걷어 내고,
+    # 원작 파형은 거의 꽉 차게 녹음돼 있고 AFC 특성상 낮은 주파수 쏠림(DC)이 쌓인다. 불 굉음·발 쿵 소리의 웅웅거림도 거슬려서
+    # HIGHPASS Hz 아래를 2 번(2차) 걷어 내고,
     # 전에는 모든 소리를 0.98 까지 키워서 깨져 들렸다 → 봉우리를 PEAK 로 맞추고 넘치는 곳만 부드럽게 누른다
-    a = np.exp(-2 * np.pi * 30.0 / OUT_RATE)
-    y = np.empty_like(buf); px = py = 0.0
-    for i, v in enumerate(buf):
-        py = a * (py + v - px); px = v; y[i] = py
-    buf = y
+    a = np.exp(-2 * np.pi * (highpass or HIGHPASS) / OUT_RATE)
+    for _ in range(2):
+        y = np.empty_like(buf); px = py = 0.0
+        for i, v in enumerate(buf):
+            py = a * (py + v - px); px = v; y[i] = py
+        buf = y
     nz = np.nonzero(np.abs(buf) > 1e-4)[0]
     buf = buf[:nz[-1] + 1] if len(nz) else buf[:1]
     if max_len and len(buf) > int(OUT_RATE * max_len):
@@ -283,9 +286,9 @@ def bank_tables(d, ch):
 
 
 # 엔진 이름 (ability_7.cpp 의 playSound("mario/<이름>")) → 갤럭시 효과음 이름 (smr.baa 의 bstn)
-EXPORT = [   # (엔진 이름, 갤럭시 이름[, 변형 개수 최대, 최대 길이 초])
-    ("fire",         "SE_OJ_MARIO_FIRE_BALL_OUT"),     # 파이어볼 던지기
-    ("fire_bound",   "SE_OJ_MARIO_FIRE_BALL_BOUND"),   # 파이어볼 튕김 (터질 때도 이걸 작게: BREAK 는 부서지는 잡음이라 뺐다)
+EXPORT = [   # (엔진 이름, 갤럭시 이름[, 변형 개수 최대 또는 고를 변형 음 목록, 최대 길이 초, 저음 걷기 Hz])
+    ("fire",         "SE_OJ_MARIO_FIRE_BALL_OUT", 4, 0.55),   # 파이어볼 던지기 (뒤 1.2 초 불 굉음은 원작에선 공이 없어지며 끊긴다)
+    ("fire_bound",   "SE_OJ_MARIO_FIRE_BALL_BOUND", 4, None, 260.0),   # 파이어볼 튕김 (터질 때도 이걸 작게: BREAK 는 부서지는 잡음이라 뺐다)
     ("hipdrop",      "SE_PM_PRE_HIPDROP"),             # 엉덩이 찍기 공중 돌기
     ("v_hipdrop",    "SE_PV_HIP_DROP"),                # 마리오 목소리
     ("hipdrop_land", "SE_PM_HIPDROP"),                 # 엉덩이 찍기 착지
@@ -296,12 +299,11 @@ EXPORT = [   # (엔진 이름, 갤럭시 이름[, 변형 개수 최대, 최대 �
     ("star_get",     "SE_SY_POWER_UP_2"),              # 스타
     ("v_star",       "SE_PV_POWER_STAR_GET"),          # 마리오 목소리
     ("stomp",        "SE_EM_STOMPED_S"),               # 밟기
-    ("v_select",     "SE_PV_JUMP_JOY"),                # 장착할 때 목소리 (3단 점프 환호. 갤럭시 이름표엔 "It's-a me" 가 없다)
     ("jump",         "SE_PM_JUMP_M", 1),               # 보통 점프 몸 소리
     ("v_jump",       "SE_PV_JUMP_S"),                  # 보통 점프 목소리 (짧은 기합 변형)
     ("land",         "SE_PM_LAND", 1, 0.35),           # 착지
-    ("step_l",       "SE_PM_FOOTNOTE_L", 1, 0.22),     # 발소리 (변형 = 바닥 재질이라 첫 것만)
-    ("step_r",       "SE_PM_FOOTNOTE_R", 1, 0.22),
+    ("step_l",       "SE_PM_FOOTNOTE_L", [27], 0.22),  # 발소리 (변형 = 바닥 재질. 쿵 울리지 않는 단단한 바닥 것)
+    ("step_r",       "SE_PM_FOOTNOTE_R", [33], 0.22),
 ]
 MAX_VARIANTS = 4
 
@@ -312,19 +314,21 @@ def export():
     idx, banks = se_index(d, ch), bank_tables(d, ch)
     wss = {u32(d, o + 8): wsys(d, o) for o in ch["ws"].values()}
     os.makedirs(OUT, exist_ok=True)
-    for f in os.listdir(OUT):                       # 예전 결과 (변형 개수가 바뀌었을 수 있음)
-        if f.endswith(".wav"):
+    mine = {row[0] for row in EXPORT} | {"fire_hit", "v_select"}   # 예전에 내보냈다가 뺀 것도 지운다
+    for f in os.listdir(OUT):                       # 예전 결과 (변형 개수가 바뀌었을 수 있음). sm64_voice.py 가 만든 것은 둔다
+        if f.endswith(".wav") and f[:-4].rstrip("0123456789") in mine:
             os.remove(os.path.join(OUT, f))
     total = 0
     for row in EXPORT:
         name, se = row[:2]
         nvar = row[2] if len(row) > 2 else MAX_VARIANTS
         mlen = row[3] if len(row) > 3 else None
+        hp = row[4] if len(row) > 4 else None
         tracks = se_notes(d, ch, *idx[se])
         var = next((t for t in tracks if t["variants"]), None)
-        picks = sorted({n for _, n, _ in var["events"]})[:nvar] if var else [None]
+        picks = (nvar if isinstance(nvar, list) else sorted({n for _, n, _ in var["events"]})[:nvar]) if var else [None]
         for i, pk in enumerate(picks):
-            pcm = render(d, ch, banks, wss, tracks, pk, mlen)
+            pcm = render(d, ch, banks, wss, tracks, pk, mlen, hp)
             fn = os.path.join(OUT, (name + (str(i + 1) if len(picks) > 1 else "")) + ".wav")
             write_wav(fn, pcm, OUT_RATE)
             total += os.path.getsize(fn)
