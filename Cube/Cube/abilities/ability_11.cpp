@@ -318,8 +318,8 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         const glm::vec3 kit(0.10f, -0.21f + 0.015f * sinf(k * 18.0f), -0.58f);
         drawModel(part("medkit"), glm::rotate(glm::translate(view, kit), 0.25f, {0, 1, 0})
             * glm::scale(glm::mat4(1), glm::vec3(0.24f)), modelMaterial());
-        drawArm(view, {0.48f, -0.62f, -0.22f}, kit + glm::vec3(0.15f, -0.05f, -0.02f), 1.0f, 1.4f);
-        drawArm(view, {-0.36f, -0.62f, -0.22f}, kit + glm::vec3(-0.15f, -0.05f, 0.02f), -1.0f, 1.4f);
+        drawArm(view, {0.58f, -0.66f, -0.24f}, kit + glm::vec3(0.21f, 0.0f, -0.02f), 1.0f, 1.4f);
+        drawArm(view, {-0.48f, -0.66f, -0.24f}, kit + glm::vec3(-0.21f, 0.0f, 0.02f), -1.0f, 1.4f);
         return;
     }
     if (holdingGrenade()) {
