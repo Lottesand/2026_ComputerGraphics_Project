@@ -40,7 +40,7 @@ vec3 kuwahara(vec2 p)
 void main()
 {
     suv = uv;
-    edgeW = 1.6;
+    edgeW = mix(1.6, 0.8, smoothstep(0.02, 0.12, texture(normalTex, uv).a));   // 먼 것은 선을 가늘게 (가는 물건이 선에 묻히지 않게)
 
     // 외곽선 (composite_lib 와 같은 법선 Sobel + 깊이 라플라시안), 문턱을 낮춰 접힌 곳까지 긋는다
     vec4 c = S(vec2(0.0));
