@@ -591,7 +591,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
       python -E tools/bake_model.py <raw>/hachi3d/model.glb --name hachi --out Cube/Cube/assets/characters/chiikawa --tex 1024
       python -E tools/bake_model.py <raw>/usagi3d/model.glb --name usagi --out Cube/Cube/assets/characters/chiikawa --tex 1024
 소리  Unity AI → ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧)
-      앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노). 지금 쓰는 AI 소리는 아래 표의 효과음과 `call`·`arrive`·`ally_hit`
+      앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노). 지금 쓰는 AI 소리는 아래 표의 효과음과 `arrive`·`ally_hit` (`call` 은 원작 목소리로 바꿈, AI 원본은 raw/snd/call.wav)
 ```
 
 | 에셋 | 삼각형 / 길이 | 프롬프트 (요약 아님, 그대로) |
@@ -603,12 +603,12 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 | `jab` 찌르기 | 0.21 s | Tiny cute cartoon poke: a short soft plastic toy stick thrust with a small whoosh and a squeaky boop at the end, very short, light, dry, no music |
 | `shove` 밀치기 | 0.41 s | Cute cartoon shove: a small soft whoomp push with a puffy air whoosh and a light rubbery bonk, short, playful, dry, no music |
 | `heal` 회복 끝 | 0.54 s | Cute tiny sparkly heal chime: soft gentle twinkle of two small bell notes rising, magical and warm, short, dry, no music |
-| `call` 합동 토벌 (치이카와) | 0.64 s | A tiny cute high-pitched cartoon creature voice shouting a short determined 'Ya!' battle cry, small plush animal, squeaky, adorable, dry, no music |
+| ~~`call`~~ 합동 토벌 (안 씀, 원작으로 바꿈) | 0.64 s | A tiny cute high-pitched cartoon creature voice shouting a short determined 'Ya!' battle cry, small plush animal, squeaky, adorable, dry, no music |
 | `arrive` 동료 등장·퇴장 | 0.43 s | Cute cartoon poof: a soft puff of air with a light rustling bush sound as a tiny creature pops into view, short, playful, dry, no music |
 | `ally_hit` 동료가 때림 | 0.27 s | Cute cartoon bonk: a small soft rubbery toy stick hitting something with a light boing thud, very short, playful, dry, no music |
 
 - **동료 원작 목소리** (사용자 요청, 2026-12-05): myinstants.com 의 치이카와 클립을 받아 (`raw/voice_src/`, 커밋 안 함) 목소리 부분만 잘라
-  44.1 kHz 모노, 80 Hz 아래 걷기, 봉우리 -1 dBFS. 치이카와 본인의 기합 클립은 못 찾아 `call` 은 AI 목소리 그대로.
+  44.1 kHz 모노, 80 Hz 아래 걷기, 봉우리 -1 dBFS. 치이카와 본인의 기합 클립은 무료로 없어서, `call` 은 치이카와가 우는 "이야다" 클립의 앞 "이야!" 부분을 잘라 씀 (10 ms 페이드 인, 60 ms 페이드 아웃).
 
 | 게임 이름 | 원본 (https://www.myinstants.com/media/sounds/…) | 자른 구간 |
 |---|---|---|
@@ -617,6 +617,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 | `ura1` 우사기 공격 | `chiikawa-usagi-una.mp3` | 0.04–0.55 s |
 | `hachi1` 하치와레 등장·공격 | `hachiware-oi.mp3` | 0.05–0.45 s (뒤 잡음 자름) |
 | `hachi2` 하치와레 등장·공격 | `hachiware-oi_FYOX2Q7.mp3` | 1.10–1.48 s |
+| `call` 치이카와 Q 기합 | `chiikawa-yada_rNEshQa.mp3` | 0.04–0.75 s |
 
 - 코드: `abilities/ability_12.cpp`. 토벌봉 메쉬는 +Z 가 흰 손잡이, -Z 가 갈래(X 로 벌어짐)라 `poleFit` 행렬로 코드 공간(손잡이 -X, 갈래 +X)에 맞춘다. 1인칭 조명에서 색이 탁해 `modelMaterial(1.35)`.
   동료(하치와레·우사기)의 봉과 모델 파일이 없을 때는 예전 코드 도형 `pole()` 그대로.
