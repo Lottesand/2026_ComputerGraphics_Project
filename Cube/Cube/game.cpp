@@ -832,6 +832,8 @@ static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
 }
 
 void updateEnemies(float dt) {
+    const AbilityDef* ability = curAbility();
+    const bool hidden = ability && ability->hidesFromEnemies && ability->hidesFromEnemies();
     int enemyBullets = 0;
     for (const auto& b : bullets) enemyBullets += b.alive && !b.fromPlayer;
     std::vector<glm::vec3> before(enemies.size());
@@ -842,7 +844,10 @@ void updateEnemies(float dt) {
         const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
         if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
         if (e.frozenUntil > globalTime) continue;
-        if (e.drone) { updateDrone(e, dt, enemyBullets); continue; }
+        if (e.drone) {
+            if (!hidden) updateDrone(e, dt, enemyBullets);
+            continue;
+        }
 
         // 방이 회전하면 적도 새 바닥으로 떨어진다
         e.vy = std::max(e.vy - 18.0f * dt, -30.0f);
@@ -856,6 +861,18 @@ void updateEnemies(float dt) {
             continue;
         }
 
+        if (e.avoidUntil > globalTime) {
+            const glm::vec2 away(e.pos.x - e.avoidFrom.x, e.pos.z - e.avoidFrom.z);
+            if (glm::length(away) > 0.01f) {
+                const glm::vec2 direction = glm::normalize(away);
+                const glm::vec3 next = e.pos + glm::vec3(direction.x, 0, direction.y) * (5.5f * dt);
+                const glm::vec3 mid(0, ENEMY_H * 0.5f, 0);
+                if (!segmentBlocked(e.pos + mid, next + mid)) e.pos = next;
+            }
+            e.aimT = 0.0f;
+            continue;
+        }
+        if (hidden) continue;
         const AbilityDecoy* decoy = currentDecoy();
         const glm::vec3 target = decoy ? decoy->pos : player.pos;
         const float targetHeight = decoy ? decoy->height : PLAYER_H;

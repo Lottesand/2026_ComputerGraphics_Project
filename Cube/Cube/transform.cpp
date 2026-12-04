@@ -24,7 +24,7 @@ static AbilityDef& slot(int item) {
 }
 
 bool registerAbility(const AbilityDef& d) {
-    if (d.id < 1 || d.id > ITEM_COUNT) { std::cerr << "[ability] 번호는 1~8: " << d.id << "\n"; return false; }
+    if (d.id < 1 || d.id > ITEM_COUNT) { std::cerr << "[ability] 번호는 1~" << ITEM_COUNT << ": " << d.id << "\n"; return false; }
     if (slot(d.id - 1).id) std::cerr << "[ability] 같은 번호를 두 능력이 등록함: " << d.id << "\n";
     slot(d.id - 1) = d;
     return true;
@@ -161,6 +161,7 @@ void debugGiveItem(int item) {
 
 // ---------------- 변신과 인벤토리 휠 ----------------
 void equipItem(int item) {
+    if (const AbilityDef* ability = curAbility(); ability && ability->canUnequip && !ability->canUnequip()) return;
     if (item < 0 || item == transformItem || !findAbility(item)) return;
     if (const AbilityDef* old = findAbility(transformItem)) if (old->unequip) old->unequip();
     transformItem = item;
@@ -173,6 +174,7 @@ void equipItem(int item) {
 }
 
 void revertTransform() {
+    if (const AbilityDef* ability = curAbility(); ability && ability->canUnequip && !ability->canUnequip()) return;
     if (transformItem < 0) return;
     if (const AbilityDef* d = findAbility(transformItem)) if (d->unequip) d->unequip();
     transformItem = -1;

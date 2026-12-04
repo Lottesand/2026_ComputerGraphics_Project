@@ -34,6 +34,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_R) {
         // R = 소모품(욘두 화살). 죽었을 때는 다시 하기, Shift + R 은 언제든 처음부터
         if (player.dead || (mods & GLFW_MOD_SHIFT)) restartRun();
+        else if (const AbilityDef* ability = curAbility(); ability && ability->reload) ability->reload();
         else useArrow();
     }
     else if (key == GLFW_KEY_2 && (mods & GLFW_MOD_SHIFT)) debugGiveArrow();     // 디버그: 욘두 화살 +1
@@ -41,6 +42,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_F) tryInteract();
     else if (key == GLFW_KEY_1 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(ITEM_CAPTAIN);   // 디버그: 캡틴 방패 지급
     else if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) debugGiveItem(key - GLFW_KEY_F1);  // 디버그: 능력 1~8 지급
+    else if (key == GLFW_KEY_F11) debugGiveItem(10);
     else if (key == GLFW_KEY_C) cKeyDown();
     else if (key == GLFW_KEY_Z) revertTransform();
     else if (key == GLFW_KEY_TAB && !rotAnimActive) openCubeView();
