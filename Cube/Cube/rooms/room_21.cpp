@@ -3,6 +3,7 @@
 // 길목 길가 거목 4그루(1, 11, 13, 22)에 조사병단 18·36m 발판, 와이어 발사대, 36m 밧줄 다리, 나선 계단(13, 1).
 // 줄기·가지·발판은 둥글게 보이게 회전 장식(localDecor)으로 그리고, 충돌·와이어는 안쪽에 숨은 상자로 받는다.
 #include "blockout.h"
+#include <iostream>
 
 namespace r21 {
 
@@ -93,6 +94,37 @@ static const Material BARK{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 11 };
 // 무늬 9 = 방 밖 숲 배경 (카메라를 감싸는 뒤집힌 공)
 static const Material BACKDROP{ glm::vec3(0.0f), 0.0f, 1.0f, 0.0f, 9 };
 static Mesh skyMesh;
+// 거목 껍질 텍스처 4장 (Meshy 로 그린 애니 배경풍, 이음매 없이 반복): 1 깊은 세로 골, 2 이끼 낀 어두운 껍질, 3 지의류 핀 밝은 껍질, 4 꼬인 섬유
+// 네 장을 배열 텍스처 하나로 묶는다 (픽셀마다 고른 장을 한 번에 읽는다)
+static GLuint barkArr;
+const int BARK_UNIT = 10;   // 모델 텍스처(4~6번)와 겹치지 않는 자리
+static void loadBark() {
+    if (barkArr) return;
+    std::vector<uint8_t> all, px;
+    unsigned W = 0, H = 0;
+    for (int i = 0; i < 4; ++i) {
+        unsigned w = 0, h = 0;
+        if (!decodeImageRGBA(DIR + "bark" + std::to_string(i + 1) + ".jpg", px, w, h) || (i > 0 && (w != W || h != H))) {
+            std::cerr << "[room21] 껍질 텍스처를 읽지 못함: bark" << i + 1 << ".jpg\n";
+            return;
+        }
+        W = w; H = h;
+        all.insert(all.end(), px.begin(), px.end());
+    }
+    glGenTextures(1, &barkArr);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, barkArr);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, W, H, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, all.data());
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    if (GLEW_EXT_texture_filter_anisotropic) {
+        float a = 1.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &a);
+        glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(8.0f, a));
+    }
+}
 
 // 모델을 p 에 놓는다: 수평 방향 ang (모델 +x 가 이쪽), 축별 크기 s
 static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = false, glm::vec3 tint = glm::vec3(1.0f), bool bark = false) {
@@ -157,9 +189,8 @@ static void tube(const Tree& t, float hs) {
                 glm::vec3 du = P(y, a + 0.01f) - P(y, a - 0.01f), dv = P(y + 0.5f, a) - P(y - 0.5f, a);
                 glm::vec3 n = glm::normalize(glm::cross(dv, du));
                 glm::vec3 w = lp + glm::vec3(t.x, 0.0f, t.z);
-                // 껍질 무늬 좌표: 둘레 각도와 높이만 (반지름은 고정 R0). 굵기가 바뀌어도 판이 비스듬히 잘려 벌집이 되지 않는다
-                glm::vec2 d = glm::normalize(glm::vec2(lp.x, lp.z)) * R0;
-                trunkVerts.insert(trunkVerts.end(), { w.x, w.y, w.z, n.x, n.y, n.z, d.x, lp.y, d.y });
+                // 껍질 텍스처 좌표: (둘레 각 0~2π, 높이, 줄기 고정 반지름 R0). 각은 삼각형 안에서 끊기지 않게 정점마다 그대로 넣는다
+                trunkVerts.insert(trunkVerts.end(), { w.x, w.y, w.z, n.x, n.y, n.z, a, lp.y, R0 });
             };
             float A[4] = { a0, a1, a1, a0 }, Y[4] = { ys[i], ys[i], ys[i + 1], ys[i + 1] };
             for (int j : { 0, 2, 1, 0, 3, 2 }) vert(q[j], A[j], Y[j]);
@@ -305,6 +336,7 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
 static void build() {
     rng.seed(2124u);
     preloadModels(DIR, { "stump", "launcher", "wagon", "log", "branch" });
+    loadBark();
     cards.clear();
     trunkVerts.clear();
     if (trunkMesh.vao) { glDeleteVertexArrays(1, &trunkMesh.vao); glDeleteBuffers(1, &trunkMesh.vbo); trunkMesh = Mesh{}; }
@@ -480,6 +512,17 @@ static void build() {
 
 // 잎 판은 그림자 패스에서 빼고 그린다 (그림자 셰이더는 잎 모양을 오려낼 수 없어 네모 그림자가 된다)
 static void draw() {
+    if (!shadowPass) {
+        GLint cur = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+        if ((GLuint)cur == sceneProg) {   // room_21.frag: 방 좌표(안개·빛줄기 높이), 껍질 텍스처
+            glUniformMatrix4fv(U(sceneProg, "roomInv"), 1, GL_FALSE, glm::value_ptr(glm::inverse(roomToWorld())));
+            glActiveTexture(GL_TEXTURE0 + BARK_UNIT);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, barkArr);
+            glUniform1i(U(sceneProg, "barkArr"), BARK_UNIT);
+            glActiveTexture(GL_TEXTURE0);
+        }
+    }
     if (!trunkMesh.vao && !trunkVerts.empty()) trunkMesh = uploadMesh(trunkVerts);
     if (trunkMesh.vao) drawMesh(trunkMesh, roomToWorld(), TRUNKMAT);   // 줄기는 그림자도 드리운다
     if (shadowPass) return;
@@ -496,10 +539,6 @@ static void draw() {
         skyMesh = uploadMesh(v);
     }
     glm::mat4 W = roomToWorld();
-    GLint cur = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
-    if ((GLuint)cur == sceneProg)   // room_21.frag 안개·빛줄기가 방 좌표로 높이를 잰다
-        glUniformMatrix4fv(U(sceneProg, "roomInv"), 1, GL_FALSE, glm::value_ptr(glm::inverse(W)));
     drawMesh(skyMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), BACKDROP);
     for (const Card& c : cards) drawMesh(cubeMesh, W * c.m, c.mat);
 }

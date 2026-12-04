@@ -123,7 +123,7 @@ void atmosphere()
     float phase = 0.25 + 1.0 * pow(max(dot(dir, sun), 0.0), 8.0);      // 해 쪽을 볼수록 빛줄기가 환하다
     float T = 1.0;
     vec3 scat = vec3(0.0);
-    float jit = hash(gl_FragCoord.xy);
+    const float jit = 0.5;   // 픽셀마다 흔들면 먼 줄기가 모래알처럼 지글거린다: 고정 (빛줄기 경계가 약간 계단져도 그림체엔 낫다)
     for (int i = 0; i < N; ++i) {
         vec3 s = rv + dir * (ds * (float(i) + jit));
         float a = 1.0 - exp(-(FOG0 * exp(-max(s.y, 0.0) / FOGH) + FOGMIN) * ds);
@@ -145,68 +145,35 @@ vec3 bump(vec3 N, float h)
     return normalize(abs(det) * N - g);
 }
 
-// ---- 거목 껍질: 세로로 긴 껍질 판이 깊은 틈으로 갈라진다 (3D 보로노이라 둘레 이음매가 없다) ----
-vec3 hash3(vec3 p)
+// ---- 거목 껍질: 텍스처 4장 (bark1~4.jpg) 을 줄기에 둘러 반복 ----
+//   줄기마다 주 텍스처(1 깊은 골 / 4 꼬인 섬유)와 자리(엇갈림)를 고르고, 군데군데 이끼 껍질(2)·밝은 껍질(3) 조각을 덧입힌다
+uniform sampler2DArray barkArr;  // bark1~4.jpg (r21::draw 가 10번 자리에 묶는다)
+const float TILE = 7.0;          // 텍스처 한 장이 덮는 크기 (m)
+
+vec3 barkTex(int i, vec2 uv)
 {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));                                       // sin 없는 싼 해시
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.xxy + p.yxx) * p.zyx);
+    return texture(barkArr, vec3(uv, float(i))).rgb;
 }
-// x = 가장 가까운 점까지, y = 판 가장자리까지 (F2 - F1), z = 판 번호
-vec3 voro(vec3 p)
+float luma(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+// th = 줄기 둘레 각, y = 높이 (m), R0 = 줄기 고정 반지름 (줄기마다 하나: 씨앗으로도 쓴다)
+vec3 barkColor(float th, float y, float R0)
 {
-    vec3 ip = floor(p), fp = fract(p);
-    float f1 = 8.0, f2 = 8.0, id = 0.0;
-    for (int k = -1; k <= 1; ++k)
-        for (int j = -1; j <= 1; ++j)
-            for (int i = -1; i <= 1; ++i) {
-                vec3 g = vec3(i, j, k), o = hash3(ip + g);
-                vec3 r = g + o * 0.85 - fp;
-                float d = dot(r, r);
-                if (d < f1) { f2 = f1; f1 = d; id = o.y; } else if (d < f2) f2 = d;
-            }
-    return vec3(sqrt(f1), sqrt(f2) - sqrt(f1), id);
-}
+    float K = max(1.0, floor(6.2832 * R0 / TILE + 0.5));                              // 둘레에 정수 장: 이음매 없음
+    vec2 uv = vec2(th / 6.2832 * K, y / TILE);
+    float seed = fract(sin(floor(R0 * 100.0 + 0.5) * 12.9898) * 43758.5);            // 줄기마다 다른 값 (픽셀마다 흔들리지 않게 반지름을 끊어 쓴다)
+    int midx = seed < 0.55 ? 0 : 3;
+    int pidx = fract(seed * 7.3) < 0.5 ? 1 : 2;
+    vec2 off = vec2(floor(seed * 13.0), floor(seed * 37.0) * 0.37);
+    vec2 cs = vec2(cos(th), sin(th)) * R0;
+    vec2 nq = vec2(cs.x * 0.09 + y * 0.021, cs.y * 0.09 - y * 0.017);               // 둘레를 도는 이음매 없는 잡음 좌표 (조각 자리)
 
-// lp = 줄기 축 기준 좌표 (x, z 둘레, y 높이 m). 판 너비 ~1.2m, 길이 ~30m: 길게 이어진 세로 골이 굽이치며 갈라졌다 합쳐진다
-vec3 barkColor(inout vec3 N, vec3 lp)
-{
-    float dist = length(viewPos - wPos);
-    float pix = dist * PIX;                                                            // 픽셀 하나 (m)
-    // 골이 굽이치고 꼬이도록 비튼다 (lp 의 연속 함수라 이음매 없음)
-    vec3 q = lp;
-    q.xz += vec2(noise(vec2(lp.y * 0.05, lp.x * 0.05 + 1.0)), noise(vec2(lp.y * 0.05 + 5.0, lp.z * 0.05))) * 2.4 - 1.2;
-    vec3 v = voro(vec3(q.x / 1.2, q.y / 30.0, q.z / 1.2));
-    float edge = v.y * 1.2 * (0.7 + 0.6 * hash3(vec3(v.z * 91.0)).x);                 // 판 가장자리까지 (m). 틈 폭이 판마다 다르다
-    float fw = max(0.07, pix * 1.5);                                                   // 틈 너비: 멀어도 한 픽셀은 남긴다
-    float crev = 1.0 - smoothstep(fw * 0.4, fw * 1.6, edge);
-    float plate = smoothstep(0.0, 0.55, edge);                                         // 판 가운데로 갈수록 볼록
-
-    // 판 안의 세로 결 (가는 골) + 잔 갈라짐 (가까울 때만)
-    float near = 1.0 - smoothstep(0.02, 0.06, pix);
-    float streak = noise(vec2(lp.x * 4.0 + lp.z * 1.3, lp.y * 0.25)) * noise(vec2(lp.z * 4.0 - lp.x * 1.3, lp.y * 0.25 + 9.0));
-    float crack = 0.0;
-    if (near > 0.0) {                                                                  // 가까울 때만 판 위 잔 갈라짐 (멀면 계산도 안 한다)
-        vec3 v2 = voro(vec3(q.x / 0.4, q.y / 4.0, q.z / 0.4) + 17.0);
-        crack = (1.0 - smoothstep(0.015, 0.05, v2.y * 0.4)) * near * plate;
-    }
-    float grain = (streak - 0.25) * (1.0 - smoothstep(0.02, 0.08, pix));
-
-    float h = plate * 0.35 - crev * 0.5 - crack * 0.08 + grain * 0.15;
-    N = bump(N, h);
-
-    // 판마다 다른 색: 올리브 갈색 ~ 회갈색 ~ 이끼 낀 초록
-    float id = v.z;
-    vec3 c = id < 0.45 ? mix(vec3(0.33, 0.28, 0.17), vec3(0.45, 0.40, 0.25), id / 0.45)
-                       : mix(vec3(0.45, 0.40, 0.25), vec3(0.52, 0.50, 0.36), (id - 0.45) / 0.55);
-    float moss = smoothstep(0.5, 0.75, noise(vec2((lp.x + lp.z) * 0.08, lp.y * 0.02) + id * 3.0));
-    c = mix(c, vec3(0.27, 0.36, 0.15), moss * 0.7);
-    c *= 0.82 + 0.4 * streak;                                                          // 세로 붓결
-    c *= mix(0.6, 1.0, smoothstep(0.0, 0.35, edge));                                   // 틈 가까이는 그늘 (AO)
-    c = mix(c, vec3(0.14, 0.12, 0.07), crack * 0.7);
-    float lichen = smoothstep(0.78, 0.86, noise(vec2(lp.x * 1.7 + lp.z * 0.9, lp.y * 0.6) + 3.0)) * plate * near;
-    c = mix(c, vec3(0.66, 0.68, 0.52), lichen * 0.5);
-    return mix(c, vec3(0.05, 0.045, 0.03), crev);
+    vec3 c = barkTex(midx, uv + off);
+    // 군데군데 다른 껍질 조각 (아래쪽일수록 잦다). 경계는 결의 밝기로 조금 흔들어 붓으로 덧칠한 듯
+    float pn = noise(nq * 1.6 + 4.0 + seed * 3.0) + 0.25 * smoothstep(60.0, 0.0, y);
+    vec3 b = barkTex(pidx, uv * 1.1 + off.yx);                                         // 미분이 갈리지 않게 분기 밖에서 읽는다
+    if (pidx == 2) b *= vec3(0.9, 0.93, 0.8);                                          // 밝은 껍질은 숲 색으로 살짝
+    c = mix(c, b, smoothstep(0.62, 0.72, pn + (luma(b) - luma(c)) * 0.15));
+    return c * 1.05;
 }
 
 // 방 밖 배경 (무늬 9): 보는 방향 d (방 좌표)
@@ -264,8 +231,10 @@ void paint()
     vec2 q = abs(rn.y) > 0.5 ? rp.xz : (abs(rn.x) > 0.5 ? rp.zy : rp.xy);
     if (pattern == 11 || pattern == 12) {
         // 밑동(11)은 둘레 각도와 높이만 써서 골이 판뿌리를 따라 바깥으로 뻗게 한다 (반지름은 밑동 윗면 줄기 굵기로 고정: 위 줄기 관과 이어진다)
-        vec3 lp = pattern == 12 ? fVColor : vec3(normalize(oPos.xz + 1e-4) * 0.2 * objScale.x, rp.y).xzy;
-        base = barkColor(N, lp);
+        // 판뿌리에서는 바깥으로 갈수록 높이를 깎아 (뿌리 길이를 따라) 무늬가 뿌리를 타고 흐른다
+        float R0s = 0.2 * objScale.x;
+        base = pattern == 12 ? barkColor(fVColor.x, fVColor.y, fVColor.z)
+                             : barkColor(atan(oPos.z, oPos.x), rp.y - max(length(oPos.xz) - R0s, 0.0), R0s);
         q = vec2(atan(oPos.z, oPos.x) * 8.0, oPos.y);
     } else if (pattern == 5) {
         N = modelNormalAt(N);
