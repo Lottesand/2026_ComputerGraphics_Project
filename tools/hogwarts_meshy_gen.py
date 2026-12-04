@@ -25,6 +25,8 @@ ITEMS = {
     "armor": (f"medieval knight suit of plate armour standing on a stone plinth holding a halberd, {G}", 3000, None),
     "pillar": (f"tall gothic sandstone cluster column with carved capital and base, {G}", 1200, None),
     "torch": (f"medieval wrought iron wall sconce torch bracket with burning torch, {S}", 600, None),
+    "gear": (f"single large flat ornate antique brass clockwork gear wheel with many teeth and decorative spokes, thin disc, {S}", 1500, None),
+    "pendulum": (f"giant antique bronze clock pendulum, long iron rod with a big round flat bronze disc engraved with a star and runes, {S}", 1500, None),
     "stair": (f"single flight of old stone castle staircase with carved stone balustrade railing on both sides, straight, {G}", 2500, None),
 }
 

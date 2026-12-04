@@ -64,9 +64,23 @@ static glm::vec3 stepPos(const Swing& s, int i, float a) {   // 칸 i 가운데 
     return s.pivot + glm::vec3(cosf(a) * r, 0.5f * (i + 1) - SW_T * 0.5f, sinf(a) * r);
 }
 
+// 시계탑 시계: 가운데 높이, 톱니바퀴 (벽 가로 u, 높이, 지름, 벽에서 거리 — 1 보다 작으면 시계판 뒤), 진자
+const float CLOCK_Y = 155.0f;
+static const glm::vec4 GEARS[] = {
+    { -24, 170, 18, 0.8f }, { 26, 167, 14, 0.8f }, { -27, 140, 12, 0.8f }, { 25, 139, 17, 0.8f },   // 판 뒤에서 테 밖으로 비죽
+    { -38, 158, 10, 0.7f }, { 38, 152, 9, 0.7f }, { -12, 176, 8, 2.4f }, { 13, 177, 7, 2.4f },      // 판 둘레, 앞쪽 작은 것
+};
+const glm::vec3 PEND_PIVOT(0.0f, 133.0f, 75.0f);   // 시계판 바로 아래, 회랑(z 77.7~) 앞에 매달아 회랑 바닥에 안 걸린다
+const float PEND_L = 24.0f, PEND_TAG = 9000.0f;
+static float pendAngle() { return 0.38f * sinf(t10 * 6.2831853f / 7.0f); }
+static glm::vec3 pendBob() {   // 진자 원판 가운데 (모델을 뒤집어 큰 원판이 아래)
+    float a = pendAngle();
+    return PEND_PIVOT + glm::vec3(sinf(a), -cosf(a), 0.0f) * (PEND_L * 0.685f);
+}
+
 // Meshy 모델 (tools/hogwarts_meshy_gen.py → bake_model.py). bake 때 가장 긴 축 = 1, 바닥 y = 0, 앞이 +z
 static const char* DIR = "assets/rooms/10/";
-static Model *mTable, *mChair, *mOwl, *mGlass, *mCandle, *mFire, *mPortrait, *mArmor, *mPillar, *mTorch;
+static Model *mTable, *mChair, *mOwl, *mGlass, *mCandle, *mFire, *mPortrait, *mArmor, *mPillar, *mTorch, *mGear, *mPend;
 // 모델 놓기: 바닥 가운데 p, y 축 회전 yaw, 축마다 배율 s
 static void put(Model* m, glm::vec3 p, float yaw, glm::vec3 s, glm::vec3 tint = glm::vec3(1.0f), bool collide = true) {
     if (!m) return;
@@ -258,9 +272,24 @@ static void enchantedCeiling() {
     for (int k = 0; k < 4; ++k) wallPanel(k, 0, 159.5f, 2 * H - 1.0f, 39.0f, 0.15f, 0.2f, SKY);
     // 달·별·구름은 room_10.frag 의 하늘 무늬(18)가 그린다 (둥근 달, 반짝이는 별, 흐르는 구름)
     for (int k = 0; k < 4; ++k) bo::light(rot({ 0, 155, -50 }, k), { 0.42f, 0.5f, 0.85f }, 70.0f);   // 달빛 남색
-    // +z 벽 위 시계판 (지름 34): 판 하나에 room_10.frag 무늬 22 가 둥근 시계를 그린다 (바늘이 돈다). 줄을 걸 수 있게 단단하게
-    bo::box(rot({ 0, 158.0f, -H + 0.6f }, 2), { 34.0f, 34.0f, 0.6f }, CLOCK);
+    // +z 벽 위 시계탑 천문시계 (지름 44, 『아즈카반의 죄수』 시계탑 참고): 판 하나에 room_10.frag 무늬 22 가 그린다.
+    // 판 뒤·둘레에 황동 톱니바퀴가 돌고, 앞에는 청동 진자가 흔들린다 (draw). 판·톱니·진자 모두 줄을 걸 수 있다
+    bo::box(rot({ 0, CLOCK_Y, -H + 1.6f }, 2), { 44.0f, 44.0f, 0.6f }, CLOCK);
+    for (const glm::vec4& g : GEARS) {
+        Box b{ rot({ g.x, g.y, -H + g.w }, 2), { g.z, g.z, 1.2f }, GOLD, true };
+        b.hidden = true;
+        localBoxes.push_back(b);
+    }
+    bo::box({ 0, PEND_PIVOT.y + 1.5f, (PEND_PIVOT.z + H) * 0.5f }, { 2.0f, 2.0f, H - PEND_PIVOT.z }, OAK);   // 진자를 매단 들보
+    {
+        Box b{ pendBob(), { 10.0f, 10.0f, 2.0f }, GOLD, true };
+        b.hidden = b.moving = true;
+        b.mat.texScale = PEND_TAG;
+        localBoxes.push_back(b);
+    }
     bo::light(rot({ 0, 158, -H + 10 }, 2), { 0.9f, 0.85f, 0.7f }, 30.0f);
+    bo::light(rot({ 0, 150, -H + 14 }, 2), { 1.0f, 0.7f, 0.38f }, 45.0f);    // 톱니바퀴·진자를 비추는 주황 등
+    bo::light(rot({ 0, 112, -H + 22 }, 2), { 1.0f, 0.7f, 0.38f }, 30.0f);
 }
 
 static void update(float dt) {
@@ -270,7 +299,9 @@ static void update(float dt) {
     for (Box& b : boxes) {
         if (!b.moving) continue;
         glm::vec3 target;
-        if (b.mat.texScale >= CANDLE_TAG) {
+        if (b.mat.texScale >= PEND_TAG) {
+            target = pendBob();
+        } else if (b.mat.texScale >= CANDLE_TAG) {
             int c = (int)(b.mat.texScale - CANDLE_TAG + 0.5f);
             if (c >= (int)candles.size()) continue;
             target = candlePos(candles[c]) + glm::vec3(0, CANDLE_H * 0.5f, 0);
@@ -310,6 +341,15 @@ static void draw() {
             drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), stepPos(s, i, a)) * R * glm::scale(glm::mat4(1.0f), { SW_RUN, SW_T, 2.6f }), FLAG);
     }
     const Material cm = modelMaterial();
+    // 시계탑 톱니바퀴: 이웃끼리 반대로 돈다 (작을수록 빨리)
+    for (int i = 0; i < (int)(sizeof(GEARS) / sizeof(GEARS[0])); ++i) {
+        const glm::vec4& g = GEARS[i];
+        float spin = (i % 2 ? -1.0f : 1.0f) * t10 * 2.2f / g.z;
+        if (mGear) drawModel(mGear, W * glm::translate(glm::mat4(1.0f), rot({ g.x, g.y, -H + g.w }, 2)) * glm::rotate(glm::mat4(1.0f), spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(g.z)), cm);
+    }
+    if (mPend)
+        drawModel(mPend, W * glm::translate(glm::mat4(1.0f), PEND_PIVOT) * glm::rotate(glm::mat4(1.0f), pendAngle(), glm::vec3(0, 0, 1)) *
+                         glm::translate(glm::mat4(1.0f), glm::vec3(0, -PEND_L * 0.5f, 0)) * glm::rotate(glm::mat4(1.0f), PI, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(PEND_L)), cm);
     for (const glm::vec4& c : candles) {
         glm::vec3 p = candlePos(c);
         if (mCandle) drawModel(mCandle, W * glm::translate(glm::mat4(1.0f), p) * glm::scale(glm::mat4(1.0f), glm::vec3(CANDLE_H)), cm);
@@ -346,11 +386,12 @@ void build() {
         SAND[i] = bo::glow(house[i] * 1.4f, 1.5f);
     }
     rng.seed(10);
-    preloadModels(DIR, { "long_table", "staff_chair", "owl_lectern", "hourglass", "candle", "fireplace", "portrait", "armor", "pillar", "torch" });
+    preloadModels(DIR, { "long_table", "staff_chair", "owl_lectern", "hourglass", "candle", "fireplace", "portrait", "armor", "pillar", "torch", "gear", "pendulum" });
     mTable = loadModel(DIR, "long_table"); mChair = loadModel(DIR, "staff_chair"); mOwl = loadModel(DIR, "owl_lectern");
     mGlass = loadModel(DIR, "hourglass"); mCandle = loadModel(DIR, "candle"); mFire = loadModel(DIR, "fireplace");
     mPortrait = loadModel(DIR, "portrait"); mArmor = loadModel(DIR, "armor"); mPillar = loadModel(DIR, "pillar"); mTorch = loadModel(DIR, "torch");
-    for (Model* m : { mTable, mChair, mGlass, mCandle, mFire, mPortrait, mArmor, mPillar, mTorch })   // 여러 개 놓는 모델은 인스턴싱
+    mGear = loadModel(DIR, "gear"); mPend = loadModel(DIR, "pendulum");
+    for (Model* m : { mTable, mChair, mGlass, mCandle, mFire, mPortrait, mArmor, mPillar, mTorch, mGear })   // 여러 개 놓는 모델은 인스턴싱
         if (m) registerInstanced(&m->mesh, m->tex);
     addRoomShell(STONE.color, FLAG.color);   // 닫힌 방: 사암 벽, 요크석 바닥
     greatHall();

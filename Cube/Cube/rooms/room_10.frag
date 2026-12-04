@@ -18,31 +18,45 @@ const vec3 NIGHT = vec3(0.106, 0.137, 0.25);     // #1B2340
 // 면 위 2D 좌표 (법선에 맞는 평면)
 vec2 faceUV(vec3 N, vec3 p) { return abs(N.y) > 0.5 ? p.xz : (abs(N.x) > 0.5 ? p.zy : p.xy); }
 
-vec3 skyCeiling(vec3 p, vec3 N)
+// 마법 천장: 눈에서 본 방향으로 칠한 하늘 (스카이박스처럼 천장과 벽 띠가 이음새 없이 이어진다)
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+vec3 skyDome(vec3 d)
 {
-    vec2 q = faceUV(N, p);
-    float h = smoothstep(130.0, 179.0, p.y);                       // 벽 띠는 아래로 갈수록 어둡게 (수평선 쪽이 살짝 밝다)
-    vec3 col = mix(vec3(0.16, 0.17, 0.32), NIGHT * 0.8, h);
-    // 별: 반짝인다
-    vec2 g = q / 2.2;
-    vec2 gi = floor(g);
-    float hs = hash(gi);
-    float star = step(0.985, hs) * smoothstep(0.18, 0.0, length(fract(g) - 0.5));
-    star *= 0.55 + 0.45 * sin(roomTime * (1.5 + 3.0 * hash(gi + 7.0)) + hs * 60.0);
-    col += vec3(1.0, 0.96, 0.85) * star * 1.8;
-    // 달 (천장, 방 좌표 (38, -42), 반지름 9): 둥근 판 + 바다 무늬 + 달무리
-    if (N.y < -0.5) {
-        vec2 m = p.xz - vec2(38.0, -42.0);
-        float d = length(m), R = 9.0;
-        col += vec3(0.55, 0.6, 0.8) * exp(-max(d - R, 0.0) / 9.0) * 0.45;
-        float maria = smoothstep(0.45, 0.7, fbm(m * 0.18 + 4.0));
-        float crater = smoothstep(0.12, 0.0, abs(fract(fbm(m * 0.6) * 4.0) - 0.5) - 0.3);
-        vec3 moon = vec3(0.95, 0.93, 0.85) * (1.0 - 0.28 * maria - 0.08 * crater) * (0.9 + 0.1 * (1.0 - d / R));
-        col = mix(col, moon * 1.6, smoothstep(R, R - 0.35, d));
+    float up = clamp(d.y, 0.0, 1.0);
+    vec3 col = mix(vec3(0.20, 0.22, 0.40), vec3(0.035, 0.05, 0.13), pow(up, 0.6));    // 수평선 쪽이 밝은 남색 → 꼭대기는 짙은 밤
+    // 별: 방향을 3D 격자로 나눠 칸마다 하나 (어느 면에서 봐도 같은 하늘)
+    for (int l = 0; l < 2; ++l) {
+        float N = l == 0 ? 70.0 : 140.0;
+        vec3 c = d * N, id = floor(c);
+        float h = hash3(id + float(l) * 31.0);
+        vec3 sp = id + 0.5 + (vec3(hash3(id + 1.3), hash3(id + 2.7), hash3(id + 4.1)) - 0.5) * 0.6;
+        float dist = length(c - sp);
+        float on = step(l == 0 ? 0.93 : 0.85, h) * smoothstep(0.16, 0.0, dist);
+        on *= 0.6 + 0.4 * sin(roomTime * (1.0 + 3.0 * hash3(id + 9.0)) + h * 50.0);
+        col += mix(vec3(0.8, 0.85, 1.0), vec3(1.0, 0.9, 0.75), hash3(id + 5.5)) * on * (l == 0 ? 2.2 : 1.0);
     }
-    // 구름: 천천히 흘러가며 별과 달을 가린다
-    float c = fbm(q * 0.035 + vec2(3.0, 7.0) + vec2(roomTime * 0.006, roomTime * 0.002));
-    col = mix(col, vec3(0.30, 0.32, 0.46), smoothstep(0.5, 0.8, c) * 0.75);
+    // 은하수 띠
+    float band = exp(-pow(dot(d, normalize(vec3(0.6, 0.2, -0.77))) / 0.16, 2.0));
+    vec2 bq = vec2(dot(d, vec3(0.77, 0.0, 0.6)), d.y) * 7.0;   // 각도(atan) 대신 직교 좌표: 꼭대기에서 방사형 줄이 안 생긴다
+    col += vec3(0.22, 0.22, 0.32) * band * smoothstep(0.35, 0.8, fbm(bq)) * up;
+    // 달 + 달무리
+    vec3 md = normalize(vec3(38.0, 119.0, -42.0));
+    float ca = dot(d, md), ang = acos(clamp(ca, -1.0, 1.0)), R = 0.05;
+    col += vec3(0.5, 0.56, 0.78) * exp(-max(ang - R, 0.0) / 0.1) * 0.35;
+    if (ang < R + 0.01) {
+        vec3 tx = normalize(cross(md, vec3(0, 1, 0))), ty = cross(tx, md);
+        vec2 m = vec2(dot(d, tx), dot(d, ty)) / R;
+        float maria = smoothstep(0.45, 0.7, fbm(m * 2.2 + 4.0));
+        float crater = smoothstep(0.5, 0.75, fbm(m * 6.0 + 9.0));
+        vec3 moon = vec3(0.97, 0.95, 0.86) * (1.0 - 0.3 * maria - 0.1 * crater) * (0.85 + 0.15 * sqrt(max(1.0 - dot(m, m), 0.0)));
+        col = mix(col, moon * 1.15, smoothstep(R, R - 0.003, ang));
+    }
+    // 구름: 하늘 평면에 투영한 fbm 이 천천히 흐른다. 달빛을 받은 가장자리가 밝다
+    vec2 cq = d.xz / max(d.y + 0.25, 0.1) * 1.6 + vec2(roomTime * 0.01, roomTime * 0.004);
+    float cl = fbm(cq + vec2(3.0, 7.0));
+    float cover = smoothstep(0.48, 0.78, cl);
+    vec3 cloudCol = mix(vec3(0.13, 0.14, 0.25), vec3(0.42, 0.45, 0.62), smoothstep(0.55, 0.9, cl) * (0.5 + 0.5 * max(dot(d, md), 0.0)));
+    col = mix(col, cloudCol, cover * 0.85);
     return col;
 }
 
@@ -70,32 +84,103 @@ vec3 flagstone(vec2 q)
     return col;
 }
 
-// 둥근 시계판 (무늬 22): 금테, 크림색 판, 시·분 눈금, 도는 바늘. 원 밖은 버린다
+// 시계탑 천문시계 (무늬 22): 『아즈카반의 죄수』 시계탑처럼 뒤에서 빛이 비치는 청록 유리 판 + 여러 겹 쇠 테,
+// 바깥 띠의 로마 숫자, 칸살, 작은 보조 문자판 둘, 가운데 별 장식, 쇠 바늘. uv 는 -1~1 (원 밖은 버린다)
+float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+float romanGlyph(vec2 p, int code, float w, float h)     // code 1 I, 2 V, 3 X
+{
+    if (code == 1) return sdSeg(p, vec2(0, -h), vec2(0, h));
+    if (code == 2) return min(sdSeg(p, vec2(-w, h), vec2(0, -h)), sdSeg(p, vec2(w, h), vec2(0, -h)));
+    return min(sdSeg(p, vec2(-w, h), vec2(w, -h)), sdSeg(p, vec2(w, h), vec2(-w, -h)));
+}
+int romanCode(int hour, int k)   // hour 1~12 의 k 번째 글자 (0 이면 없음)
+{
+    int c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+    if (hour == 1) c0 = 1; else if (hour == 2) { c0 = 1; c1 = 1; } else if (hour == 3) { c0 = 1; c1 = 1; c2 = 1; }
+    else if (hour == 4) { c0 = 1; c1 = 2; } else if (hour == 5) c0 = 2; else if (hour == 6) { c0 = 2; c1 = 1; }
+    else if (hour == 7) { c0 = 2; c1 = 1; c2 = 1; } else if (hour == 8) { c0 = 2; c1 = 1; c2 = 1; c3 = 1; }
+    else if (hour == 9) { c0 = 1; c1 = 3; } else if (hour == 10) c0 = 3; else if (hour == 11) { c0 = 3; c1 = 1; } else { c0 = 3; c1 = 1; c2 = 1; }
+    return k == 0 ? c0 : (k == 1 ? c1 : (k == 2 ? c2 : c3));
+}
+float ringLine(float r, float rc, float w) { return 1.0 - smoothstep(w, w + 0.004, abs(r - rc)); }
 vec3 clockFace(vec2 uv)
 {
+    const float PI2 = 6.2831853;
     float r = length(uv);
-    float ang = atan(uv.x, uv.y);                                     // 12시 = 0, 시계 방향 +
-    vec3 col = mix(vec3(0.96, 0.91, 0.76), vec3(0.78, 0.70, 0.52), r * r);
-    col *= 0.92 + 0.08 * noise(uv * 30.0);
-    float sec = 3.14159265 / 6.0;
-    float dh = abs(mod(ang + sec * 0.5, sec) - sec * 0.5) * r;
-    col = mix(col, vec3(0.12, 0.09, 0.06), step(dh, 0.028) * step(0.64, r) * step(r, 0.84));
-    float sm = 3.14159265 / 30.0;
-    float dm = abs(mod(ang + sm * 0.5, sm) - sm * 0.5) * r;
-    col = mix(col, vec3(0.2, 0.15, 0.1), step(dm, 0.007) * step(0.78, r) * step(r, 0.84));
-    col = mix(col, vec3(0.45, 0.33, 0.15), smoothstep(0.855, 0.865, r) * (1.0 - smoothstep(0.875, 0.885, r)));
-    vec3 gold = vec3(0.78, 0.6, 0.26) * (0.75 + 0.35 * noise(vec2(ang * 20.0, r * 40.0)));
-    col = mix(col, gold, smoothstep(0.895, 0.905, r));
-    // 바늘: 분침 1분에 한 바퀴, 시침은 그 1/12
-    float am = roomTime * 6.2831853 / 60.0 + 1.3, ah = am / 12.0 + 2.1;
-    for (int i = 0; i < 2; ++i) {
-        float a = i == 0 ? am : ah, L = i == 0 ? 0.72 : 0.48, wd = i == 0 ? 0.022 : 0.036;
-        vec2 dir = vec2(sin(a), cos(a));
-        float t = clamp(dot(uv, dir), -0.08, L);
-        float dist = length(uv - dir * t) - wd * (1.0 - 0.5 * t / L);
-        col = mix(col, vec3(0.08, 0.06, 0.05), 1.0 - smoothstep(0.0, 0.006, dist));
+    float ang = atan(uv.x, uv.y);                                        // 12시 = 0, 시계 방향 +
+    // 뒤에서 비치는 청록 유리 (가운데가 밝고 얼룩진 유리)
+    vec3 glass = mix(vec3(0.30, 0.62, 0.66), vec3(0.07, 0.20, 0.27), smoothstep(0.0, 1.0, r));
+    glass *= 0.75 + 0.4 * fbm(uv * 4.0 + 2.0);
+    vec3 col = glass;
+    vec3 iron = vec3(0.07, 0.09, 0.11), bronze = vec3(0.62, 0.44, 0.22);
+    // 칸살: 안쪽 원 사이를 12 갈래 쇠 살이 나눈다
+    float sec = PI2 / 12.0;
+    float da = abs(mod(ang + sec * 0.5, sec) - sec * 0.5) * r;
+    col = mix(col, iron, (1.0 - smoothstep(0.012, 0.018, da)) * step(0.3, r) * step(r, 0.7));
+    // 쇠 테 여러 겹 (일부는 청동)
+    float rings = max(max(ringLine(r, 0.3, 0.012), ringLine(r, 0.52, 0.008)), max(ringLine(r, 0.7, 0.014), ringLine(r, 0.985, 0.02)));
+    col = mix(col, iron, rings);
+    col = mix(col, bronze * (0.8 + 0.4 * noise(uv * 40.0)), max(ringLine(r, 0.86, 0.012), ringLine(r, 0.955, 0.006)));
+    // 바깥 띠 (0.86~0.95): 짙은 쇠 바탕에 청동 로마 숫자
+    if (r > 0.872 && r < 0.948) {
+        col = mix(iron * 1.4, col, 0.25);
+        float best = 1e3;
+        for (int i = 1; i <= 12; ++i) {
+            float a = float(i) * sec;
+            float d = mod(ang - a + PI2 * 1.5, PI2) - PI2 * 0.5;
+            if (abs(d) > sec * 0.5) continue;
+            vec2 p = vec2(d * 0.91, r - 0.91);                          // 글자 좌표: 가로 = 둘레, 세로 = 바깥쪽
+            int n = 0;
+            for (int k = 0; k < 4; ++k) if (romanCode(i, k) > 0) n++;
+            float W = 0.026;
+            for (int k = 0; k < 4; ++k) {
+                int c = romanCode(i, k);
+                if (c == 0) continue;
+                best = min(best, romanGlyph(p - vec2((float(k) - float(n - 1) * 0.5) * W * 1.15, 0.0), c, W * 0.42, 0.026));
+            }
+            float half = float(n) * W * 0.6;
+            best = min(best, min(sdSeg(p, vec2(-half, 0.03), vec2(half, 0.03)), sdSeg(p, vec2(-half, -0.03), vec2(half, -0.03))));
+        }
+        col = mix(col, bronze * 1.3, 1.0 - smoothstep(0.0045, 0.0075, best));
     }
-    col = mix(col, gold * 1.2, 1.0 - smoothstep(0.045, 0.055, r));
+    // 분 눈금 (0.70~0.86 띠 바깥쪽)
+    float sm = PI2 / 60.0;
+    float dm = abs(mod(ang + sm * 0.5, sm) - sm * 0.5) * r;
+    col = mix(col, iron, (1.0 - smoothstep(0.003, 0.006, dm)) * step(0.80, r) * step(r, 0.855));
+    col = mix(col, bronze, (1.0 - smoothstep(0.006, 0.01, da)) * step(0.74, r) * step(r, 0.855));
+    // 보조 문자판 둘 (천문시계): 자기 눈금과 빨리 도는 바늘
+    for (int j = 0; j < 2; ++j) {
+        vec2 c = j == 0 ? vec2(0.0, -0.42) : vec2(0.0, 0.41);
+        float R = j == 0 ? 0.15 : 0.1;
+        vec2 q = uv - c;
+        float rq = length(q), aq = atan(q.x, q.y);
+        if (rq < R + 0.015) {
+            col = mix(col, vec3(0.05, 0.10, 0.14), step(rq, R) * 0.6);
+            float s2 = PI2 / 24.0;
+            float d2 = abs(mod(aq + s2 * 0.5, s2) - s2 * 0.5) * rq;
+            col = mix(col, bronze, (1.0 - smoothstep(0.003, 0.005, d2)) * step(R * 0.78, rq) * step(rq, R));
+            col = mix(col, iron, ringLine(rq, R, 0.008));
+            float ah = roomTime * (j == 0 ? 0.9 : -0.5);
+            col = mix(col, bronze * 1.2, 1.0 - smoothstep(0.004, 0.007, sdSeg(q, vec2(0), vec2(sin(ah), cos(ah)) * R * 0.85)));
+        }
+    }
+    // 가운데 8 갈래 별 장식
+    float star = 0.13 * (0.55 + 0.45 * pow(abs(cos(ang * 4.0)), 6.0));
+    col = mix(col, bronze * (0.9 + 0.3 * noise(uv * 60.0)), 1.0 - smoothstep(star, star + 0.006, r));
+    // 바늘: 분침 1분에 한 바퀴, 시침은 그 1/12. 끝이 마름모, 반대쪽에 균형추
+    float am = roomTime * PI2 / 60.0 + 1.3, ah = am / 12.0 + 2.1;
+    for (int i = 0; i < 2; ++i) {
+        float a = i == 0 ? am : ah, L = i == 0 ? 0.82 : 0.58, wd = i == 0 ? 0.012 : 0.02;
+        vec2 dir = vec2(sin(a), cos(a)), nrm = vec2(dir.y, -dir.x);
+        vec2 p = vec2(dot(uv, nrm), dot(uv, dir));
+        float shaft = sdSeg(p, vec2(0, -0.14), vec2(0, L)) - wd;
+        vec2 tp = p - vec2(0, L * 0.86);
+        float diamond = (abs(tp.x) / 0.05 + abs(tp.y) / 0.09) - 1.0;
+        float weight = length(p - vec2(0, -0.14)) - 0.04;
+        float hand = min(min(shaft, diamond * 0.04), weight);
+        col = mix(col, iron * 0.6, 1.0 - smoothstep(0.0, 0.005, hand));
+    }
+    col = mix(col, bronze * 1.4, 1.0 - smoothstep(0.03, 0.036, r));
     return col;
 }
 
@@ -140,12 +225,12 @@ void main()
     float fog = 1.0 - exp(-0.0045 * dist);
     vec3 fogC = mix(vec3(0.07, 0.05, 0.045), vec3(0.04, 0.05, 0.1), smoothstep(30.0, 150.0, mix(viewPos.y, wPos.y, 0.5)));
 
-    if (pattern == 18) { outColor.rgb = mix(skyCeiling(wPos, N), fogC, fog * 0.3); return; }
+    if (pattern == 18) { outColor.rgb = skyDome(normalize(wPos - viewPos)); return; }   // 보는 눈에서 본 방향: 진짜 하늘처럼 달이 늘 둥글다
     if (pattern == 22 || pattern == 23) {
         vec2 uv = oPos.xy / objScale.xy * 2.0;
         if (pattern == 22) uv.x = -uv.x;                  // +z 벽: 방 안에서 보면 x 가 거꾸로
         if (dot(uv, uv) > 1.0) discard;
-        vec3 c = pattern == 22 ? clockFace(uv) * 1.1 : roseWindow(uv) * (0.4 + 0.5 * emissive);
+        vec3 c = pattern == 22 ? clockFace(uv) * 1.25 : roseWindow(uv) * (0.4 + 0.5 * emissive);
         outColor.rgb = mix(c, fogC, fog * 0.4);
         return;
     }
