@@ -617,22 +617,27 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 ```
 생성 (git 밖)   Cube/Cube/assets/characters/wukong/raw/  참조 그림 img_*/, Meshy GLB arm.glb·staff.glb
                 Cube/Cube/assets/sounds/wukong/raw/      Unity AI 원본 WAV + .unityai.json (프롬프트·작업 ID)
-굽기            python -E tools/wukong_bake.py  → assets/characters/wukong/ (약 1.6 MB), assets/sounds/wukong/ (0.4 MB)
-코드            abilities/ability_13.cpp  arm() 팔, staff() 여의봉, 근두운은 도형 + 파티클
+굽기            python -E tools/wukong_bake.py  → assets/characters/wukong/ (약 3 MB), assets/sounds/wukong/ (0.4 MB)
+코드            abilities/ability_13.cpp  arm() 팔, staff() 여의봉, 분신 body, 근두운은 자기 셰이더 CLOUD_VS/CLOUD_FS
 ```
 
 - **팔** `arm`: 오른팔 하나(1만 삼각형). 팔꿈치 원점, 주먹 가운데가 -Z 1 이라 코드는 팔꿈치·주먹 두 점만 준다. 왼팔은 X 를 뒤집어 그린다
-  (`glFrontFace(GL_CW)`). 분신도 같은 팔을 쓴다.
+  (`glFrontFace(GL_CW)`).
+- **분신** `body`: 손오공 전신(1.5만 삼각형). 발바닥 0, 깃털 끝까지 키 1 로 굽고 코드에서 2.25 배 (깃털 빼고 약 1.8 m).
+  나타날 때 0.6 → 1 배로 커지고, 칠 때 앞으로 내딛는다. 봉은 여의봉 모델을 그대로 쓴다.
+- **근두운** (모델 없음): 촘촘한 공 11개를 자기 셰이더로 반투명 패스(`drawEffects`)에 그린다. 정점은 fbm 노이즈로 부풀어 꿈틀대고,
+  조각은 흐르는 결이 있는 흰 몸통(아래는 보랏빛 그늘) + 금빛 테두리·결, 가장자리는 노이즈로 녹아 투명해진다.
+  장면 노출이 높아 조명 없는 색에 0.45 를 곱한다 (안 그러면 하얗게 날아간다).
 - **여의봉** `staff_cap`(금테 한쪽, 1.9천 삼각형) + `staff_shaft`(붉은 몸통, 340 삼각형). 금테는 지름에 맞춰 그대로 키우고 몸통만 늘여서,
   찌르기 15 m·거대 봉 23 m 에서도 금테 모양이 유지된다. 금테 길이 `CapLength` 는 굽기 마지막 줄 값.
 - 장면 셰이더의 반사광이 흰색이라 Meshy 금색이 은색처럼 바래서, 코드에서 색조를 곱한다 (`armMat`·`capMat`·`shaftMat`).
 
-Meshy (쓴 크레딧 38 / 한도 100):
+Meshy (쓴 크레딧 57 / 한도 100):
 
 | 단계 | 설정 | 크레딧 |
 |---|---|---|
-| 참조 그림 2장 | text-to-image `nano-banana-2-1`, 16:9 | 4 + 4 |
-| 이미지→3D 2개 | smart-topology `meshy-t2.5`, 봉 4천·팔 1만 삼각형, 기본 텍스처 | 15 + 15 |
+| 참조 그림 3장 | text-to-image `nano-banana-2-1`, 봉·팔 16:9, 전신 3:4 | 4 + 4 + 4 |
+| 이미지→3D 3개 | smart-topology `meshy-t2.5`, 봉 4천·팔 1만·전신 1.5만 삼각형, 기본 텍스처 | 15 + 15 + 15 |
 
 - 봉 그림 프롬프트: "Game prop: the Monkey King Sun Wukong's magic staff (Ruyi Jingu Bang). One long straight perfectly cylindrical staff lying horizontally
   across the whole frame, both ends fully visible. Deep crimson red lacquered shaft, smooth, uniform thickness. At each end a wide ornate polished gold
@@ -642,6 +647,12 @@ Meshy (쓴 크레딧 38 / 한도 100):
   pointing horizontally to the left. Golden-brown short fur on the skin, a hand with monkey-like tan skin closed in a tight hollow fist as if gripping
   a staff. Over the forearm an ornate Chinese armored bracer gauntlet: polished gold plates with engraved cloud patterns, red lacquer trim and a red
   silk cord wrapped around the wrist. Single object, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+- 전신 그림 프롬프트: "Full body game character: Sun Wukong the Monkey King, standing upright facing the viewer in a confident martial-arts
+  ready stance, feet apart, both fists held in front of the waist, holding no weapon. Golden-brown monkey fur, tan monkey face with golden eyes, a golden
+  circlet headband with two long red-tipped phoenix feathers. Golden ornate chest armor with engraved cloud patterns and red lacquer trim, red silk sash
+  and short red cape, ornate gold bracers with red silk cords on both forearms, tiger-skin kilt over red trousers, black cloud-stepping boots. Whole
+  figure visible from head to toe, single character, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+  그림 `01a2426b-1110-7533-8e79-66f7d1b9f34c`, 3D `01a2426d-df28-75a0-974b-0a9c13e91dd0`.
 - 작업 ID: 그림 `01a2425e-3853-7199-b049-3cfeb7d81c68`(봉), `01a2425e-3d6a-766c-ade4-f27d1117b0c8`(팔) / 3D `01a2425e-d525-735a-83a1-ece61500e694`(봉),
   `01a2425e-dbfd-71f5-a809-1542fd9747fb`(팔). 다시 받기: `meshy image-to-3d get <ID> -o raw/<이름>.glb`.
 
@@ -656,4 +667,4 @@ Meshy (쓴 크레딧 38 / 한도 100):
 | `wukong/clone` | 0.69 s | A magical poof: a puff of smoke bursting with a sparkly shimmer as copies of a warrior appear. | E 분신 나올 때 |
 | `wukong/cloud` | 0.99 s | A magic flying cloud taking off: an airy rising whoosh of rushing wind. | Shift 근두운 |
 
-못 한 것: 1인칭 팔은 주먹 하나 모양뿐이다 (털 쥐는 손·편 손 없음). 근두운은 전용 셰이더 없이 기존 안개 재질 공에 부풀기 애니메이션과 금빛 파티클만 더했다.
+못 한 것: 1인칭 팔은 주먹 하나 모양뿐이다 (털 쥐는 손·편 손 없음). 분신 몸은 리깅이 없어 서 있는 자세 하나로 움직인다.

@@ -9,6 +9,7 @@ raw/ 의 GLB 는 커밋하지 않는다 (ABILITIES.md 능력 13 절에 프롬프
                  왼팔은 코드에서 X 를 뒤집어 그린다 (텍스처를 두 벌 두지 않으려고)
   staff_cap      여의봉 금테 한쪽: 끝이 z=0, 봉 안쪽으로 +Z, 지름 1
   staff_shaft    붉은 몸통: z 0~1, 지름 1 (길이 방향으로 늘여 쓴다)
+  body           분신 전신: 발바닥 y=0, 키(깃털 끝까지) 1, 얼굴이 +Z
 마지막 줄에 금테 길이(지름 배수)를 찍는다 → ability_13.cpp 의 CapLength
 """
 import shutil, struct, subprocess, sys, wave
@@ -100,6 +101,14 @@ def staff():
     print(f"CapLength {cap:.3f}  (봉 전체 {total:.2f} 지름)")
 
 
+def body():
+    v, t = bake("body.glb", 1024)
+    p = v[:, :3]
+    M = np.eye(4) / np.ptp(p[:, 1]); M[3, 3] = 1
+    M[:3, 3] = -M[:3, :3] @ np.array([(p[:, 0].min() + p[:, 0].max()) / 2, p[:, 1].min(), (p[:, 2].min() + p[:, 2].max()) / 2])
+    write("body", "body", transform(v, M), t)
+
+
 def sounds():
     sys.path.insert(0, str(ROOT / "tools"))
     from sound_convert import process, write_wav
@@ -117,6 +126,8 @@ if __name__ == "__main__":
     TMP.mkdir(parents=True, exist_ok=True)
     arms()
     staff()
+    if (RAW / "body.glb").exists():
+        body()
     sounds()
     total = sum(f.stat().st_size for f in OUT.glob("*.*"))
     print(f"[wukong_bake] OK {total / 1e6:.2f} MB -> {OUT}")

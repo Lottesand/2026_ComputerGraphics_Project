@@ -10,7 +10,8 @@ constexpr float CapLength = 4.444f;     // 금테 한쪽 길이 (지름 배수),
 Model* part(const char* name) { return loadModel(DIR, name, true); }
 // 장면 셰이더의 반사광이 흰색이라 Meshy 금색이 은색처럼 바랜다. 색조를 곱해 금·붉은 옻칠을 살린다
 const Material armMat = modelMaterial({1.0f, 0.86f, 0.62f}), capMat = modelMaterial({1.0f, 0.76f, 0.38f}),
-    shaftMat = modelMaterial({1.0f, 0.72f, 0.66f});
+    shaftMat = modelMaterial({1.0f, 0.72f, 0.66f}), cloneMat = modelMaterial({1.0f, 0.90f, 0.72f});
+constexpr float CloneHeight = 2.25f;
 float rnd() { return (float)rand() / (float)RAND_MAX; }
 
 // from 에서 dir 방향을 모델 +Z 로 삼는 행렬 (모델 +Y 는 되도록 위)
@@ -37,10 +38,6 @@ constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd
 constexpr float BlowTime = 0.31f, CloneAppear = 0.70f;
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
-const Material armor{{0.24f, 0.27f, 0.27f}, 0.41f, 41, 0, PAT_BRUSHED};
-const Material cord{{0.44f, 0.12f, 0.11f}, 0.28f, 21, 0.03f, PAT_PLAIN};
-const Material fur{{0.40f, 0.28f, 0.20f}, 0.20f, 20, 0, PAT_NOISE};
-const Material skin{{0.68f, 0.47f, 0.35f}, 0.25f, 26, 0.018f, PAT_PLAIN};
 const Material mist{{0.95f, 0.98f, 1.0f}, 0.24f, 24, 0.29f, PAT_PLAIN};
 const Material goldGlow{{1.0f, 0.68f, 0.23f}, 0.30f, 20, 0.8f, PAT_PLAIN};
 const Material breathGlow{{0.81f, 0.68f, 1.0f}, 0.19f, 20, 0.56f, PAT_PLAIN};
@@ -324,20 +321,148 @@ void drawBlow(const glm::mat4& view, glm::vec3 leftElbow, glm::vec3 rightGrip, f
     }
 }
 
-void cloud(const glm::mat4& model) {
-    oval(model, {0, 0, 0}, {1.92f, 0.46f, 1.65f}, mist);
-    int puff = 0;
-    for (glm::vec3 p : {glm::vec3(-0.58f, -0.06f, -0.29f), {0.61f, 0.02f, -0.22f},
-            {-0.34f, 0.12f, 0.23f}, {0.36f, 0.06f, 0.29f}, {0.02f, 0.10f, 0.46f}}) {
-        const float breathe = 1.0f + 0.10f * sinf(globalTime * 5.0f + 1.7f * puff++);   // 뭉게뭉게 부풀었다 줄었다
-        oval(model, p + glm::vec3(0, 0.03f * breathe, 0), glm::vec3(0.70f, 0.48f, 0.67f) * breathe, mist);
-    }
+// =====================================================================================
+// 근두운: 모델 없이 공 여러 개를 자기 셰이더로 그린다 (반투명 패스)
+//   정점: 노이즈로 겉면을 부풀려 뭉게구름 모양, 시간에 따라 꿈틀거린다
+//   조각: fbm 결이 흐르는 흰 몸통 + 위쪽 햇빛 + 금빛 테두리와 결, 가장자리는 노이즈로 녹아 투명해진다
+// =====================================================================================
+const char* CLOUD_NOISE = R"(
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+    float sum = 0.0, amp = 0.5;
+    for (int i = 0; i < 4; ++i) { sum += amp * noise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); amp *= 0.5; }
+    return sum;
+}
+)";
+const char* CLOUD_VS = R"(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uModel, uVP;
+uniform mat3 uNormalMat;
+uniform float uTime, uSeed;
+out vec3 vPos, vNormal, vObj;
+void main() {
+    vObj = aPos * 2.0 + vec3(uSeed, uSeed * 1.7, uSeed * 0.6);
+    float bump = fbm(vObj * 1.4 + vec3(0.0, uTime * 0.9, uTime * 0.5));
+    vec4 w = uModel * vec4(aPos * (0.86 + 0.42 * bump), 1.0);
+    vPos = w.xyz;
+    vNormal = normalize(uNormalMat * aNormal);
+    gl_Position = uVP * w;
+}
+)";
+const char* CLOUD_FS = R"(
+in vec3 vPos, vNormal, vObj;
+uniform vec3 uEye;
+uniform float uTime, uFade;
+out vec4 frag;
+void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uEye - vPos);
+    float facing = abs(dot(N, V));
+    float n = fbm(vObj * 1.7 + vec3(uTime * 0.35, -uTime * 0.6, uTime * 0.2));
+    float sun = clamp(N.y * 0.7 + 0.45, 0.0, 1.0);                       // 위는 밝고 아래는 보랏빛 그늘
+    vec3 body = mix(vec3(0.36, 0.36, 0.52), vec3(0.86, 0.84, 0.80), sun) * (0.45 + 0.95 * n);
+    vec3 gold = vec3(1.0, 0.66, 0.22);
+    float rim = pow(1.0 - facing, 3.0);
+    float vein = smoothstep(0.58, 0.70, n) * (1.0 - smoothstep(0.70, 0.82, n));    // 흐르는 금빛 결
+    vec3 col = (body + gold * (rim * 0.9 + vein * 0.45)) * 0.45;     // 장면 노출이 높아 조명 없는 색을 낮춘다 (안 그러면 하얗게 날아간다)
+    float alpha = smoothstep(0.08, 0.5, facing * (0.45 + 1.1 * n));       // 가장자리는 노이즈로 녹는다
+    alpha = max(alpha, rim * 0.55 * n);
+    frag = vec4(col, alpha * uFade);
+}
+)";
+
+struct CloudGpu { bool tried = false; GLuint prog = 0; Mesh ball; GLint model, vp, normalMat, time, seed, eye, fade; } cloudGpu;
+
+bool cloudShaderReady() {
+    if (cloudGpu.tried) return cloudGpu.prog != 0;
+    cloudGpu.tried = true;
+    const std::string head = std::string("#version 330 core\n") + CLOUD_NOISE;
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, head + CLOUD_VS, "wukong cloud vs");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, head + CLOUD_FS, "wukong cloud fs");
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) { std::cerr << "[wukong] 근두운 셰이더 링크 실패\n"; glDeleteProgram(prog); return false; }
+    cloudGpu.prog = prog;
+    const auto loc = [](const char* n) { return glGetUniformLocation(cloudGpu.prog, n); };
+    cloudGpu.model = loc("uModel"); cloudGpu.vp = loc("uVP"); cloudGpu.normalMat = loc("uNormalMat");
+    cloudGpu.time = loc("uTime"); cloudGpu.seed = loc("uSeed"); cloudGpu.eye = loc("uEye"); cloudGpu.fade = loc("uFade");
+    // 구름 겉면을 노이즈로 부풀리므로 abilityShapes::sphere() 보다 촘촘한 공 (반지름 0.5)
+    std::vector<float> vertices;
+    constexpr int rings = 18, sides = 28;
+    const auto at = [](int ring, int side) {
+        const float lat = PI * ring / rings, lon = 2.0f * PI * side / sides;
+        return glm::vec3(sinf(lat) * cosf(lon), cosf(lat), sinf(lat) * sinf(lon));
+    };
+    for (int i = 0; i < rings; ++i)
+        for (int j = 0; j < sides; ++j) {
+            const glm::vec3 a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
+            for (glm::vec3 q : {a, b, c, a, c, d}) pushVert(vertices, q * 0.5f, q);
+        }
+    cloudGpu.ball = uploadMesh(vertices);
+    return true;
+}
+
+// 구름 한 덩이 = 공 11개 (가운데 몸통, 위 뭉치 5, 뒤로 가늘어지는 꼬리 5). 모델 +Z 가 나는 방향
+void cloud(const glm::mat4& model, float fade) {
+    struct Puff { glm::vec3 pos, size; };
+    std::vector<Puff> puffs{{{0, 0, 0}, {1.92f, 0.50f, 1.65f}}};
+    for (glm::vec3 q : {glm::vec3(-0.58f, -0.06f, -0.29f), {0.61f, 0.02f, -0.22f},
+            {-0.34f, 0.12f, 0.23f}, {0.36f, 0.06f, 0.29f}, {0.02f, 0.10f, 0.46f}})
+        puffs.push_back({q, {0.74f, 0.52f, 0.70f}});
     for (int i = 0; i < 5; ++i) {
-        const float t = i / 5.0f;
-        const float scale = 1.0f - t;
-        oval(model, {0.16f * t, -0.05f - 0.15f * t, -0.66f - 1.58f * t},
-            {0.71f * scale, 0.32f * scale, 0.71f - 0.26f * t}, mist);
+        const float t = i / 5.0f, scale = 1.0f - t;
+        puffs.push_back({{0.16f * t + 0.05f * sinf(globalTime * 6.0f + i), -0.05f - 0.15f * t, -0.66f - 1.58f * t},
+            {0.71f * scale, 0.32f * scale, 0.71f - 0.26f * t}});
     }
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+    glEnable(GL_CULL_FACE);                                 // 앞면만: 공 안쪽 면이 겹쳐 두꺼워 보이지 않게
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);      // 가산이 아니라 덮는 구름
+    glUseProgram(cloudGpu.prog);
+    glUniformMatrix4fv(cloudGpu.vp, 1, GL_FALSE, glm::value_ptr(sceneVP));
+    glUniform3fv(cloudGpu.eye, 1, glm::value_ptr(eyePosition()));
+    glUniform1f(cloudGpu.time, globalTime);
+    glUniform1f(cloudGpu.fade, fade);
+    glBindVertexArray(cloudGpu.ball.vao);
+    float seed = 0;
+    for (const Puff& puff : puffs) {
+        const glm::mat4 m = model * glm::translate(glm::mat4(1), puff.pos) * glm::scale(glm::mat4(1), puff.size);
+        const glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(m)));
+        glUniformMatrix4fv(cloudGpu.model, 1, GL_FALSE, glm::value_ptr(m));
+        glUniformMatrix3fv(cloudGpu.normalMat, 1, GL_FALSE, glm::value_ptr(normalMat));
+        glUniform1f(cloudGpu.seed, seed += 3.1f);
+        glDrawArrays(GL_TRIANGLES, 0, cloudGpu.ball.count);
+    }
+    glBindVertexArray(0);
+    glUseProgram(previous);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);                      // render.cpp 가 넘겨준 상태로
+    if (!cull) glDisable(GL_CULL_FACE);
+}
+
+void drawEffects() {
+    if (cloudTime <= 0 || !cloudShaderReady()) return;
+    const float fade = glm::smoothstep(0.0f, 0.28f, cloudTime) * glm::smoothstep(CloudTime, CloudTime - 0.12f, cloudTime);
+    cloud(glm::translate(glm::mat4(1), player.pos - glm::vec3(0, 0.16f, 0)) *
+        glm::rotate(glm::mat4(1), atan2f(cloudDir.x, cloudDir.z), glm::vec3(0, 1, 0)), fade);
+    // 1인칭: 발밑을 안 내려다봐도 보이게 화면 아래에 작은 구름 (카메라 공간 → 월드)
+    const glm::vec3 eye = eyePosition();
+    const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
+    cloud(invView * glm::translate(glm::mat4(1), {0, -0.90f, -1.30f}) *
+        glm::scale(glm::mat4(1), glm::vec3(0.44f)), fade);
 }
 
 void drawWorld() {
@@ -366,32 +491,22 @@ void drawWorld() {
             }
         }
     }
-    if (cloudTime > 0) {
-        const glm::mat4 model = glm::translate(glm::mat4(1), player.pos - glm::vec3(0, 0.16f, 0)) *
-            glm::rotate(glm::mat4(1), atan2f(cloudDir.x, cloudDir.z), glm::vec3(0, 1, 0));
-        cloud(model);
-    }
     if (cloneTime <= 0) return;
     for (float side : {-1.0f, 1.0f}) {
         const glm::vec3 feet = cloneFeet(side), forward = flatForward();
         const glm::mat4 model = glm::translate(glm::mat4(1), feet) *
             glm::rotate(glm::mat4(1), atan2f(forward.x, forward.z), glm::vec3(0, 1, 0));
-        oval(model, {0, 0.98f, 0}, {0.68f, 0.70f, 0.41f}, armor);
-        oval(model, {0, 1.50f, 0}, {0.42f, 0.50f, 0.39f}, fur);
-        oval(model, {0, 1.48f, 0.18f}, {0.26f, 0.27f, 0.17f}, skin);
-        rod(model, {-0.26f, 0.72f, 0.06f}, {0.27f, 0.72f, 0.06f}, 0.12f, cord);
-        for (float limb : {-1.0f, 1.0f}) {
-            rod(model, {limb * 0.16f, 0.77f, 0}, {limb * 0.18f, 0.24f, 0.04f}, 0.19f, armor);
-            arm(model, {limb * 0.33f, 1.11f, 0}, {limb * 0.31f, 0.98f, 0.38f}, limb > 0);
-            oval(model, {limb * 0.35f, 1.22f, 0}, {0.27f, 0.20f, 0.37f}, bronze);
-            oval(model, {limb * 0.08f, 1.52f, 0.257f}, {0.045f, 0.035f, 0.032f}, goldGlow);
-        }
+        // Meshy 전신 (발바닥 0, 깃털 끝까지 키 1) → 깃털 빼고 약 1.8 m. 나타날 때 0.2초 동안 커진다, 칠 때 앞으로 내딛는다
+        const float pop = glm::mix(0.6f, 1.0f, glm::smoothstep(4.5f, 4.3f, cloneTime));
+        const glm::mat4 body = glm::translate(model, glm::vec3(0, 0, 0.35f * sinf(PI * cloneAttack / 0.32f))) *
+            glm::scale(glm::mat4(1), glm::vec3(CloneHeight * pop));
+        drawModel(part("body"), body, cloneMat);
         if (cloneAttack > 0) {
             const glm::vec3 start = feet + forward * 0.38f + glm::vec3(0, 1.0f, 0);
             const glm::vec3 end = clippedEnd(start, glm::mix(start, cloneAim, 0.60f + cloneAttack));
             staff(glm::mat4(1), start, end, StaffDiameter);
         } else {
-            staff(model, {-0.72f, 0.87f, 0.38f}, {0.70f, 1.15f, 0.38f}, StaffDiameter);
+            staff(model, {-0.78f, 0.86f, 0.30f}, {0.80f, 1.02f, 0.30f}, StaffDiameter);    // 두 주먹 앞으로 가로질러 든다
         }
     }
 }
@@ -423,10 +538,6 @@ void drawHand(const glm::mat4& view, float bx, float by) {
             staff(view, right - axis * 0.33f, left + axis * (0.54f + reach * 1.04f), StaffDiameter);
         }
     }
-    if (cloudTime > 0) {
-        const glm::mat4 model = glm::translate(view, {0, -0.90f, -1.30f}) * glm::scale(glm::mat4(1), glm::vec3(0.44f));
-        cloud(model);
-    }
 }
 
 void drawHud(Batch2D& b, int w, int h) {
@@ -449,7 +560,8 @@ void test() {
     debugGiveItem(12);
     check(std::find(std::begin(invSlots), std::end(invSlots), 12) != std::end(invSlots), "eight-slot debug grant");
     equipItem(12);
-    check(part("arm") && part("staff_cap") && part("staff_shaft"), "meshy arm and staff models load");
+    check(part("arm") && part("staff_cap") && part("staff_shaft") && part("body"), "meshy arm and staff models load");
+    check(cloudShaderReady(), "cloud shader compiles and links");
     testFrame("shot_ability_13_hand.ppm");
     testTarget({0, 0, -3}); testTarget({0, 0, -9}); testTarget({0, 0, -14}); testTarget({0, 0, -17});
     abilityKey(AK_RMB, true);
@@ -528,6 +640,6 @@ REGISTER_ABILITY([] {
     d.ready = true;
     d.lmb = melee; d.rmb = beginThrust; d.release = release; d.q = giantSlam; d.e = split; d.shift = ride;
     d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom; d.motionVelocity = motion;
-    d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.test = test;
+    d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.drawEffects = drawEffects; d.test = test;
     return d;
 }());
