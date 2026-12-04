@@ -580,6 +580,45 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
   (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.
 
+## 능력 10 해리 포터: 생성 에셋 (Meshy 모델 + Unity AI 소리, 2026-12-05)
+
+원작에서 뽑지 않고 생성했다 (마감 때문에, 사용자 결정). 원본 GLB·생성 원본 소리는 `raw/` 라 커밋하지 않는다.
+
+```
+모델 생성   python tools/harry_meshy_gen.py      Meshy text-to-3d smart topology(meshy-t2) → assets/characters/harry/raw/<이름>.glb
+굽기        python tools/harry_bake.py           bake_model.py 로 구운 뒤 1인칭에 쓰기 좋은 자세로 돌려 놓는다 → assets/characters/harry/
+코드        abilities/ability_10.cpp             모델은 loadModel, 불꽃·방패·패트로누스는 코드 안 셰이더 FX_VS/FX_FS (drawEffects, 가산)
+```
+
+| 모델 | Meshy 글 (요약, 원문은 `harry_meshy_gen.py`) | 면 | 텍스처 | 크레딧 | 구운 자세 |
+|---|---|---|---|---|---|
+| `wand` | 곧고 가는 나무 지팡이, 고리 새긴 손잡이 | 1,611 | 없음 (코드 재질 `oak`) | 5 | 손잡이 끝 원점, 끝 -Z, 길이 1 |
+| `arm_r` | 검은 교복 로브 소매(안감 빨강)를 입은 오른 팔뚝, 막대를 쥔 주먹 | 7,728 | 512 (refine) | 15 | 주먹 자리 원점, 쥔 축 -Z, 소매 +Z. 주먹 위 지팡이 토막은 잘라 냄. 왼손은 코드에서 X 뒤집기 |
+| `broom` | 경주용 빗자루, 짙은 마호가니 자루, 금띠로 묶은 자작나무 솔 | 2,228 | 512 (refine) | 15 | 자루 앞 끝 원점, 솔이 +Z, 길이 1 |
+| `stag` | 뿔이 큰 수사슴, 달리는 자세 | 6,519 | 없음 (은빛 셰이더) | 5 | 발 y=0, 머리 +Z, 길이 1 |
+
+Meshy 합계 **40 크레딧** (미리보기 5, refine 10). 다시 뽑은 것 없음.
+
+소리: Unity AI `elevenlabs-sound-effects-v3` (`--param output_format=wav_mono`, 44.1kHz 모노). 모든 글 끝에 같은 꼬리
+"fantasy wizard magic spell sound, cinematic, dry, no reverb". 생성 뒤 앞 무음 자르기, 끝 40ms 페이드, 봉우리 -1 dBFS (바람은 반복이라 자르지 않음).
+7개 합계 약 15 Unity Credits (하나 2~3), 764 KB.
+
+| 소리 | 글 | 길이 | 쓰는 곳 |
+|---|---|---|---|
+| `harry/charge` | magic wand charging up a spell, rising crackling fiery hum building tension | 1.0 | 우클릭 누름 (충전 시작) |
+| `harry/cast` | powerful magic spell blast fired from a wand, sharp whoosh with a crackling red fire burst | 0.8 | 충전 발사 / 좌클릭 스투페파이(작게, 음 높게) |
+| `harry/hit` | magic spell bolt hitting a target, small fiery crackling impact pop | 0.5 | 주문이 적에게 맞음 (3D) |
+| `harry/protego` | magical protective shield barrier bursting open, deep resonant shimmering whoom | 1.4 | E 프로테고 |
+| `harry/block` | projectile deflected by a glowing magical energy shield, glassy shimmering ping | 0.6 | 방패가 총알을 막음 (3D) |
+| `harry/patronus` | bright silver patronus charm burst, sparkling shimmering chimes, ethereal glowing swell | 1.5 | Q 패트로누스 |
+| `harry/wind` | steady wind rushing past the ears while flying fast on a broomstick, airy whoosh (`loop=true`) | 3.0 | 빗자루 비행 동안 `loopSound` |
+
+이펙트 (`FX_FS`, 가산 블렌딩):
+- 주문 불꽃 (모드 2): 늘인 구 두 겹(바깥 빨강·안쪽 흰노랑), 축을 따라 흐르는 노이즈 두 겹. 지팡이 끝(충전·발사), 스투페파이 탄, 충전 발사 궤적.
+- 프로테고 (모드 1): 반지름 15m 구에 프레넬 테두리 + 육각 비늘 + 펼칠 때 번쩍임, 막은 자리에서 퍼지는 물결 (최근 4개, `uHits`).
+- 패트로누스 (모드 0): 수사슴 모델을 반투명 은빛으로, 가장자리 밝고 몸을 타고 흐르는 빛 띠. 뛰는 동안 은빛 가루(`spawnSparks`).
+- 확인: `x64\Release\Cube.exe --viewshot 10 idle|lmb|q|e|shift`.
+
 ## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
 
 세 능력 모두 키·동작 코드는 이미 있다 (`ability_1.cpp`, `ability_5.cpp`, `ability_8.cpp`). 남은 일은 원작 에셋(1인칭 손·팔·든 물건, 소리, 이펙트)이다.

@@ -1,4 +1,5 @@
 #include "cube.h"
+#include <map>
 
 namespace {
 constexpr float CHARGE_TIME = 0.32f;
@@ -13,10 +14,7 @@ constexpr float GUARD_TIME = 7.0f;
 constexpr float GUARD_RADIUS = 15.0f;
 constexpr float PRECISION_RANGE = 105.0f;
 
-const Material oak{{0.30f, 0.126f, 0.067f}, 0.22f, 32.0f, 0.0f, PAT_BRUSHED};
-const Material bark{{0.15f, 0.077f, 0.05f}, 0.10f, 20.0f, 0.0f, PAT_BRUSHED};
-const Material sleeve{{0.065f, 0.075f, 0.099f}, 0.15f, 20.0f, 0.0f, PAT_PLAIN};
-const Material skin{{0.66f, 0.40f, 0.28f}, 0.20f, 24.0f, 0.0f, PAT_PLAIN};
+const Material oak{{0.52f, 0.32f, 0.17f}, 0.30f, 32.0f, 0.0f, PAT_BRUSHED};    // 호랑가시나무 지팡이 (모델은 색 없이 모양만)
 const Material red{{1.0f, 0.22f, 0.095f}, 0.0f, 8.0f, 2.3f, PAT_PLAIN};
 const Material silver{{0.71f, 0.90f, 1.0f}, 0.10f, 16.0f, 2.1f, PAT_PLAIN};
 const Material blue{{0.20f, 0.58f, 1.0f}, 0.0f, 8.0f, 1.1f, PAT_PLAIN};
@@ -35,6 +33,13 @@ float flight = 0.0f, descent = 0.0f, guard = 0.0f;
 float trace = 0.0f, stagTime = 0.0f, stagTravel = 0.0f;
 float shotReady = 0.0f, precisionReady = 0.0f, stagReady = 0.0f, guardReady = 0.0f, flightReady = 0.0f;
 glm::vec3 traceStart{}, traceEnd{}, stagStart{}, stagDir{};
+struct ShieldHit { glm::vec3 pos; float life; };
+constexpr float SHIELD_HIT_TIME = 0.55f;
+std::vector<ShieldHit> shieldHits;      // 방패 물결 (최근 4개)
+int windLoop = 0;                       // 비행 바람 소리
+// 1인칭 오른팔: 팔뚝이 지팡이 축에서 오른쪽 아래로 꺾이는 양, 주먹 손등을 위로 돌리는 각 (--viewshot 10 으로 맞춤)
+const glm::vec3 ARM_BEND(0.30f, -0.18f, 0.05f);
+constexpr float HAND_ROLL = 1.57f;
 
 glm::vec3 muzzle() {
     const glm::vec3 right(cosf(player.yaw), 0, sinf(player.yaw));
@@ -74,12 +79,14 @@ void stupefy() {
     const glm::vec3 travel = aim - start;
     if (glm::dot(travel, direction) > 0.01f)
         bolts.push_back({start, glm::normalize(travel), 55.0f});
+    playSound("harry/cast", 0.45f, 1.25f + 0.1f * frand(0.0f, 1.0f));
 }
 
 void beginPrecision() {
     if (globalTime < precisionReady || charging) return;
     charging = true;
     charge = 0.0f;
+    playSound("harry/charge", 0.7f);
 }
 
 void releaseSpell(AbilityKey key) {
@@ -88,6 +95,7 @@ void releaseSpell(AbilityKey key) {
     if (charge < CHARGE_TIME) return;
     precisionReady = globalTime + 2.3f;
     kick = 0.25f;
+    playSound("harry/cast", 0.95f);
     const glm::vec3 eye = eyePosition(), dir = forwardDir();
     traceStart = clipToWall(eye, muzzle());
     traceEnd = clipToWall(traceStart, clipToWall(eye, eye + dir * PRECISION_RANGE));
@@ -97,6 +105,7 @@ void releaseSpell(AbilityKey key) {
             enemy->aimT = 0.0f;
             enemy->shootCd = std::max(enemy->shootCd, 1.4f);
             damageEnemy(*enemy, 1.6f, dir);
+            playSoundAt("harry/hit", traceEnd, 0.9f, 0.85f);
         }
     } else traceEnd = traceStart;
     trace = PRECISION_TRACE_TIME;
@@ -117,12 +126,14 @@ void patronus() {
     stagTime = stagBlocked ? STAG_DURATION : 0.0f;
     ++stagSerial;
     spawnSparks(stagStart, silver.color, 16, 3.1f);
+    playSound("harry/patronus", 0.9f);
 }
 
 void protego() {
     if (guard > 0.0f || globalTime < guardReady) return;
     guardReady = globalTime + 6.0f;
     guard = GUARD_TIME;
+    playSound("harry/protego", 0.9f);
 }
 
 float shieldIntersection(glm::vec3 from, glm::vec3 to) {
@@ -140,7 +151,11 @@ float shieldIntersection(glm::vec3 from, glm::vec3 to) {
     if (t < 0.0f || t > 1.0f) return -1.0f;
     float wall;
     if (segmentBlocked(from, to, &wall) && wall <= t) return -1.0f;
-    spawnSparks(glm::mix(from, to, t), blue.color, 12, 3.3f);
+    const glm::vec3 hit = glm::mix(from, to, t);
+    spawnSparks(hit, blue.color, 12, 3.3f);
+    playSoundAt("harry/block", hit, 0.8f, 0.9f + 0.2f * frand(0.0f, 1.0f));
+    if (shieldHits.size() >= 4) shieldHits.erase(shieldHits.begin());
+    shieldHits.push_back({hit, SHIELD_HIT_TIME});
     return t;
 }
 
@@ -187,6 +202,8 @@ void advanceStag(float dt) {
 
 
 void endFlight() {
+    if (windLoop) stopSound(windLoop);
+    windLoop = 0;
     flight = 0.0f;
     descent = 0.85f;
     flightReady = globalTime + 5.0f;
@@ -200,6 +217,7 @@ void toggleFlight() {
     descent = 0.0f;
     player.onGround = false;
     player.vel.y = 4.0f;
+    windLoop = loopSound("harry/wind", 0.45f);
 }
 
 void applyFlight(float dt, glm::vec3 wish, glm::vec3& velocity) {
@@ -222,6 +240,12 @@ void update(float dt) {
     trace = std::max(0.0f, trace - dt);
     descent = std::max(0.0f, descent - dt);
     for (auto& wave : stagWaves) wave.time -= dt;
+    for (auto& hit : shieldHits) hit.life -= dt;
+    std::erase_if(shieldHits, [](const ShieldHit& hit) { return hit.life <= 0.0f; });
+    // 충전 중 지팡이 끝 불티, 달리는 패트로누스 뒤로 은빛 가루
+    if (charging && frand(0.0f, 1.0f) < dt * 30.0f) spawnSparks(muzzle() + forwardDir() * 0.15f, {1.0f, 0.5f, 0.15f}, 1, 0.9f);
+    if (!stagBlocked && stagTime < STAG_DURATION && frand(0.0f, 1.0f) < dt * 40.0f)
+        spawnSparks(stagStart + stagDir * stagTravel + glm::vec3(frand(-0.4f, 0.4f), frand(-0.6f, 0.6f), 0), silver.color, 2, 1.2f);
     std::erase_if(stagWaves, [](const StagWave& wave) { return wave.time <= 0.0f; });
     advanceStag(dt);
     if (flight > 0.0f) {
@@ -236,6 +260,7 @@ void update(float dt) {
         const glm::vec3 end = clipToWall(bolt.pos, intended);
         if (Enemy* enemy = firstHit(bolt.pos, end)) {
             spawnSparks(enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), red.color, 8, 2.8f);
+            playSoundAt("harry/hit", enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), 0.6f, 1.1f);
             damageEnemy(*enemy, 0.6f, bolt.direction);
             bolt.remaining = 0.0f;
         } else {
@@ -254,6 +279,7 @@ void clearActive() {
     stagBlocked = true;
     bolts.clear();
     stagWaves.clear();
+    shieldHits.clear();
 }
 
 void reset() {
@@ -261,27 +287,34 @@ void reset() {
     shotReady = precisionReady = stagReady = guardReady = flightReady = 0.0f;
 }
 
-const Mesh& roundMesh() {
-    static const Mesh mesh = [] {
-        std::vector<float> vertices;
-        constexpr int rows = 10, sides = 16;
-        const auto point = [](int r, int i) {
-            const float y = PI * r / rows, a = 2.0f * PI * i / sides;
-            return glm::vec3(sinf(y) * cosf(a), cosf(y), sinf(y) * sinf(a)) * 0.5f;
-        };
-        const auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
-            for (auto p : {a, b, c}) pushVert(vertices, p, glm::normalize(p));
-        };
-        for (int r = 0; r < rows; ++r)
-            for (int i = 0; i < sides; ++i) {
-                const auto a = point(r, i), b = point(r, i + 1), c = point(r + 1, i + 1), d = point(r + 1, i);
-                if (r != 0) face(a, b, c);
-                if (r != rows - 1) face(a, c, d);
-            }
-        return uploadMesh(vertices);
-    }();
-    return mesh;
+// =====================================================================================
+// 에셋 (tools/harry_meshy_gen.py → tools/harry_bake.py, ABILITIES.md "능력 10 해리 포터"): assets/characters/harry/
+// =====================================================================================
+const char* DIR = "assets/characters/harry/";
+constexpr float ARM_SCALE = 0.55f;      // 팔 모델 1 = 원본 높이. 주먹에서 소매 끝까지 약 0.42m
+Model* part(const char* name) { return loadModel(DIR, name, true); }
+
+const Mesh& sphereMesh(int rows, int sides) {
+    static std::map<int, Mesh> cache;
+    auto found = cache.find(rows * 1000 + sides);
+    if (found != cache.end()) return found->second;
+    std::vector<float> vertices;
+    const auto point = [&](int r, int i) {
+        const float y = PI * r / rows, a = 2.0f * PI * i / sides;
+        return glm::vec3(sinf(y) * cosf(a), cosf(y), sinf(y) * sinf(a)) * 0.5f;
+    };
+    const auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+        for (auto p : {a, b, c}) pushVert(vertices, p, glm::normalize(p));
+    };
+    for (int r = 0; r < rows; ++r)
+        for (int i = 0; i < sides; ++i) {
+            const auto a = point(r, i), b = point(r, i + 1), c = point(r + 1, i + 1), d = point(r + 1, i);
+            if (r != 0) face(a, b, c);
+            if (r != rows - 1) face(a, c, d);
+        }
+    return cache[rows * 1000 + sides] = uploadMesh(vertices);
 }
+const Mesh& roundMesh() { return sphereMesh(10, 16); }
 
 void bead(const glm::mat4& pose, glm::vec3 p, glm::vec3 size, const Material& material) {
     drawMesh(roundMesh(), pose * TRS(p, size), material);
@@ -295,132 +328,218 @@ void stroke(const glm::mat4& pose, glm::vec3 a, glm::vec3 b, float width, const 
         * glm::scale(glm::mat4(1), {width, width, length + width * 0.4f}), material);
 }
 
-void drawGrip(const glm::mat4& view, glm::vec3 elbow, glm::vec3 hand, glm::vec3 axis, float side) {
-    const glm::vec3 along = glm::normalize(axis);
-    const glm::vec3 forearm = elbow - hand;
-    const glm::vec3 back = glm::normalize(forearm - glm::dot(forearm, along) * along);
-    const glm::vec3 across = glm::cross(back, along);
-    const glm::vec3 wrist = hand + back * 0.060f - along * 0.035f;
-    stroke(view, elbow, wrist, 0.18f, sleeve);
-
-    const glm::mat4 pose = view * glm::mat4(glm::vec4(across, 0), glm::vec4(back, 0),
-        glm::vec4(along, 0), glm::vec4(hand, 1));
-    bead(pose, {0, 0.060f, -0.015f}, {0.128f, 0.078f, 0.163f}, skin);
-    for (int i = 0; i < 4; ++i) {
-        const float z = -0.058f + i * 0.033f;
-        const glm::vec3 knuckle(side * 0.046f, 0.051f, z);
-        const glm::vec3 bend(side * 0.063f, 0.005f, z);
-        const glm::vec3 tip(side * 0.024f, -0.035f, z + 0.004f);
-        stroke(pose, knuckle, bend, 0.044f, skin);
-        stroke(pose, bend, tip, 0.038f, skin);
+// =====================================================================================
+// 자기 셰이더 (가산 블렌딩): 0 패트로누스 은빛 유령, 1 프로테고 방패 막, 2 주문 불꽃
+// =====================================================================================
+const char* FX_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uModel, uVP;
+out vec3 vWorld, vNormal, vLocal;
+void main() {
+    vec4 w = uModel * vec4(aPos, 1.0);
+    vWorld = w.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    vLocal = aPos;
+    gl_Position = uVP * w;
+}
+)";
+const char* FX_FS = R"(#version 330 core
+in vec3 vWorld, vNormal, vLocal;
+uniform int uMode;
+uniform vec3 uEye, uColor, uEdge, uCenter;
+uniform float uTime, uAlpha, uPulse;
+uniform vec4 uHits[4];      // 방패 맞은 자리 xyz, w = 남은 세기 1 → 0
+layout(location = 0) out vec4 frag;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float hexDist(vec2 p) { p = abs(p); return max(dot(p, normalize(vec2(1.0, 1.732))), p.x); }
+void main() {
+    vec3 N = normalize(vNormal), V = normalize(uEye - vWorld);
+    float facing = abs(dot(N, V)), rim = 1.0 - facing;
+    if (uMode == 0) {
+        // 패트로누스: 가장자리가 밝은 반투명 은빛, 몸을 타고 앞→뒤로 흐르는 빛 띠
+        float flow = noise(vLocal * 9.0 + vec3(0.0, -uTime * 1.5, -uTime * 3.0));
+        float band = smoothstep(0.6, 1.0, sin(vLocal.z * 26.0 + uTime * 10.0 + flow * 4.0) * 0.5 + 0.5);
+        vec3 c = mix(uColor, uEdge, rim) * (0.3 + 2.6 * pow(rim, 2.0) + 0.8 * band + 0.35 * flow);
+        frag = vec4(c, uAlpha * (0.45 + 0.55 * rim));
+    } else if (uMode == 1) {
+        // 프로테고: 프레넬 테두리 + 구 위 육각 비늘 + 맞은 자리에서 퍼지는 물결
+        vec3 d = normalize(vWorld - uCenter);
+        vec2 s = vec2(atan(d.z, d.x) * 6.0, asin(clamp(d.y, -1.0, 1.0)) * 7.0);
+        vec2 r = vec2(1.0, 1.732), h = r * 0.5;
+        vec2 a = mod(s, r) - h, b = mod(s - h, r) - h;
+        vec2 g = dot(a, a) < dot(b, b) ? a : b;
+        float cell = smoothstep(0.40, 0.49, hexDist(g));
+        float shimmer = noise(d * 5.0 + vec3(uTime * 0.8));
+        float ripple = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            if (uHits[i].w <= 0.0) continue;
+            float dist = distance(vWorld, uHits[i].xyz), age = 1.0 - uHits[i].w;
+            ripple += (exp(-pow((dist - age * 8.0) * 1.3, 2.0)) + exp(-dist * 0.9) * 0.7) * uHits[i].w;
+        }
+        float glow = 0.06 + 1.0 * pow(rim, 3.0) + cell * (0.22 + 0.4 * shimmer) + ripple * 1.8 + uPulse * (0.5 + cell);
+        frag = vec4(mix(uColor, uEdge, clamp(ripple + rim * 0.4, 0.0, 1.0)) * glow, uAlpha);
+    } else {
+        // 주문 불꽃: 축(+Z)을 따라 흐르는 두 겹 노이즈, 가운데 흰노랑 → 테두리 빨강
+        float t = vLocal.z + 0.5;
+        float n = noise(vec3(vLocal.xy * 6.0, t * 5.0 - uTime * 14.0)) * 0.6 + noise(vec3(vLocal.xy * 13.0, t * 11.0 - uTime * 23.0)) * 0.4;
+        float core = pow(facing, 1.5) * (0.6 + 0.8 * n);
+        vec3 c = mix(uEdge, uColor, smoothstep(0.3, 0.9, core)) * (0.5 + 2.8 * core);
+        frag = vec4(c, uAlpha * smoothstep(0.05, 0.35, core + n * 0.25));
     }
-    stroke(pose, {-side * 0.048f, 0.052f, 0.042f}, {-side * 0.056f, -0.012f, 0.066f}, 0.048f, skin);
-    stroke(pose, {-side * 0.056f, -0.012f, 0.066f}, {-side * 0.012f, -0.039f, 0.075f}, 0.044f, skin);
+}
+)";
+
+struct Fx {
+    bool tried = false;
+    GLuint prog = 0;
+    GLint model = -1, vp = -1, mode = -1, eye = -1, color = -1, edge = -1, center = -1, time = -1, alpha = -1, hits = -1, pulse = -1;
+} fx;
+
+GLuint compileStage(GLenum type, const char* src) {
+    const GLuint s = glCreateShader(type);
+    glShaderSource(s, 1, &src, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[1024];
+        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+        std::cerr << "[harry] 셰이더 컴파일 실패: " << log << "\n";
+    }
+    return s;
 }
 
+bool fxReady() {
+    if (fx.tried) return fx.prog != 0;
+    fx.tried = true;
+    const GLuint vs = compileStage(GL_VERTEX_SHADER, FX_VS), fs = compileStage(GL_FRAGMENT_SHADER, FX_FS);
+    fx.prog = glCreateProgram();
+    glAttachShader(fx.prog, vs);
+    glAttachShader(fx.prog, fs);
+    glLinkProgram(fx.prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(fx.prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        std::cerr << "[harry] 셰이더 링크 실패\n";
+        glDeleteProgram(fx.prog);
+        fx.prog = 0;
+        return false;
+    }
+    const auto loc = [](const char* n) { return glGetUniformLocation(fx.prog, n); };
+    fx.model = loc("uModel"); fx.vp = loc("uVP"); fx.mode = loc("uMode"); fx.eye = loc("uEye");
+    fx.color = loc("uColor"); fx.edge = loc("uEdge"); fx.center = loc("uCenter");
+    fx.time = loc("uTime"); fx.alpha = loc("uAlpha"); fx.hits = loc("uHits"); fx.pulse = loc("uPulse");
+    return true;
+}
 
-void drawSpellFlame(const glm::mat4& pose, glm::vec3 origin, glm::vec3 direction,
-    float length, float spread, float strength) {
+// 자기 셰이더로 그리는 동안. hand = 1인칭 패스 (블렌딩을 직접 켜고 끈다; 반투명 패스는 이미 가산 블렌딩)
+struct FxScope {
+    GLint previous = 0;
+    bool hand;
+    FxScope(glm::vec3 eye, bool hand) : hand(hand) {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+        glUseProgram(fx.prog);
+        glUniformMatrix4fv(fx.vp, 1, GL_FALSE, glm::value_ptr(sceneVP));
+        glUniform3fv(fx.eye, 1, glm::value_ptr(eye));
+        glUniform1f(fx.time, globalTime);
+        if (hand) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glDepthMask(GL_FALSE);
+            glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        }
+    }
+    ~FxScope() {
+        if (hand) {
+            glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+        glBindVertexArray(0);
+        glUseProgram(previous);
+    }
+};
+
+void fxLook(int mode, glm::vec3 color, glm::vec3 edge, float alpha) {
+    glUniform1i(fx.mode, mode);
+    glUniform3fv(fx.color, 1, glm::value_ptr(color));
+    glUniform3fv(fx.edge, 1, glm::value_ptr(edge));
+    glUniform1f(fx.alpha, alpha);
+}
+
+void fxDraw(const Mesh& mesh, const glm::mat4& model) {
+    if (!mesh.vao) return;
+    glUniformMatrix4fv(fx.model, 1, GL_FALSE, glm::value_ptr(model));
+    glBindVertexArray(mesh.vao);
+    if (mesh.ebo) glDrawElements(GL_TRIANGLES, mesh.count, mesh.idxType, nullptr);
+    else glDrawArrays(GL_TRIANGLES, 0, mesh.count);
+}
+
+// 불꽃 한 줄기: from 에서 dir 로 length. 바깥 빨간 겹 + 안쪽 흰노랑 심지
+void spellFlame(glm::vec3 from, glm::vec3 dir, float length, float width, float strength) {
     if (length <= 0.001f || strength <= 0.001f) return;
-    const glm::mat4 axis = pose * glm::translate(glm::mat4(1), origin) * orientTo(direction);
-    Material core{{1.0f, 0.76f, 0.28f}, 0.0f, 8.0f, 2.8f * strength, PAT_PLAIN};
-    Material ember = red;
-    ember.emissive *= strength;
-    stroke(axis, {0, 0, 0}, {0, 0, length}, spread * 0.38f * strength, core);
-    constexpr int tongues = 11;
-    for (int i = 0; i < tongues; ++i) {
-        const float phase = glm::fract(globalTime * (2.3f + i * 0.065f) + i * 0.618f);
-        const float angle = i * 2.4f + phase * 3.1f;
-        const float width = spread * (0.22f + phase * 0.78f);
-        const float z = phase * length;
-        const glm::vec3 bend(cosf(angle) * width, sinf(angle) * width, z);
-        const glm::vec3 tail = bend + glm::vec3(cosf(angle + 0.55f) * width * 0.45f,
-            sinf(angle + 0.55f) * width * 0.45f, std::min(length - z, length * 0.19f));
-        stroke(axis, {0, 0, z * 0.78f}, bend, spread * 0.25f * strength, ember);
-        stroke(axis, bend, tail, spread * 0.13f * strength, i % 3 == 0 ? core : ember);
-    }
+    const glm::mat4 axis = glm::translate(glm::mat4(1), from + dir * length * 0.5f) * orientTo(dir);
+    fxLook(2, {1.0f, 0.62f, 0.25f}, {1.0f, 0.16f, 0.05f}, 0.75f * strength);
+    fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width, width, length}));
+    fxLook(2, {1.0f, 0.95f, 0.75f}, {1.0f, 0.55f, 0.18f}, strength);
+    fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width * 0.42f, width * 0.42f, length * 0.92f}));
 }
 
+// 팔 모델(arm_r): 주먹 자리 원점, 쥔 막대 축 -Z, 소매 +Z. side -1 = 왼손 (X 로 뒤집기)
+glm::mat4 armPose(glm::vec3 grip, glm::vec3 reach, float roll, float side) {
+    return glm::translate(glm::mat4(1), grip) * orientTo(-glm::normalize(reach))
+        * glm::rotate(glm::mat4(1), roll, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1), glm::vec3(side, 1, 1) * ARM_SCALE);
+}
+
+// 지팡이 모델: 손잡이 끝 원점, 끝 -Z, 길이 1
+glm::mat4 wandPose(glm::vec3 butt, glm::vec3 dir, float length) {
+    return glm::translate(glm::mat4(1), butt) * orientTo(-dir) * glm::scale(glm::mat4(1), glm::vec3(length * 1.5f, length * 1.5f, length));
+}
+
+constexpr float WAND_LENGTH = 0.40f, WAND_BACK = 0.09f;    // 주먹 뒤로 나온 손잡이 길이
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::mat4 view = glm::translate(invView, {bx * 0.55f, by * 0.55f, 0});
+    const Material robe = modelMaterial();
     if (flight > 0.0f) {
-        const glm::vec3 near(0.02f, -0.79f, -0.69f), tip(-0.04f, -0.17f, -1.13f);
-        stroke(view, near, tip, 0.088f, oak);
-        stroke(view, near + glm::vec3(0.024f, 0, 0), tip + glm::vec3(0.016f, -0.04f, 0.04f), 0.014f, bark);
-        drawGrip(view, {-0.42f, -0.54f, -0.36f}, glm::mix(near, tip, 0.62f), tip - near, -1.0f);
+        // 빗자루: 자루 앞 끝이 화면 아래 가운데, 솔은 몸 뒤. 왼손이 자루를 쥔다
+        const glm::vec3 rear(0.0f, -0.50f, -0.3f), front(-0.02f, -0.30f, -1.6f);
+        drawModel(part("broom"), view * glm::translate(glm::mat4(1), front) * orientTo(glm::normalize(rear - front))
+            * glm::scale(glm::mat4(1), glm::vec3(2.2f)), robe);
+        drawModel(part("arm_r"), view * armPose(glm::mix(rear, front, 0.6f), glm::normalize(front - rear) + glm::vec3(0.55f, 0.1f, 0.25f), HAND_ROLL, -1.0f), robe);
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
-    const glm::vec3 grip = glm::mix(glm::vec3(0.32f, -0.28f, -0.57f), glm::vec3(0.23f, -0.20f, -0.67f), aim);
-    const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.38f, 0.35f, -0.84f),
-        glm::vec3(-0.25f, 0.22f, -1.0f), aim) + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
-    const glm::vec3 tip = grip + dir * 0.61f;
-    stroke(view, grip - dir * 0.125f, grip + dir * 0.105f, 0.058f, bark);
-    for (int i = 0; i < 5; ++i) {
-        const float t = i / 5.0f;
-        stroke(view, glm::mix(grip + dir * 0.07f, tip, t), glm::mix(grip + dir * 0.07f, tip, t + 0.2f),
-            glm::mix(0.035f, 0.009f, t), oak);
-    }
-    for (int i = 0; i < 4; ++i) {
-        const glm::vec3 offset(cosf(i * 1.57f) * 0.022f, sinf(i * 1.57f) * 0.022f, 0);
-        stroke(view, grip - dir * 0.105f + offset, grip + dir * 0.07f - offset * 0.5f, 0.013f, oak);
-    }
-    drawGrip(view, {0.54f, -0.49f, -0.36f}, grip, dir, 1.0f);
+    const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.19f, -0.16f, -0.58f), aim);
+    const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.38f, 0.35f, -0.84f), glm::vec3(-0.25f, 0.22f, -1.0f), aim)
+        + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
+    const glm::vec3 reach = glm::normalize(dir + ARM_BEND);
+    drawModel(part("arm_r"), view * armPose(grip, reach, HAND_ROLL, 1.0f), robe);
+    drawModel(part("wand"), view * wandPose(grip - dir * WAND_BACK, dir, WAND_LENGTH), oak);
+    if (!fxReady()) return;
+    const glm::vec3 tip = glm::vec3(view * glm::vec4(grip + dir * (WAND_LENGTH - WAND_BACK), 1.0f));
+    const glm::vec3 worldDir = glm::normalize(glm::mat3(view) * dir);
+    FxScope scope(glm::vec3(invView[3]), true);
     if (charging || trace > 0.0f) {
         const float flame = charging ? 0.38f + aim * 0.62f : trace / PRECISION_TRACE_TIME;
-        drawSpellFlame(view, tip, dir, 0.09f + flame * 0.23f, 0.085f, flame);
+        const float flicker = 1.0f + 0.12f * sinf(globalTime * 37.0f);
+        spellFlame(tip - worldDir * 0.02f, worldDir, (0.08f + flame * 0.22f) * flicker, 0.07f + flame * 0.05f, flame);
     } else if (kick > 0.0f) {
-        bead(view, tip, glm::vec3(0.037f), red);
-    }
-}
-
-void drawStag(glm::vec3 pos, bool running, float fade) {
-    const glm::mat4 pose = glm::translate(glm::mat4(1), pos) * orientTo(stagDir) * glm::scale(glm::mat4(1), glm::vec3(fade));
-    const float gait = running ? stagTime * 24.0f : 0.0f;
-    bead(pose, {0, 0.05f, 0}, {0.66f, 0.77f, 1.58f}, silver);
-    stroke(pose, {0, 0.08f, 0.41f}, {0, 0.69f, 0.77f}, 0.37f, silver);
-    bead(pose, {0, 0.74f, 0.89f}, {0.35f, 0.35f, 0.5f}, silver);
-    bead(pose, {0, 0.65f, 1.10f}, {0.25f, 0.21f, 0.36f}, silver);
-    stroke(pose, {0, 0.17f, -0.61f}, {0, 0.28f, -0.98f}, 0.13f, silver);
-    for (const float side : {-1.0f, 1.0f}) {
-        stroke(pose, {side * 0.12f, 0.80f, 0.83f}, {side * 0.34f, 0.96f, 0.72f}, 0.14f, silver);
-        const glm::vec3 root(side * 0.095f, 0.85f, 0.94f), fork(side * 0.39f, 1.31f, 0.71f);
-        stroke(pose, root, fork, 0.082f, silver);
-        stroke(pose, fork, {side * 0.64f, 1.67f, 0.60f}, 0.056f, silver);
-        for (int i = 0; i < 3; ++i) {
-            const float t = i / 2.0f;
-            const glm::vec3 start = glm::mix(root, fork, 0.45f + 0.55f * t);
-            stroke(pose, start, start + glm::vec3(side * (0.16f + t * 0.06f), 0.20f, 0.18f - t * 0.28f), 0.042f, silver);
-        }
-        for (const float z : {-0.50f, 0.46f}) {
-            const float stride = sinf(gait + (z < 0 ? PI : 0) + (side < 0 ? PI * 0.65f : 0));
-            const glm::vec3 hip(side * 0.23f, -0.16f, z);
-            const glm::vec3 knee = hip + glm::vec3(0, -0.35f, stride * 0.28f);
-            const glm::vec3 hoof = knee + glm::vec3(0, -0.39f + std::max(0.0f, stride) * 0.19f, stride * 0.24f);
-            stroke(pose, hip, knee, 0.15f, silver);
-            stroke(pose, knee, hoof, 0.088f, silver);
-        }
-    }
-    Material mist = blue;
-    mist.emissive = 0.5f;
-    for (int i = 1; i <= 12; ++i) {
-        const float trail = i * 0.31f;
-        bead(pose, {sinf(gait * 0.3f + i) * 0.29f, -0.28f + cosf(gait * 0.2f + i) * 0.18f, -0.74f - trail},
-            {0.13f, 0.12f, 0.41f}, mist);
+        spellFlame(tip - worldDir * 0.02f, worldDir, 0.12f, 0.08f, kick / 0.15f);
     }
 }
 
 void drawWorld() {
     if (shadowPass) return;
     const glm::mat4 world(1);
-    for (const auto& bolt : bolts)
-        stroke(world, bolt.pos - bolt.direction * 0.54f, bolt.pos, 0.07f, red);
-    if (trace > 0.0f) {
-        const glm::vec3 delta = traceEnd - traceStart;
-        const float length = glm::length(delta);
-        if (length > 0.001f)
-            drawSpellFlame(world, traceStart, delta / length, length, 0.21f, trace / PRECISION_TRACE_TIME);
-    }
     for (const auto& wave : stagWaves) {
         const float fade = wave.time / STAG_WAVE_TIME;
         const float radius = glm::mix(0.25f, STAG_WAVE_RADIUS, 1.0f - fade);
@@ -434,34 +553,46 @@ void drawWorld() {
         for (int i = 0; i < segments; ++i)
             stroke(world, point(i), point(i + 1), 0.19f * fade, crest);
     }
+}
+
+// 반투명 패스: 주문 불꽃·궤적, 패트로누스, 방패 (자기 셰이더, 가산)
+void drawEffects() {
+    if (!fxReady()) return;
+    FxScope scope(eyePosition(), false);
+    for (const auto& bolt : bolts)
+        spellFlame(bolt.pos - bolt.direction * 1.1f, bolt.direction, 1.1f, 0.22f, 1.0f);
+    if (trace > 0.0f) {
+        const glm::vec3 delta = traceEnd - traceStart;
+        const float length = glm::length(delta);
+        if (length > 0.001f) spellFlame(traceStart, delta / length, length, 0.34f, trace / PRECISION_TRACE_TIME);
+    }
     if (stagTime < STAG_DURATION + STAG_FADE_TIME) {
+        const Model* stag = part("stag");
         const float fade = glm::smoothstep(0.0f, STAG_FADE_TIME, STAG_DURATION + STAG_FADE_TIME - stagTime);
-        const float bob = stagBlocked ? 0.0f : sinf(stagTime * 24.0f) * 0.12f;
-        drawStag(stagStart + stagDir * stagTravel + glm::vec3(0, bob, 0), !stagBlocked, fade);
+        const float gait = stagBlocked ? 0.0f : stagTime * 24.0f;
+        const glm::vec3 flat(stagDir.x, 0.0f, stagDir.z);
+        const glm::vec3 heading = glm::length(flat) > 0.05f ? glm::normalize(flat) : glm::vec3(0, 0, 1);
+        const glm::vec3 pos = stagStart + stagDir * stagTravel + glm::vec3(0, sinf(gait) * 0.12f - 0.95f, 0);
+        const glm::mat4 pose = glm::translate(glm::mat4(1), pos) * orientTo(heading)
+            * glm::rotate(glm::mat4(1), sinf(gait) * 0.09f, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1), glm::vec3(2.5f * (0.6f + 0.4f * fade)));
+        if (stag) {
+            fxLook(0, {0.55f, 0.75f, 1.0f}, {0.92f, 0.98f, 1.0f}, 0.85f * fade);
+            fxDraw(stag->mesh, pose);
+        }
     }
     if (guard > 0.0f) {
         const float growth = glm::mix(0.66f, 1.0f, glm::smoothstep(0.0f, 0.16f, GUARD_TIME - guard));
         const float fade = glm::smoothstep(0.0f, 0.17f, guard);
         const glm::vec3 center = player.pos + glm::vec3(0, 0.90f, 0);
-        const glm::mat4 shell = glm::translate(world, center);
-        // Alternating thin strands flow over the same spherical surface as projectile interception.
-        constexpr int bands = 20, segments = 32;
-        for (int band = 0; band < bands; ++band) {
-            const float phase = (band % 2 == 0 ? 1.0f : -1.0f) * globalTime * 1.4f + band * 2.39996f;
-            const auto point = [&](int i) {
-                const float t = static_cast<float>(i) / segments;
-                const float a = phase + t * (band % 2 == 0 ? 5.6f : -5.6f);
-                const float h = glm::mix(-1.42f, 1.42f, t);
-                const float r = GUARD_RADIUS * growth * (1.0f + 0.006f * sinf(a * 6.0f));
-                return glm::vec3(cosf(a) * cosf(h), sinf(h), sinf(a) * cosf(h)) * r;
-            };
-            Material filament = band % 4 == 0 ? silver : blue;
-            filament.emissive *= 0.58f * fade;
-            for (int i = 0; i < segments; ++i)
-                stroke(shell, point(i), point(i + 1), (band % 4 == 0 ? 0.085f : 0.048f) * fade, filament);
-        }
+        glm::vec4 hits[4] = {};
+        for (size_t i = 0; i < shieldHits.size() && i < 4; ++i)
+            hits[i] = glm::vec4(shieldHits[i].pos, shieldHits[i].life / SHIELD_HIT_TIME);
+        glUniform4fv(fx.hits, 4, glm::value_ptr(hits[0]));
+        glUniform3fv(fx.center, 1, glm::value_ptr(center));
+        glUniform1f(fx.pulse, expf(-(GUARD_TIME - guard) * 5.0f));   // 펼쳐지는 순간 번쩍
+        fxLook(1, {0.25f, 0.55f, 1.0f}, {0.85f, 0.95f, 1.0f}, 0.9f * fade);
+        fxDraw(sphereMesh(32, 64), glm::translate(glm::mat4(1), center) * glm::scale(glm::mat4(1), glm::vec3(GUARD_RADIUS * 2.0f * growth)));
     }
-
 }
 
 void drawHud(Batch2D& b, int w, int h) {
@@ -498,6 +629,7 @@ AbilityDef definition() {
     d.reset = reset;
     d.drawHand = drawHand;
     d.drawWorld = drawWorld;
+    d.drawEffects = drawEffects;
     d.drawHud = drawHud;
     return d;
 }
