@@ -16,7 +16,7 @@ static bool onRoad(float x, float z, float pad) { return fabsf(x - roadX(z)) < r
 
 // Meshy 모델 (assets/rooms/21, bake 때 가장 긴 축 = 1, 바닥 y = 0). 없으면 상자 장식으로 대신한다
 static const std::string DIR = "assets/rooms/21/";
-static Model *mStump, *mLauncher, *mWagon, *mLog, *mBranch;
+static Model *mStump, *mLauncher, *mWagon, *mLog, *mBranch, *mRock;
 // 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
 const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
 static float stumpTop(float r) { return 0.36f * SY * r; }
@@ -363,7 +363,7 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
 
 static void build() {
     rng.seed(2124u);
-    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "branch" });
+    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "branch", "rock" });
     loadBark();
     cards.clear();
     trunkVerts.clear();
@@ -373,7 +373,8 @@ static void build() {
     mLauncher = loadModel(DIR, "launcher");
     mWagon = loadModel(DIR, "wagon");
     mLog = loadModel(DIR, "log");
-    for (Model* m : { mStump, mLauncher, mLog, mBranch }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
+    mRock = loadModel(DIR, "rock");
+    for (Model* m : { mStump, mLauncher, mLog, mBranch, mRock }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
     bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.20f, 0.23f, 0.13f });   // 숲 바닥: 그늘진 풀흙
 
     Mats M;
@@ -488,7 +489,10 @@ static void build() {
         bool inTree = false;
         for (const Tree& t : TREES) inTree |= glm::length(c - glm::vec2(t.x, t.z)) < 1.6f * t.r + s;
         if (inTree) continue;
-        D({ c.x, s * 0.35f, c.y }, { s * 1.3f, s * 0.75f, s }, rf(0, 6.28f), rf(-0.2f, 0.2f), M.rock);
+        float yaw = rf(0, 6.28f), tall = 1.0f + rf(-0.2f, 0.2f);
+        // 이끼 바위 모델 (크기 1 × 0.58 × 0.82, 바닥 y = 0): 살짝 묻어 놓는다. 없으면 상자
+        if (mRock) put(mRock, { c.x, -0.08f * s, c.y }, yaw, { s * 1.3f, s * 1.3f * tall, s * 1.3f });
+        else D({ c.x, s * 0.35f, c.y }, { s * 1.3f, s * 0.75f, s }, yaw, tall - 1.0f, M.rock);
         hid({ c.x, s * 0.3f, c.y }, { s * 0.8f, s * 0.6f, s * 0.7f });
         ++made;
     }

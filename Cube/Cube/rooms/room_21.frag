@@ -328,7 +328,9 @@ void paint()
 
 void main()
 {
-    if (alpha < 0.99 || pattern == 6 || pattern == 7) { sceneMain(); return; }   // 포털 막·특수 무늬는 엔진 그대로
+    if (alpha < 0.99 || pattern == 6 || pattern == 7) { sceneMain(); return; }
+    // 증강 물체 (모든 방 공용, render.cpp drawAugmentPickup): 받침 (0.16, 0.17, 0.2)·금빛 (1, 0.78, 0.3) 무늬 0. 다른 방과 똑같이 보이게 엔진 그대로
+    if (pattern == 0 && (distance(objColor, vec3(0.16, 0.17, 0.2)) < 0.003 || distance(objColor, vec3(1.0, 0.78, 0.3)) < 0.003)) { sceneMain(); return; }   // 포털 막·특수 무늬는 엔진 그대로
     if (pattern == 9) {
         outColor = vec4(backdrop(roomDir(-normalize(viewPos - wPos))), 1.0);
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
