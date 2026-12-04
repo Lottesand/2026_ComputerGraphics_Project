@@ -807,3 +807,73 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래·오른쪽에 오고, 개머리는 화면 오른쪽 아래 끝으로 빠진다.
 왼손은 총열 아래 나무 덮개, 오른손은 개머리 목을 쥐고 노리쇠 때 오른쪽 위 손잡이로 올라가 당긴다. 재장전 때는 총을 오른쪽으로 크게 눕힌다.
 손은 총 기준 좌표(`onRifle`)에 붙어 반동·노리쇠·재장전을 따라간다. 2차 소총은 텍스처가 밝아져 색은 1.2배만 올린다. 조준경 축은 총 기준 x -0.0095, y 0.167, 접안렌즈 z 0.114 (조준 때 눈앞 0.22).
+## 능력 13 손오공: 생성 에셋 (Meshy + Unity AI, 2026-12-05)
+
+```
+생성 (git 밖)   Cube/Cube/assets/characters/wukong/raw/  참조 그림 img_*/, Meshy GLB arm.glb·staff.glb
+                Cube/Cube/assets/sounds/wukong/raw/      Unity AI 원본 WAV + .unityai.json (프롬프트·작업 ID)
+굽기            python -E tools/wukong_bake.py  → assets/characters/wukong/ (약 3 MB), assets/sounds/wukong/ (0.4 MB)
+코드            abilities/ability_13.cpp  arm() 팔, staff() 여의봉, 분신 body, 근두운은 자기 셰이더 CLOUD_VS/CLOUD_FS
+```
+
+- **팔** `arm`: 오른팔 하나(1만 삼각형). 팔꿈치 원점, 주먹 가운데가 -Z 1 이라 코드는 팔꿈치·주먹 두 점만 준다. 왼팔은 X 를 뒤집어 그린다
+  (`glFrontFace(GL_CW)`).
+- **분신** `body`: 손오공 전신(1.5만 삼각형). 발바닥 0, 깃털 끝까지 키 1 로 굽고 코드에서 2.25 배 (깃털 빼고 약 1.8 m).
+  나타날 때 0.6 → 1 배로 커지고, 칠 때 앞으로 내딛는다. 봉은 여의봉 모델을 그대로 쓴다.
+- **근두운** (모델 없음): 촘촘한 공 11개를 자기 셰이더로 반투명 패스(`drawEffects`)에 그린다. 정점은 fbm 노이즈로 부풀어 꿈틀대고,
+  조각은 흐르는 결이 있는 흰 몸통(아래는 보랏빛 그늘) + 금빛 테두리·결, 가장자리는 노이즈로 녹아 투명해진다.
+  장면 노출이 높아 조명 없는 색에 0.45 를 곱한다 (안 그러면 하얗게 날아간다).
+- **여의봉** `staff_cap`(금테 한쪽, 1.9천 삼각형) + `staff_shaft`(붉은 몸통, 340 삼각형). 금테는 지름에 맞춰 그대로 키우고 몸통만 늘여서,
+  찌르기 15 m·거대 봉 23 m 에서도 금테 모양이 유지된다. 금테 길이 `CapLength` 는 굽기 마지막 줄 값.
+- **Q 거대 봉**: 지름 1.2 m (눈높이 1.6 m 아래라야 누운 봉 윗면이 보인다), 떨어지는 줄은 플레이어 앞 1.4 m 옆 (`SlamSide`).
+  시선과 같은 줄에 누우면 앞 금테 끝만 공처럼 보였다. 거대 봉의 금테는 길이의 8 % 로 납작하게 그린다.
+- **분신 동작**: 리깅 없이 몸 전체를 움직인다. 칠 때 적 쪽으로 돌아서고, 앞으로 내딛으며 0.22 rad 숙인다.
+- 장면 셰이더의 반사광이 흰색이라 Meshy 금색이 은색처럼 바래서, 코드에서 색조를 곱한다 (`armMat`·`capMat`·`shaftMat`).
+
+Meshy (쓴 크레딧 57 / 한도 100):
+
+| 단계 | 설정 | 크레딧 |
+|---|---|---|
+| 참조 그림 3장 | text-to-image `nano-banana-2-1`, 봉·팔 16:9, 전신 3:4 | 4 + 4 + 4 |
+| 이미지→3D 3개 | smart-topology `meshy-t2.5`, 봉 4천·팔 1만·전신 1.5만 삼각형, 기본 텍스처 | 15 + 15 + 15 |
+
+- 봉 그림 프롬프트: "Game prop: the Monkey King Sun Wukong's magic staff (Ruyi Jingu Bang). One long straight perfectly cylindrical staff lying horizontally
+  across the whole frame, both ends fully visible. Deep crimson red lacquered shaft, smooth, uniform thickness. At each end a wide ornate polished gold
+  metal band with engraved cloud patterns and a rounded gold cap. Single object, isolated on a plain white background, soft even studio lighting,
+  stylized realistic game asset render."
+- 팔 그림 프롬프트: "Game asset for a first-person view: the RIGHT forearm and hand of the Monkey King Sun Wukong, from the elbow to the fist only,
+  pointing horizontally to the left. Golden-brown short fur on the skin, a hand with monkey-like tan skin closed in a tight hollow fist as if gripping
+  a staff. Over the forearm an ornate Chinese armored bracer gauntlet: polished gold plates with engraved cloud patterns, red lacquer trim and a red
+  silk cord wrapped around the wrist. Single object, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+- 전신 그림 프롬프트: "Full body game character: Sun Wukong the Monkey King, standing upright facing the viewer in a confident martial-arts
+  ready stance, feet apart, both fists held in front of the waist, holding no weapon. Golden-brown monkey fur, tan monkey face with golden eyes, a golden
+  circlet headband with two long red-tipped phoenix feathers. Golden ornate chest armor with engraved cloud patterns and red lacquer trim, red silk sash
+  and short red cape, ornate gold bracers with red silk cords on both forearms, tiger-skin kilt over red trousers, black cloud-stepping boots. Whole
+  figure visible from head to toe, single character, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+  그림 `01a2426b-1110-7533-8e79-66f7d1b9f34c`, 3D `01a2426d-df28-75a0-974b-0a9c13e91dd0`.
+- 작업 ID: 그림 `01a2425e-3853-7199-b049-3cfeb7d81c68`(봉), `01a2425e-3d6a-766c-ade4-f27d1117b0c8`(팔) / 3D `01a2425e-d525-735a-83a1-ece61500e694`(봉),
+  `01a2425e-dbfd-71f5-a809-1542fd9747fb`(팔). 다시 받기: `meshy image-to-3d get <ID> -o raw/<이름>.glb`.
+
+소리: Unity AI `elevenlabs-sound-effects-v3` (ElevenLabs SFX v3), 1개 2 크레딧 × 12 = 24 (한도 300. 이름 "The Monkey King" 을 넣은 프롬프트 2개는 필터에 막혀 과금 없음). 모든 프롬프트 끝에 같은 꼬리
+"Stylized fantasy martial-arts action game sound effect, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
+
+| 파일 | 길이 | 프롬프트 앞부분 | 쓰는 곳 |
+|---|---|---|---|
+| `wukong/swing` | 0.66 s | A fast whoosh of a heavy wooden staff swung hard through the air, sharp swish. | LMB 휘두르기 (음높이 ±8 %) |
+| `wukong/extend` | 0.70 s | A magic staff shooting out and stretching very fast: rising metallic shing and magical zing ending in a sharp thrust. | RMB 놓을 때 (모은 만큼 낮게), Q 시작 (0.6 배 음높이) |
+| `wukong/slam` | 1.55 s | A gigantic iron pillar slamming down onto stone ground: deep earth-shaking boom, rumble and cracking rock debris. | Q 내려찍기 닿는 순간 |
+| `wukong/clone` | 0.69 s | A magical poof: a puff of smoke bursting with a sparkly shimmer as copies of a warrior appear. | E 분신 나올 때 |
+| `wukong/cloud` | 0.99 s | A magic flying cloud taking off: an airy rising whoosh of rushing wind. | Shift 근두운 |
+| `wukong/blow` | 0.46 s | A quick sharp breath blowing on a pinch of hair, a soft airy whoosh that turns into a rising magical golden shimmer of chimes. | E 털을 부는 순간 |
+| `wukong/vanish` | 0.74 s | Clones vanishing: a soft reversed smoke puff that sucks inward with a fading sparkly shimmer. | 분신 사라질 때 |
+| `wukong/hit` | 0.40 s | A heavy wooden staff with gold metal caps striking an armored enemy: a solid punchy thwack with a short metallic ring. | LMB·RMB 가 적을 맞혔을 때 한 번 |
+| `wukong/hurt` (hurt1, hurt2 중 무작위) | 0.60 / 0.49 s | A heroic monkey warrior taking a blow: a gruff short 'hngh' pain grunt with a brief monkey chatter yelp. / A heroic monkey warrior getting hit: a short sharp pained grunt mixed with a quick angry monkey screech. | 맞을 때 (`player.hurtT` 가 뛰면) |
+| `wukong/death` | 1.46 s | A heroic monkey warrior defeated: a long anguished warrior cry turning into a fading monkey wail, ending with a soft magical golden shimmer dissolving away. | 죽을 때 (`player.dead`) |
+| `wukong/land` | 0.59 s | A fluffy magic cloud landing: a soft thick cushiony puff of air and dust with a gentle low thump. | 근두운이 다 타서 흩어질 때 |
+
+**이펙트** (2026-12-05 추가): 연기 뭉치 `Poof` 는 근두운 셰이더 공 하나씩이다 (나이에 따라 부풀고 옅어진다).
+분신 등장 (금빛 기둥, 연기 7+6 뭉치, 금 불꽃), 털이 날아가는 길의 금가루, 입김, 분신 퇴장 (줄어들며 연기),
+LMB 금빛 호(봉 끝을 따라 쓸고 꼬리가 옅어진다), RMB 모으는 동안 봉 끝에서 도는 금빛 고리(다 모이면 깜빡임), 놓은 뒤 금빛 줄과
+맞은 자리에서 퍼지는 충격 고리, 맞은 적마다 금 불꽃·작은 연기, 근두운 출발 연기, 구름 꼬리 연기, 다 타면 흩어지는 연기, 근두운 1인칭 속도선 22줄 (가산 패스의 막대), Q 착지선의 먼지. 눈 1.2~3 m 안의 연기는 옅게 그려 화면을 덮지 않는다.
+
+못 한 것: 1인칭 팔은 주먹 하나 모양뿐이다 (털 쥐는 손·편 손 없음). 분신 몸은 리깅이 없어 서 있는 자세 하나로 움직인다.
