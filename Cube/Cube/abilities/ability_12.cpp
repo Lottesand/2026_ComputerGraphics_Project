@@ -20,6 +20,7 @@ const Material blue{{0.27f, 0.63f, 0.85f}, 0.25f, 25, 0.14f, PAT_PLAIN};
 const Material amber{{0.99f, 0.76f, 0.39f}, 0.23f, 19, 0.13f, PAT_PLAIN};
 const Material leaf{{0.30f, 0.78f, 0.36f}, 0.14f, 18, 0.16f, PAT_PLAIN};
 const Material skin{{1.0f, 0.97f, 0.93f}, 0.16f, 20, 0.18f, PAT_PLAIN};   // 치이카와 손: 따뜻한 흰색
+const Material hachiBlue{{0.38f, 0.59f, 0.84f}, 0.20f, 20, 0.12f, PAT_PLAIN};   // body_hachi 무늬색과 같게
 const Material blush{{1.0f, 0.74f, 0.78f}, 0.16f, 20, 0.14f, PAT_PLAIN};
 Model* asset(const char* name) { return loadModel("assets/characters/chiikawa/", name, true); }
 
@@ -233,7 +234,7 @@ void tick(float dt) {
     }
 }
 
-void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip) {
+void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip, float width = 0.065f, const Material& color = ivory) {
     static const Mesh mesh = [] {
         std::vector<float> vertices;
         constexpr int sides = 10;
@@ -253,7 +254,7 @@ void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip) {
     }();
     const glm::vec3 axis = tip - root;
     drawMesh(mesh, glm::translate(model, root) * orientTo(axis) *
-        glm::scale(glm::mat4(1), {0.065f, 0.065f, glm::length(axis)}), ivory);
+        glm::scale(glm::mat4(1), {width, width, glm::length(axis)}), color);
 }
 
 void pole(const glm::mat4& model, const Material& color) {
@@ -345,16 +346,18 @@ void drawWorld() {
             glm::scale(glm::mat4(1), glm::vec3(std::max(0.01f, scale)));
         const Material& color = i == 0 ? blue : amber;
         const Material& coat = i == 0 ? cream : color;
-        // 몸 (Meshy, 둘이 같이 쓴다): 얼굴이 +Z, 키 1 로 구워져 있다. 흰 텍스처에 털색을 곱해 하치와레·우사기를 가른다
-        Model* shell = asset("body");
-        if (shell) drawModel(shell, glm::translate(body, {0, -0.12f, 0}), modelMaterial(coat.color));
+        // 몸 (Meshy, 둘이 같이 쓴다): 얼굴이 +Z, 키 1 로 구워져 있다. 우사기는 흰 텍스처에 노랑을 곱하고,
+        // 하치와레는 머리 무늬(파란 머리, 이마의 흰 ㅅ 자)를 칠한 body_hachi (tools/chiikawa_hachiware.py)
+        Model* shell = asset(i == 0 ? "body_hachi" : "body");
+        if (shell) drawModel(shell, glm::translate(body, {0, -0.12f, 0}), modelMaterial(i == 0 ? glm::vec3(1) : coat.color));
         else {
             oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
             oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
         }
-        if (i == 0) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
+        if (i == 0 && !shell) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
         for (float side : {-1.0f, 1.0f}) {
-            oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
+            if (i == 0 && shell) tooth(body, {side * 0.20f, 0.26f, -0.02f}, {side * 0.31f, 0.52f, -0.03f}, 0.30f, hachiBlue);   // 뾰족한 고양이 귀
+            else oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
                 {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
             if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
             oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
