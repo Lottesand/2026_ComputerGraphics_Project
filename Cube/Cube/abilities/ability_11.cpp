@@ -273,8 +273,11 @@ void drawArm(const glm::mat4& view, glm::vec3 elbow, glm::vec3 held, float side,
     const glm::mat4 arm = glm::translate(view, held) * orientTo(held - elbow)
         * glm::rotate(glm::mat4(1), roll * side, {0, 0, 1});
     // 굽힌 모델: 주먹 -X (x = -0.42), 소매 끝 +X → 주먹이 원점, 소매가 -Z
-    drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side * ARM_SIZE, ARM_SIZE, ARM_SIZE))
-        * glm::translate(glm::mat4(1), {0, 0, -0.42f}) * glm::rotate(glm::mat4(1), PI * 0.5f, {0, 1, 0}), modelMaterial());
+    // 모델 팔은 0.4m 라 짧다: 같은 팔을 0.6 만큼 뒤에 하나 더 그려 소매를 화면 밖까지 잇는다 (뒤 주먹은 앞 소매 속에 묻힌다)
+    for (int k = 0; k < 2; ++k)
+        drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side, 1.0f, 1.0f) * ARM_SIZE * glm::vec3(1.0f - 0.22f * k, 1.0f - 0.22f * k, 1.0f))
+            * glm::translate(glm::mat4(1), {0, 0, -0.42f - 0.6f * k}) * glm::rotate(glm::mat4(1), PI * 0.5f, {0, 1, 0}),
+            modelMaterial(glm::vec3(1.35f)));   // 어두운 방에서도 소매·장갑이 보이게
     if (!hidden()) return;
     const Material fiber[3] = {
         {{0.28f, 0.32f, 0.18f}, 0.02f, 10.0f, 0.0f, PAT_PLAIN},
@@ -334,9 +337,9 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
     const float hip = 1.0f - ads;
     // 조준: 조준경 축(총 기준 x -0.0095, y 0.167)이 눈높이로, 접안렌즈(z 0.114)가 눈앞 0.22 에 오게
-    const glm::vec3 shift(-0.0755f * ads, 0.113f * ads - 0.06f * reloadK, kick + 0.166f * ads);
+    const glm::vec3 shift(-0.0755f * ads, 0.083f * ads - 0.06f * reloadK, kick + 0.226f * ads);
     // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
-    const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.28f, -0.50f) + shift)
+    const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.25f, -0.56f) + shift)
         * glm::rotate(glm::mat4(1), 0.035f * hip, {0, 1, 0})
         * glm::rotate(glm::mat4(1), 0.03f * hip - 0.06f * kick / 0.07f, {1, 0, 0})
         * glm::rotate(glm::mat4(1), -(0.22f * boltMove + 0.55f * reloadK) * hip, {0, 0, 1});
@@ -348,9 +351,9 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     // 오른손: 개머리 목을 쥐고, 노리쇠를 당길 때는 오른쪽 위 노리쇠 손잡이로 올라가 뒤로 당긴다
     const glm::vec3 grip = glm::mix(glm::vec3(0.0f, -0.07f, 0.04f), glm::vec3(0.07f, 0.06f, 0.10f), glm::min(1.0f, boltMove * 1.6f))
         + glm::vec3(0, 0, 0.10f * boltMove);
-    drawArm(view, {0.34f, -0.66f, -0.02f}, onRifle(grip), 1.0f, 0.2f);
+    drawArm(view, {0.40f, -0.62f, -0.14f}, onRifle(grip), 1.0f, 0.2f);
     // 왼손: 총열 아래 나무 덮개를 받친다
-    drawArm(view, {-0.08f, -0.80f, -0.78f}, onRifle({0.0f, -0.05f, -0.60f}), -1.0f, 0.5f);
+    drawArm(view, {-0.30f, -0.66f, -0.52f}, onRifle({0.0f, -0.05f, -0.58f}), -1.0f, 0.5f);
     drawMuzzleFlash(rifle, {0, 0.07f, -0.86f});
 }
 
