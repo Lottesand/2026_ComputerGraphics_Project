@@ -69,6 +69,9 @@ void main()
             float joint = smoothstep(0.44, 0.48, max(f.x * 1.0, f.y));
             base = vec3(0.54, 0.49, 0.42) * (0.85 + 0.2 * hash(floor(g))) * (1.0 - 0.12 * noise(q * 0.8)) * (1.0 - 0.45 * joint);
         }
+    } else if (pattern == 5) {      // Meshy 모델: 색 텍스처 + 노멀 맵
+        N = modelNormalAt(N);
+        base = texture(modelColor, fUV).rgb * objColor;
     } else if (texLayer >= 0) {
         vec3 an = abs(oNormal);
         vec2 uv = an.y > 0.5 ? oPos.xz : (an.x > 0.5 ? oPos.zy : oPos.xy);

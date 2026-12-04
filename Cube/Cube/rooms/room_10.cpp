@@ -47,32 +47,47 @@ static void wallDisc(int k, float u, float y, float r, float off, const Material
     }
 }
 
+// Meshy 모델 (tools/hogwarts_meshy_gen.py → bake_model.py). bake 때 가장 긴 축 = 1, 바닥 y = 0, 앞이 +z
+static const char* DIR = "assets/rooms/10/";
+static Model *mTable, *mChair, *mOwl, *mGlass, *mCandle, *mFire, *mPortrait, *mArmor, *mPillar, *mTorch;
+// 모델 놓기: 바닥 가운데 p, y 축 회전 yaw, 축마다 배율 s
+static void put(Model* m, glm::vec3 p, float yaw, glm::vec3 s, glm::vec3 tint = glm::vec3(1.0f), bool collide = true) {
+    if (!m) return;
+    addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), s), modelMaterial(tint), collide);
+}
+static float wallYaw(int k) { return -k * PI * 0.5f; }   // 벽 k 에 등을 대고 방 안을 보게
+
 static void greatHall() {
-    // 긴 탁자 4줄 (윗판 + 다리 덩어리) + 양옆 벤치. 가운데 z -8~8 은 비운다
+    // 긴 탁자 4줄: 탁자 + 양옆 벤치 모델을 줄마다 이어 놓는다 (높이 1.5, 폭 8). 가운데 z -8~8 은 비운다
     for (float x : { -36.0f, -12.0f, 12.0f, 36.0f })
         for (auto zz : { glm::vec2(-50, -8), glm::vec2(8, 62) }) {
             float zc = (zz.x + zz.y) * 0.5f, L = zz.y - zz.x;
-            bo::box({ x, 1.15f, zc }, { 4.0f, 0.3f, L }, OAK);
-            bo::box({ x, 0.5f, zc }, { 2.6f, 1.0f, L - 2.0f }, OAK);
-            for (float sx : { -3.2f, 3.2f }) bo::box({ x + sx, 0.35f, zc }, { 1.0f, 0.7f, L }, OAK);
-            bo::box({ x, 1.31f, zc }, { 3.0f, 0.02f, L - 1.0f }, CLOTH, false);   // 식탁보 띠
+            if (!mTable) { bo::box({ x, 0.75f, zc }, { 4.0f, 1.5f, L }, OAK); continue; }
+            int n = (int)roundf(L / 10.5f);
+            for (int i = 0; i < n; ++i)
+                put(mTable, { x, 0, zz.x + L * (i + 0.5f) / n }, PI * 0.5f, { L / n, 4.5f, 8.5f });
+            // 탁자 위 금 접시·잔 (양쪽 자리마다)
+            for (float z = zz.x + 1.0f; z < zz.y - 0.5f; z += 2.0f)
+                for (float sx : { -0.9f, 0.9f }) {
+                    bo::box({ x + sx, 1.53f, z }, { 0.55f, 0.04f, 0.55f }, GOLD, false);
+                    bo::box({ x + sx * 0.55f, 1.75f, z + 0.5f }, { 0.18f, 0.45f, 0.18f }, GOLD, false);
+                }
         }
     // 교직원석 단 (z -80~-68, 높이 2.5) + 앞 계단 + 긴 탁자 + 금 부엉이 연설대
     bo::span({ -64, 0, -86 }, { 64, 2.5f, -68 }, FLAG);
     bo::stairs({ 0, 0, -64 }, { 0, 0, -1 }, 5, 0.5f, 0.8f, 40.0f, FLAG);
     bo::box({ 0, 3.15f, -76 }, { 70.0f, 0.3f, 3.0f }, OAK);
     bo::box({ 0, 2.9f, -76 }, { 66.0f, 0.8f, 2.0f }, OAK);
-    bo::column(0, -66.5f, 2.5f, 5.0f, 1.2f, GOLD);
-    bo::box({ 0, 5.6f, -66.5f }, { 2.4f, 1.2f, 1.6f }, GOLD);                     // 부엉이 날개 판
+    put(mOwl, { 0, 2.5f, -66.5f }, 0, glm::vec3(6.0f));                              // 금 부엉이 연설대
+    for (float x = -30.0f; x <= 30.1f; x += 6.0f) put(mChair, { x, 2.5f, -79.0f }, 0, glm::vec3(4.0f), glm::vec3(1.0f), false);
+    for (float x = -33.0f; x <= 33.1f; x += 11.0f) {                               // 교직원석 위 촛대
+        put(mCandle, { x, 3.3f, -76.0f }, 0, glm::vec3(1.0f), glm::vec3(1.0f), false);
+        bo::box({ x, 4.55f, -76.0f }, { 0.15f, 0.35f, 0.15f }, FLAME, false);
+    }
     // 모래시계 4개 (단 뒤 벽 앞, 높이 14): 금 받침·뚜껑 + 보석 빛 유리
     for (int i = 0; i < 4; ++i) {
         float x = -45.0f + 30.0f * i;
-        bo::box({ x, 3.0f, -84 }, { 6.0f, 1.0f, 3.0f }, GOLD);
-        bo::box({ x, 15.5f, -84 }, { 6.0f, 1.0f, 3.0f }, GOLD);
-        bo::box({ x, 6.5f, -84 }, { 4.0f, 6.0f, 2.2f }, SAND[i], false);
-        bo::box({ x, 12.0f, -84 }, { 4.0f, 5.0f, 2.2f }, SAND[i], false);
-        bo::box({ x, 9.25f, -84 }, { 1.0f, 0.5f, 1.0f }, GOLD, false);
-        for (float sx : { -2.7f, 2.7f }) bo::box({ x + sx, 9.25f, -84 }, { 0.5f, 12.5f, 0.5f }, GOLD);
+        put(mGlass, { x, 2.5f, -84 }, 0, glm::vec3(14.0f), glm::mix(glm::vec3(1.0f), glm::vec3(SAND[i].color), 0.35f));
         bo::light({ x, 9.0f, -80 }, glm::vec3(SAND[i].color) * 0.6f, 14.0f);
     }
     // -z 벽: 장미창 (지름 30) + 아치 창 4개 + 기숙사 깃발 4장 (길이 36)
@@ -88,10 +103,7 @@ static void greatHall() {
     for (int k : { 1, 3 }) {
         for (float u : { -60.0f, -30.0f, 0.0f, 30.0f, 60.0f }) lancet(k, u, 8.0f, 12.0f, 44.0f, WINDOW);
         for (float u : { -45.0f, -15.0f, 15.0f, 45.0f }) {
-            glm::vec3 c = rot({ u, 0, -H + 1.6f }, k);
-            glm::vec3 s = (k & 1) ? glm::vec3(3.2f, 1, 12.0f) : glm::vec3(12.0f, 1, 3.2f);
-            bo::box(c + glm::vec3(0, 11.0f, 0), s * glm::vec3(1, 2.0f, 1), STONE);         // 선반
-            for (float side : { -5.0f, 5.0f }) bo::box(rot({ u + side, 5.0f, -H + 1.6f }, k), (k & 1) ? glm::vec3(3.2f, 10, 2) : glm::vec3(2, 10, 3.2f), STONE);
+            put(mFire, rot({ u, 0, -H + 1.9f }, k), wallYaw(k), glm::vec3(12.0f));
             wallPanel(k, u, 3.5f, 8.0f, 7.0f, 0.2f, 0.3f, EMBER);
             bo::light(rot({ u, 4.0f, -H + 6.0f }, k), { 1.0f, 0.5f, 0.18f }, 28.0f);
         }
@@ -104,7 +116,8 @@ static void greatHall() {
     for (float z : { -60.0f, -36.0f, -12.0f, 12.0f, 36.0f, 60.0f }) {
         bo::box({ 0, 60.5f, z }, { 143.4f, 2.0f, 1.6f }, OAK);
         for (float sx : { -1.0f, 1.0f }) {
-            bo::box({ sx * 70.0f, 55.0f, z }, { 1.6f, 10.0f, 1.6f }, OAK);
+            if (mPillar) put(mPillar, { sx * 70.0f, 0, z }, 0, { 16.0f, 60.0f, 16.0f });   // 트러스를 받치는 돌 기둥
+            else bo::box({ sx * 70.0f, 55.0f, z }, { 1.6f, 10.0f, 1.6f }, OAK);
             for (int i = 0; i < 3; ++i) bo::box({ sx * (66.0f - i * 3.0f), 58.6f - i * 1.4f + 1.4f, z }, { 3.0f, 1.2f, 1.4f }, OAK, false);
         }
     }
@@ -113,7 +126,8 @@ static void greatHall() {
     for (int i = 0; i < 180; ++i) {
         glm::vec3 p(U(-66, 66), U(9, 58), U(-66, 70));
         if (fabsf(p.x) < 9 && fabsf(p.z) < 9) continue;
-        bo::box(p, { 0.35f, 1.6f, 0.35f }, CREAM, false);
+        if (mCandle) put(mCandle, p - glm::vec3(0, 0.8f, 0), 0, glm::vec3(1.6f), glm::vec3(1.0f), false);
+        else bo::box(p, { 0.35f, 1.6f, 0.35f }, CREAM, false);
         bo::box(p + glm::vec3(0, 1.05f, 0), { 0.22f, 0.5f, 0.22f }, FLAME, false);
     }
     // 촛불 빛: 탁자 위 낮게 (감쇠가 빨라서 높이 두면 바닥까지 안 닿는다) + 단 위
@@ -166,14 +180,28 @@ static void staircaseTower() {
     for (int l = 0; l < 2; ++l)
         for (int k = 0; k < 4; ++k)
             for (float u = -84.0f; u < 84.0f;) {
-                float w = U(4.0f, 9.0f), h = U(5.0f, 12.0f), y = LV[l] + U(4.0f, 30.0f - h);
+                float h = U(5.0f, 12.0f), w = mPortrait ? h * 0.6f : U(4.0f, 9.0f), y = LV[l] + U(4.0f, 30.0f - h);
                 float uc = u + w * 0.5f;
-                if (!(fabsf(uc) < 12.0f && fabsf(y + h * 0.5f - 89.7f) < 12.0f)) {   // 벽 포털 둘레는 비움
+                bool skip = (fabsf(uc) < 12.0f && fabsf(y + h * 0.5f - 89.7f) < 12.0f)   // 벽 포털 둘레는 비움
+                            || fabsf(fabsf(uc) - 60.0f) < 4.0f;                           // 갑옷 자리
+                if (skip) {
+                } else if (mPortrait) {
+                    put(mPortrait, rot({ uc, y, -H + 0.5f }, k), wallYaw(k), glm::vec3(h), glm::vec3(1.0f), false);
+                } else {
                     wallPanel(k, uc, y + h * 0.5f, w + 1.0f, h + 1.0f, 0.2f, 0.3f, GOLD);
                     wallPanel(k, uc, y + h * 0.5f, w, h, 0.4f, 0.1f, CANVAS);
                 }
                 u += w + U(1.5f, 4.0f);
             }
+    // 갑옷 (회랑마다 벽 하나에 둘) + 착지대 옆 횃불
+    for (int l = 0; l < 2; ++l)
+        for (int k = 0; k < 4; ++k)
+            for (float u : { -60.0f, 60.0f }) put(mArmor, rot({ u, LV[l], -H + 2.5f }, k), wallYaw(k), glm::vec3(4.5f));
+    for (int k = 0; k < 4; ++k)
+        for (float u : { -10.0f, 10.0f }) {
+            put(mTorch, rot({ u, 88.0f, -H + 0.6f }, k), wallYaw(k), glm::vec3(2.5f), glm::vec3(1.0f), false);
+            bo::box(rot({ u, 90.8f, -H + 1.1f }, k), { 0.4f, 0.8f, 0.4f }, FLAME, false);
+        }
     // 벽 포털 착지대 (y 83, 14×14) + 아래 회랑(y 62)까지 벽 따라 내려가는 계단
     for (int k = 0; k < 4; ++k) {
         bo::box(rot({ 0, 82.5f, -H + 7.0f }, k), { 14.0f, 1.0f, 14.0f }, FLAG);
@@ -309,6 +337,12 @@ void build() {
         SAND[i] = bo::glow(house[i] * 1.4f, 1.5f);
     }
     rng.seed(10);
+    preloadModels(DIR, { "long_table", "staff_chair", "owl_lectern", "hourglass", "candle", "fireplace", "portrait", "armor", "pillar", "torch" });
+    mTable = loadModel(DIR, "long_table"); mChair = loadModel(DIR, "staff_chair"); mOwl = loadModel(DIR, "owl_lectern");
+    mGlass = loadModel(DIR, "hourglass"); mCandle = loadModel(DIR, "candle"); mFire = loadModel(DIR, "fireplace");
+    mPortrait = loadModel(DIR, "portrait"); mArmor = loadModel(DIR, "armor"); mPillar = loadModel(DIR, "pillar"); mTorch = loadModel(DIR, "torch");
+    for (Model* m : { mTable, mChair, mGlass, mCandle, mFire, mPortrait, mArmor, mPillar, mTorch })   // 여러 개 놓는 모델은 인스턴싱
+        if (m) registerInstanced(&m->mesh, m->tex);
     addRoomShell(STONE.color, FLAG.color);   // 닫힌 방: 사암 벽, 요크석 바닥
     greatHall();
     staircaseTower();
