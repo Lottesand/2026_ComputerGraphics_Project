@@ -117,7 +117,7 @@ def sounds():
         with wave.open(str(f)) as w:
             ch, sr = w.getnchannels(), w.getframerate()
             x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32).reshape(-1, ch).mean(1) / 32768
-        x, rate = process(x, sr, {})
+        x, rate = process(x, sr, {"max": 2.5} if f.stem == "death" else {})     # 사망 소리는 끝 반짝임까지 살린다
         write_wav(str(src / f.name), x, rate)
         print(f"sound {f.stem}: {len(x) / rate:.2f}s")
 
