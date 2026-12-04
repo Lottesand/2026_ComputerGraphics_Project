@@ -807,7 +807,7 @@ GLuint postProgramFor(int cell);
 // 적 몸 메쉬 (enemymesh.cpp)
 extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
 void buildEnemyMeshes();
-void drawPortals(bool films);
+void drawPortals(int fw, int fh);   // 합성 뒤 화면 위에 (render.cpp)
 void drawWorld(bool withEffects);
 void uploadLights(glm::vec3 eye);
 void drawTransparent(glm::vec3 eye);

@@ -373,7 +373,9 @@ static GLuint portalThumbs(bool has[27]) {
     return tex;
 }
 
-void drawPortals(bool films) {
+// 후처리가 끝난 화면 위에 그린다: 방마다 다른 밝기 곡선·블룸·흑백 후처리를 타지 않아 어느 방에서나 같은 모양·같은 면 색이다.
+// 가려짐은 장면 버퍼의 선형 깊이(hdrNormal.a)와 셰이더에서 비교한다. 막(원판, 호·불꽃 혀 포함) 다음 고리(토러스) 순서로 포털당 2번
+void drawPortals(int fw, int fh) {
     if (!portalsOn() || thumbShot) return;
     bool open = roomCleared[currentCell];
     // 열리는 순간 한 번 번쩍 (같은 방에 있는 채로 잠김 → 열림이 될 때)
@@ -388,45 +390,47 @@ void drawPortals(bool films) {
     static Mesh torus = buildTorus(64, 12, 0.075f);
     static GLuint prog = makeProgram("portal_vertex.glsl", "portal_fragment.glsl");
     static bool hasThumb[27] = {};
-    if (films) {
-        if (!prog) return;
-        glUseProgram(prog);
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUniform1f(U(prog, "open"), open ? 1.0f : 0.0f);
-        glUniform1f(U(prog, "flash"), flash);
-        glUniform1f(U(prog, "time"), globalTime);
-        glActiveTexture(GL_TEXTURE6);       // 장면 셰이더가 안 쓰는 칸
-        glBindTexture(GL_TEXTURE_2D_ARRAY, portalThumbs(hasThumb));
-        glActiveTexture(GL_TEXTURE0);
-        glUniform1i(U(prog, "thumbs"), 6);
-        glBindVertexArray(diskMesh.vao);
-    }
+    if (!prog) return;
+    glUseProgram(prog);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, rt.hdrNormal);
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, portalThumbs(hasThumb));
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(U(prog, "sceneDepth"), 1);
+    glUniform1i(U(prog, "thumbs"), 6);
+    glUniform2f(U(prog, "viewSize"), (float)fw, (float)fh);
+    glUniform1f(U(prog, "farPlane"), FAR_PLANE);
+    glUniform3fv(U(prog, "eye"), 1, glm::value_ptr(eyePosition()));
+    glUniform1f(U(prog, "open"), open ? 1.0f : 0.0f);
+    glUniform1f(U(prog, "flash"), flash);
+    glUniform1f(U(prog, "time"), globalTime);
     bool wall = !(roomOpen || portalCustom());
     for (const auto& D : FACE_DIRS) {
-        if (portalTarget(D) < 0) continue;
-        glm::vec3 col = portalColor(D);
+        int to = portalTarget(D);
+        if (to < 0) continue;
         // 벽 포털은 고리 두께만큼 방 안쪽으로 띄운다. 떠 있는 고리는 그 자리 그대로
         glm::vec3 c = portalWorldPos(D) - D * (wall ? 0.35f : 0.0f);
         float pulse = open ? 1.0f + 0.02f * sinf(globalTime * 3.0f) + 0.12f * flash : 1.0f;
         glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * orientTo(D) * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_R * pulse));
-        if (!films) {
-            Material rim{ open ? col : col * 0.45f, 0.6f, 48.0f, open ? 1.2f + 6.0f * flash : 0.35f, 0 };
-            drawMesh(torus, M, rim);
-            continue;
-        }
-        glUniformMatrix4fv(U(prog, "mvp"), 1, GL_FALSE, glm::value_ptr(sceneVP * M * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_FILM))));
-        glUniform3fv(U(prog, "color"), 1, glm::value_ptr(col));
-        int to = portalTarget(D);
+        glUniform3fv(U(prog, "color"), 1, glm::value_ptr(portalColor(D)));
         glUniform1f(U(prog, "layer"), hasThumb[to] ? (float)to : -1.0f);
-        glDrawArrays(GL_TRIANGLES, 0, diskMesh.count);
-        ++statDrawCalls;
-        statTriangles += diskMesh.count / 3;
+        for (int ring = 0; ring < 2; ++ring) {
+            const Mesh& m = ring ? torus : diskMesh;
+            glm::mat4 MM = ring ? M : M * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_FILM));
+            glUniform1i(U(prog, "ring"), ring);
+            glUniformMatrix4fv(U(prog, "model"), 1, GL_FALSE, glm::value_ptr(MM));
+            glUniformMatrix4fv(U(prog, "mvp"), 1, GL_FALSE, glm::value_ptr(sceneVP * MM));
+            glBindVertexArray(m.vao);
+            glDrawArrays(GL_TRIANGLES, 0, m.count);
+            ++statDrawCalls;
+            statTriangles += m.count / 3;
+        }
     }
-    if (films) {
-        glBindVertexArray(0);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        glUseProgram(sceneProg);
-    }
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
 }
 
 // 이상 현상(변신 아이템): 검은 핵이 돌고 자홍색 조각이 맴돌며, 멀리서도 보이게 빛기둥
@@ -535,7 +539,6 @@ void drawWorld(bool withEffects) {
     drawEncounterItem();
     drawYonduArrow();
     if (const AbilityDef* ab = curAbility()) if (ab->drawWorld) ab->drawWorld();
-    if (!shadowPass) drawPortals(false);
     if (withEffects && grap.active) {
         glm::vec3 eye = eyePosition(), fwd = forwardDir();
         glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
@@ -637,7 +640,6 @@ void drawTransparent(glm::vec3 eye) {
     glUniform1f(sl.alpha, 0.28f);
     for (const Box* b : glassList) drawMesh(cubeMesh, TRS(b->center, b->size), b->mat);
 
-    drawPortals(true);                      // 자기 셰이더로 그리고 아래 더하기 섞기·sceneProg 로 돌려놓는다
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glUniform1f(sl.alpha, 0.35f + 0.1f * sinf(globalTime * 2.0f));
     if (const AbilityDef* ab = curAbility()) if (ab->drawEffects) ab->drawEffects();
@@ -916,6 +918,7 @@ void renderFrame(int w, int h) {
     glUniform3fv(U(cp, "fadeColor"), 1, glm::value_ptr(fadeColor));
     glUniform1f(U(cp, "fade"), fadeT * fadeT);
     drawFullscreen();
+    drawPortals(fw, fh);
     glActiveTexture(GL_TEXTURE0);
     gpuMark(4);
 }

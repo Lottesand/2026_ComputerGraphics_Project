@@ -3,8 +3,16 @@
 //   안쪽: 중심에서 멀수록 더 비튼 소용돌이 + 흐르는 노이즈를 색 5단계로 끊는다. 가운데에 건너편 방 그림
 //   고리 바깥: 서로 다른 속도로 도는 얇은 호 3겹 + 제각각 출렁이는 뾰족한 불꽃 혀 30개
 //   잠김: 호와 혀가 멈추고 어두워지며, 안쪽은 멈춘 육각 결계
+// 합성(후처리) 뒤 화면에 바로 그리므로 색은 화면색(0~1) 그대로다. 방 후처리·블룸을 타지 않는다
 // 섞기는 미리 곱한 알파 (GL_ONE, GL_ONE_MINUS_SRC_ALPHA): rgb 는 더해지는 빛, a 는 뒤를 가리는 정도
 in vec2 lp;
+in vec3 wPos;
+in vec3 wNormal;
+uniform sampler2D sceneDepth;   // hdrNormal: a = 선형 깊이 / farPlane (하늘 0.998)
+uniform vec2 viewSize;
+uniform float farPlane;
+uniform vec3 eye;
+uniform int ring;               // 1 고리(토러스), 0 막
 layout (location = 0) out vec4 outColor;
 uniform vec3 color;     // 테두리 고리와 같은 큐브 면 색
 uniform float open;     // 0 잠김, 1 열림
@@ -29,12 +37,27 @@ vec3 ramp(float v)
 {
     float s = floor(clamp(v, 0.0, 0.999) * 5.0) / 4.0;
     vec3 c = mix(color * 0.15, color, smoothstep(0.0, 0.5, s));
-    c = mix(c, mix(color, vec3(1.0), 0.3) * 1.3, smoothstep(0.5, 0.75, s));
-    return mix(c, mix(color, vec3(1.0), 0.6) * 1.6, smoothstep(0.75, 1.0, s));
+    c = mix(c, mix(color, vec3(1.0), 0.3), smoothstep(0.5, 0.75, s));
+    return mix(c, mix(color, vec3(1.0), 0.65), smoothstep(0.75, 1.0, s));
 }
 
 void main()
 {
+    // 장면이 더 가까이 있으면 가려진다 (16비트 깊이라 거리에 비례한 여유를 둔다)
+    float my = 1.0 / gl_FragCoord.w;
+    float sd = texture(sceneDepth, gl_FragCoord.xy / viewSize).a;
+    if (sd < 0.997 && sd * farPlane < my - (0.15 + 0.004 * my)) discard;
+
+    if (ring == 1) {
+        // 굵은 빛 고리: 보는 쪽을 향한 면이 밝고 가운데 줄에 하이라이트
+        vec3 N = normalize(wNormal), V = normalize(eye - wPos);
+        float ndv = abs(dot(N, V));
+        vec3 lit = color * (0.55 + 0.45 * ndv) + vec3(1.0) * pow(ndv, 24.0) * 0.55;
+        vec3 col = mix(color * 0.35 * (0.6 + 0.4 * ndv), lit, open) + vec3(flash * 0.6);
+        outColor = vec4(min(col, vec3(1.0)), 1.0);
+        return;
+    }
+
     vec2 q = lp * RIM;
     float r = length(q), a = atan(q.y, q.x);
     if (r > RIM) discard;
@@ -56,7 +79,6 @@ void main()
         float twist = (0.6 + 0.15 * sin(time * 1.3)) * r * r;
         vec2 tq = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * q;
         vec3 thumb = layer >= 0.0 ? texture(thumbs, vec3(0.5 - 0.5 * tq.x, 0.5 - 0.5 * tq.y, layer)).rgb : vec3(0.0);
-        thumb = pow(thumb, vec3(2.2));      // 찍은 화면색(감마 뒤) → 장면 버퍼의 선형 값
         float showThumb = layer >= 0.0 ? 1.0 - smoothstep(0.35, 0.62, r) : 0.0;
         vec4 o = vec4(mix(swirlCol, thumb, showThumb) * edge, mix(0.6, 0.95, showThumb) * edge);
 
@@ -83,7 +105,7 @@ void main()
         float segs = 2.0 + fi * 2.0;
         float spin = (fi == 1.0 ? -1.0 : 1.0) * (0.25 + fi * 0.18);
         float on = step(fract(u * segs + time * spin * run + fi * 0.37), 0.55 - fi * 0.08);
-        add += mix(color * 0.5, mix(color, vec3(1.0), 0.5) * 2.0, open) * band * on;
+        add += mix(color * 0.45, mix(color, vec3(1.0), 0.5), open) * band * on;
     }
     // 불꽃 혀 30개: 고리에서 뾰족하게 솟고 길이가 제각각 출렁인다
     float k = floor(u * 30.0), w = fract(u * 30.0) - 0.5;
@@ -92,9 +114,11 @@ void main()
     float d = r - 1.0;
     float tongue = step(0.0, d) * (1.0 - smoothstep(len * (1.0 - 2.0 * abs(w)) - 0.01, len * (1.0 - 2.0 * abs(w)), d));
     float heat = 1.0 - clamp(d / max(len, 1e-3), 0.0, 1.0);   // 뿌리는 희고 끝은 면 색
-    add += mix(color * 0.35, mix(color, vec3(1.3), heat * 0.5) * 1.8, open) * tongue;
+    add += mix(color * 0.3, mix(color, vec3(1.0), heat * 0.6), open) * tongue;
+    // 블룸 대신 고리 바깥 은은한 빛무리
+    add += color * step(1.0, r) * exp(-(r - 1.0) * 9.0) * mix(0.08, 0.35, open);
 
     c.rgb += add;
-    c.rgb += vec3(1.0) * flash * 4.0 * (1.0 - smoothstep(0.9, 1.1, r));
+    c.rgb += vec3(1.0) * flash * 0.6 * (1.0 - smoothstep(0.9, 1.1, r));
     outColor = c;
 }
