@@ -1,4 +1,4 @@
-// 17번 칸: 필름 느와르 — 비 오는 1940년대 밤 도시 한 블록 (상자만 쓴 블록아웃)
+// 17번 칸: 필름 느와르 — 비 오는 1940년대 밤 도시 한 블록. 흑백 + 빨강은 room_17_post.glsl, 젖은 길·창·빛 번짐은 room_17.frag (컨셉: assets/rooms/17/LAYOUT.md)
 // 벽에서 떨어져 선 벽돌 공동주택 19채가 가운데 광장을 둘러싸고, 골목은 일부러 어긋나 긴 시야가 없다.
 // 바닥(0~20m): 젖은 아스팔트 광장·거리, 트럭·버스·자동차·쓰레기통·가로등·신문 가판대, 2층 모텔과 네온 간판, 고가철도 기둥.
 // 가운데(20~80m): 고가철도(윗면 24m, 역·세워 둔 전동차), 건물 정면의 지그재그 비상계단 셋, x=-30 의 지붕 덮인 육교(윗면 40),
@@ -31,27 +31,32 @@ static void build() {
     auto U = [&rng](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
     const float TOP = bo::TOP;
     bo::shell({ 0.08f, 0.08f, 0.10f }, { 0.10f, 0.10f, 0.11f });
+    // 젖은 아스팔트 (무늬 10). 한 장이면 가운데가 바닥 포털 자리라 지워지므로 사분면 넷, texScale = 사분면 번호
+    for (int q = 0; q < 4; ++q)
+        addBox({ (q & 1 ? 0.5f : -0.5f) * bo::H, 0.04f, (q & 2 ? 0.5f : -0.5f) * bo::H }, { bo::H, 0.04f, bo::H },
+               Material{ { 0.05f, 0.05f, 0.05f }, 1.0f, 200.0f, 0.0f, 10, -1, (float)q }, false);
 
-    const Material bricks[3] = { bo::mat({ 0.42f, 0.20f, 0.16f }, TEX_TILE, 1.5f),
-                                 bo::mat({ 0.30f, 0.26f, 0.24f }, TEX_TILE, 1.5f),
-                                 bo::mat({ 0.50f, 0.44f, 0.36f }, TEX_CONCRETE, 4.0f) };
+    // 벽돌 공동주택: room_17.frag 무늬 8 (창 격자). texScale = 상자 바닥 높이 (건물은 모두 땅에서 선다)
+    const Material bricks[3] = { Material{ { 0.42f, 0.20f, 0.16f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
+                                 Material{ { 0.30f, 0.26f, 0.24f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
+                                 Material{ { 0.50f, 0.44f, 0.36f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f } };
+    const Material cloth = bo::mat({ 0.75f, 0.74f, 0.70f }, -1);
     const Material cornice = bo::mat({ 0.20f, 0.19f, 0.19f }, TEX_CONCRETE, 3.0f);
     const Material iron = bo::metal({ 0.12f, 0.12f, 0.13f });
     const Material steel = bo::metal({ 0.22f, 0.22f, 0.24f });
-    const Material walk = bo::mat({ 0.33f, 0.33f, 0.34f }, TEX_CONCRETE, 3.0f);
+    const Material walk{ { 0.33f, 0.33f, 0.34f }, 0.4f, 60.0f, 0.0f, 11 };   // 인도 (무늬 11)
     const Material tankWood = bo::mat({ 0.32f, 0.24f, 0.18f }, TEX_CRATE, 2.0f);
     const Material dumpster = bo::mat({ 0.16f, 0.24f, 0.18f }, TEX_METAL, 2.0f, 0.4f, 24.0f);
     const Material darkGlass = bo::mat({ 0.05f, 0.06f, 0.08f }, TEX_GLASS, 3.0f, 0.9f, 96.0f);
     const Material carPaint = bo::mat({ 0.05f, 0.05f, 0.06f }, TEX_METAL, 3.0f, 0.8f, 64.0f);
     const Material crate = bo::mat({ 0.40f, 0.32f, 0.22f }, TEX_CRATE, 1.5f);
-    const Material puddle = bo::mat({ 0.03f, 0.03f, 0.04f }, -1, 4.0f, 1.0f, 128.0f);
     const Material warm = bo::glow({ 1.0f, 0.78f, 0.45f }, 2.2f);
     const Material lamp = bo::glow({ 1.0f, 0.85f, 0.6f }, 4.0f);
     const Material neonRed = bo::glow({ 1.0f, 0.15f, 0.2f }, 4.0f);
     const Material neonPink = bo::glow({ 1.0f, 0.3f, 0.7f }, 3.5f);
     const Material neonBlue = bo::glow({ 0.3f, 0.6f, 1.0f }, 3.0f);
     const Material rain = bo::glow({ 0.6f, 0.65f, 0.75f }, 0.4f);
-    const glm::vec3 lampC(1.0f, 0.8f, 0.55f), redC(1.0f, 0.2f, 0.25f), pinkC(1.0f, 0.35f, 0.7f), blueC(0.3f, 0.6f, 1.0f);
+    const glm::vec3 lampC(1.0f, 0.8f, 0.55f), redC(1.0f, 0.2f, 0.25f), blueC(0.3f, 0.6f, 1.0f);
 
     // ---------------- 건물 ----------------
     const Bld17 blds[] = {
@@ -92,7 +97,6 @@ static void build() {
         auto sz3 = [&](float lat, float y, float depth) {
             return faceX ? glm::vec3(depth, y, lat) : glm::vec3(lat, y, depth);
         };
-        for (float y = 8; y < b.h - 3; y += 8) bo::box(at(lm, y, 0.1f), sz3(len - 2, 1.6f, 0.2f), darkGlass, false);
         int lit = std::max(2, (int)(b.h / 16));
         for (int k = 0; k < lit; ++k) {
             float y = 4.0f * (1 + (int)U(0, b.h / 4.0f - 2)) + 1.2f, lat = U(l0 + 2.5f, l1 - 2.5f);
@@ -193,11 +197,28 @@ static void build() {
     bo::column(40, 18, 0, 22, 1.2f, steel);
     bo::box({ 40, 15, 18 }, { 1.0f, 12, 3.2f }, cornice);
     for (int k = 0; k < 5; ++k)
-        for (int s = -1; s <= 1; s += 2) bo::box({ 40 + s * 0.55f, 10.2f + k * 2.3f, 18 }, { 0.1f, 1.8f, 2.4f }, neonPink, false);
+        for (int s = -1; s <= 1; s += 2) bo::box({ 40 + s * 0.55f, 10.2f + k * 2.3f, 18 }, { 0.1f, 1.8f, 2.4f }, neonRed, false);
     bo::box({ 40, 8.2f, 18 }, { 1.4f, 0.8f, 5.0f }, neonRed, false);   // 화살표 몸
     bo::box({ 40, 8.2f, 15.2f }, { 1.4f, 1.6f, 0.8f }, neonRed, false);
-    bo::light({ 41, 15, 18 }, pinkC * 2.2f, 20.0f);
+    bo::light({ 41, 15, 18 }, redC * 2.4f, 22.0f);
     bo::light({ 44, 6, 0 }, redC * 1.2f, 14.0f);
+
+    // ---------------- 재즈 바 (B 1층 남쪽 면, 광장 쪽): 빨간 차양 띠, 흰 네온 간판, 밝은 유리창. 앞에 빨간 드레스 ----------------
+    bo::box({ -28, 4.55f, 32.5f }, { 16, 0.35f, 3.0f }, bo::glow({ 0.8f, 0.02f, 0.02f }, 1.2f));
+    bo::box({ -28, 6.6f, 33.85f }, { 7, 1.4f, 0.1f }, bo::glow({ 1.0f, 1.0f, 1.0f }, 4.0f), false);
+    bo::box({ -28, 2.1f, 33.85f }, { 10, 2.6f, 0.1f }, warm, false);
+    bo::light({ -28, 3.0f, 30.5f }, lampC * 1.4f, 14.0f);
+    {
+        const Material dress{ { 0.75f, 0.02f, 0.02f }, 0.5f, 40.0f, 0.0f, PAT_PLAIN };
+        const Material ink = bo::mat({ 0.02f, 0.02f, 0.02f }, -1);
+        const float dx = -20.0f, dz = 29.0f;
+        bo::box({ dx, 0.33f, dz }, { 0.32f, 0.66f, 0.2f }, ink, false);
+        bo::box({ dx, 0.95f, dz }, { 0.85f, 0.6f, 0.55f }, dress, false);
+        bo::box({ dx, 1.45f, dz }, { 0.6f, 0.45f, 0.4f }, dress, false);
+        bo::box({ dx, 1.8f, dz }, { 0.42f, 0.3f, 0.28f }, dress, false);
+        bo::box({ dx, 2.1f, dz }, { 0.24f, 0.28f, 0.24f }, ink, false);
+        bo::light({ dx, 4.5f, dz + 1.0f }, lampC * 1.2f, 9.0f);
+    }
 
     // ---------------- 거리: 큰 차, 가판대, 가로등 ----------------
     auto car = [&](float x, float z, bool alongX) {
@@ -222,7 +243,7 @@ static void build() {
     for (const glm::vec2& p : lamps) {
         bo::column(p.x, p.y, 0, 7, 0.3f, iron);
         bo::box({ p.x, 7.1f, p.y }, { 0.9f, 0.4f, 0.9f }, lamp, false);
-        if (lampN++ < 8) bo::light({ p.x, 6.5f, p.y }, lampC * 1.8f, 16.0f);
+        if (lampN++ < 8) bo::light({ p.x, 6.5f, p.y }, lampC * 1.5f, 22.0f);
     }
 
     // 골목·거리 잡동사니: 10m 격자를 흔들어 놓되 건물 안·길목은 건너뛴다
@@ -254,7 +275,7 @@ static void build() {
             } else if (pick < 0.85f) {
                 car(px, pz, U(0, 1) < 0.5f);
             } else {
-                bo::box({ px, 0.02f, pz }, { U(3, 6), 0.02f, U(2, 5) }, puddle, false);
+                U(3, 6), U(2, 5);     // 물웅덩이는 room_17.frag 가 그린다 (난수 순서는 그대로 둔다)
             }
         }
 
@@ -271,7 +292,7 @@ static void build() {
         bo::box(c, ax ? glm::vec3(L, 0.08f, 0.08f) : glm::vec3(0.08f, 0.08f, L), iron);
         for (int k = 0; k < 3; ++k)
             bo::box(c + (ax ? glm::vec3(U(-L * 0.4f, L * 0.4f), -0.6f, 0) : glm::vec3(0, -0.6f, U(-L * 0.4f, L * 0.4f))),
-                    ax ? glm::vec3(1.0f, 1.1f, 0.05f) : glm::vec3(0.05f, 1.1f, 1.0f), bricks[2], false);
+                    ax ? glm::vec3(1.0f, 1.1f, 0.05f) : glm::vec3(0.05f, 1.1f, 1.0f), cloth, false);
     }
 
     // ---------------- 위: 안테나, 천장 들보 격자, 매달린 추·간판 ----------------
@@ -311,4 +332,28 @@ static void build() {
         bo::box({ U(-84, 84), U(2, 110), U(-84, 84) }, { 0.04f, U(2.0f, 4.0f), 0.04f }, rain, false);
 }
 
-REGISTER_ROOM(RoomDef{ 17, "NOIR", nullptr, build, nullptr, nullptr, STYLE_NOIR });
+// 비구름 밤하늘 돔 (room_17.frag 무늬 13). 구조물 다음에 깊이 검사를 켠 채 빈 곳만 채운다
+static void draw() {
+    if (shadowPass) return;
+    static Mesh sphere;
+    if (!sphere.vao) {
+        std::vector<float> d;
+        const int RINGS = 16, SEGS = 24;
+        auto P = [&](int i, int j) {
+            float th = PI * i / RINGS, ph = 2.0f * PI * j / SEGS;
+            return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph));
+        };
+        for (int i = 0; i < RINGS; ++i)
+            for (int j = 0; j < SEGS; ++j) {
+                glm::vec3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), e = P(i, j + 1);
+                for (glm::vec3 p : { a, b, c, a, c, e }) d.insert(d.end(), { p.x, p.y, p.z, p.x, p.y, p.z, p.x, p.y, p.z });
+            }
+        sphere = uploadMesh(d);
+    }
+    glDepthMask(GL_FALSE);
+    drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(300.0f)),
+             Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 13, -1, globalTime });
+    glDepthMask(GL_TRUE);
+}
+
+REGISTER_ROOM(RoomDef{ 17, "NOIR", "rooms/room_17.frag", build, nullptr, draw, STYLE_NOIR, nullptr, "rooms/room_17_post.glsl" });
