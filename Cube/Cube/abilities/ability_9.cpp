@@ -1,4 +1,4 @@
-// 능력 9 포 (쿵푸팬더). 에셋 (ABILITIES.md "능력 9 포"): 팔 assets/characters/po/arm (Meshy 이미지→3D, 왼팔 하나를 좌우 뒤집어 쓴다),
+// 능력 9 포 (쿵푸팬더). 에셋 (ABILITIES.md "능력 9 포"): 주먹 팔 assets/characters/po/fist (Meshy 이미지→3D, 하나를 좌우 뒤집어 쓴다),
 // 소리 assets/sounds/po/ (Unity AI ElevenLabs SFX, tools/po_sounds.py). 용 기운은 모델 없이 발광 셰이더 (GLOW_*)
 #include "cube.h"
 
@@ -233,44 +233,46 @@ const Mesh& ballMesh() {
     return mesh;
 }
 
-const Model* armModel() {
-    static const Model* model = loadModel("assets/characters/po/", "arm", true);
+const Model* fistModel() {
+    static const Model* model = loadModel("assets/characters/po/", "fist", true);
     return model;
 }
 
-// 구운 팔(bake_model 그대로, 미터): +X 가 팔꿈치 → 손끝, 손바닥 +Z, 엄지 +Y (왼팔). 붕대 x 0.03~0.19, 발바닥 가운데 x 0.30.
-// 옛 도형 발 자세(pose: 손가락 +Y, 발바닥 +Z)에 맞춘다: 모델 X → +Y, Y → -X, Z → +Z. 오른손은 X 를 뒤집는다
-glm::mat4 pawFromModel(float side) {
-    constexpr float S = 0.62f;
-    const glm::mat4 basis(glm::vec4(0, 1, 0, 0), glm::vec4(-1, 0, 0, 0), glm::vec4(0, 0, 1, 0), glm::vec4(0, 0, 0, 1));
-    return glm::scale(glm::mat4(1), {side < 0.0f ? 1.0f : -1.0f, 1.0f, 1.0f}) * basis *
-        glm::scale(glm::mat4(1), glm::vec3(S)) * glm::translate(glm::mat4(1), {-0.30f, 0.0f, 0.0f});
-}
-
-void drawPaw(const glm::mat4& pose, float side, float peace) {
-    Material fur{glm::mix(glm::vec3(1.0f), glm::vec3(1.5f, 1.15f, 0.55f), peace * 0.5f), 0.18f, 18.0f, peace * 0.06f, PAT_MODEL};
-    drawModel(armModel(), pose * pawFromModel(side), fur);
+// 구운 주먹 팔(bake_model 그대로, 미터, 길이 0.96): +X 가 팔꿈치 → 주먹, 말아 쥔 손가락 쪽 +Z. 붕대 x 0.07~0.30, 주먹 가운데 x 0.38.
+// fist(카메라 공간)에 주먹 가운데를 두고, 팔은 팔꿈치 → 주먹 방향, 손가락 쪽은 palm 방향. mirror 면 Y 를 뒤집어 반대 손
+glm::mat4 armPose(const glm::mat4& view, glm::vec3 fist, glm::vec3 elbow, glm::vec3 palm, bool mirror) {
+    constexpr float S = 0.58f;
+    const glm::vec3 x = glm::normalize(fist - elbow);
+    const glm::vec3 z = glm::normalize(palm - x * glm::dot(palm, x));
+    const glm::mat4 basis(glm::vec4(x, 0), glm::vec4(glm::cross(z, x), 0), glm::vec4(z, 0), glm::vec4(fist, 1));
+    return view * basis * glm::scale(glm::mat4(1), {S, mirror ? -S : S, S}) * glm::translate(glm::mat4(1), {-0.38f, 0.0f, 0.0f});
 }
 
 void drawHand(const glm::mat4& invView, float bobX, float bobY) {
     const float prayer = glm::smoothstep(0.0f, 0.18f, PEACE_DURATION - peaceT) *
         glm::smoothstep(0.0f, 0.18f, peaceT);
     const float swing = punchT / 0.22f;
-    const float rollPhase = rush == Rush::Roll ? (ROLL_DURATION - rushT) * 17.0f : 0.0f;
+    const float rolling = rush == Rush::Roll ? 1.0f : 0.0f;
+    const float rollPhase = rolling * (ROLL_DURATION - rushT) * 17.0f;
     const float bump = rush == Rush::Bump ? sinf(PI * rushT / BUMP_DURATION) : 0.0f;
     const glm::mat4 view = invView * TRS({bobX * (1.0f - prayer), bobY * (1.0f - prayer), 0}, {1, 1, 1});
+    // 털이 까맣게 뭉개지지 않게 조금 밝히고 윤기. 내면의 평화 동안은 금빛
+    const Material fur{glm::mix(glm::vec3(1.0f), glm::vec3(1.35f, 1.15f, 0.75f), prayer * 0.5f), 0.45f, 20.0f, prayer * 0.08f, PAT_MODEL};
     for (int hand = 0; hand < 2; ++hand) {
         const float side = hand == 0 ? -1.0f : 1.0f;
-        const float reach = combo == 3 || hand == combo - 1 ? 0.33f * sinf(PI * swing) : 0.0f;
-        const glm::vec3 rest(side * (rush == Rush::Roll ? 0.24f : 0.39f),
-            -0.36f + 0.035f * sinf(rollPhase + hand * PI), -0.76f - reach - bump * 0.2f);
-        const glm::vec3 paw = glm::mix(rest, glm::vec3(side * 0.062f, -0.25f, -0.78f), prayer);
-        glm::mat4 pose = glm::translate(view, paw);
-        pose = glm::rotate(pose, -side * glm::mix(0.32f, PI * 0.5f, prayer), {0, 1, 0});
-        pose = glm::rotate(pose, glm::mix(-0.66f, 0.0f, prayer), {1, 0, 0});
-        drawPaw(pose, side, prayer);
+        const float punch = combo == 3 || hand == combo - 1 ? sinf(PI * swing) : 0.0f;
+        // 쿵푸 자세: 주먹을 얼굴 아래 앞으로 들고, 치면 가운데로 곧게 뻗는다
+        glm::vec3 fist(side * (0.25f - 0.15f * punch), -0.19f + 0.02f * punch, -0.62f - 0.30f * punch - bump * 0.15f);
+        fist = glm::mix(fist, glm::vec3(side * 0.20f, -0.40f + 0.035f * sinf(rollPhase + hand * PI), -0.50f), rolling);
+        fist = glm::mix(fist, glm::vec3(side * 0.075f, -0.22f, -0.58f), prayer);
+        const glm::vec3 elbow(side * (0.56f - 0.2f * punch), -0.74f + 0.2f * punch, -0.30f - 0.3f * punch);
+        // 손가락 쪽: 평소 안쪽·뒤 (말아 쥔 손가락이 보인다), 칠 때 아래 (손등·주먹), 합장 때 서로 마주 본다
+        glm::vec3 palm = glm::normalize(glm::mix(glm::vec3(-side * 0.7f, 0.1f, 1.0f), glm::vec3(-side * 0.6f, -1.0f, 0.0f), punch));
+        palm = glm::normalize(glm::mix(palm, glm::vec3(-side, 0.0f, 0.0f), prayer));
+        const glm::mat4 pose = armPose(view, fist, elbow, palm, hand == 1);
+        drawModel(fistModel(), pose, fur);
         if (waveT > WAVE_DURATION - 0.24f && hand == 1 && prayer < 0.1f)
-            drawMesh(ballMesh(), pose * TRS({0, 0.22f, 0}, glm::vec3(0.075f)), gold);
+            drawMesh(ballMesh(), glm::translate(view, fist + glm::vec3(0, 0.08f, -0.06f)) * TRS({}, glm::vec3(0.075f)), gold);
     }
 }
 

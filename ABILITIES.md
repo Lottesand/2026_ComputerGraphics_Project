@@ -616,10 +616,12 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 
 원작에서 뽑을 게 없어 Meshy·Unity AI 로 만들었다. 원본(GLB·mp3)은 `raw/` (커밋 안 함).
 
-- **팔** `assets/characters/po/arm` (12.6k 삼각형, 1024 텍스처): Meshy text-to-image(`gpt-image-2-5-flare`, 9 크레딧) →
-  image-to-3d(smart topology `meshy-t2.5`, 12000, 텍스처 `meshy-n1`, 15 크레딧). 굽기는 `python -E tools/bake_model.py raw/meshy/po/model/model.glb --name arm --out Cube/Cube/assets/characters/po`.
-  이미지 프롬프트: "Stylized 3D animated-movie render of a single detached right forearm and paw of Po the giant panda from Kung Fu Panda, isolated object on plain white background. Chubby rounded forearm covered in soft black fur, big round paw with four short stubby fingers and a thumb, slightly curled into a relaxed half fist, soft dark grey paw pads on the palm, a beige cloth martial-arts bandage wrap tightly wound around the wrist. ..."
-  나온 것은 왼팔이다 (손바닥 +Z, 엄지 +Y). `ability_9.cpp` 의 `pawFromModel` 이 옛 도형 발 자세에 맞추고, 오른손은 X 를 뒤집는다.
+- **주먹 팔** `assets/characters/po/fist` (12.6k 삼각형, 1024 텍스처): 사용자가 준 영화 포 그림(발차기 자세)을 참고로
+  Meshy image-to-image(`gpt-image-2-5-flare`, 12 크레딧) "render ONLY his right forearm with a tightly clenched fist ... soft glossy black fur exactly like the movie ...
+  worn beige cloth bandage wrapped around the wrist ..." → image-to-3d(smart topology 12000, 텍스처 `meshy-n1`, 15 크레딧).
+  굽기 `python -E tools/po_bake.py` (bake_model + 털 텍스처 잡음 흐리기·짙은 회색으로 올리기: 그대로면 검은 덩어리로 뭉개진다).
+  모델 +X 가 팔꿈치 → 주먹, 말아 쥔 손가락이 +Z. `ability_9.cpp` 의 `armPose` 가 팔꿈치 → 주먹 방향으로 세우고 반대 손은 Y 를 뒤집는다.
+  (1차로 만든 편 발바닥 팔 `arm` 은 "영화 같지 않다"는 사용자 의견으로 뺐다. Meshy 이 능력 누적 51 크레딧)
 - **소리** `assets/sounds/po/` (6개, 340 KB): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
   모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
 
