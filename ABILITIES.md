@@ -659,7 +659,7 @@ Meshy (쓴 크레딧 57 / 한도 100):
 - 작업 ID: 그림 `01a2425e-3853-7199-b049-3cfeb7d81c68`(봉), `01a2425e-3d6a-766c-ade4-f27d1117b0c8`(팔) / 3D `01a2425e-d525-735a-83a1-ece61500e694`(봉),
   `01a2425e-dbfd-71f5-a809-1542fd9747fb`(팔). 다시 받기: `meshy image-to-3d get <ID> -o raw/<이름>.glb`.
 
-소리: Unity AI `elevenlabs-sound-effects-v3` (ElevenLabs SFX v3), 1개 2 크레딧 × 5 = 10 (한도 300). 모든 프롬프트 끝에 같은 꼬리
+소리: Unity AI `elevenlabs-sound-effects-v3` (ElevenLabs SFX v3), 1개 2 크레딧 × 8 = 16 (한도 300). 모든 프롬프트 끝에 같은 꼬리
 "Stylized fantasy martial-arts action game sound effect, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
 
 | 파일 | 길이 | 프롬프트 앞부분 | 쓰는 곳 |
@@ -669,5 +669,12 @@ Meshy (쓴 크레딧 57 / 한도 100):
 | `wukong/slam` | 1.55 s | A gigantic iron pillar slamming down onto stone ground: deep earth-shaking boom, rumble and cracking rock debris. | Q 내려찍기 닿는 순간 |
 | `wukong/clone` | 0.69 s | A magical poof: a puff of smoke bursting with a sparkly shimmer as copies of a warrior appear. | E 분신 나올 때 |
 | `wukong/cloud` | 0.99 s | A magic flying cloud taking off: an airy rising whoosh of rushing wind. | Shift 근두운 |
+| `wukong/blow` | 0.46 s | A quick sharp breath blowing on a pinch of hair, a soft airy whoosh that turns into a rising magical golden shimmer of chimes. | E 털을 부는 순간 |
+| `wukong/vanish` | 0.74 s | Clones vanishing: a soft reversed smoke puff that sucks inward with a fading sparkly shimmer. | 분신 사라질 때 |
+| `wukong/land` | 0.59 s | A fluffy magic cloud landing: a soft thick cushiony puff of air and dust with a gentle low thump. | 근두운이 다 타서 흩어질 때 |
+
+**이펙트** (2026-12-05 추가): 연기 뭉치 `Poof` 는 근두운 셰이더 공 하나씩이다 (나이에 따라 부풀고 옅어진다).
+분신 등장 (금빛 기둥, 연기 7+6 뭉치, 금 불꽃), 털이 날아가는 길의 금가루, 입김, 분신 퇴장 (줄어들며 연기),
+근두운 출발 연기, 구름 꼬리 연기, 다 타면 흩어지는 연기, 근두운 1인칭 속도선 22줄 (가산 패스의 막대), Q 착지선의 먼지.
 
 못 한 것: 1인칭 팔은 주먹 하나 모양뿐이다 (털 쥐는 손·편 손 없음). 분신 몸은 리깅이 없어 서 있는 자세 하나로 움직인다.
