@@ -102,10 +102,11 @@ static void loadBark() {
     if (barkArr) return;
     std::vector<uint8_t> all, px;
     unsigned W = 0, H = 0;
-    for (int i = 0; i < 4; ++i) {
+    const char* NAMES[6] = { "bark1", "bark2", "bark3", "bark4", "ground", "road" };   // 층 0~3 껍질, 4 숲 바닥, 5 흙길
+    for (int i = 0; i < 6; ++i) {
         unsigned w = 0, h = 0;
-        if (!decodeImageRGBA(DIR + "bark" + std::to_string(i + 1) + ".jpg", px, w, h) || (i > 0 && (w != W || h != H))) {
-            std::cerr << "[room21] 껍질 텍스처를 읽지 못함: bark" << i + 1 << ".jpg\n";
+        if (!decodeImageRGBA(DIR + NAMES[i] + ".jpg", px, w, h) || (i > 0 && (w != W || h != H))) {
+            std::cerr << "[room21] 텍스처를 읽지 못함: " << NAMES[i] << ".jpg\n";
             return;
         }
         W = w; H = h;
@@ -113,7 +114,7 @@ static void loadBark() {
     }
     glGenTextures(1, &barkArr);
     glBindTexture(GL_TEXTURE_2D_ARRAY, barkArr);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, W, H, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, all.data());
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, W, H, 6, 0, GL_RGBA, GL_UNSIGNED_BYTE, all.data());
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -155,7 +156,7 @@ static void clump(glm::vec3 c, glm::vec3 rad, int n, float size) {
 }
 
 struct Mats {
-    Material bark, barkL, barkD, moss, leaves, leavesL, planks, planksD, rope, rock, crate, iron, road, roadD, fern, lamp;
+    Material bark, barkL, barkD, moss, leaves, leavesL, planks, planksD, rope, rock, crate, iron, fern, lamp;
 };
 
 // 줄기 한 그루: 높이 띠마다 12각 판 껍질 + 안쪽 숨은 상자 5개 (십자 둘 + 정사각).
@@ -320,17 +321,44 @@ static void ropeBridge(const Tree& A, const Tree& B, float y, const Mats& M) {
 }
 
 // 줄기 바깥을 도는 나선 계단 0 → 18 → 36m. 칸 높이 0.5m, 발판 고리 바깥 끝에 닿는다
+//   디딤판 = 널판 두 장 (틈), 밑에 줄기에서 뻗은 까치발, 바깥 옆판(계단 테두리)이 디딤판 끝을 잇고, 3칸마다 난간 기둥 + 밧줄 손잡이
 static void spiralStairs(const Tree& t, float a0, const Mats& M) {
     float a = a0;
+    glm::vec3 prevEdge(0), prevPost(0);
+    bool havePost = false;
     for (int i = 0; i < 72; ++i) {
-        float y = 0.5f * (i + 1), rs = trunkR(t.r, y) + 2.2f + 1.2f;
-        glm::vec3 d(cosf(a), 0, sinf(a));
-        glm::vec3 c = glm::vec3(t.x, y - 0.25f, t.z) + d * rs;
-        D(c, { 2.4f, 0.5f, 1.5f }, a, 0.0f, i % 2 ? M.planks : M.planksD);
-        hid(c, { 1.9f, 0.5f, 1.9f });
-        if (i % 4 == 0) rod(c - glm::vec3(0, 0.25f, 0), glm::vec3(t.x, y - 2.5f, t.z) + d * (trunkR(t.r, y - 2.5f) - 0.2f), 0.25f, 0.25f, M.planksD);
+        float y = 0.5f * (i + 1), R = trunkR(t.r, y), rs = R + 2.2f + 1.2f;
+        glm::vec3 d(cosf(a), 0, sinf(a)), tg(-sinf(a), 0, cosf(a)), O(t.x, 0, t.z);
+        glm::vec3 c = O + glm::vec3(0, y - 0.09f, 0) + d * rs;
+        float jit = 0.04f * sinf(i * 12.9898f);   // 손으로 박은 널판: 살짝 어긋난다 (rng 를 안 써서 뒤 배치가 안 바뀐다)
+        for (float o : { -0.36f, 0.36f })
+            D(c + tg * o, { 2.6f, 0.16f, 0.66f }, a + jit, 0.0f, (i + (o > 0)) % 2 ? M.planks : M.planksD);
+        hid(c - glm::vec3(0, 0.16f, 0), { 1.9f, 0.5f, 1.9f });
+        // 까치발: 줄기 → 디딤판 바깥 아래
+        if (i % 2 == 0) rod(O + glm::vec3(0, y - 1.9f, 0) + d * (trunkR(t.r, y - 1.9f) - 0.2f), c + d * 1.0f - glm::vec3(0, 0.15f, 0), 0.22f, 0.22f, M.planksD);
+        D(O + glm::vec3(0, y - 0.3f, 0) + d * (R + 0.9f), { 0.5f, 0.35f, 1.2f }, a, 0.0f, M.planksD);   // 줄기에 박은 받침목
+        // 바깥 옆판: 이전 칸 끝 → 이번 칸 끝 (디딤판 아래로 이어진 테두리)
+        glm::vec3 edge = c + d * 1.25f - glm::vec3(0, 0.2f, 0);
+        if (i > 0) rod(prevEdge, edge, 0.14f, 0.38f, M.planksD);
+        prevEdge = edge;
+        // 난간 기둥과 밧줄 손잡이
+        if (i % 3 == 0) {
+            glm::vec3 post = c + d * 1.18f + glm::vec3(0, 0.6f, 0);
+            D(post, { 0.18f, 1.3f, 0.18f }, a, 0.0f, M.planksD);
+            glm::vec3 top = post + glm::vec3(0, 0.62f, 0);
+            if (havePost) {
+                rod(prevPost, top, 0.09f, 0.09f, M.rope);
+                rod(prevPost - glm::vec3(0, 0.5f, 0), top - glm::vec3(0, 0.5f, 0), 0.06f, 0.06f, M.rope);
+            }
+            prevPost = top; havePost = true;
+        }
         a -= 1.2f / rs;   // 시계 방향으로 한 칸 (1.2m)
     }
+    // 들머리: 땅에 박은 굵은 기둥 둘과 첫 칸 앞 디딤돌
+    glm::vec3 d0(cosf(a0), 0, sinf(a0)), t0(-sinf(a0), 0, cosf(a0));
+    glm::vec3 foot = glm::vec3(t.x, 0, t.z) + d0 * (trunkR(t.r, 0.5f) + 3.4f) + t0 * 1.3f;
+    for (float o : { -1.4f, 1.4f }) D(foot + d0 * o + glm::vec3(0, 1.0f, 0), { 0.35f, 2.0f, 0.35f }, a0, 0.0f, M.planksD);
+    D(foot + glm::vec3(0, 0.1f, 0), { 2.4f, 0.2f, 1.4f }, a0, 0.0f, M.rock);
 }
 
 static void build() {
@@ -361,19 +389,10 @@ static void build() {
     M.rock = bo::mat({ 0.43f, 0.43f, 0.39f }, TEX_CONCRETE, 5.0f);
     M.crate = bo::mat({ 0.55f, 0.42f, 0.28f }, TEX_CRATE, 1.5f);
     M.iron = bo::metal({ 0.24f, 0.24f, 0.25f });                         // #3c3c3e
-    M.road = bo::mat({ 0.48f, 0.40f, 0.27f }, TEX_CONCRETE, 6.0f, 0.05f, 4.0f);   // #c8b48a 근처 (그늘이라 조금 어둡게)
-    M.roadD = bo::mat({ 0.33f, 0.27f, 0.18f }, TEX_CONCRETE, 6.0f, 0.05f, 4.0f);  // #8d7652 바퀴 자국
     M.fern = bo::mat({ 0.24f, 0.36f, 0.17f }, -1, 4.0f, 0.05f, 4.0f);
     M.lamp = bo::glow({ 1.0f, 0.75f, 0.40f }, 2.5f);
 
-    // ---------- 흙 숲길: z 를 따라 4m 마디, 바퀴 자국 두 줄 ----------
-    for (float z = -88.0f; z < 88.0f; z += 4.0f) {
-        float zm = z + 2.0f, x0 = roadX(z), x1 = roadX(z + 4.0f), ang = atan2f(4.0f, x1 - x0);
-        float hw = roadHW(zm);
-        D({ roadX(zm), 0.03f, zm }, { 4.3f, 0.06f, 2.0f * hw }, ang, 0.0f, M.road);
-        for (float o : { -1.6f, 1.6f }) D({ roadX(zm) + o, 0.05f, zm }, { 4.3f, 0.06f, 0.6f }, ang, 0.0f, M.roadD);
-        for (float o : { -1.0f, 1.0f }) D({ roadX(zm) + o * (hw + 0.6f), 0.04f, zm }, { 4.3f, 0.08f, 1.4f }, ang, 0.0f, M.moss);   // 길섶 풀
-    }
+    // ---------- 흙 숲길: 바닥 셰이더(room_21.frag groundColor)가 roadX·roadHW 로 직접 그린다 (가장자리가 풀로 번진다) ----------
 
     // ---------- 거목 ----------
     float stairA[30] = {};

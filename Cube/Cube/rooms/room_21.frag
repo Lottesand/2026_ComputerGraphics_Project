@@ -105,7 +105,7 @@ void atmosphere()
     vec3 sun = roomDir(sunDir);
     vec3 col = outColor.rgb;
     vec3 ray = rp - rv;
-    float len = min(length(ray), 260.0);
+    float len = min(length(ray), pattern == 9 ? 140.0 : 260.0);   // 방 밖 배경은 안개를 덜 (거인 실루엣이 안개에 다 묻히지 않게)
     vec3 dir = ray / max(length(ray), 1e-3);
 
     if (pattern == 8) {
@@ -147,7 +147,7 @@ vec3 bump(vec3 N, float h)
 
 // ---- 거목 껍질: 텍스처 4장 (bark1~4.jpg) 을 줄기에 둘러 반복 ----
 //   줄기마다 주 텍스처(1 깊은 골 / 4 꼬인 섬유)와 자리(엇갈림)를 고르고, 군데군데 이끼 껍질(2)·밝은 껍질(3) 조각을 덧입힌다
-uniform sampler2DArray barkArr;  // bark1~4.jpg (r21::draw 가 10번 자리에 묶는다)
+uniform sampler2DArray barkArr;  // bark1~4.jpg, ground.jpg(4), road.jpg(5) (r21::draw 가 10번 자리에 묶는다)
 const float TILE = 7.0;          // 텍스처 한 장이 덮는 크기 (m)
 
 vec3 barkTex(int i, vec2 uv)
@@ -176,14 +176,59 @@ vec3 barkColor(float th, float y, float R0)
     return c * 1.05;
 }
 
+// ---- 먼 거인 실루엣: 숲 너머 안개 속에 선 거인 (몸 높이 1 기준 2D 거리) ----
+float capsule(vec2 p, vec2 a, vec2 b, float r)
+{
+    vec2 pa = p - a, ba = b - a;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
+}
+// p: 발 = (0, 0), 머리 꼭대기 = 1. pose: 0 = 팔 늘어뜨림, 1 = 한 팔 들어 거목을 짚음. lean: 앞으로 숙임
+float titanSd(vec2 p, float pose, float lean)
+{
+    p.x -= lean * p.y * p.y;                                              // 위로 갈수록 숙인다 (구부정한 거인)
+    float d = length((p - vec2(0.0, 0.885)) * vec2(1.0, 0.85)) - 0.075;  // 머리 (조금 길쭉)
+    d = min(d, capsule(p, vec2(0.0, 0.78), vec2(0.0, 0.84), 0.04));      // 목
+    d = min(d, capsule(p, vec2(-0.13, 0.73), vec2(0.13, 0.73), 0.05));   // 어깨
+    d = min(d, capsule(p, vec2(0.0, 0.70), vec2(0.0, 0.47), 0.115));     // 몸통
+    d = min(d, capsule(p, vec2(-0.06, 0.46), vec2(0.06, 0.46), 0.08));   // 골반
+    d = min(d, capsule(p, vec2(-0.07, 0.42), vec2(-0.09, 0.0), 0.055));  // 다리
+    d = min(d, capsule(p, vec2(0.07, 0.42), vec2(0.10, 0.0), 0.055));
+    d = min(d, capsule(p, vec2(-0.16, 0.72), vec2(-0.21, 0.48), 0.042)); // 왼팔 (늘어뜨림)
+    d = min(d, capsule(p, vec2(-0.21, 0.48), vec2(-0.19, 0.27), 0.038));
+    vec2 el = mix(vec2(0.22, 0.48), vec2(0.30, 0.86), pose), hd = mix(vec2(0.20, 0.27), vec2(0.36, 1.02), pose);
+    d = min(d, capsule(p, vec2(0.16, 0.72), el, 0.042));                 // 오른팔 (들면 위로 뻗는다)
+    d = min(d, capsule(p, el, hd, 0.038));
+    return d;
+}
+// 방향 d 의 거인 덮임 (0~1). 숲 너머 거인 여섯: 방위각(rad), 키(rad), 자세, 숙임.
+//   방 안 거목이 낮은 곳을 다 가려서, 거목 사이 높은 틈으로 어깨와 머리가 숲 위로 솟아 보일 만큼 크다 (초대형 거인)
+float titans(vec3 d)
+{
+    float az = atan(d.z, d.x), el = asin(clamp(d.y, -1.0, 1.0));
+    const vec4 T[6] = vec4[6](vec4(0.4, 0.85, 0.0, 0.10), vec4(1.45, 0.60, 1.0, 0.04), vec4(2.5, 0.75, 0.0, -0.12),
+                              vec4(3.55, 0.95, 1.0, 0.0), vec4(4.6, 0.65, 0.0, 0.15), vec4(5.6, 0.78, 1.0, -0.05));
+    float m = 0.0;
+    for (int i = 0; i < 6; ++i) {
+        float dx = mod(az - T[i].x + 3.14159, 6.28318) - 3.14159;
+        if (abs(dx) > T[i].y * 0.6) continue;
+        vec2 p = vec2(dx * (i % 2 == 0 ? 1.0 : -1.0), el + 0.06) / T[i].y;   // 발은 안개 밑 (-0.06 rad)
+        float sd = titanSd(p, T[i].z, T[i].w) * T[i].y;
+        m = max(m, 1.0 - smoothstep(-0.0015, 0.0025, sd));
+    }
+    return m * smoothstep(-0.04, 0.12, el);                                 // 발치는 안개에 묻힌다
+}
+
 // 방 밖 배경 (무늬 9): 보는 방향 d (방 좌표)
+const vec3 TITANCOL = vec3(0.05, 0.08, 0.07);   // 짙은 그림자: 안개(atmosphere)를 지나면 회청록 실루엣이 된다
 vec3 backdrop(vec3 d)
 {
     if (d.y < -0.02) return mix(vec3(0.14, 0.16, 0.10), vec3(0.08, 0.10, 0.07), smoothstep(-0.02, -0.3, d.y));
     float az = atan(d.z, d.x) / 6.2832 + 0.5;
     vec3 c = mix(HAZE * 1.05, vec3(0.16, 0.24, 0.20), smoothstep(0.0, 0.4, d.y));
+    float tm = titans(d);
     // 먼 거목 기둥 세 겹: 멀수록 안개색에 가깝고 가늘다
     for (int k = 0; k < 3; ++k) {
+        if (k == 1) c = mix(c, TITANCOL, tm);   // 거인은 가장 먼 기둥 앞, 가까운 두 겹 뒤
         float K = float(18 + k * 11);
         float a = az * K;
         float cell = mod(floor(a), K);
@@ -203,21 +248,29 @@ vec3 backdrop(vec3 d)
         vec3 can = mix(vec3(0.10, 0.16, 0.08), vec3(0.22, 0.32, 0.13), smoothstep(0.35, 0.6, n));
         can = mix(can, vec3(0.80, 0.84, 0.58), smoothstep(0.7, 0.78, n));
         c = mix(c, can, smoothstep(0.2, 0.45, d.y));
+        c = mix(c, TITANCOL * 1.3, tm * smoothstep(0.2, 0.45, d.y) * mix(1.0, 0.75, smoothstep(0.6, 0.75, n)));   // 거인 윗몸은 먼 덮개보다 앞 (빛 틈에서 조금 비친다)
     }
     return c;
 }
 
-// 땅 (방 바닥 윗면): 짙은 흙과 이끼 풀
+// 땅 (방 바닥 윗면): 숲 바닥 텍스처(층 4) + 굽은 흙길(층 5). 길 모양은 room_21.cpp 의 roadX·roadHW 와 같다
+float roadX(float z) { return 9.0 * sin(z / 38.0 + 0.4); }
+float roadHW(float z) { return 5.5 + 9.0 * exp(-(z / 22.0) * (z / 22.0)); }
 vec3 groundColor(vec2 xz)
 {
-    float n = noise(xz * 0.07) * 0.6 + noise(xz * 0.3) * 0.4;
-    vec3 c = mix(vec3(0.20, 0.17, 0.10), vec3(0.24, 0.31, 0.14), smoothstep(0.35, 0.65, n));
-    float f = 1.0 - smoothstep(0.15, 0.4, length(viewPos - wPos) * PIX * 4.0);         // 가까울 때만 잔무늬
-    float litter = smoothstep(0.62, 0.7, noise(xz * 3.1));                             // 마른 잎·잔가지
-    float blade = noise(vec2(xz.x * 14.0, xz.y * 3.0)) * noise(vec2(xz.y * 14.0, xz.x * 3.0));   // 풀잎 결
-    c = mix(c, vec3(0.36, 0.28, 0.14), litter * 0.5 * f);
-    c *= 0.85 + 0.3 * mix(0.5, blade * 2.0, f);
-    return c * (0.9 + 0.2 * noise(xz * 0.9));
+    const float TG = 5.0;                                                              // 바닥 텍스처 한 장 = 5m
+    float big = noise(xz * 0.045) * 0.6 + noise(xz * 0.13 + 7.0) * 0.4;                // 큰 얼룩 (반복 티를 가린다)
+    vec2 rot = vec2(xz.x * 0.8 - xz.y * 0.6, xz.x * 0.6 + xz.y * 0.8);
+    vec3 g = texture(barkArr, vec3(xz / TG, 4.0)).rgb;
+    vec3 g2 = texture(barkArr, vec3(rot / (TG * 1.7) + 0.37, 4.0)).rgb;               // 돌려 크게 깐 한 장을 섞어 격자 반복을 흐린다
+    g = mix(g, g2, smoothstep(0.4, 0.6, big));
+    g *= mix(vec3(0.85, 0.9, 0.8), vec3(1.1, 1.05, 0.9), smoothstep(0.3, 0.7, noise(xz * 0.02 + 3.0)));   // 이끼 많은 곳 / 마른 곳
+    // 흙길: 길 가운데 기준 좌표라 바퀴 자국이 길을 따라 굽는다. 가장자리는 잡음으로 풀에 번진다
+    float rx = xz.x - roadX(xz.y);
+    vec3 r = texture(barkArr, vec3(rx / 9.0 + 0.5, xz.y / 9.0, 5.0)).rgb * vec3(0.9, 0.92, 0.88);
+    float edge = abs(rx) - roadHW(xz.y) + (noise(xz * 0.35) - 0.5) * 3.0;
+    float onR = 1.0 - smoothstep(-1.2, 1.2, edge);
+    return mix(g, r, onR) * 1.15;
 }
 
 void paint()
