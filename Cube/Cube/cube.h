@@ -112,6 +112,7 @@ struct Enemy {
     float hp;               // 기본 1. 총알·방패는 1, 방패 없는 맨손은 0.5
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
+    unsigned patronusHit = 0;
     float enlargedUntil = 0.0f;
     bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
 };
@@ -472,7 +473,7 @@ extern bool firstMouse;
 // 능력(변신) 8칸: abilities/ability_N.cpp 파일 하나 = 능력 하나 (ABILITIES.md)
 // 랜덤 인카운터로 얻고 C 휠로 장착, Z 로 해제. 능력 번호 N(1~8) = 아이템 번호 N-1 = 휠 칸
 // ===================================================================
-const int ITEM_COUNT = 8;               // = 능력 수
+const int ITEM_COUNT = 13;               // = 능력 수
 enum ItemId { ITEM_CAPTAIN = 0 };       // 능력 1
 enum AbilityKey { AK_LMB = 0, AK_RMB, AK_Q, AK_E, AK_SHIFT, AK_COUNT };
 
@@ -496,6 +497,7 @@ struct AbilityDef {
     void (*rmb)() = nullptr;
     void (*q)() = nullptr;
     glm::vec2 (*groundVelocity)(float dt, glm::vec2 wish, glm::vec2 adjusted) = nullptr;
+    void (*flightVelocity)(float dt, glm::vec3 wish, glm::vec3& velocity) = nullptr;
     void (*e)() = nullptr;
     void (*shift)() = nullptr;
     void (*release)(AbilityKey k) = nullptr;     // 키를 뗀 순간 (위에서 가져간 키만 온다)

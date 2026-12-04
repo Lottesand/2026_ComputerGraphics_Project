@@ -649,6 +649,7 @@ void updatePlayer(float dt) {
         slideT = 0.0f;      // 슬라이드 중 점프 = 캔슬 (미끄러지던 속도는 그대로 갖고 뜬다)
     }
     player.vel.y = std::max(player.vel.y - 18.0f * dt, -30.0f);
+    if (ab && ab->flightVelocity) ab->flightVelocity(dt, wish, player.vel);
 
     // 잘게 나눠 움직인다 (빠른 스윙에도 얇은 벽·바닥을 건너뛰지 않게): 조각마다 벽 밀어내기, 내려가는 중이면 바닥 착지
     {
