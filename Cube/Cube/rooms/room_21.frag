@@ -80,8 +80,61 @@ void leaf()
     outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }
 
+// ---- 숲 공기: 높이 안개 + 덮개 틈으로 내리꽂는 빛줄기 + 바닥 얼룩빛 ----
+// 방은 큐브 안에서 돌아가 있을 수 있어 wPos 대신 방 좌표(roomInv 로 되돌린 값)로 높이를 잰다
+uniform mat4 roomInv;            // r21::draw() 가 넣는다: inverse(roomToWorld())
+const float CANOPY = 128.0;      // 이 높이에서 해 쪽으로 덮개 틈을 찾는다
+
+float gapAt(vec3 p, vec3 sun)    // 1 = 이 점까지 해가 덮개 틈으로 들어온다
+{
+    if (p.y > CANOPY - 10.0) return 1.0;
+    vec2 q = p.xz + sun.xz * ((CANOPY - p.y) / max(sun.y, 0.25));
+    float n = noise(q / 15.0) * 0.65 + noise(q / 5.5 + 7.3) * 0.35;
+    return smoothstep(0.6, 0.74, n);
+}
+
+const float FOG0 = 0.0055, FOGH = 35.0, FOGMIN = 0.0007;   // 바닥 안개 농도, 옅어지는 높이(m), 위쪽 최소 농도
+const vec3 HAZE = vec3(0.20, 0.25, 0.18);                    // 그늘진 초록 회색 안개
+
+void atmosphere()
+{
+    vec3 rp = (roomInv * vec4(wPos, 1.0)).xyz;
+    vec3 rv = (roomInv * vec4(viewPos, 1.0)).xyz;
+    vec3 sun = normalize(mat3(roomInv) * sunDir);
+    vec3 col = outColor.rgb;
+    vec3 ray = rp - rv;
+    float len = min(length(ray), 260.0);
+    vec3 dir = ray / max(length(ray), 1e-3);
+
+    if (pattern == 8) {
+        // 잎 판은 여러 겹 겹쳐 그려져 비싸다: 빛줄기 없이 높이 안개만 식으로 (농도를 높이로 적분)
+        float y0 = max(rv.y, 0.0), y1 = max(rv.y + dir.y * len, 0.0);
+        float e = abs(y1 - y0) < 0.5 ? exp(-0.5 * (y0 + y1) / FOGH)
+                                     : FOGH * (exp(-y0 / FOGH) - exp(-y1 / FOGH)) / (y1 - y0);
+        float T = exp(-(FOG0 * e + FOGMIN) * len);
+        outColor.rgb = col * T + HAZE * (1.0 - T);
+        return;
+    }
+
+    col *= mix(0.5, 1.12, gapAt(rp + vec3(0.0, 0.3, 0.0), sun));       // 땅·줄기의 햇빛 얼룩
+
+    const int N = 12;
+    float ds = len / float(N);
+    float phase = 0.25 + 1.0 * pow(max(dot(dir, sun), 0.0), 8.0);      // 해 쪽을 볼수록 빛줄기가 환하다
+    float T = 1.0;
+    vec3 scat = vec3(0.0);
+    float jit = hash(gl_FragCoord.xy);
+    for (int i = 0; i < N; ++i) {
+        vec3 s = rv + dir * (ds * (float(i) + jit));
+        float a = 1.0 - exp(-(FOG0 * exp(-max(s.y, 0.0) / FOGH) + FOGMIN) * ds);
+        scat += T * a * (HAZE + sunColor * gapAt(s, sun) * phase * 1.3);
+        T *= 1.0 - a;
+    }
+    outColor.rgb = col * T + scat;
+}
+
 void main()
 {
-    if (pattern == 8) { leaf(); return; }
-    sceneMain();
+    if (pattern == 8) leaf(); else sceneMain();
+    if (alpha >= 1.0) atmosphere();
 }

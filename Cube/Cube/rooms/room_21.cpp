@@ -329,17 +329,17 @@ static void build() {
             while (ln > 4 && std::max(fabsf(t.x + cosf(ang) * (t.r + ln)), fabsf(t.z + sinf(ang) * (t.r + ln))) > 86.0f) ln -= 2;
             if (ln > 4) branch(t, h, ang, ln, th, M);
         }
-        // 잎 덮개 125~179m: 4~7 덩어리, 사이 틈으로 하늘
-        int nc = 4 + (int)(rng() % 4);
+        // 잎 덮개 110~179m: 8~11 덩어리. 머리 위를 거의 덮고 틈으로 하늘과 빛줄기가 든다
+        int nc = 8 + (int)(rng() % 4);
         for (int c = 0; c < nc; ++c) {
-            glm::vec3 s = { rf(14, 24), rf(6, 11), rf(14, 24) };
-            glm::vec3 cc = { t.x + rf(-14, 14), rf(130, 172), t.z + rf(-14, 14) };
+            glm::vec3 s = { rf(16, 26), rf(8, 14), rf(16, 26) };
+            glm::vec3 cc = { t.x + rf(-20, 20), rf(112, 172), t.z + rf(-20, 20) };
             cc.x = glm::clamp(cc.x, -88.0f + s.x * 0.5f, 88.0f - s.x * 0.5f);
             cc.z = glm::clamp(cc.z, -88.0f + s.z * 0.5f, 88.0f - s.z * 0.5f);
             cc.y = std::min(cc.y, bo::TOP - s.y * 0.5f - 0.5f);
             float yaw = rf(0, 6.28f);
             (void)yaw;
-            clump(cc, s * 0.5f, 34, 10.0f);   // 덮개 덩어리 = 큰 잎 판 뭉치
+            clump(cc, s * 0.5f, 30, 11.0f);   // 덮개 덩어리 = 큰 잎 판 뭉치
             hid(cc, s * glm::vec3(0.68f, 0.8f, 0.68f));
         }
         // 덩굴 둘 (덮개에서 아래로)
@@ -452,6 +452,10 @@ static void build() {
 static void draw() {
     if (shadowPass) return;
     glm::mat4 W = roomToWorld();
+    GLint cur = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+    if ((GLuint)cur == sceneProg)   // room_21.frag 안개·빛줄기가 방 좌표로 높이를 잰다
+        glUniformMatrix4fv(U(sceneProg, "roomInv"), 1, GL_FALSE, glm::value_ptr(glm::inverse(W)));
     for (const Card& c : cards) drawMesh(cubeMesh, W * c.m, c.mat);
 }
 
