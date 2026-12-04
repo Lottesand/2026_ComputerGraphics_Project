@@ -611,3 +611,27 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
 3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
 4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.
+
+## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
+
+원작에서 뽑을 게 없어 Meshy·Unity AI 로 만들었다. 원본(GLB·mp3)은 `raw/` (커밋 안 함).
+
+- **팔** `assets/characters/po/arm` (12.6k 삼각형, 1024 텍스처): Meshy text-to-image(`gpt-image-2-5-flare`, 9 크레딧) →
+  image-to-3d(smart topology `meshy-t2.5`, 12000, 텍스처 `meshy-n1`, 15 크레딧). 굽기는 `python -E tools/bake_model.py raw/meshy/po/model/model.glb --name arm --out Cube/Cube/assets/characters/po`.
+  이미지 프롬프트: "Stylized 3D animated-movie render of a single detached right forearm and paw of Po the giant panda from Kung Fu Panda, isolated object on plain white background. Chubby rounded forearm covered in soft black fur, big round paw with four short stubby fingers and a thumb, slightly curled into a relaxed half fist, soft dark grey paw pads on the palm, a beige cloth martial-arts bandage wrap tightly wound around the wrist. ..."
+  나온 것은 왼팔이다 (손바닥 +Z, 엄지 +Y). `ability_9.cpp` 의 `pawFromModel` 이 옛 도형 발 자세에 맞추고, 오른손은 X 를 뒤집는다.
+- **소리** `assets/sounds/po/` (6개, 340 KB): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
+  모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
+
+| 이름 | 쓰는 곳 | 프롬프트 (앞부분) | 길이 |
+|---|---|---|---|
+| `swing` | 주먹 (매번) | Fast martial arts fist swipe whoosh through the air, short airy swish. | 0.5 |
+| `hit` | 주먹 맞힘·3타, 구르기에 맞은 적 (3D) | Heavy cartoon kung fu punch impact on a body, meaty thump with a soft cloth slap. | 0.5 |
+| `bump` | 배치기 시작, 배치기에 맞은 적 (3D) | Big round panda belly bump, bouncy rubbery boing with a deep soft thud. | 0.8 |
+| `gong` | 우시 손가락 파동 (3D), 내면의 평화 (작게, 높게) | Single large Chinese gong strike, bright attack and shimmering metallic ring that fades out. | 1.5 |
+| `finger` | 우시 손가락 "띵" | Tiny crisp magical finger flick ting, a small high bell-like ping with a sparkle. | 0.6 |
+| `roll` | 구르기 | Heavy furry body tumbling roll across a wooden floor, soft rumbling thuds and a fabric swoosh. | 1.0 |
+
+- **용 기운**: 모델 없이 `ability_9.cpp` 의 발광 셰이더(`GLOW_VS/FS`)로 `drawEffects`(반투명 패스)에서 그린다. 공 메쉬를 늘인 획을
+  더하기 섞기로 두 겹(넓고 옅은 겉빛 + 가는 흰 속빛), 정면일수록 진하게. 몸통은 머리→꼬리로 흐르는 밝기 물결.
+  주의: `drawWorld` 에서 자기 셰이더로 그리면 화면에 안 남는다 → 가산 이펙트는 `drawEffects` 에.

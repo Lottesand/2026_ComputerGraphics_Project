@@ -1,3 +1,5 @@
+// 능력 9 포 (쿵푸팬더). 에셋 (ABILITIES.md "능력 9 포"): 팔 assets/characters/po/arm (Meshy 이미지→3D, 왼팔 하나를 좌우 뒤집어 쓴다),
+// 소리 assets/sounds/po/ (Unity AI ElevenLabs SFX, tools/po_sounds.py). 용 기운은 모델 없이 발광 셰이더 (GLOW_*)
 #include "cube.h"
 
 namespace {
@@ -9,8 +11,6 @@ constexpr float WAVE_RADIUS = 12.0f;
 constexpr float WAVE_DURATION = 1.05f;
 constexpr float COMBO_WINDOW = 0.65f;
 
-const Material darkFur{{0.055f, 0.049f, 0.045f}, 0.06f, 16.0f, 0.0f, PAT_PLAIN};
-const Material lightFur{{0.88f, 0.85f, 0.76f}, 0.10f, 16.0f, 0.0f, PAT_PLAIN};
 const Material gold{{1.0f, 0.65f, 0.18f}, 0.25f, 32.0f, 1.1f, PAT_PLAIN};
 
 enum class Rush { None, Bump, Roll };
@@ -66,6 +66,8 @@ void punch() {
         }
     }
     if (closest) damageEnemy(*closest, 0.55f, direction);
+    playSound("po/swing", 0.7f, finisher ? 0.85f : 0.95f + 0.1f * frand(0.0f, 1.0f));
+    if (closest || finisher) playSound("po/hit", finisher ? 1.0f : 0.75f, finisher ? 0.8f : 1.0f);
 }
 
 void beginRush(Rush type, float time) {
@@ -81,6 +83,7 @@ void bellyBump() {
     if (rush != Rush::None || !player.onGround || globalTime < bumpReady) return;
     bumpReady = globalTime + 2.0f;
     beginRush(Rush::Bump, BUMP_DURATION);
+    playSound("po/bump");
 }
 
 void fingerHold() {
@@ -112,6 +115,8 @@ void fingerHold() {
         hit(enemy, 1.5f, {shove.x, 0.0f, shove.y}, 2.5f);
     }
     spawnSparks(waveCenter, gold.color, 40, 8.0f);
+    playSound("po/finger");
+    playSoundAt("po/gong", waveCenter, 1.0f, 0.9f);
 }
 
 void innerPeace() {
@@ -119,6 +124,7 @@ void innerPeace() {
     peaceReady = globalTime + 8.0f;
     peaceT = PEACE_DURATION;
     spawnSparks(player.pos + glm::vec3(0, 0.8f, 0), gold.color, 12, 1.6f);
+    playSound("po/gong", 0.45f, 1.25f);
 }
 
 void roll() {
@@ -133,6 +139,7 @@ void roll() {
     if (glfwGetKey(gWindow, GLFW_KEY_D) == GLFW_PRESS) wish += right;
     if (glfwGetKey(gWindow, GLFW_KEY_A) == GLFW_PRESS) wish -= right;
     if (glm::length(wish) > 0.01f) rushDir = glm::normalize(wish);
+    playSound("po/roll", 0.8f);
 }
 
 glm::vec2 groundVelocity(float dt, glm::vec2, glm::vec2 adjusted) {
@@ -169,6 +176,7 @@ void tick(float dt) {
                 if (glm::dot(enemy.pos - to, shoveDir) < 0.0f) shoveDir = -shoveDir;
             }
             hit(enemy, rush == Rush::Roll ? 0.5f : 0.7f, shoveDir, 1.7f);
+            playSoundAt(rush == Rush::Roll ? "po/hit" : "po/bump", enemy.pos, 0.8f, 0.9f);
         }
     }
     rushT -= dt;
@@ -191,6 +199,11 @@ void clearActive() {
     peaceT = waveT = 0.0f;
     punchT = 0.0f;
     combo = 0;
+}
+
+void equip() {
+    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll"}) preloadSound(name);
+    clearActive();
 }
 
 void reset() {
@@ -220,21 +233,23 @@ const Mesh& ballMesh() {
     return mesh;
 }
 
+const Model* armModel() {
+    static const Model* model = loadModel("assets/characters/po/", "arm", true);
+    return model;
+}
+
+// 구운 팔(bake_model 그대로, 미터): +X 가 팔꿈치 → 손끝, 손바닥 +Z, 엄지 +Y (왼팔). 붕대 x 0.03~0.19, 발바닥 가운데 x 0.30.
+// 옛 도형 발 자세(pose: 손가락 +Y, 발바닥 +Z)에 맞춘다: 모델 X → +Y, Y → -X, Z → +Z. 오른손은 X 를 뒤집는다
+glm::mat4 pawFromModel(float side) {
+    constexpr float S = 0.62f;
+    const glm::mat4 basis(glm::vec4(0, 1, 0, 0), glm::vec4(-1, 0, 0, 0), glm::vec4(0, 0, 1, 0), glm::vec4(0, 0, 0, 1));
+    return glm::scale(glm::mat4(1), {side < 0.0f ? 1.0f : -1.0f, 1.0f, 1.0f}) * basis *
+        glm::scale(glm::mat4(1), glm::vec3(S)) * glm::translate(glm::mat4(1), {-0.30f, 0.0f, 0.0f});
+}
+
 void drawPaw(const glm::mat4& pose, float side, float peace) {
-    Material fur = darkFur;
-    fur.color = glm::mix(darkFur.color, glm::vec3(0.23f, 0.16f, 0.065f), peace * 0.46f);
-    fur.emissive = peace * 0.16f;
-    const Material pad{{0.28f, 0.19f, 0.14f}, 0.05f, 12.0f, peace * 0.09f, PAT_PLAIN};
-    const Mesh& mesh = ballMesh();
-    drawMesh(mesh, pose * TRS({0, 0, 0}, {0.25f, 0.28f, 0.115f}), fur);
-    drawMesh(mesh, pose * TRS({0, -0.025f, 0.052f}, {0.157f, 0.125f, 0.029f}), pad);
-    for (int digit = 0; digit < 4; ++digit) {
-        const float x = (digit - 1.5f) * 0.058f;
-        const float y = 0.125f + (digit == 1 || digit == 2 ? 0.017f : 0.0f);
-        drawMesh(mesh, pose * TRS({x, y, 0}, {0.076f, 0.133f, 0.098f}), fur);
-        drawMesh(mesh, pose * TRS({x, y + 0.012f, 0.043f}, {0.044f, 0.057f, 0.018f}), pad);
-    }
-    drawMesh(mesh, pose * TRS({-side * 0.12f, 0.026f, 0.0f}, {0.085f, 0.117f, 0.105f}), fur);
+    Material fur{glm::mix(glm::vec3(1.0f), glm::vec3(1.5f, 1.15f, 0.55f), peace * 0.5f), 0.18f, 18.0f, peace * 0.06f, PAT_MODEL};
+    drawModel(armModel(), pose * pawFromModel(side), fur);
 }
 
 void drawHand(const glm::mat4& invView, float bobX, float bobY) {
@@ -250,14 +265,6 @@ void drawHand(const glm::mat4& invView, float bobX, float bobY) {
         const glm::vec3 rest(side * (rush == Rush::Roll ? 0.24f : 0.39f),
             -0.36f + 0.035f * sinf(rollPhase + hand * PI), -0.76f - reach - bump * 0.2f);
         const glm::vec3 paw = glm::mix(rest, glm::vec3(side * 0.062f, -0.25f, -0.78f), prayer);
-        const auto elbow = glm::vec3(side * 0.55f, -0.55f, -0.42f);
-        const auto wrist = paw + glm::mix(glm::vec3(0, -0.08f, 0.08f), glm::vec3(0, -0.11f, 0), prayer);
-        const glm::vec3 arm = wrist - elbow;
-        Material armFur = darkFur;
-        armFur.color = glm::mix(darkFur.color, lightFur.color * glm::vec3(0.43f, 0.32f, 0.16f), prayer * 0.5f);
-        armFur.emissive = 0.13f * prayer;
-        drawMesh(ballMesh(), view * glm::translate(glm::mat4(1), (elbow + wrist) * 0.5f)
-            * orientTo(glm::normalize(arm)) * glm::scale(glm::mat4(1), {0.25f, 0.24f, glm::length(arm) + 0.13f}), armFur);
         glm::mat4 pose = glm::translate(view, paw);
         pose = glm::rotate(pose, -side * glm::mix(0.32f, PI * 0.5f, prayer), {0, 1, 0});
         pose = glm::rotate(pose, glm::mix(-0.66f, 0.0f, prayer), {1, 0, 0});
@@ -267,15 +274,108 @@ void drawHand(const glm::mat4& invView, float bobX, float bobY) {
     }
 }
 
-void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, const Material& material) {
-    const glm::vec3 delta = b - a;
-    const float length = glm::length(delta);
-    if (length < 0.001f) return;
-    drawMesh(ballMesh(), glm::translate(glm::mat4(1), (a + b) * 0.5f)
-        * orientTo(delta / length) * glm::scale(glm::mat4(1), {thickness, thickness, length + thickness}), material);
+// 용 기운 발광: 공 메쉬를 늘인 획을 더하기 섞기로 두 번 (넓고 옅은 겉빛 + 가늘고 흰 속빛). 정면일수록 진하고 가장자리로 사라져
+// 딱딱한 공 테두리 대신 빛 덩어리로 보이고, HDR 값이라 블룸이 번진다
+const char* const GLOW_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uVP, uModel;
+out vec3 vN, vW;
+void main() {
+    vec4 w = uModel * vec4(aPos, 1.0);
+    vW = w.xyz;
+    vN = mat3(transpose(inverse(uModel))) * aNormal;
+    gl_Position = uVP * w;
+}
+)";
+const char* const GLOW_FS = R"(#version 330 core
+in vec3 vN, vW;
+out vec4 frag;
+uniform vec3 uEye, uColor;
+uniform vec2 uP;   // x 세기, y 흰 속빛 비율
+void main() {
+    float f = abs(dot(normalize(vN), normalize(uEye - vW)));
+    float a = pow(f, 2.2) * uP.x;
+    vec3 col = mix(uColor, vec3(1.0, 0.97, 0.85), pow(f, 6.0) * uP.y);
+    frag = vec4(col * a, a);
+}
+)";
+struct Glow { GLuint prog = 0; GLint vp = -1, model = -1, eye = -1, color = -1, p = -1; bool tried = false; } glow;
+
+bool glowReady() {
+    if (glow.tried) return glow.prog != 0;
+    glow.tried = true;
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, GLOW_VS, "po_glow.vert");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, GLOW_FS, "po_glow.frag");
+    if (!vs || !fs) return false;
+    glow.prog = glCreateProgram();
+    glAttachShader(glow.prog, vs);
+    glAttachShader(glow.prog, fs);
+    glLinkProgram(glow.prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(glow.prog, GL_LINK_STATUS, &linked);
+    if (!linked) { glDeleteProgram(glow.prog); glow.prog = 0; return false; }
+    glow.vp = glGetUniformLocation(glow.prog, "uVP");
+    glow.model = glGetUniformLocation(glow.prog, "uModel");
+    glow.eye = glGetUniformLocation(glow.prog, "uEye");
+    glow.color = glGetUniformLocation(glow.prog, "uColor");
+    glow.p = glGetUniformLocation(glow.prog, "uP");
+    return true;
 }
 
-void drawDragon(float progress, const Material& fire) {
+// 더하기 섞기·깊이 쓰기 끔 (ability_3 FxScope 와 같은 방식), 끝나면 되돌린다
+struct GlowScope {
+    GLint program = 0, src = GL_ONE, dst = GL_ZERO;
+    GLboolean blend = GL_FALSE, cull = GL_FALSE, depthWrite = GL_TRUE;
+    GlowScope() {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        blend = glIsEnabled(GL_BLEND);
+        cull = glIsEnabled(GL_CULL_FACE);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+        glUseProgram(glow.prog);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glUniformMatrix4fv(glow.vp, 1, GL_FALSE, &sceneVP[0][0]);
+        const glm::vec3 eye = eyePosition();
+        glUniform3f(glow.eye, eye.x, eye.y, eye.z);
+        glBindVertexArray(ballMesh().vao);
+    }
+    ~GlowScope() {
+        glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(depthWrite);
+        if (cull) glEnable(GL_CULL_FACE);
+        glBlendFunc(src, dst);
+        if (!blend) glDisable(GL_BLEND);
+        glBindVertexArray(0);
+        glUseProgram(program);
+    }
+};
+
+// 획 하나: strength 는 1 근처 (0 이면 안 보임). 겉빛 2.6 배 굵기 + 속빛
+void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength) {
+    const glm::vec3 delta = b - a;
+    const float length = glm::length(delta);
+    if (length < 0.001f || strength <= 0.0f) return;
+    const glm::mat4 base = glm::translate(glm::mat4(1), (a + b) * 0.5f) * orientTo(delta / length);
+    const glm::vec3 color = gold.color * glm::vec3(1.0f, 0.8f, 0.45f);
+    glUniform3f(glow.color, color.r, color.g, color.b);
+    for (int layer = 0; layer < 2; ++layer) {
+        const float t = thickness * (layer == 0 ? 2.6f : 1.0f);
+        const glm::mat4 model = base * glm::scale(glm::mat4(1), {t, t, length + t});
+        glUniformMatrix4fv(glow.model, 1, GL_FALSE, &model[0][0]);
+        glUniform2f(glow.p, strength * (layer == 0 ? 0.05f : 0.32f), layer == 0 ? 0.0f : 0.8f);
+        glDrawArrays(GL_TRIANGLES, 0, ballMesh().count);
+    }
+}
+
+void drawDragon(float progress, float fire) {
     const float angle = progress * 4.8f;
     const glm::vec3 rise(0, 1, 0);
     const auto coil = [&](float t) {
@@ -288,7 +388,8 @@ void drawDragon(float progress, const Material& fire) {
     for (int i = 0; i < segments; ++i) {
         const float t = static_cast<float>(i) / segments;
         const glm::vec3 from = coil(t), to = coil(static_cast<float>(i + 1) / segments);
-        energyStroke(from, to, 0.31f * (1.0f - t) + 0.055f, fire);
+        // 비늘처럼 머리에서 꼬리로 흐르는 밝기 물결
+        energyStroke(from, to, 0.31f * (1.0f - t) + 0.055f, fire * (0.7f + 0.3f * sinf(t * 22.0f - globalTime * 16.0f)));
         if (i % 3 == 0) energyStroke(from, from + rise * (0.34f * (1.0f - t)), 0.085f, fire);
     }
     const glm::vec3 head = coil(0.0f);
@@ -323,10 +424,15 @@ void drawWorld() {
             drawMesh(ballMesh(), TRS(player.pos + offset, {size, size * 2.2f, size}), aura);
         }
     }
+}
+
+// 반투명 패스 (블렌딩 켜짐·깊이 쓰기 꺼짐): 황금 용 기운
+void drawEffects() {
     if (waveT <= 0.0f) return;
     const float progress = 1.0f - waveT / WAVE_DURATION;
-    Material fire = gold;
-    fire.emissive = 2.1f * (1.0f - progress);
+    if (!glowReady()) return;
+    const GlowScope scope;
+    const float fire = glm::smoothstep(0.0f, 0.08f, progress) * (1.0f - progress * progress) * 1.6f;
     const float radius = glm::mix(0.20f, WAVE_RADIUS, glm::smoothstep(0.0f, 0.84f, progress));
     constexpr int segments = 40;
     // Draw full great circles in several planes so the expanding shell reads as a sphere.
@@ -376,12 +482,13 @@ AbilityDef definition() {
     ability.groundVelocity = groundVelocity;
     ability.damageImmune = [] { return peaceT > 0.0f; };
     ability.onEnvironmentTick = blockEnvironmentTick;
-    ability.equip = clearActive;
+    ability.equip = equip;
     ability.unequip = clearActive;
     ability.enterRoom = clearActive;
     ability.reset = reset;
     ability.drawHand = drawHand;
     ability.drawWorld = drawWorld;
+    ability.drawEffects = drawEffects;
     ability.drawHud = drawHud;
     return ability;
 }
