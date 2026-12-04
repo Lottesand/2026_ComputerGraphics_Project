@@ -1,97 +1,139 @@
 #version 330 core
 #include "scene_lib.glsl"
-// 26번 방 장면 셰이더: 기본 셰이딩 위에 애니 배경처럼 손으로 그린 무늬를 얹는다 (텍스처 이미지 없이)
-// 무늬 번호는 room_26.cpp 의 P_* 와 같다. 20 미만은 기본 그대로
+// 26번 방 진구의 방: 도라에몽 TV 애니(2005~) 배경 그림처럼 여기서 다 칠한다 (방 스타일 FLAT: 엔진 외곽선·톤 보정 없음, 마지막에 pow(1/2.2) 만)
+//  - 색은 화면 색으로 고르고 끝에 toLinear 로 되돌린다 (재질 색 = 원작 장면에서 잰 색)
+//  - 빛은 두 단: 창(+z) 쪽 위에서 오는 밝은 면 / 옅은 보랏빛 그늘. 원작처럼 그늘은 5~15% 만 어둡다
+//  - 잉크 선: 그 물체 색을 짙게 한 밤색. 상자는 면 모서리, 모델·둥근 메쉬는 실루엣
+//  - 손그림 무늬: 흙벽 얼룩·나무결·천장 널·커튼 격자와 주름·서랍 테·후스마 테·책등·창밖·달력 (번호 = room_26.cpp 의 P_*)
 uniform mat3 roomRot;       // 월드 → 방 좌표 회전 (방 가운데 roomC 기준), 방 draw() 가 넣는다
 uniform vec3 roomC;
 
 const int P_WALL = 20, P_WOOD = 21, P_CEIL = 22, P_CARPET = 23, P_CURT = 24, P_DESK = 25, P_DRAWER = 26,
-          P_FUS = 27, P_BOOK = 28, P_SKY = 29, P_CAL = 30;
+          P_FUS = 27, P_BOOK = 28, P_SKY = 29, P_CAL = 30, P_PLAIN = 31;
+const vec3 KEY = vec3(0.25, 0.80, 0.55);                 // 방 좌표: 표면 → 빛 (창 쪽 위)
+const vec3 SHADE = vec3(0.84, 0.84, 0.93);               // 그늘 배율 (살짝 보랏빛)
 
+vec3 toLinear(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
+vec3 saturateCol(vec3 c, float k) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return max(mix(vec3(l), c, k), 0.0); }
 float line(float d, float w) { return 1.0 - smoothstep(w * 0.6, w, abs(d)); }   // d = 선 중심까지 거리
 
 void main()
 {
-    sceneMain();
-    if (pattern < 20) return;
-
+    if (alpha < 0.99) { sceneMain(); return; }           // 포털 막은 엔진 그대로
+    vec3 V = normalize(viewPos - wPos);
+    vec3 N = normalize(wNormal);
     vec3 lp = roomC + roomRot * (wPos - roomC);          // 방 좌표 (바닥 0, 천장 179.4, 벽 ±89.7)
+    float dist = length(wPos - viewPos);
+    bool isModel = pattern == 5;
+    bool isBox = !isModel && objScale.x > 0.02 && abs(objScale.x - 1.0) + abs(objScale.y - 1.0) + abs(objScale.z - 1.0) > 1e-3;   // 둥근 메쉬는 크기 1
+
     vec3 an = abs(oNormal);
     vec2 uv = an.y > 0.5 ? oPos.xz : (an.x > 0.5 ? oPos.zy : oPos.xy);    // 면 위 좌표 (m, 물체 가운데 0)
     vec2 sz = an.y > 0.5 ? objScale.xz : (an.x > 0.5 ? objScale.zy : objScale.xy);
     vec2 edge = sz * 0.5 - abs(uv);                      // 면 가장자리까지 거리
-    float f = 1.0;                                       // 밝기 배율
-    vec3 paint = vec3(-1.0);                             // 0 이상이면 이 색으로 칠한다 (조명 비율은 유지)
 
+    vec3 base = objColor;
+    if (isModel) {
+        N = modelNormalAt(N);
+        base = saturateCol(texture(modelColor, fUV).rgb * objColor, 1.1);
+    }
+    vec3 ln = roomRot * N;
+
+    // ---- 창밖: 빛나는 판이라 그림 그대로 ----
+    if (pattern == P_SKY) {
+        vec2 t = uv / sz + 0.5;
+        vec3 sky = mix(vec3(0.90, 0.92, 0.95), vec3(0.66, 0.78, 0.94), smoothstep(0.25, 1.0, t.y));
+        float cl = smoothstep(0.55, 0.75, noise(vec2(uv.x / 14.0, uv.y / 6.0) + 3.0)) * smoothstep(0.35, 0.6, t.y);
+        sky = mix(sky, vec3(0.97), cl * 0.8);
+        float roofTop = 0.32 + 0.06 * (1.0 - abs(fract(uv.x / 70.0 + 0.3) - 0.5) * 2.0);
+        if (t.y < roofTop) {
+            sky = vec3(0.56, 0.60, 0.68) * (1.0 - 0.15 * line(fract((roofTop - t.y) * 18.0) - 0.5, 0.12));   // 옆집 기와
+            if (t.y < 0.12) sky = vec3(0.84, 0.82, 0.76);
+        }
+        outColor = vec4(toLinear(sky), 1.0);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
+
+    // ---- 손그림 무늬 (바탕색에 곱한다) ----
+    float f = 1.0;
+    bool inkEdges = isBox;                               // 상자 모서리에 선을 긋는가
     if (pattern == P_WALL) {
-        // 흙벽: 큰 얼룩 + 잔 얼룩, 천장 가까이 살짝 어둡게
-        vec2 q = abs(oNormal.x) > 0.5 ? lp.zy : lp.xy;
-        f = 1.0 - 0.06 * smoothstep(0.45, 0.85, noise(q / 22.0)) - 0.03 * noise(q / 4.0) - 0.05 * smoothstep(110.0, 179.0, lp.y);
+        vec2 q = abs(ln.x) > 0.5 ? lp.zy : lp.xy;
+        f = 1.0 - 0.05 * smoothstep(0.45, 0.85, noise(q / 22.0)) - 0.025 * noise(q / 4.0) - 0.04 * smoothstep(110.0, 179.0, lp.y);
+        inkEdges = false;
     } else if (pattern == P_WOOD || pattern == P_DESK) {
-        // 나무결: 긴 축을 따라 흐르는 가는 선
         int ax = objScale.x >= objScale.y && objScale.x >= objScale.z ? 0 : (objScale.y >= objScale.z ? 1 : 2);
         float along = oPos[ax];
         float across = ax == 0 ? (an.y > 0.5 ? oPos.z : oPos.y) : (ax == 1 ? (an.x > 0.5 ? oPos.z : oPos.x) : (an.y > 0.5 ? oPos.x : oPos.y));
         float w = across * 0.55 + noise(vec2(along * 0.04, across * 0.3)) * 1.2;
-        float grain = line(fract(w) - 0.5, 0.06);
-        f = 1.0 - (pattern == P_DESK ? 0.07 : 0.13) * grain - 0.04 * noise(vec2(along * 0.02, across * 1.5));
+        f = 1.0 - (pattern == P_DESK ? 0.06 : 0.10) * line(fract(w) - 0.5, 0.06) - 0.03 * noise(vec2(along * 0.02, across * 1.5));
     } else if (pattern == P_CEIL) {
-        // 천장 널: x 방향 판, 12m 마다 이음선 + 결
-        float z = lp.z / 12.0;
-        f = 1.0 - 0.3 * line(fract(z) - 0.5, 0.025) - 0.08 * line(fract(lp.z * 0.45 + noise(vec2(lp.x * 0.03, lp.z)) * 1.5) - 0.5, 0.06);
+        f = 1.0 - 0.25 * line(fract(lp.z / 12.0) - 0.5, 0.025) - 0.06 * line(fract(lp.z * 0.45 + noise(vec2(lp.x * 0.03, lp.z)) * 1.5) - 0.5, 0.06);
+        inkEdges = false;
     } else if (pattern == P_CARPET) {
-        // 카펫: 거의 평평, 벽 가까이 살짝 그늘
-        f = 1.0 - 0.04 * noise(lp.xz / 3.0) - 0.07 * smoothstep(68.0, 89.0, max(abs(lp.x), abs(lp.z)));
+        f = 1.0 - 0.03 * noise(lp.xz / 3.0) - 0.06 * smoothstep(68.0, 89.0, max(abs(lp.x), abs(lp.z)));
+        inkEdges = false;
     } else if (pattern == P_CURT) {
-        // 커튼: 연두 바탕에 진초록 사선 격자 (원작 장면)
         float a = (lp.x + lp.y) / 9.0, b = (lp.x - lp.y) / 9.0;
         float l = max(line(fract(a) - 0.5, 0.05), line(fract(b) - 0.5, 0.05));
-        float fold = line(fract(lp.x / 4.0) - 0.5, 0.08);   // 세로 주름
-        f = (1.0 - 0.3 * l) * (1.0 - 0.18 * fold) * (0.92 + 0.08 * sin(lp.x * 1.57));
+        f = (1.0 - 0.25 * l) * (1.0 - 0.15 * line(fract(lp.x / 4.0) - 0.5, 0.08)) * (0.94 + 0.06 * sin(lp.x * 1.57));
     } else if (pattern == P_DRAWER) {
-        // 서랍 앞판: 안쪽 테두리 선
-        float e = min(edge.x, edge.y);
-        f = an.z > 0.5 ? 1.0 - 0.3 * line(e - 1.3, 0.3) : 1.0;
+        if (an.z > 0.5) f = 1.0 - 0.3 * line(min(edge.x, edge.y) - 1.3, 0.3);
     } else if (pattern == P_FUS) {
-        // 후스마: 회색 테 + 종이결
-        float e = min(edge.x, edge.y);
-        if (an.x > 0.5 && e < 2.0) paint = vec3(0.55, 0.55, 0.58);
+        if (an.x > 0.5 && min(edge.x, edge.y) < 2.0) base = vec3(0.58, 0.58, 0.62);
         f = 1.0 - 0.03 * noise(uv * 0.8);
     } else if (pattern == P_BOOK) {
-        // 책등: 위아래 띠 + 가운데 흰 제목 칸
         if (an.y < 0.5) {
             float t = uv.y / sz.y + 0.5;
-            float band = step(0.1, t) * step(t, 0.16) + step(0.84, t) * step(t, 0.9);
-            f = 1.0 - 0.4 * band;
-            if (t > 0.38 && t < 0.66 && edge.x > sz.x * 0.2) paint = vec3(0.96, 0.95, 0.9);
+            f = 1.0 - 0.35 * (step(0.1, t) * step(t, 0.16) + step(0.84, t) * step(t, 0.9));
+            if (t > 0.38 && t < 0.66 && edge.x > sz.x * 0.2) base = vec3(0.95, 0.94, 0.89);
         }
-    } else if (pattern == P_SKY) {
-        // 창밖: 하늘 → 구름 → 옆집 기와지붕 (빛나는 판이라 색을 그대로 낸다)
-        vec2 t = uv / sz + 0.5;                          // 0~1
-        vec3 sky = mix(vec3(0.93, 0.95, 0.97), vec3(0.62, 0.76, 0.95), smoothstep(0.25, 1.0, t.y));
-        float cl = smoothstep(0.55, 0.75, noise(vec2(uv.x / 14.0, uv.y / 6.0) + 3.0)) * smoothstep(0.35, 0.6, t.y);
-        sky = mix(sky, vec3(1.0), cl * 0.8);
-        float roofTop = 0.32 + 0.06 * (1.0 - abs(fract(uv.x / 70.0 + 0.3) - 0.5) * 2.0);   // 완만한 지붕 능선
-        if (t.y < roofTop) {
-            sky = vec3(0.52, 0.56, 0.64);                // 기와 회청색
-            sky *= 1.0 - 0.18 * line(fract((roofTop - t.y) * 18.0) - 0.5, 0.12);
-            if (t.y < 0.12) sky = vec3(0.86, 0.84, 0.78); // 아래는 옆집 벽
-        }
-        outColor.rgb = sky * 1.25;
-        return;
     } else if (pattern == P_CAL) {
-        // 달력: 위는 그림, 아래는 날짜 칸
         vec2 t = uv / sz + 0.5;
         if (an.x > 0.5) {
-            if (t.y > 0.55 && t.y < 0.92 && t.x > 0.1 && t.x < 0.9)
-                paint = t.y < 0.68 ? vec3(0.45, 0.68, 0.4) : vec3(0.6, 0.78, 0.92);
+            if (t.y > 0.55 && t.y < 0.92 && t.x > 0.1 && t.x < 0.9) base = t.y < 0.68 ? vec3(0.52, 0.70, 0.46) : vec3(0.66, 0.80, 0.92);
             else if (t.y < 0.48 && t.y > 0.08 && t.x > 0.1 && t.x < 0.9) {
                 vec2 g = vec2((t.x - 0.1) / 0.8 * 7.0, (t.y - 0.08) / 0.4 * 5.0);
-                if (length(fract(g) - 0.5) < 0.18) paint = fract(g.x / 7.0) < 0.14 ? vec3(0.8, 0.2, 0.2) : vec3(0.25);
-            } else if (t.y > 0.95) paint = vec3(0.75, 0.2, 0.2);
+                if (length(fract(g) - 0.5) < 0.18) base = fract(g.x / 7.0) < 0.14 ? vec3(0.8, 0.25, 0.22) : vec3(0.3);
+            } else if (t.y > 0.95) base = vec3(0.78, 0.25, 0.22);
         }
+    } else if (pattern == P_PLAIN) {
+        inkEdges = false;                                // 바닥 다다미 같은 큰 판
     }
+    base *= f;
+    base = mix(saturateCol(base, 0.8), vec3(0.93, 0.91, 0.86), 0.1);   // 원작 칠처럼 파스텔로 (원색 책·방석·문이 튀지 않게)
 
-    if (paint.x >= 0.0) outColor.rgb *= paint / max(objColor, vec3(0.02));
-    outColor.rgb *= f;
+    // 붓결: 아주 옅게 (원작 배경 칠의 얼룩)
+    vec2 bq = isModel ? fUV * 40.0 : (abs(ln.y) > 0.5 ? lp.xz : (abs(ln.x) > 0.5 ? lp.zy : lp.xy));
+    base *= 0.975 + 0.035 * noise(vec2(dot(bq, vec2(0.8, 0.6)) * 0.08, dot(bq, vec2(-0.6, 0.8)) * 0.7));
+
+    // ---- 빛: 두 단 + 점광원 한 단 ----
+    float k = dot(ln, normalize(KEY));
+    vec3 col = base * mix(SHADE, vec3(1.0), smoothstep(0.0, 0.12, k));
+    for (int i = 0; i < numLights; ++i) {
+        vec3 lv = lightPos[i] - wPos;
+        float d = length(lv);
+        if (d > lightRange[i]) continue;
+        float nl = max(dot(N, lv / d), 0.0) * clamp(1.0 - pow(d / lightRange[i], 2.0), 0.0, 1.0);
+        col += base * normalize(lightCol[i] + 1e-3) * step(0.35, nl) * 0.05;
+    }
+    if (emissive > 0.0) col = mix(col, objColor, clamp(emissive * 0.4, 0.0, 1.0));   // 전등 갓·타임머신 서랍: 밝은 색 그대로
+
+    // ---- 잉크 선: 물체 색을 짙게 한 밤색 ----
+    vec3 ink = saturateCol(base * vec3(0.38, 0.28, 0.24), 1.2);
+    float inkA = 0.0;
+    if (isBox) {
+        if (inkEdges) {
+            float w = 0.06 + dist * 0.0016;                   // 멀어도 선이 남게
+            inkA = 1.0 - smoothstep(w * 0.6, w, min(edge.x, edge.y));
+        }
+    } else if (emissive <= 0.0) {
+        float rim = 1.0 - abs(dot(normalize(wNormal), V));
+        inkA = smoothstep(0.72, 0.82, rim);
+    }
+    col = mix(col, ink, inkA * 0.9);
+
+    outColor = vec4(toLinear(clamp(col, 0.0, 1.0)), 1.0);
+    outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }
