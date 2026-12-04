@@ -67,6 +67,25 @@ void main()
 - 재질 무늬 번호(`pattern`)로 물체별로 다르게 칠할 수 있다: `cube.h` 의 `Pattern` (8번부터 방에서 자유롭게).
 - 컴파일에 실패하면 게임은 기본 셰이더로 그리고 콘솔에 오류를 띄운다.
 
+## room_NN_post.glsl (방 후처리, 선택)
+
+방만의 후처리(색 보정, 비네팅, 물속 일렁임, 흑백+빨강 등)는 **이 파일에서만** 한다. `composite_lib.glsl`·`cube.h` 의 `RenderStyle`·`render.cpp` 를 고치지 않는다.
+
+```glsl
+#version 330 core
+#include "composite_lib.glsl"
+void main()
+{
+    compositeMain();                              // 기본 후처리(방 style 그대로) → FragColor (감마 적용 끝난 화면색)
+    FragColor.rgb *= vec3(1.0, 0.95, 0.9);        // 그 위에 덧칠하거나, main 을 통째로 새로 써도 된다
+}
+```
+- 등록: `RoomDef` 맨 끝 칸 `post` 에 경로. 앞 칸을 다 적어야 한다:
+  `REGISTER_ROOM(RoomDef{ 7, "TEMPLE", "rooms/room_07.frag", build, update, draw, -1, nullptr, "rooms/room_07_post.glsl" });`
+- 확장자는 `.glsl` (`rooms/*.frag` 는 장면 셰이더 검사에 들어가므로). `python tools/check_shaders.py` 가 같이 검사한다.
+- 쓸 수 있는 입력: `uv`, `sceneTex`(HDR 장면), `normalTex`(법선 + a = 선형 깊이/`farPlane`), `bloomTex`, `texel`, `time`, `focus`(불릿타임), `hurt`, `fade`/`fadeColor`, `style` 과 함수 `aces`, `hash` 등 — `composite_lib.glsl` 맨 위.
+- 컴파일에 실패하면 기본 합성 셰이더로 그리고 콘솔에 오류를 띄운다.
+
 ## 에셋
 
 1. AI 등으로 만든 GLB 를 `assets/rooms/NN/raw/이름.glb` 에 둔다 (raw 는 저장소에 올리지 않는다).

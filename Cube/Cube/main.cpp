@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
     bool benchMode = argc > 1 && std::string(argv[1]) == "--bench";
     bool tourMode = argc > 1 && std::string(argv[1]) == "--tour";     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
     bool loadMode = argc > 1 && std::string(argv[1]) == "--loadtime"; // 방 들어가는 시간 재기 (--loadtime 12 19)
+    bool viewMode = argc > 2 && std::string(argv[1]) == "--viewshot";   // --viewshot 6 lmb [폴더]: 1인칭 화면 몇 장
     std::vector<int> loadCells;
     for (int i = 2; loadMode && i < argc; ++i) loadCells.push_back(atoi(argv[i]));
     gpuTiming = loadMode;
@@ -108,6 +109,7 @@ int main(int argc, char** argv) {
     for (int i = 2; tourMode && i < argc; ++i) tourCells.push_back(atoi(argv[i]));
     int benchW = argc > 3 ? atoi(argv[2]) : 1280, benchH = argc > 3 ? atoi(argv[3]) : 720;
     int frameCount = 0;
+    if (argc > 1 && std::string(argv[1]) == "--soundtest") return soundTest(argc, argv);   // 창 없이 소리만
     if (!glfwInit()) return -1;
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -122,7 +124,7 @@ int main(int argc, char** argv) {
     gWindow = window;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(benchMode || tourMode || loadMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
-    if (!benchMode && !tourMode && !shotMode && !loadMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
+    if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
@@ -182,6 +184,7 @@ int main(int argc, char** argv) {
               << "[info] GPU " << (const char*)glGetString(GL_RENDERER) << " / GL " << (const char*)glGetString(GL_VERSION) << "\n";
     cubeViewQ = glm::angleAxis(0.5f, glm::vec3(1, 0, 0)) * glm::angleAxis(-0.6f, glm::vec3(0, 1, 0));
     initAugments();
+    if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) initAudio();     // 측정·테스트는 소리 없이
     restartRun();
 
     std::cout << "=== Cube ===\n"
@@ -211,6 +214,7 @@ int main(int argc, char** argv) {
 
         double tu0 = glfwGetTime();
         if (!settingsOpen) update(dt);      // 설정 창이 열려 있으면 멈춘다
+        updateAudio(dt);
         lastUpdateMs = (glfwGetTime() - tu0) * 1000.0;
 
         int w, h;
@@ -229,6 +233,7 @@ int main(int argc, char** argv) {
             }
             if (shotMode) shotScript(++frameCount, w, h);
             if (tourMode && !tourStep(++frameCount, w, h, tourCells)) break;
+            if (viewMode && !viewshotStep(w, h, atoi(argv[2]), argc > 3 ? argv[3] : "idle", argc > 4 ? argv[4] : ".")) break;
             if (benchMode) glFinish();     // GPU 가 끝날 때까지 기다려 실제 프레임 시간을 잰다
             if (loadMode) { if (loadTimeFinish) glFinish(); if (!loadTimeStep(loadCells)) break; }
         }
@@ -237,6 +242,7 @@ int main(int argc, char** argv) {
         glfwPollEvents();
     }
 
+    shutdownAudio();
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;

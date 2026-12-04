@@ -1,0 +1,1697 @@
+system slash1 Yasuo_base_BA_trail_1
+emitter Trail
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 5.5 4.5 4.6 1 1 1 1 1 1 0
+v birthRotation0 3 180 83 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -5.4 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 0 140 40 1 1 1 1 1 1 0
+n life 0.5 delay 0.1 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash2 Yasuo_base_BA_trail_2
+emitter Trail
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 4.5 4.5 4.9 1 1 1 1 1 1 0
+v birthRotation0 3 0 105 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -5.5 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 0 120 20 1 1 1 1 1 1 0
+n life 0.5 delay 0.1 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash3 Yasuo_base_BA_trail_3
+emitter Trail
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 6 3 3.2 1 1 1 1 1 1 0
+v birthRotation0 3 -125 100 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -5.5 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 35 190 20 1 1 1 1 1 1 0
+n life 0.5 delay 0.1 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash4 Yasuo_base_BA_trail_4
+emitter Trail
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 5 5 5 1 1 1 1 1 1 0
+v birthRotation0 3 15 126 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -5.5 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 -30 100 10 1 1 1 1 1 1 0
+n life 0.5 delay 0.2 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash_hit1 Yasuo_base_BA_hit_tar_01
+emitter slash
+prim billboard -
+tex Yasuo_basic_attack_impact_slash
+ctex Color_Yasuo_skin01_E_timer
+v rate 1 1 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 35 200 100 0.7 0.7 1 1 1.2 1 1 0 35 200 100
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0.3 0 0.3 0.5 1.5 1 1 0.1 1.25 1
+v birthRotation0 3 0 -90 0 1 1 1 1 1 1 0
+v birthVelocity 3 300 0 0 1 1 1 1 1 1 0
+v emitOffset 3 0 1 0 1 -15 1 1 15 1 1 0 0 1 0
+n life 0.5 delay 0 single 1 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter soft
+prim billboard -
+tex Yasuo_Base_Blood
+ctex Color_yasuo_w_windwall_dust
+v rate 1 200 1 1 0
+v particleLifetime 1 1 0.5 1.2 1 0 1
+v birthScale0 3 30 30 0 0.5 0.5 1 1 1 1 1 0 30 30 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 0 1 4 6 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 300 300 0 0.1 0.3 1 1 1 1 1 0 300 300 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+fieldaccel 0 -1000 0
+n life 0.1 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter sub_glow
+prim quad -
+tex Yasuo_base_e_dash_sub
+ctex Color_yasuo_w_windwall_dust
+v rate 1 10 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v birthScale0 3 120 120 120 1 1 1 1.1 1 1 1 0 120 120 120
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 1 1.1 1.1 1.1
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.6 1 1 1 1 0
+n life 0.3 delay 0 single 0 blend 2 pass -20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_blood
+prim quad -
+tex Yasuo_base_basicA_blood_splash
+v rate 1 2 1 1 0
+v particleLifetime 1 1 0.5 2 1 0 1
+v birthScale0 3 1 1 1 25 25 1 80 80 1 1 0 1 1 1
+v birthRotation0 3 90 90 0 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.05 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 60 1 1 220 1 1 1 0 1 0 0
+n life 0.8 delay 0.5 single 1 blend 1 pass -200 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter flash
+prim quad -
+tex Yasuo_Base_BA_Hit_flash
+v rate 1 40 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v birthScale0 3 200 200 200 0.5 1 1 1.1 1 1 1 0 200 200 200
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.2 0.2 0.2 0.5 1.1 1.1 1.1 1 0.2 0.2 0.2
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 1 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash_hit2 Yasuo_base_BA_hit_tar_02
+emitter slash
+prim billboard -
+tex Yasuo_basic_attack_impact_slash
+ctex Color_yasuo_w_windwall_dust
+v rate 1 1 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 35 200 100 0.7 0.7 1 1 1.2 1 1 0 35 200 100
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0.3 0 0.3 0.5 1.5 1 1 0.1 1.25 1
+v birthRotation0 3 0 -90 0 1 1 1 1 1 1 0
+v birthVelocity 3 -300 0 0 1 1 1 1 1 1 0
+v emitOffset 3 0 1 0 1 -15 1 1 15 1 1 0 0 1 0
+n life 0.5 delay 0 single 1 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter soft
+prim billboard -
+tex Yasuo_Base_Blood
+ctex Color_yasuo_w_windwall_dust
+v rate 1 200 1 1 0
+v particleLifetime 1 1 0.5 1.2 1 0 1
+v birthScale0 3 30 30 0 0.5 0.5 1 1 1 1 1 0 30 30 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 0 1 5 5 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 -300 300 0 0.1 0.3 1 1 1 1 1 0 -300 300 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+fieldaccel 0 -1000 0
+n life 0.1 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter sub_glow
+prim quad -
+tex Yasuo_base_e_dash_sub
+ctex Color_yasuo_w_windwall_dust
+v rate 1 10 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v birthScale0 3 120 120 120 1 1 1 1.1 1 1 1 0 120 120 120
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 1 1.1 1.1 1.1
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.6 1 1 1 1 0
+n life 0.3 delay 0 single 0 blend 2 pass -20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_blood
+prim quad -
+tex Yasuo_base_basicA_blood_splash
+v rate 1 2 1 1 0
+v particleLifetime 1 1 0.5 2 1 0 1
+v birthScale0 3 1 1 1 25 25 1 80 80 1 1 0 1 1 1
+v birthRotation0 3 90 -60 0 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.05 1 1 1 1 1 1 1 1 0
+v emitOffset 3 -1 0 60 60 1 1 220 1 1 1 0 -1 0 60
+n life 0.8 delay 0.5 single 1 blend 1 pass -200 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter flash
+prim quad -
+tex Yasuo_Base_BA_Hit_flash
+v rate 1 40 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v birthScale0 3 200 200 200 0.5 1 1 1.1 1 1 1 0 200 200 200
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.2 0.2 0.2 0.5 1.1 1.1 1.1 1 0.2 0.2 0.2
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 1 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash_hit3 Yasuo_base_BA_hit_tar_03
+emitter slash
+prim billboard -
+tex Yasuo_basic_attack_impact_slash
+ctex Color_yasuo_w_windwall_dust
+v rate 1 1 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 35 200 100 0.7 0.7 1 1 1.2 1 1 0 35 200 100
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0.3 0 0.3 0.5 1.5 1 1 0.1 1.25 1
+v birthRotation0 3 0 -90 0 1 1 1 1 1 1 0
+v birthVelocity 3 300 0 0 1 1 1 1 1 1 0
+v emitOffset 3 0 1 0 1 -15 1 1 15 1 1 0 0 1 0
+n life 0.5 delay 0 single 1 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter soft
+prim billboard -
+tex Yasuo_Base_Blood
+ctex Color_yasuo_w_windwall_dust
+v rate 1 200 1 1 0
+v particleLifetime 1 1 0.5 1.2 1 0 1
+v birthScale0 3 20 20 0 0.5 0.5 1 1 1 1 1 0 20 20 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 0 1 5 5 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 300 500 0 0.1 0.3 1 1 1 1 1 0 300 500 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+fieldaccel 0 -1000 0
+n life 0.1 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter sub_glow
+prim quad -
+tex Yasuo_base_e_dash_sub
+ctex Color_yasuo_w_windwall_dust
+v rate 1 10 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v birthScale0 3 120 120 120 1 1 1 1.1 1 1 1 0 120 120 120
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 1 1.1 1.1 1.1
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.6 1 1 1 1 0
+n life 0.3 delay 0 single 0 blend 2 pass -20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_blood
+prim quad -
+tex Yasuo_base_basicA_blood_splash
+v rate 1 2 1 1 0
+v particleLifetime 1 1 0.5 2 1 0 1
+v birthScale0 3 1 1 1 25 25 1 80 80 1 1 0 1 1 1
+v birthRotation0 3 90 90 0 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.05 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 60 1 1 220 1 1 1 0 1 0 0
+n life 0.8 delay 0.65 single 1 blend 1 pass -200 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter flash
+prim quad -
+tex Yasuo_Base_BA_Hit_flash
+v rate 1 40 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v birthScale0 3 200 200 200 0.5 1 1 1.1 1 1 1 0 200 200 200
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.2 0.2 0.2 0.5 1.1 1.1 1.1 1 0.2 0.2 0.2
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 1 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system slash_hit4 Yasuo_base_BA_hit_tar_04
+emitter slash
+prim billboard -
+tex Yasuo_basic_attack_impact_slash
+ctex Color_yasuo_w_windwall_dust
+v rate 1 1 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 35 200 100 0.7 0.7 1 1 1.2 1 1 0 35 200 100
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0.3 0 0.3 0.5 1.5 1 1 0.1 1.25 1
+v birthRotation0 3 0 -90 0 1 1 1 1 1 1 0
+v birthVelocity 3 -300 0 0 1 1 1 1 1 1 0
+v emitOffset 3 0 1 0 1 -15 1 1 15 1 1 0 0 1 0
+n life 0.5 delay 0 single 1 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter soft
+prim billboard -
+tex Yasuo_Base_Blood
+ctex Color_yasuo_w_windwall_dust
+v rate 1 200 1 1 0
+v particleLifetime 1 1 0.5 1.2 1 0 1
+v birthScale0 3 35 35 0 0.5 0.5 1 1 1 1 1 0 35 35 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 0 1 5 5 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 -300 300 0 0.1 0.3 1 1 1 1 1 0 -300 300 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+fieldaccel 0 -1000 0
+n life 0.1 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter sub_glow
+prim quad -
+tex Yasuo_base_e_dash_sub
+ctex Color_yasuo_w_windwall_dust
+v rate 1 10 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v birthScale0 3 120 120 120 1 1 1 1.1 1 1 1 0 120 120 120
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 1 1.1 1.1 1.1
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.6 1 1 1 1 0
+n life 0.3 delay 0 single 0 blend 2 pass -20 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_blood
+prim quad -
+tex Yasuo_base_basicA_blood_splash
+v rate 1 2 1 1 0
+v particleLifetime 1 1 0.5 2 1 0 1
+v birthScale0 3 1 1 1 25 25 1 80 80 1 1 0 1 1 1
+v birthRotation0 3 90 -60 0 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.05 1 1 1 1 1 1 1 1 0
+v emitOffset 3 -1 0 60 60 1 1 220 1 1 1 0 -1 0 60
+n life 0.8 delay 0.45 single 1 blend 1 pass -200 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter flash
+prim quad -
+tex Yasuo_Base_BA_Hit_flash
+v rate 1 40 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v birthScale0 3 200 200 200 0.5 1 1 1.1 1 1 1 0 200 200 200
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.2 0.2 0.2 0.5 1.1 1.1 1.1 1 0.2 0.2 0.2
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 1 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system thrust1 Yasuo_Base_Q_WindStrike
+emitter sword
+prim quad -
+tex Yasuo_Q_sword
+ctex Color_Yasuo_passive_shield
+v rate 1 10 1 1 0
+v particleLifetime 1 0.35 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 50 350 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.1 0 0 0 0.2 1 1 1 1 0 1.2 1
+v birthRotation0 3 1 270 -90 0 1 1 90 1 1 1 0 1 270 -90
+v emitOffset 3 0 150 180 1 1 1 1 1 1 0
+n life 0.7 delay 0.27 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter sword_sub
+prim quad -
+tex Yasuo_Q_sword_sub
+ctex Color_Yasuo_passive_shield
+v rate 1 4 1 1 0
+v particleLifetime 1 0.45 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 120 350 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.1 0 0 0 0.2 1 1 1 1 0 1.2 1
+v birthRotation0 3 1 270 -90 0 1 1 90 1 1 1 0 1 270 -90
+v color 4 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v emitOffset 3 0 150 180 1 1 1 1 1 1 0
+n life 0.8 delay 0.27 single 1 blend 2 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter Flash
+prim billboard -
+tex Yasuo_Q_sword
+ctex Color_Yasuo_sheath_ring
+v rate 1 30 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 10 20 20 0.5 1 1 1 1 1 1 0 10 20 20
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 2 0.7 1 0.5 5 0.7 1 1 10 0 0
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v emitOffset 3 -30 130 40 1 1 1 1 1 1 0
+n life 0.2 delay 0.27 single 0 blend 4 pass 100 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter shadow
+prim quad -
+tex Yasuo_Q_sword_shadow
+ctex Color_Yasuo_passive_shield
+v rate 1 4 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 70 350 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.1 0 0 0 0.2 1 1 1 1 0.5 1.2 1
+v birthRotation0 3 1 270 -90 0 1 1 90 1 1 1 0 1 270 -90
+v color 4 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v emitOffset 3 0 0 180 1 1 1 1 1 1 0
+n life 0.8 delay 0.27 single 1 blend 2 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter smoke
+prim billboard -
+tex Yasuo_Q_smoke
+ctex Color_Yasuo_wind_swirl
+v rate 1 150 1 1 0
+v particleLifetime 1 1 0.1 0.7 1 0 1
+v birthScale0 3 100 0 0 0.5 1 1 1 1 1 1 0 100 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.1 0.1 0.1 1 1 1 1
+v birthRotation0 3 1 1 1 1 1 1 360 1 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -50 1 1 50 1 1 1 0 1 0 0
+v birthVelocity 3 1 1 3 -250 25 50 250 100 400 1 0 1 1 3
+v birthDrag 3 3 3 3 1 1 1 1 1 1 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitterPosition 3 -50 0 0 1 1 1 1 1 1 0
+v emitOffset 3 0 10 1 1 1 0 1 1 400 1 0 0 10 1
+n life 0.4 delay 0.3 single 0 blend 4 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter build-up
+prim quad -
+tex Yasuo_Q_indicator
+ctex Color_Yasuo_Q_build_up
+v rate 1 1 1 1 0
+v particleLifetime 1 0.5 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 120 390 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 1 0.2 0.9 0.9 0.9 0.7 0.2 0.9 0.9 1 0.1 0.9 1
+v birthRotation0 3 90 270 -90 1 1 1 1 1 1 0
+v color 4 1 1 1 0.15 1 1 1 1 1 1 1 1 0
+v emitOffset 3 0 150 240 1 1 1 1 1 1 0
+n life 0.5 delay 0 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system thrust2 Yasuo_Base_Q_windstrike_02
+emitter sword
+prim quad -
+tex Yasuo_Q_sword
+ctex Color_Yasuo_passive_shield
+v rate 1 10 1 1 0
+v particleLifetime 1 0.35 1 1 0
+v birthScale0 3 50 350 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.1 0 0 0 0.2 1 1 1 1 0 1.2 1
+v birthRotation0 3 1 270 -90 0 1 1 90 1 1 1 0 1 270 -90
+v emitOffset 3 -5 110 180 1 1 1 1 1 1 0
+n life 0.7 delay 0.27 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter sword_sub
+prim quad -
+tex Yasuo_Q_sword_sub
+ctex Color_Yasuo_passive_shield
+v rate 1 4 1 1 0
+v particleLifetime 1 0.45 1 1 0
+v birthScale0 3 120 350 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.1 0 0 0 0.2 1 1 1 1 0 1.2 1
+v birthRotation0 3 1 270 -90 0 1 1 90 1 1 1 0 1 270 -90
+v color 4 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v emitOffset 3 -5 110 180 1 1 1 1 1 1 0
+n life 0.8 delay 0.27 single 1 blend 2 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter Flash
+prim billboard -
+tex Yasuo_Q_sword
+ctex Color_Yasuo_sheath_ring
+v rate 1 30 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 10 20 20 0.5 1 1 1 1 1 1 0 10 20 20
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 2 0.7 1 0.5 5 0.7 1 1 10 0 0
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v emitOffset 3 -30 130 40 1 1 1 1 1 1 0
+n life 0.2 delay 0.27 single 0 blend 4 pass 100 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter shadow
+prim quad -
+tex Yasuo_Q_sword_shadow
+ctex Color_Yasuo_passive_shield
+v rate 1 4 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v birthScale0 3 70 350 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.1 0 0 0 0.2 1 1 1 1 0.5 1.2 1
+v birthRotation0 3 1 270 -90 0 1 1 90 1 1 1 0 1 270 -90
+v color 4 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v emitOffset 3 -5 0 180 1 1 1 1 1 1 0
+n life 0.8 delay 0.27 single 1 blend 2 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter smoke
+prim billboard -
+tex Yasuo_Q_smoke
+ctex Color_Yasuo_wind_swirl
+v rate 1 150 1 1 0
+v particleLifetime 1 1 0.1 0.7 1 0 1
+v birthScale0 3 100 0 0 0.5 1 1 1 1 1 1 0 100 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.1 0.1 0.1 1 1 1 1
+v birthRotation0 3 1 1 1 1 1 1 360 1 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -50 1 1 50 1 1 1 0 1 0 0
+v birthVelocity 3 1 1 3 -250 25 50 250 100 400 1 0 1 1 3
+v birthDrag 3 3 3 3 1 1 1 1 1 1 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitterPosition 3 -50 0 0 1 1 1 1 1 1 0
+v emitOffset 3 0 10 1 1 1 0 1 1 400 1 0 0 10 1
+n life 0.4 delay 0.3 single 0 blend 4 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter build-up
+prim quad -
+tex Yasuo_Q_indicator
+ctex Color_Yasuo_Q_build_up
+v rate 1 1 1 1 0
+v particleLifetime 1 0.5 1 1 0
+v birthScale0 3 120 390 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 1 0.2 0.9 0.9 0.9 0.7 0.2 0.9 0.9 1 0.1 0.9 1
+v birthRotation0 3 90 270 -90 1 1 1 1 1 1 0
+v color 4 1 1 1 0.15 1 1 1 1 1 1 1 1 0
+v emitOffset 3 -10 110 240 1 1 1 1 1 1 0
+n life 0.5 delay 0 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter second_swirl
+prim mesh yasuo_base_q_second_swirl
+tex Yasuo_base_Q_second_swirl
+ctex Color_Yasuo_passive_shield
+v rate 1 2 1 1 0
+v particleLifetime 1 0.7 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 0.2 0.2 0.15 0.6 0.6 0.75 1 1 1.2 1 0 0.2 0.2 0.15
+v birthRotation0 3 1 1 1 1 1 0 1 1 360 1 0 1 1 1
+v birthUVScrollRate 2 -1 0.15 0.75 1 1.6 1 1 0 -1 0.15
+v emitOffset 3 -15 30 200 1 1 1 1 1 1 0
+n life 0.25 delay 0 single 1 blend 4 pass 50 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter second_swirl_sub
+prim mesh yasuo_base_q_second_swirl
+tex Yasuo_base_Q_second_swirl
+ctex Color_Yasuo_Q_wind
+v rate 1 3 1 1 0
+v particleLifetime 1 0.7 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 0.2 0.2 0.15 0.6 0.6 0.75 1 1 1.2 1 0 0.2 0.2 0.15
+v birthRotation0 3 1 1 1 1 1 0 1 1 360 1 0 1 1 1
+v birthUVScrollRate 2 -1 0.2 0.75 1 1.6 1 1 0 -1 0.2
+v emitOffset 3 -15 30 200 1 1 1 1 1 1 0
+n life 0.25 delay 0 single 1 blend 2 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+system thrust_hit Yasuo_Base_Q_hit_tar
+emitter bloodstrands
+prim billboard -
+tex Yasuo_base_Q_blood_tar
+ctex Color_yasuo_base_Q_blood
+v rate 1 2 1 2 1 0 2
+v particleLifetime 1 0.5 0.5 1.1 1 0 0.5
+v birthScale0 3 20 20 0 1 1 1 1.8 1.8 1 1 0 20 20 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 0 0.4 2 2 0 1 4 4 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthRotationalVelocity0 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+v birthVelocity 3 0 200 0 1 1 1 1 1.2 1 1 0 0 200 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v worldAcceleration 3 0 -300 0 1 1 1 1 1 1 1 0 0 -300 0
+v emitOffset 3 0 50 0 1 1 1 1 1 1 0
+fieldaccel 0 -500 0
+n life 1 delay 0 single 1 blend 3 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter blast
+prim billboard -
+tex Yasuo_Base_R_land_exp_ring_af
+ctex Color_Yasuo_passive_shield
+v rate 1 3 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 160 160 160 0.5 1 1 1.5 1 1 1 0 160 160 160
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.2 0.2 0.2 0.5 0.8 0.8 0.8 1 1 1 1
+v birthRotation0 3 90 0 0 0 1 1 11 1 1 1 0 90 0 0
+v birthVelocity 3 1 1 1 1 1 -1 1 1 1 1 0 0 0 0
+v birthDrag 3 5 5 5 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.60535 1 1 1 1 1 1 1 1 0
+v emitOffset 3 0 40 0 1 1 1 1 1 1 0
+n life 0.15 delay 0.1 single 1 blend 0 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter suckin
+prim billboard -
+tex Yasuo_Q_tornado_blast
+v rate 1 1 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 300 300 300 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 1 1 0 0 0
+v birthRotation0 3 90 0 0 0 1 1 360 1 1 1 0 90 0 0
+v birthRotationalVelocity0 3 0 0 80 1 1 -1 1 1 1 1 0 0 0 80
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.5 1 1 1 1 1 1 1 1 0
+v emitOffset 3 0 40 0 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 1 randframe 0 ctypey 0
+end
+emitter flash
+prim billboard -
+tex Yasuo_base_Q_hit_spark_tar
+ctex common_color-hold
+v rate 1 160 1 1 0
+v particleLifetime 1 0.3 0.5 1 1 0 0.3
+v birthScale0 3 40 15 30 0.3 1 1 1.2 1 1 1 0 40 15 30
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 1 1 0 1 1
+v birthVelocity 3 600 0 0 1 1 1 2 1 1 1 0 600 0 0
+v birthDrag 3 5 5 5 1 1 1 1 1 1 0
+v color 4 0 0 0 1 1 1 1 1 1 1 1 1 0
+n life 0.2 delay 0 single 0 blend 1 pass 0 uniform 0 local 0 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 1 randframe 1 ctypey 3
+end
+emitter bloodball
+prim billboard -
+tex common_BlurDrops
+ctex common_color-bloodfade32
+v rate 1 15 0.5 1 1 0 15
+v particleLifetime 1 0.5 0.5 2 1 0 0.5
+v birthScale0 3 25 25 25 0.4 1 1 1.2 1 1 1 0 25 25 25
+v birthVelocity 3 0 250 0 1 0.5 1 1 3 1 1 0 0 250 0
+v emitOffset 3 0 50 0 1 1 1 1 1 1 0
+fieldaccel 0 -500 0
+n life 1 delay 0 single 1 blend 1 pass 0 uniform 1 local 1 texdivx 4 texdivy 4 frames 16 framerate 1 startframe 15 randframe 0 ctypey 3
+end
+system q_ready Yasuo_Base_Q_wind_ready_buff
+emitter orb
+prim mesh Yasuo_Q_wind_passive
+tex Yasuo_Q_tornado_buff_af
+ctex Color_Yasuo_base_W_crack_hot
+v rate 1 30 1 1 0
+v particleLifetime 1 1 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 1 1 2 1 0.5 1 1 1.4 1 1 0 1 1 2
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1.5 1.5 1.5 1 2 4.5 2
+v birthRotation0 3 0 1 0 1 0 1 1 360 1 1 0 0 1 0
+v birthRotationalVelocity0 3 0 1 0 1 -60 1 1 60 1 1 0 0 1 0
+v birthUVScrollRate 2 -1 0.1 0.25 -0.2 1 0.2 1 0 -1 0.1
+v emitOffset 3 0 10 0 1 1 1 1 1 1 0
+n life 9 delay 0 single 0 blend 4 pass 100 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter smoke
+prim billboard -
+tex Yasuo_Q_smoke
+ctex Color_Yasuo_wind_swirl
+v rate 1 10 1 1 0
+v particleLifetime 1 1 0.2 1.1 1 0 1
+v bindWeight 1 1 1 1 0
+v birthScale0 3 150 0 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.5 0.5 0.5 1 1 1 1
+v birthRotation0 3 1 1 1 1 1 1 1 360 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -30 1 1 30 1 1 1 0 1 0 0
+v birthVelocity 3 70 30 0 0.5 0.5 1 1 1.5 1 1 0 70 30 0
+v emitterPosition 3 0 10 0 1 1 1 1 1 1 0
+n life 9 delay 0 single 0 blend 4 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+system tornado Yasuo_Base_Q_wind_mis
+emitter tornado
+prim mesh yasuo_base_e_big_tonado
+tex Yasuo_base_Q_tonado_wind_cas
+ctex Color_yasuo_w_windwall_dust
+v rate 1 50 1 1 0
+v particleLifetime 1 0.75 0.6 0.8 1 0 0.75
+v bindWeight 1 1 1 1 0
+v birthScale0 3 1.75 2.5 1.75 1 0.5 1 1 1 1 1 0 1.75 2.5 1.75
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.1 0.1 0.1 0.65 1 1 1 1 1.3 1.3 1.3
+v birthRotation0 3 0 360 0 0 -1 1 1 1 1 1 0 0 360 0
+v birthRotationalVelocity0 3 1 500 0 0 0.5 -1 1 1.25 1 1 0 1 500 0
+v birthVelocity 3 0 800 0 1 0.6 1 1 1.25 1 1 0 0 800 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 0.75 0.9 1 1 1 0.75 1 1 1 1 0
+v birthUVScrollRate 2 2 0 1.5 0 2 0.2 1 0 2 0
+n life 0.6 delay 0 single 0 blend 4 pass 100 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter tornado_shape
+prim mesh yasuo_base_e_big_tonado_shape
+tex Yasuo_base_E_tonado
+ctex Color_Yasuo_Base_E_tonado_blend
+v rate 1 50 1 1 0
+v particleLifetime 1 0.75 0.5 1 1 0 0.75
+v bindWeight 1 1 1 1 0
+v birthScale0 3 1.7 2.5 1.7 1 1 1 1 1 1 1 0 1.7 2.5 1.7
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.25 0.25 0.25 1 1.75 1.75 1.75
+v birthRotation0 3 0 360 0 0 -1 1 1 1 1 1 0 0 360 0
+v birthRotationalVelocity0 3 1 200 0 0 0.75 -1 1 1.25 1 1 0 1 200 0
+v birthVelocity 3 0 150 0 1 0.5 1 1 1.5 1 1 0 0 150 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 0.8 0.8 1 1 1 0.8 1 1 1 1 0
+v birthUVScrollRate 2 1 0 1.5 0 2 0.2 1 0 1 0
+v emitOffset 3 0 1 0 1 50 1 1 400 1 1 0 0 1 0
+n life 0.55 delay 0 single 0 blend 4 pass 100 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter ground_shape
+prim quad -
+tex Yasuo_Q_tornado_ground_shape_cas
+v rate 1 20 1 1 0
+v particleLifetime 1 0.5 1 1 0
+v birthScale0 3 140 140 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.5 0.5 0.5 0.1 1 1 1 1 0.5 0.5 0.5
+v birthRotation0 3 90 1 90 1 1 1 1 360 1 1 0 90 1 90
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.05 1 1 1 1 1 1 1 1 0
+n life 0.75 delay 0 single 0 blend 1 pass -90 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_ring
+prim mesh yasuo_base_e_big_tonado_shape
+tex Yasuo_base_Z_wind_blow_mis_01
+ctex Color_Yasuo_Base_E_tonado_blend
+v rate 1 50 1 1 0
+v particleLifetime 1 1 0.5 1.1 1 0 1
+v bindWeight 1 0.75 1 1 0
+v birthScale0 3 1 0.75 1 0.8 1 1 1 1 1 1 0 1 0.75 1
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 2 0 0.8 3 3 3 1 3.2 3.2 3.2
+v birthRotation0 3 0 360 0 1 0 1 1 1 1 1 0 0 360 0
+v birthRotationalVelocity0 3 0 100 0 1 1 1 1 1 1 0
+v birthDrag 3 1 1 1 1 1 1 1 1 1 0
+v color 4 1 1 1 0.45 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.5 1 1 1 0.45 1 1 1 1 0
+v birthUVScrollRate 2 2 1 1.5 0.1 2 1 1 0 2 1
+v emitOffset 3 0 100 0 1 1 1 1 1 1 0
+n life 0.5 delay 0 single 0 blend 1 pass 50 uniform 1 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter rock
+prim mesh yasuo_base_q_ground_rock
+tex Yasuo_base_Q_ground_rock_mis
+v rate 1 80 1 1 0
+v particleLifetime 1 0.7 0.4 2 1 0 0.7
+v birthScale0 3 0.5 1.25 1.25 0.25 0.25 0.25 1 1 1 1 0 0.5 1.25 1.25
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.05 1 1 1 0.4 1 1 1 1 0.5 0.5 0.5
+v birthRotation0 3 1 1 1 -20 -20 1 20 20 360 1 0 1 1 1
+v birthRotationalVelocity0 3 300 300 300 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 250 1 1 500 1 1 0 1 1 1
+v worldAcceleration 3 0 1300 0 1 1 1 1 1 1 2 0 0 650 0 1 0 1950 0
+v emitOffset 3 1 0 0 -100 1 1 100 1 1 1 0 1 0 0
+n life 2 delay 0 single 0 blend 3 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_dirt
+prim billboard -
+tex Yasuo_Base_Q_ground_dirt_mis
+ctex Color_Yasuo_Q_wind
+v rate 1 400 1 1 0
+v particleLifetime 1 1 0.5 2 1 0 1
+v birthScale0 3 20 20 20 1 1 1 1 1 1 0
+v birthRotation0 3 1 1 1 1 1 1 1 1 1 0
+v birthRotationalVelocity0 3 1 1 1 -1000 1 1 1000 1 1 1 0 1 1 1
+v birthVelocity 3 100 300 600 -2 0.2 1 2 2 1 1 0 100 300 600
+v worldAcceleration 3 0 -1000 0 1 1 1 1 1 1 1 0 0 -1000 0
+v emitOffset 3 1 0 0 -50 1 1 50 1 1 1 0 1 0 0
+n life 0.7 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter smoke
+prim billboard -
+tex Yasuo_Q_smoke
+ctex Color_yasuo_w_windwall_dust
+v rate 1 50 1 1 0
+v particleLifetime 1 1 0.5 1.1 1 0 1
+v bindWeight 1 0.1 1 1 0
+v birthScale0 3 80 0 0 0.4 1 1 1.5 1 1 1 0 80 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.5 0.5 0.5 1 1.5 1.5 1.5
+v birthRotation0 3 1 1 1 1 1 1 1 360 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -30 1 1 30 1 1 1 0 1 0 0
+v birthVelocity 3 0 0 200 0.5 1 0.5 1 1 2 1 0 0 0 200
+v birthDrag 3 1.5 1.5 1.5 1 1 1 1 1 1 0
+v color 4 1 1 1 0.2 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 110 0 -50 1 1 50 1 1 1 0 1 110 0
+n life 0.8 delay 0 single 0 blend 1 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter ground_crack
+prim quad -
+tex Yasuo_base_q_groud_crack
+ctex Color_yasuo_w_windwall_dust
+v rate 1 1 1 1 0
+v particleLifetime 1 2 1 1 0
+v birthScale0 3 30 165 0 1 1 1 1 1 1 0
+v birthRotation0 3 0 0 10 1 1 1 1 1 1 0
+v emitOffset 3 80 -50 0 1 1 1 1 1 1 0
+n life 0.5 delay 0.1 single 0 blend 1 pass -1000 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter blade
+prim mesh yasuo_base_q_tornado_blade_cas
+tex Yasuo_base_Q_tornado_blade
+v rate 1 1 1 1 0
+v particleLifetime 1 0.25 1 1 0
+v birthScale0 3 2 1.75 1.4 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 1 1 1.1 1 1.1
+v birthRotation0 3 0 -110 -75 1 1 1 1 1 1 0
+v emitterPosition 3 25 100 175 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -4.1 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+n life 0.15 delay 0.05 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter core
+prim quad -
+tex Yasuo_base_W_windwall_block_impact
+v rate 1 60 1 1 0
+v particleLifetime 1 0.6 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 500 400 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.5 1 1 1 1 0 0 0
+v birthRotation0 3 1 1 0 1 85 1 360 95 360 1 0 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.03 1 1 1 0.15 0.7 1 1 1 0.15 1 1 1 1 0
+v emitterPosition 3 0 0 50 1 1 1 1 1 1 0
+n life 0.5 delay 0 single 0 blend 1 pass 1 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_base
+prim quad -
+tex Yasuo_E_dash_smoke
+ctex Color_Yasuo_base_E_inner_wind
+v rate 1 80 1 1 0
+v particleLifetime 1 0.5 0.3 1 1 0 0.5
+v birthScale0 3 0.25 0.25 0.25 50 1 1 200 1 1 1 0 0.25 0.25 0.25
+v birthRotation0 3 -90 1 0 1 0 1 1 360 1 1 0 -90 1 0
+v emitOffset 3 1 0 0 0 1 1 50 1 1 1 0 1 0 0
+n life 1 delay 0 single 0 blend 1 pass -70 uniform 1 local 0 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+system tornado_hit Yasuo_Base_Q_wind_hit_tar
+emitter wind
+prim billboard -
+tex Yasuo_W_wind_wispy_alpha_fix
+ctex color-hold_2
+v rate 1 20 1 1 0
+v particleLifetime 1 1 0.5 1 1 0 1
+v birthScale0 3 30 30 0 1 1 1 1 2 1 1 0 30 30 0
+v scale0 3 1 1 1 1 1 1 1 1 1 8 0 0.2 0.2 0.2 0.05989 0.76463 0.70441 0.77392 0.17219 1.00976 1.07896 1.07896 0.41979 1.52561 1.52561 1.52561 0.59358 1.96614 2.07101 2.07101 0.74225 2.79817 2.79024 2.79024 0.86203 3.53659 3.62885 3.62885 1 3.95366 3.95366 3.95366
+v birthRotation0 3 90 1 0 1 0 1 1 360 1 1 0 90 1 0
+v birthRotationalVelocity0 3 0 100 0 1 0.1 -1 1 1 1 1 0 0 100 0
+v birthVelocity 3 0 300 0 1 1 1 1 2 1 1 0 0 300 0
+v birthDrag 3 1 3 1 1 1 1 1 1 1 0
+v color 4 1 1 1 0.36001 1 1 1 1 1 1 1 1 6 0 1 1 1 0 0.10695 1 1 1 0.05344 0.25455 0.66667 0.91373 1 0.32027 0.50214 0.61176 0.78824 1 0.27563 0.79144 0.58891 0.6968 1 0.045 1 0.57255 0.63137 1 0
+v emitOffset 3 0 1 0 1 10 1 1 100 1 1 0 0 1 0
+n life 0.25 delay 0 single 0 blend 4 pass 100 uniform 0 local 0 texdivx 4 texdivy 4 frames 16 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter Lightning_Flash
+prim billboard -
+tex Yasuo_base_Q_wind_hit_flash
+v rate 1 2 1 1 0
+v particleLifetime 1 0.1 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 140 50 140 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.5 1 1 0.4 2 1 1 1 0.5 0 1
+v emitOffset 3 0 60 0 1 1 1 1 1 1 0
+n life 0.2 delay 0 single 1 blend 4 pass 1 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter tornado1
+prim mesh yasuo_base_e_big_tonado
+tex Yasuo_base_Q_tonado_wind_cas
+ctex Color_yasuo_w_windwall_dust
+v rate 1 20 1 1 0
+v particleLifetime 1 0.75 0.6 0.8 1 0 0.75
+v bindWeight 1 1 1 1 0
+v birthScale0 3 1.75 2.5 1.75 1 0.5 1 1 1 1 1 0 1.75 2.5 1.75
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0.02596 0.13182 0.38617 0.13182 0.34385 0.55131 0.56837 0.56837 0.64037 0.70982 0.70982 0.70982 1 0.73302 0.73302 0.73302
+v birthRotation0 3 0 360 0 0 -1 1 1 1 1 1 0 0 360 0
+v birthRotationalVelocity0 3 1 500 0 0 0.5 -1 1 1.25 1 1 0 1 500 0
+v birthVelocity 3 0 750 0 1 0.8 1 1 1.25 1 1 0 0 750 0
+v birthDrag 3 1 1.5 1 1 1 1 1 1 1 0
+v color 4 1 1 1 0.93001 1 1 1 1 1 1 1 1 5 0 1 1 1 0 0.10963 1 1 1 0.93001 0.4 1 1 1 0.87188 0.88503 1 1 1 0.30516 1 1 1 1 0
+v birthUVScrollRate 2 2 0 1.5 0 2 0.2 1 0 2 0
+n life 0.2 delay 0 single 0 blend 4 pass 100 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+system wall Yasuo_Base_W_windwall5
+emitter wind_wall
+prim mesh yasuo_w_windwall_mesh
+tex Yasuo_wind_blow_01_redraw
+mult Yasuo_W_windwall_main_02
+v rate 1 7 1 1 0
+v particleLifetime 1 2 0.25 1 1 0 2
+v bindWeight 1 1 1 1 0
+v birthScale0 3 5.5 3 5 0.5 0.5 0.8 1 1 1 1 0 5.5 3 5
+v birthRotation0 3 1 1 90 70 85 1 110 95 1 1 0 1 1 90
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.7 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1.5 1 0.5 -1 1 1 1 0 -1.5 1
+v emitOffset 3 1 0 20 -180 1 1 200 1 1 1 0 1 0 20
+v multScroll 2 -1.2 0.1 1 1 1 1 0
+n life 3.25 delay 0 single 0 blend 4 pass 10 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter steam_wall
+prim mesh yasuo_w_windwall_mesh
+tex Yasuo_wind_blow_01_redraw
+mult Yasuo_W_windwall_main_02
+v rate 1 7 1 1 0
+v particleLifetime 1 1.3 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 6.5 3 4 1 0.5 1 1 1 1 1 0 6.5 3 4
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v birthRotationalVelocity0 3 0 1 0 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.7 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1 0.5 0.1 -0.5 1.2 1 1 0 -1 0.5
+v emitOffset 3 1 0 30 -270 1 1 270 1 1 1 0 1 0 30
+v multScroll 2 -0.5 0.1 0.5 -0.5 3 0.5 1 0 -0.5 0.1
+n life 3.25 delay 0 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter wind_shape
+prim mesh yasuo_w_windwall_mesh
+tex Yasuo_W_windwall_main
+ctex Color_yasuo_w_windwall_dust
+mult Yasuo_w_wind_wall_mult
+v rate 1 7 1 1 0
+v particleLifetime 1 2 0.25 1 1 0 2
+v bindWeight 1 1 1 1 0
+v birthScale0 3 4 3.7 3 0.3 0.5 0.8 1 1 1 1 0 4 3.7 3
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1.1 1 0.5 -0.2 1 0.2 1 0 -1.1 1
+v emitOffset 3 1 0 20 -290 1 1 290 1 1 1 0 1 0 20
+v multScroll 2 0 0.1 1 1 1 1 0
+n life 3.25 delay 0 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter wind_shape2
+prim mesh yasuo_w_windwall_mesh
+tex Yasuo_W_windwall_main_02
+ctex Color_yasuo_w_windwall_dust
+mult Yasuo_w_wind_wall_mult
+v rate 1 7 1 1 0
+v particleLifetime 1 2 0.25 1 1 0 2
+v bindWeight 1 1 1 1 0
+v birthScale0 3 4 3.7 3 0.3 0.5 0.8 1 1 1 1 0 4 3.7 3
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1.1 1 0.5 -0.2 1 0.2 1 0 -1.1 1
+v emitOffset 3 1 0 20 -330 1 1 300 1 1 1 0 1 0 20
+v multScroll 2 0 0.1 1 1 1 1 0
+n life 3.25 delay 0 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter side_wind
+prim mesh yasuo_w_windwall_side_mesh
+tex Yasuo_W_windwall_main_02
+ctex Color_yasuo_w_windwall_dust
+mult Yasuo_w_wind_wall_mult
+v rate 1 7 1 1 0
+v particleLifetime 1 2 0.25 1 1 0 2
+v bindWeight 1 1 1 1 0
+v birthScale0 3 3 2.6 2 0.8 0.8 0.8 1 1 1 1 0 3 2.6 2
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v birthVelocity 3 0 0 1 1 1 50 1 1 100 1 0 0 0 1
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1.1 1 0.5 -0.2 1 0.2 1 0 -1.1 1
+v emitOffset 3 1 0 50 -280 1 1 320 1 1 1 0 1 0 50
+v multScroll 2 0 0.1 1 1 1 1 0
+n life 3.25 delay 0 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter back_wind_shape
+prim mesh yasuo_w_windwall_behind_mesh
+tex Yasuo_W_windwall_main_02
+ctex Color_yasuo_w_windwall_dust
+mult Yasuo_w_wind_wall_mult
+v rate 1 7 1 1 0
+v particleLifetime 1 2 0.25 1 1 0 2
+v bindWeight 1 1 1 1 0
+v birthScale0 3 3.5 2.3 3 0.75 0.7 0.8 1.2 1 1 1 0 3.5 2.3 3
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v birthVelocity 3 0 0 30 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.8 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1.1 1.5 0.5 -0.2 1 0.2 1 0 -1.1 1.5
+v emitOffset 3 1 0 40 -250 1 1 250 1 1 1 0 1 0 40
+v multScroll 2 1 1 0.5 -0.8 2.5 0.8 1 0 0 0
+n life 3 delay 0 single 0 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter back_wind_steam
+prim mesh yasuo_w_windwall_behind_mesh
+tex Yasuo_wind_blow_01_redraw
+ctex Color_yasuo_w_windwall_dust
+mult Yasuo_W_windwall_main
+v rate 1 9 1 1 0
+v particleLifetime 1 2 0.4 1 1 0 2
+v bindWeight 1 1 1 1 0
+v birthScale0 3 5 2.3 3 0.4 0.8 0.8 1.2 1 1 1 0 5 2.3 3
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v birthVelocity 3 0 0 30 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.7 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1 0.5 0.1 -0.5 1.2 0.5 1 0 -1 0.5
+v emitOffset 3 1 0 40 -270 1 1 270 1 1 1 0 1 0 40
+v multScroll 2 -0.5 0 0.5 -0.8 2.5 0.8 1 0 -0.5 0
+n life 3.25 delay 0 single 0 blend 4 pass 10 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter top_wind
+prim mesh yasuo_w_windwall_top_mesh
+tex Yasuo_wind_blow_01_redraw
+mult Yasuo_W_windwall_main
+v rate 1 12 1 1 0
+v particleLifetime 1 0.75 0.5 1 1 0 0.75
+v bindWeight 1 1 1 1 0
+v birthScale0 3 2 3 3 0.8 0.6 0.8 1 1 1 1 0 2 3 3
+v birthRotation0 3 1 90 90 70 1 1 110 1 1 1 0 1 90 90
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 1 0.7 1 1 1 1 1 1 1 1 0
+v emitterPosition 3 0 0 1 1 1 280 1 1 310 1 0 0 0 1
+v birthUVScrollRate 2 -0.2 0.5 0.5 -0.5 1 0.5 1 0 -0.2 0.5
+v emitOffset 3 1 -50 0 -240 1 1 170 1 1 1 0 1 -50 0
+v multScroll 2 -0.3 0.1 0.5 -0.5 3 0.5 1 0 -0.3 0.1
+n life 3.25 delay 0.75 single 0 blend 4 pass 100 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter Team_Ind
+prim quad -
+tex Yasuo_base_W_windwall_indicator
+v rate 1 1 1 1 0
+v particleLifetime 1 4 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 50 350 0 1 1 1 1 1 1 0
+v birthRotation0 3 180 0 270 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 1 0.1 1 1 1 1 0.9 1 1 1 1 1 1 1 1 0
+n life 0.5 delay 0 single 0 blend 4 pass -30 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter Team_Ind_glow
+prim billboard -
+tex Yasuo_skin01_windwall_glow
+v rate 1 10 1 1 0
+v particleLifetime 1 1.3 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 150 150 150 0.5 1 1 1 1 1 1 0 150 150 150
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 0.05 0.7 1 1 1 0.05 1 1 1 1 0
+v emitOffset 3 1 3 0 -310 0 1 310 10 1 1 0 1 3 0
+n life 3.5 delay 0 single 0 blend 4 pass 100 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter Team_Ind_sub
+prim quad -
+tex Yasuo_skin01_W_windwall_indicator_sub
+v rate 1 1 1 1 0
+v particleLifetime 1 4 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 90 350 0 1 1 1 1 1 1 0
+v birthRotation0 3 180 0 270 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.1 1 1 1 0.75 0.9 1 1 1 0.75 1 1 1 1 0
+v emitterPosition 3 0 20 0 1 1 1 1 1 1 0
+n life 0.5 delay 0 single 0 blend 1 pass -11 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter ground_crack
+prim quad -
+tex Yasuo_Base_W_windwall_groud_crack
+ctex Color_yasuo_w_windwall_dust
+v rate 1 1 1 1 0
+v particleLifetime 1 2 1 1 0
+v birthScale0 3 50 250 0 1 1 1 1 1 1 0
+v birthRotation0 3 180 0 270 1 1 1 1 1 1 0
+v emitOffset 3 0 100 0 1 1 1 1 1 1 0
+n life 0.5 delay 0.1 single 0 blend 1 pass -10 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter ground_crack_hot
+prim quad -
+tex Yasuo_base_W_windwall_groud_crack_alpha
+ctex Color_Yasuo_base_W_crack_hot
+mult Yasuo_wind_mult_text
+v rate 1 1 1 1 0
+v particleLifetime 1 1.5 1 1 0
+v birthScale0 3 50 250 0 1 1 1 1 1 1 0
+v birthRotation0 3 180 0 270 1 1 1 1 1 1 0
+v emitOffset 3 0 100 0 1 1 1 1 1 1 0
+v multScroll 2 0 0.1 1 1 1 1 0
+n life 0.5 delay 0.1 single 0 blend 1 pass 10 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter ground_spark
+prim billboard -
+tex Yasuo_base_W_crack_spark
+ctex Color_Yasuo_sheath_ring
+v rate 1 3000 1 1 0
+v particleLifetime 1 0.4 0.3 2 1 0 0.4
+v birthScale0 3 4 5 0 1 0.5 1 1 3 1 1 0 4 5 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 1 1 1.5 1.5 1.5
+v birthVelocity 3 4 4 4 -200 -25 0 0 25 300 1 0 4 4 4
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v worldAcceleration 3 100 -600 0 1 1 1 1 1 1 1 0 100 -600 0
+v emitOffset 3 1 1 1 1 1 1 1 1 1 0
+n life 0.2 delay 0 single 0 blend 4 pass 100 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter wind_smoke
+prim billboard -
+tex Yasuo_E_dash_smoke
+ctex Color_yasuo_w_windwall_dust
+v rate 1 15 1 1 0
+v particleLifetime 1 1 0.5 1.1 1 0 1
+v bindWeight 1 1 1 1 0
+v birthScale0 3 80 0 0 0.4 1 1 1.5 1 1 1 0 80 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.5 0.5 0.5 1 1.5 1.5 1.5
+v birthRotation0 3 1 1 1 1 1 1 1 360 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -30 1 1 30 1 1 1 0 1 0 0
+v birthVelocity 3 0 0 200 0.5 1 0.5 1 1 2 1 0 0 0 200
+v birthDrag 3 1.5 1.5 1.5 1 1 1 1 1 1 0
+v color 4 1 1 1 0.8 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -330 1 1 330 1 1 1 0 1 0 0
+n life 3.5 delay 0 single 0 blend 1 pass -10 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+system wall_cast Yasuo_Base_W_windwall_activate
+emitter empty
+prim billboard -
+tex common_Black
+ctex common_Black
+v rate 1 1 1 1 0
+v particleLifetime 1 0 1 1 0
+n life 1 delay 0 single 0 blend 0 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system wall_block Yasuo_Base_W_windwall_big_impact
+emitter wind_impact
+prim billboard -
+tex Yasuo_W_wind_wispy
+ctex Color_yasuo_W_windwall_impact_smoke
+v rate 1 500 1 1 0
+v particleLifetime 1 0.75 0.2 1.1 1 0 0.75
+v bindWeight 1 1 1 1 0
+v birthScale0 3 200 0 0 0.8 1 1 1 1 1 1 0 200 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 0.3 0.7 0.7 0.7
+v birthRotation0 3 1 1 1 1 1 1 1 360 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -200 1 1 200 1 1 1 0 1 0 0
+v birthVelocity 3 0 50 0 1 1 1 1 1 1 0
+v birthDrag 3 1.75 1.75 1.75 1 1 1 1 1 1 0
+v emitOffset 3 0 0 35 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 4 pass 0 uniform 1 local 1 texdivx 4 texdivy 4 frames 16 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter circle_sub
+prim mesh yasuo_base_e_q_blade_trail
+tex Yasuo_Base_Q_wind_hit_tar
+ctex Color_Yasuo_Q_wind
+v rate 1 200 1 1 0
+v particleLifetime 1 0.6 0.5 1.5 1 0 0.6
+v birthScale0 3 0.5 0.5 0.5 0.7 1 1 1.2 1 1 1 0 0.5 0.5 0.5
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.7 2 2 2 1 2.5 1 2.5
+v birthRotation0 3 90 0 0 1 0 1 1 360 1 1 0 90 0 0
+v birthRotationalVelocity0 3 100 0 0 0.25 1 1 1 1 1 1 0 100 0 0
+v birthVelocity 3 5000 0 0 1 1 1 1 1 1 0
+v birthDrag 3 1 3 1 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.1 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 1.5 2 0.5 -0.5 2.2 0.5 1 0 1.5 2
+v emitOffset 3 0 0 35 1 1 1 1 1 1 0
+n life 0.13 delay 0 single 0 blend 4 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter flash
+prim billboard -
+tex Yasuo_base_R_hit_flash_tar_2
+v rate 1 1 1 1 0
+v particleLifetime 1 0.15 0.8 1.1 1 0 0.15
+v bindWeight 1 1 1 1 0
+v birthScale0 3 200 200 200 0.7 1 1 1 1 1 1 0 200 200 200
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.2 1 1 1 1 0 0 0
+v birthRotation0 3 1 0 0 1 1 1 90 1 1 1 0 1 0 0
+v emitOffset 3 0 0 80 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 1 blend 4 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter wind_impact_core
+prim billboard -
+tex Yasuo_W_wind_wispy
+ctex Color_Yasuo_base_R_wind_blast
+v rate 1 300 1 1 0
+v particleLifetime 1 0.8 0.2 1.4 1 0 0.8
+v bindWeight 1 1 1 1 0
+v birthScale0 3 70 0 0 0.75 1 1 1 1 1 1 0 70 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 0.2 0.7 0.7 0.7
+v birthRotation0 3 1 1 1 1 1 1 1 360 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -200 1 1 200 1 1 1 0 1 0 0
+v birthVelocity 3 0 50 0 1 1 1 1 1 1 0
+v birthDrag 3 1.75 1.75 1.75 1 1 1 1 1 1 0
+v emitOffset 3 0 0 35 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 4 pass 0 uniform 1 local 1 texdivx 4 texdivy 4 frames 16 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+system dash Yasuo_Base_E_Dash
+emitter Flash
+prim billboard -
+tex Yasuo_E_dash_flash
+ctex common_color-hit-mana
+v rate 1 1 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 150 150 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.1 1 1 1 1 3 0.1 0
+v birthRotation0 3 1 1 1 0 1 1 360 1 1 1 0 1 1 1
+v emitterPosition 3 0 60 0 1 1 1 1 1 1 0
+n life 1 delay 0 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter afterimage
+prim mesh yasuo_base_e_dash_afterimage
+tex Yasuo_base_E_dash_afterimage
+ctex Color_Yasuo_base_E_afterimage
+v rate 1 15 1 1 0
+v particleLifetime 1 0.85 1 1 0
+v birthScale0 3 1.2 1.2 1.2 0.75 1 1 1 1 1 1 0 1.2 1.2 1.2
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v emitOffset 3 -50 -120 0 1 1 1 1 1 1 0
+n life 0.4 delay 0 single 0 blend 4 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter sub_glow
+prim billboard -
+tex Yasuo_base_e_dash_sub
+ctex Color_yasuo_w_windwall_dust
+v rate 1 60 1 1 0
+v particleLifetime 1 0.75 1 1 2 0 0.5625 1 1.125
+v birthScale0 3 130 130 130 1 1 1 1.1 1 1 1 0 130 130 130
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 1 1 0.3 0.3 0.3
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.125 1 1 1 1 0
+v emitterPosition 3 0 50 50 1 1 1 1 1 1 0
+n life 0.35 delay 0 single 0 blend 2 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter wisp
+prim billboard -
+tex Yasuo_E_dash_smoke
+ctex Color_Yasuo_E_dash_smoke
+v rate 1 25 1 1 0
+v particleLifetime 1 0.5 0.7 2 1 0 0.5
+v birthScale0 3 200 0 0 0.65 1 1 1 1 1 1 0 200 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.15 0.15 0.15 0.35 1 1 1 1 1.5 1.5 1.5
+v birthRotation0 3 1 1 1 1 1 1 1 1 1 0
+v birthRotationalVelocity0 3 90 0 0 -1 1 1 1 1 1 2 0 270 0 0 1 90 0 0
+v birthVelocity 3 100 0 0 0 0.1 1 1 1 1 1 0 100 0 0
+v birthDrag 3 1 1 1 1 1 1 1 1 1 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitterPosition 3 0 -100 0 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 1 blend 1 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter outer_Ring
+prim billboard -
+tex Yasuo_base_E_dash_ring
+ctex common_color-bellcurve
+v rate 1 1 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v birthScale0 3 110 110 110 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.6 0.6 0.6 1 1 1 1
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v birthRotationalVelocity0 3 250 0 0 1 1 1 1 1 1 0
+v emitterPosition 3 0 60 0 1 1 1 1 1 1 0
+n life 1 delay 0 single 1 blend 0 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 13 startframe 0 randframe 0 ctypey 0
+end
+emitter inner_ring
+prim billboard -
+tex Yasuo_base_E_dash_ring
+ctex common_color-bellcurve
+v rate 1 1 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v birthScale0 3 60 60 60 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.6 0.6 0.6 1 1 1 1
+v birthRotation0 3 1 0 0 1 1 1 360 1 1 1 0 1 0 0
+v birthRotationalVelocity0 3 150 0 0 1 1 1 1 1 1 0
+v emitterPosition 3 0 60 0 1 1 1 1 1 1 0
+n life 1 delay 0 single 1 blend 0 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 15 startframe 0 randframe 0 ctypey 0
+end
+system dash_hit Yasuo_Base_E_dash_hit
+emitter Cut
+prim billboard -
+tex Yasuo_basic_attack_impact_slash
+v rate 1 10 1 1 0
+v particleLifetime 1 0.4 1 1 0
+v birthScale0 3 100 100 100 0.8 1 1 1 1.2 1 1 0 100 100 100
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 0 1 0.3 0.8 1.4 1 1 0 1.5 1
+v birthRotation0 3 360 0 0 -1 1 1 1 1 1 1 0 360 0 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 1 pass 100 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter flash
+prim billboard -
+tex Yasuo_Q_tornado_blast
+v rate 1 20 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v birthScale0 3 80 80 80 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.3 1 1 1 1 1.2 1.2 1.2
+v birthRotation0 3 360 0 0 -1 1 1 1 1 1 1 0 360 0 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 0 blend 4 pass 50 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter soft
+prim billboard -
+tex common_0fluid
+ctex Color_yasuo_w_windwall_dust
+v rate 1 400 1 1 0
+v particleLifetime 1 1 0.5 1.2 1 0 1
+v birthScale0 3 20 20 0 0.25 0.5 1 1 1 1 1 0 20 20 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 0 1 4 4 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 30 50 400 -1 0.3 0.2 1 1 1 1 0 30 50 400
+v birthDrag 3 1 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+n life 0.1 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+system r_glow Yasuo_Base_R_SwordGlow
+emitter Sword_glow
+prim quad -
+tex Yasuo_base_E_dash_linger
+mult Color_Yasuo_R_Sword_glow
+v rate 1 30 1 1 0
+v particleLifetime 1 1 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 50 50 50 0.5 -1 1 1.2 1 1 1 0 50 50 50
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.25 1 1 1 0.7 0.8 0.7 0.5 1 1 0.5 0.5
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 -170 0 0 1 1 1 1 1.3 1 1 0 -170 0 0
+v birthUVScrollRate 2 0.1 1 1 1 1 1 0
+v multScroll 2 0.1 4 1 0.2 1 1 1 0 0.1 4
+n life 15 delay 0 single 0 blend 4 pass 10 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter Sword_glow2
+prim billboard -
+tex Yasuo_passive_smoke
+mult Color_Yasuo_E_dash_timer_tar
+v rate 1 100 1 1 0
+v particleLifetime 1 0.5 0.1 2 1 0 0.5
+v birthScale0 3 45 45 45 0.5 -1 1 1.2 1 1 1 0 45 45 45
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.5 0.5 0.5 1 1.3 1.3 1.3
+v birthVelocity 3 1 1 1 1 1 1 100 100 100 1 0 1 1 1
+v color 4 1 1 1 0.15 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.15 1 1 1 1 0
+v emitOffset 3 -1 0 0 1 1 1 200 1 1 1 0 -1 0 0
+v multScroll 2 0.1 4 1 0.2 1 1 1 0 0.1 4
+n life 15 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 4 texdivy 4 frames 16 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter sword_wind
+prim mesh Yasuo_base_R_sword_wind2
+tex Yasuo_base_R_sword_shape
+ctex Color_Yasuo_passive_shield
+v rate 1 20 1 1 0
+v particleLifetime 1 0.7 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 0.75 1 1 0.6 0.6 0.75 1 1 1.2 1 0 0.75 1 1
+v birthRotation0 3 0 -90 1 1 1 0 1 1 360 1 0 0 -90 1
+v birthUVScrollRate 2 -0.8 0.15 0.75 1 1.6 1 1 0 -0.8 0.15
+v emitOffset 3 -50 0 0 1 1 1 1 1 1 0
+n life 15 delay 0 single 0 blend 4 pass 20 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+system r_dash Yasuo_Base_R_dash
+emitter smoke_fill
+prim billboard -
+tex Yasuo_base_R_dash_smoke_fill
+ctex Color_Yasuo_base_R_dash_smoke
+v rate 1 100 1 1 0
+v particleLifetime 1 0.2 1 1 0
+v birthScale0 3 80 80 80 1 1 1 1 1 1 3 0 0 0 0 0.1 96 96 96 1 0 0 0
+v color 4 1 1 1 0.2 1 1 1 1 1 1 1 1 0
+n life 0.55 delay 0 single 0 blend 1 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter smoke_shape
+prim billboard -
+tex Yasuo_passive_smoke
+ctex Color_Yasuo_base_R_dash_smoke
+v rate 1 300 1 1 0
+v particleLifetime 1 0.8 0.7 1.5 1 0 0.8
+v birthScale0 3 180 180 180 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.5 0.5 0.5 0.5 1 1 1 1 2 2 2
+v birthRotationalVelocity0 3 0 0 100 1 1 -1 1 1 1 1 0 0 0 100
+v birthVelocity 3 100 200 0 -1 0 1 1 1 1 1 0 100 200 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v color 4 0 0 0 0.3 1 1 1 1 1 1 1 1 0
+n life 0.45 delay 0 single 0 blend 4 pass -1 uniform 0 local 1 texdivx 4 texdivy 4 frames 16 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system r_cast Yasuo_base_R_slash_cas
+emitter slash1
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 8 6 6 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.5 0.5 0.5 1 1.2 1.2 1.2
+v birthRotation0 3 -80 -100 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -3.1 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 0 200 -100 1 1 1 1 1 1 0
+n life 0.2 delay 0.1 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter slash2
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v birthScale0 3 10 5 6 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.5 0.5 0.5 0.5 0.9 0.9 0.9 1 1 1 1
+v birthRotation0 3 0 -90 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 3.5 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 0 350 -150 1 1 1 1 1 1 0
+n life 0.6 delay 0.4 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter slash3
+prim mesh Yasuo_basic_attack_mesh_01
+tex Yasuo_Basic_attack_trail
+v rate 1 1 1 1 0
+v particleLifetime 1 0.25 1 1 0
+v birthScale0 3 7 7 7 1 1 1 1 1 1 0
+v birthRotation0 3 80 -100 20 1 1 1 1 1 1 0
+v emitterPosition 3 100 250 0 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -3.5 0 1 1 1 1 0
+v birthUVOffset 2 -1 1 1 1 1 1 0
+v emitOffset 3 0 250 0 1 1 1 1 1 1 0
+n life 1.1 delay 0.95 single 1 blend 4 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system r_hit Yasuo_Base_R_impact_tar
+emitter hit_slash
+prim billboard -
+tex Yasuo_basic_attack_impact_slash
+ctex Color_yasuo_w_windwall_dust
+v rate 1 2.5 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 60 190 100 0.7 0.7 1 1 1.2 1 1 0 60 190 100
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0.5 0 0.35 1 0.75 1 0.75 0.1 1.5 1 1 0 1.5 1
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 200 200 200 1 1 1 1 1 1 0
+v emitOffset 3 1 1 1 -20 -20 -20 20 20 20 1 0 1 1 1
+n life 1.2 delay 0.1 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter blood
+prim billboard -
+tex Yasuo_Base_Blood
+ctex Color_yasuo_w_windwall_dust
+v rate 1 160 1 1 0
+v particleLifetime 1 1 0.5 1.2 1 0 1
+v birthScale0 3 20 20 0 0.5 0.5 1 1 1 1 1 0 20 20 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 0 1 5 5 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 300 500 300 -1 0.3 -1 1 1 1 1 0 300 500 300
+v birthDrag 3 1 1 1 1 1 1 1 1 1 0
+v worldAcceleration 3 0 -300 0 1 1 1 1 1 1 1 0 0 -300 0
+v color 4 1 1 1 0.3 1 1 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+n life 1 delay 0.3 single 0 blend 1 pass 10 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter blood_splash1
+prim billboard -
+tex Yasuo_base_Q_blood_tar
+ctex Color_yasuo_base_Q_blood
+v rate 1 1.4 1 2 1 0 1.4
+v particleLifetime 1 0.5 0.5 1.1 1 0 0.5
+v birthScale0 3 20 20 0 1 1 1 1.8 1.8 1 1 0 20 20 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 0 0.4 2 2 0 1 4 4 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthRotationalVelocity0 3 1 0 0 -20 1 1 20 1 1 1 0 1 0 0
+v birthVelocity 3 0 50 0 1 1 1 1 1.2 1 1 0 0 50 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v worldAcceleration 3 0 -300 0 1 1 1 1 1 1 1 0 0 -300 0
+v emitOffset 3 0 50 0 1 1 1 1 1 1 0
+n life 1.2 delay 0.2 single 0 blend 3 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter splash1
+prim billboard -
+tex Yasuo_base_R_hit_streak_tar
+ctex Color_Yasuo_Q_wind
+v rate 1 30 1 1 0
+v particleLifetime 1 0.5 0.4 2 1 0 0.5
+v birthScale0 3 8 4 0 1 1 1 1 2 1 1 0 8 4 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.5 1 1 1 1 1 1 1
+v birthVelocity 3 125 2000 125 -1 0.5 -1 1 1.5 1 1 0 125 2000 125
+v birthDrag 3 4 4 4 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 1 0.2 1 1 1 1 1 1 1 1 0
+n life 1 delay 0.2 single 1 blend 3 pass 50 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter splash2
+prim billboard -
+tex Yasuo_base_R_hit_streak_tar
+ctex Color_Yasuo_Q_wind
+v rate 1 30 1 1 0
+v particleLifetime 1 0.5 0.4 2 1 0 0.5
+v birthScale0 3 8 4 0 1 1 1 1 2 1 1 0 8 4 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.5 1 1 1 1 1 1 1
+v birthVelocity 3 1500 200 200 0.5 0.1 -1 1.5 1 1 1 0 1500 200 200
+v birthDrag 3 4 4 4 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 1 0.2 1 1 1 1 1 1 1 1 0
+n life 1 delay 0.5 single 1 blend 3 pass 50 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter splash3
+prim billboard -
+tex Yasuo_base_R_hit_streak_tar
+ctex Color_Yasuo_Q_wind
+v rate 1 30 1 1 0
+v particleLifetime 1 0.6 0.4 2 1 0 0.6
+v birthScale0 3 8 4 0 1 1 1 1 2 1 1 0 8 4 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.5 1 1 1 1 1 1 1
+v birthVelocity 3 1000 500 1000 -1 0.1 -1 1 1 1 1 0 1000 500 1000
+v birthDrag 3 4 4 4 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 1 0.2 1 1 1 1 1 1 1 1 0
+n life 1 delay 0.9 single 1 blend 3 pass 80 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter sub_glow
+prim billboard -
+tex Yasuo_base_e_dash_sub
+ctex Color_yasuo_w_windwall_dust
+v rate 1 30 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v birthScale0 3 150 150 150 1 1 1 1.1 1 1 1 0 150 150 150
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 1 1 1 1 0.1 0.1 0.1
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v birthVelocity 3 1 1 1 1 1 0 1 1 1 1 0 0 0 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0 0.2 1 1 1 0.4 1 1 1 1 0
+v emitterPosition 3 0 100 0 1 1 1 1 1 1 0
+n life 0.8 delay 0 single 0 blend 2 pass -20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter flash1
+prim billboard -
+tex Yasuo_base_R_hit_flash_tar_2
+v rate 1 3 1 1 0
+v particleLifetime 1 0.1 1 1 0
+v birthScale0 3 180 180 180 1 1 1 1.1 1 1 1 0 180 180 180
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.1 1.1 1.1 1.1 1 0.2 0.2 0.2
+v birthRotation0 3 1 0 0 0 1 1 0 1 1 1 0 1 0 0
+v color 4 0.5 1 1 1 1 1 1 1 1 1 1 1 4 0 0.5 1 1 0 0.1 0.5 1 1 1 0.3 0.5 1 1 1 1 0.5 1 1 0
+v emitterPosition 3 0 100 0 1 1 1 1 1 1 0
+n life 0.7 delay 0.15 single 0 blend 4 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter flash2
+prim billboard -
+tex Yasuo_base_R_hit_flash_tar_2
+v rate 1 1 1 1 0
+v particleLifetime 1 0.1 1 1 0
+v birthScale0 3 180 180 180 1 1 1 1.1 1 1 1 0 180 180 180
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.1 1.1 1.1 1.1 1 0.2 0.2 0.2
+v birthRotation0 3 -60 0 0 1 1 1 1 1 1 0
+v color 4 0.5 1 1 1 1 1 1 1 1 1 1 1 4 0 0.5 1 1 0 0.1 0.5 1 1 1 0.3 0.5 1 1 1 1 0.5 1 1 0
+v emitterPosition 3 0 100 0 1 1 1 1 1 1 0
+n life 1.2 delay 1 single 0 blend 4 pass 20 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system r_tar Yasuo_Base_R_tar_imp_01
+emitter sparks
+prim billboard -
+tex common_FireHit
+ctex common_color-firemissile
+v rate 1 120 1 1 0
+v particleLifetime 1 0.5 0.8 1 1 0 0.5
+v birthScale0 3 12 12 12 0.3 1 1 1 1 1 1 0 12 12 12
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.5 1 1 1 1 0 0 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 0 200 0 1 0.5 1 1 4 1 1 0 0 200 0
+v emitterPosition 3 0 20 0 1 1 1 1 1 1 0
+v emitOffset 3 50 0 0 1 1 1 1 1 1 0
+fieldaccel 0 -400 0
+n life 1 delay 0 single 1 blend 0 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 1 randframe 0 ctypey 3
+end
+emitter flame
+prim billboard -
+tex common_FireHit
+ctex common_color-incinerate
+v rate 1 100 1 1 0
+v particleLifetime 1 0.3 0.5 1 1 0 0.3
+v birthScale0 3 165 165 165 0.3 1 1 1 1 1 1 0 165 165 165
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.6 0.6 0.6 1 1.1 1.1 1.1
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v emitterPosition 3 0 20 0 1 1 1 1 1 1 0
+n life 1 delay 0 single 0 blend 0 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter sparks_02
+prim billboard -
+tex common_FireHit
+ctex common_color-incinerate
+v rate 1 10 1 1 0
+v particleLifetime 1 0.5 0.5 1 1 0 0.5
+v birthScale0 3 121 121 121 0.8 1 1 1.2 1 1 1 0 121 121 121
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.5 0.5 0.5 0.8 1 1 1 1 1.3 1.3 1.3
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v emitOffset 3 50 0 0 1 1 1 1 1 1 0
+n life 1 delay 0 single 1 blend 0 pass 0 uniform 1 local 1 texdivx 2 texdivy 2 frames 0 framerate 0 startframe 2 randframe 0 ctypey 3
+end
+emitter magic_sparks
+prim billboard -
+tex common_Flare-Rainbow_purp_01
+ctex common_color-smoke32_07
+v rate 1 145 1 1 0
+v particleLifetime 1 0.4 0.35 1 1 0 0.4
+v bindWeight 1 1 1 1 2 0 1 1 0
+v birthScale0 3 100 100 100 0.25 1 1 0.85 1 1 1 0 100 100 100
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.4 1 1 1 1 0 0 0
+v birthRotationalVelocity0 3 1 0 0 1 1 1 1 1 1 2 0 0 0 0 1 0 0 0
+v birthVelocity 3 275 275 275 1 0.25 1 1 1.55 1 1 0 275 275 275
+v emitterPosition 3 0 30 0 1 1 1 1 1 1 0
+v emitOffset 3 20 20 20 0 0 1 1 3 1 1 0 20 20 20
+fieldaccel 0 -500 0
+n life 0.125 delay 0 single 0 blend 0 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter molten_rock_02
+prim billboard -
+tex common_DirtBits_03
+ctex common_color-hold
+v rate 1 80 1 1 0
+v particleLifetime 1 0.3 1 1 0
+v birthScale0 3 10.5 10.5 10.5 0.85 1 1 2.2 1 1 1 0 10.5 10.5 10.5
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 1 1 1 0.7 1 1 1 1 0 0 0
+v birthRotationalVelocity0 3 1 0 0 -1000 1 1 1000 1 1 1 0 1 0 0
+v birthVelocity 3 0 1050 0 1 0.6 1 1 0.8 1 1 0 0 1050 0
+v emitterPosition 3 0 50 0 1 1 1 1 1 1 0
+v emitOffset 3 1 0 0 0 1 1 40 1 1 1 0 1 0 0
+fieldaccel 0 -2250 0
+n life 0.15 delay 0 single 0 blend 1 pass 0 uniform 1 local 0 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter followsparks
+prim billboard -
+tex common_Fireball_hit
+ctex common_color-sparks
+v rate 1 500 1 1 0
+v particleLifetime 1 0.5 0.2 1 1 0 0.5
+v bindWeight 1 1 1 1 2 0 0.6 1 -1.06667
+v birthScale0 3 50 50 50 0.1 1 1 1 1 1 1 0 50 50 50
+v scale0 3 1 1 1 1 1 1 1 1 1 4 0 0 0 0 0.2 1 1 1 0.8 1 1 1 1 0 0 0
+v birthRotation0 3 1 0 0 0 1 1 360 1 1 1 0 1 0 0
+v birthVelocity 3 0 480 0 1 0 1 1 1 1 1 0 0 480 0
+v emitterPosition 3 0 150 0 1 1 1 1 1 1 0
+v emitOffset 3 60 0 0 1 1 1 1 1 1 0
+n life 0.3 delay 0 single 0 blend 0 pass 0 uniform 1 local 1 texdivx 2 texdivy 3 frames 4 framerate 0 startframe 2 randframe 1 ctypey 0
+end
+emitter flat
+prim billboard -
+tex common_Flare-Sun_17
+ctex common_color-rampdown
+v rate 1 1 1 1 0
+v particleLifetime 1 0.1 1 1 0
+v birthScale0 3 5 5 5 0.9 1 1 1.2 1 1 1 0 5 5 5
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.5 0.5 0.5 0.5 1 1 1 1
+v emitterPosition 3 0 80 0 1 1 1 1 1 1 0
+n life 0.1 delay 0 single 1 blend 0 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+system r_land Yasuo_Base_R_land_tar
+emitter ground_crack
+prim quad -
+tex Yasuo_Base_R_Ground_crack
+v rate 1 1 1 1 0
+v particleLifetime 1 2 1 1 0
+v birthScale0 3 260 260 260 1 1 1 1 1 1 0
+v birthRotation0 3 270 -90 0 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.05 1 1 1 1 0.8 1 1 1 1 1 1 1 1 0
+n life 1 delay 0.3 single 1 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter land_string
+prim quad -
+tex Yasuo_base_R_land_impact_string
+ctex Color_yasuo_w_windwall_dust
+v rate 1 5 1 1 0
+v particleLifetime 1 0.45 0.4 0.8 1 0 0.45
+v birthScale0 3 500 80 80 1 1 1 1 1 1 1 0 500 80 80
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.1 0.5 0.5 0.2 1 1 1 1 1.3 0.2 0.5
+v birthRotation0 3 0 1 90 1 0 1 1 360 1 1 0 0 1 90
+v birthVelocity 3 0 -3 0 1 1500 1 1 2500 1 1 0 0 -3 0
+v emitOffset 3 1 1 1 -30 1000 -30 30 1500 30 1 0 1 1 1
+n life 0.2 delay 0 single 1 blend 1 pass 0 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter smoke
+prim billboard -
+tex Yasuo_Q_smoke
+ctex Color_yasuo_w_windwall_dust
+v rate 1 200 1 1 0
+v particleLifetime 1 1 0.2 1.1 1 0 1
+v bindWeight 1 1 1 1 0
+v birthScale0 3 150 0 0 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.5 0.5 0.5 1 1 1 1
+v birthRotation0 3 1 1 1 1 1 1 1 360 360 1 0 1 1 1
+v birthRotationalVelocity0 3 1 0 0 -30 1 1 30 1 1 1 0 1 0 0
+v birthVelocity 3 400 500 0 0.5 0.5 1 1 1.5 1 1 0 400 500 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v worldAcceleration 3 0 -400 0 1 1 1 1 1 1 1 0 0 -400 0
+v color 4 1 1 1 0.25 1 1 1 1 1 1 1 1 0
+v emitterPosition 3 0 10 0 1 1 1 1 1 1 0
+n life 0.25 delay 0.2 single 0 blend 1 pass 10 uniform 1 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 3
+end
+emitter ground_blast
+prim mesh yasuo_base_r_ground_blast
+tex Yasuo_base_r_wind_blast
+ctex Color_Yasuo_base_R_wind_blast
+v rate 1 300 1 1 0
+v particleLifetime 1 0.55 0.5 1 1 0 0.55
+v birthScale0 3 1 1 1 1 0.5 1 1 3 1 1 0 1 1 1
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.1 0.1 0.1 0.3 1.25 1.25 1.25 1 3 3 3
+v birthRotation0 3 0 360 0 0 -1 1 1 1 1 1 0 0 360 0
+v birthRotationalVelocity0 3 1 0 0 0 1 -1 1 1 1 1 0 1 0 0
+v birthVelocity 3 0 50 0 1 1 1 1 2 1 1 0 0 50 0
+v birthDrag 3 1 3 1 1 1 1 1 1 1 0
+v color 4 1 1 1 0.7 1 1 1 1 1 1 1 1 0
+v birthUVScrollRate 2 -1 0 1 -0.2 2 0.2 1 0 -1 0
+v emitOffset 3 0 1 0 1 0 1 1 50 1 1 0 0 1 0
+n life 0.2 delay 0.1 single 0 blend 4 pass 100 uniform 0 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end
+emitter exp_ring
+prim billboard -
+tex Yasuo_Base_R_land_exp_ring
+ctex Color_yasuo_w_windwall_dust
+v rate 1 2 1 1 0
+v particleLifetime 1 0.35 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 365 365 365 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.1 0.1 0.1 0.4 0.8 0.8 0.8 1 1.1 1.1 1.1
+v emitterPosition 3 0 50 0 1 1 1 1 1 1 0
+n life 1 delay 0.18 single 1 blend 1 pass -1 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter dirt
+prim billboard -
+tex Yasuo_Base_Q_ground_dirt_mis
+ctex Color_Yasuo_Q_wind
+v rate 1 600 1 1 0
+v particleLifetime 1 2 0.5 2 1 0 2
+v birthScale0 3 20 20 20 1 1 1 1 1 1 0
+v birthRotation0 3 1 1 1 1 1 1 1 1 1 0
+v birthRotationalVelocity0 3 1 1 1 -1000 1 1 1000 1 1 1 0 1 1 1
+v birthVelocity 3 100 500 100 -2 0.2 1 2 2 1 1 0 100 500 100
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v worldAcceleration 3 0 -800 0 1 1 1 1 1 1 1 0 0 -800 0
+v emitOffset 3 1 1 1 -200 10 -200 200 30 200 1 0 1 1 1
+n life 0.7 delay 0 single 0 blend 1 pass 0 uniform 0 local 1 texdivx 2 texdivy 2 frames 4 framerate 0 startframe 0 randframe 1 ctypey 0
+end
+emitter chunk
+prim quad -
+tex Yasuo_base_R_explosion_chunk
+v rate 1 8 1 1 0
+v particleLifetime 1 0.35 0.8 1.1 1 0 0.35
+v bindWeight 1 1 1 1 0
+v birthScale0 3 130 0 0 0.3 0.25 1 1 1 1 1 0 130 0 0
+v scale0 3 1 1 1 1 1 1 1 1 1 2 0 0.2 0.2 0.2 1 1 1 1
+v birthRotation0 3 90 0 90 1 1 1 1 1 1 0
+v birthVelocity 3 0 500 0 0.5 1 1 1 1 1 1 0 0 500 0
+v birthDrag 3 2 2 2 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 3 0 1 1 1 1 0.5 1 1 1 1 1 1 1 1 0
+v emitterPosition 3 0 200 0 1 1 1 1 1 1 0
+v emitOffset 3 0 30 0 0.8 1 1 3 1 1 1 0 0 30 0
+n life 1 delay 0.26 single 1 blend 1 pass 4 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter after_wind
+prim mesh yasuo_base_e_dash_timer
+tex Yasuo_Base_Q_wind_hit_tar
+v rate 1 80 1 1 0
+v particleLifetime 1 1 0.5 1 1 0 1
+v birthScale0 3 2 2 2 0.5 1 1 1.2 1 1 1 0 2 2 2
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0.5 0.5 0.5 0.5 1.5 1 1.5 1 2 2 2
+v birthRotation0 3 0 360 0 0 -1 1 1 1 1 1 0 0 360 0
+v birthRotationalVelocity0 3 1 100 0 0 1 -1 1 1 1 1 0 1 100 0
+v birthVelocity 3 0 250 0 1 1 1 1 2 1 1 0 0 250 0
+v birthDrag 3 1 3 1 1 1 1 1 1 1 0
+v color 4 1 1 1 1 1 1 1 1 1 1 1 1 4 0 1 1 1 0 0.2 1 1 1 0.075 0.4 1 1 1 0.075 1 1 1 1 0
+v birthUVScrollRate 2 -0.5 0 1 -0.2 2 0.2 1 0 -0.5 0
+v emitOffset 3 0 1 0 1 0 1 1 20 1 1 0 0 1 0
+n life 0.3 delay 0.1 single 0 blend 4 pass 100 uniform 1 local 0 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter flash
+prim billboard -
+tex Yasuo_E_dash_flash
+ctex Color_Yasuo_passive_shield
+v rate 1 2 1 1 0
+v particleLifetime 1 0.15 1 1 0
+v bindWeight 1 1 1 1 0
+v birthScale0 3 250 250 250 1 1 1 1 1 1 0
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.4 1.5 1.5 1.5 1 3 3 3
+v emitOffset 3 0 150 0 1 1 1 1 1 1 0
+n life 0.2 delay 0.13 single 1 blend 4 pass 1 uniform 0 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 0
+end
+emitter dark_wind
+prim mesh yasuo_base_e_q_slash_black
+tex Yasuo_base_E_dash_black
+ctex Color_yasuo_w_windwall_dust
+v rate 1 4 1 1 0
+v particleLifetime 1 1 0.6 1 1 0 1
+v birthScale0 3 2 2 2 0.7 1 1 1.2 1 1 1 0 2 2 2
+v scale0 3 1 1 1 1 1 1 1 1 1 3 0 0 0 0 0.6 1.2 1.2 1.2 1 1.5 1.5 1.5
+v birthRotation0 3 0 1 0 0.9 0 1 1.1 360 1 1 0 0 1 0
+v birthRotationalVelocity0 3 0 1 0 1 350 1 1 500 1 1 0 0 1 0
+v birthDrag 3 3 3 1 1 1 1 1 1 1 0
+v birthUVOffset 2 1 1 1 1 1 1 0
+v emitOffset 3 0 50 0 1 0.8 0.3 1 1.2 1 1 0 0 50 0
+n life 0.2 delay 0 single 1 blend 1 pass 0 uniform 1 local 1 texdivx 1 texdivy 1 frames 0 framerate 0 startframe 0 randframe 0 ctypey 3
+end

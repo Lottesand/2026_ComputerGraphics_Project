@@ -24,7 +24,7 @@ static void apply() { glfwSwapInterval(gfx.vsync ? 1 : 0); }
 static void save() {
     std::ofstream f("settings.ini");
     f << "preset " << gfx.preset << "\nscale " << gfx.renderScale << "\nlod " << gfx.lodDist << "\nshadows " << gfx.shadows
-      << "\nbloom " << gfx.bloom << "\nvsync " << gfx.vsync << "\nfov " << gfx.fov << "\nsens " << gfx.sens << "\n";
+      << "\nbloom " << gfx.bloom << "\nvsync " << gfx.vsync << "\nfov " << gfx.fov << "\nsens " << gfx.sens << "\nvolume " << gfx.volume << "\n";
 }
 
 void loadSettings() {
@@ -40,6 +40,7 @@ void loadSettings() {
         else if (k == "vsync") gfx.vsync = v != 0.0f;
         else if (k == "fov") gfx.fov = glm::clamp(v, 60.0f, 110.0f);
         else if (k == "sens") gfx.sens = glm::clamp(v, 0.1f, 3.0f);
+        else if (k == "volume") gfx.volume = glm::clamp(v, 0.0f, 1.0f);
     }
     apply();
 }
@@ -51,7 +52,7 @@ template <size_t N> static float stepIn(const float (&a)[N], float cur, int dir)
     return a[glm::clamp(i + dir, 0, (int)N - 1)];
 }
 
-enum { S_PRESET, S_SCALE, S_LOD, S_SHADOW, S_BLOOM, S_VSYNC, S_FOV, S_SENS, S_RESUME, S_QUIT, S_COUNT };
+enum { S_PRESET, S_SCALE, S_LOD, S_SHADOW, S_BLOOM, S_VSYNC, S_FOV, S_SENS, S_VOLUME, S_RESUME, S_QUIT, S_COUNT };
 
 static void change(int dir) {
     switch (sel) {
@@ -63,6 +64,7 @@ static void change(int dir) {
     case S_VSYNC: gfx.vsync = !gfx.vsync; break;
     case S_FOV: gfx.fov = glm::clamp(gfx.fov + 5.0f * dir, 60.0f, 110.0f); break;
     case S_SENS: gfx.sens = glm::clamp(roundf((gfx.sens + 0.1f * dir) * 10.0f) * 0.1f, 0.1f, 3.0f); break;
+    case S_VOLUME: gfx.volume = glm::clamp(roundf((gfx.volume + 0.1f * dir) * 10.0f) * 0.1f, 0.0f, 1.0f); break;
     default: return;
     }
     apply();
@@ -87,7 +89,7 @@ static std::string pct(float v) { return std::to_string((int)std::lround(v * 100
 void drawSettings(Batch2D& b, int w, int h) {
     float ui = h / 720.0f, cx = w * 0.5f;
     b.rect(0, 0, (float)w, (float)h, glm::vec4(0, 0, 0, 0.7f));
-    float pw = 560 * ui, ph = 470 * ui, px = cx - pw * 0.5f, py = h * 0.5f - ph * 0.5f;
+    float pw = 560 * ui, ph = 504 * ui, px = cx - pw * 0.5f, py = h * 0.5f - ph * 0.5f;
     b.rect(px - 2 * ui, py - 2 * ui, pw + 4 * ui, ph + 4 * ui, glm::vec4(0.3f, 0.9f, 1.0f, 0.8f));
     b.rect(px, py, pw, ph, glm::vec4(0.05f, 0.07f, 0.1f, 0.96f));
     drawTextCentered(b, cx, py + ph - 44 * ui, 3.2f * ui, "SETTINGS", glm::vec4(0.6f, 1.0f, 1.0f, 1.0f));
@@ -104,6 +106,7 @@ void drawSettings(Batch2D& b, int w, int h) {
         { "VSYNC", onoff(gfx.vsync) },
         { "FIELD OF VIEW", std::to_string((int)gfx.fov) },
         { "MOUSE SENSITIVITY", sens },
+        { "SOUND VOLUME", pct(gfx.volume) },
         { "RESUME", "" },
         { "QUIT GAME", "" },
     };

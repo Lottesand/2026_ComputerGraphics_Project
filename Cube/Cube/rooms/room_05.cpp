@@ -18,14 +18,14 @@ const float CW = 5.6f, CH = 5.6f, LONG = 13.4f, SHORT = 9.5f;      // 컨테이�
 const float VW = 4.5f, VH = 3.0f;                                    // 개구 폭·높이
 
 // 무늬 번호는 room_05.frag: 8 콘크리트 · 9 벽돌 · 10 루버 · 11 골판 컨테이너 · 12 목재 · 13 나무 상자 · 14 채광창
-const Material FLOOR{ { 0.50f, 0.48f, 0.43f }, 0.08f, 12.0f, 0.0f, 8 };
+const Material FLOOR{ { 0.40f, 0.39f, 0.37f }, 0.08f, 12.0f, 0.0f, 8 };   // 원작 바닥은 컨테이너보다 확실히 어둡다
 const Material BRICK{ { 0.60f, 0.46f, 0.33f }, 0.06f, 10.0f, 0.0f, 9 };
 const Material BRICK_UP{ { 0.50f, 0.39f, 0.29f }, 0.06f, 10.0f, 0.0f, 9 };
 const Material LOUVER{ { 0.44f, 0.46f, 0.47f }, 0.25f, 24.0f, 0.0f, 10 };
 const Material WOOD{ { 0.26f, 0.18f, 0.12f }, 0.05f, 8.0f, 0.0f, 12 };
 const Material PLANK{ { 0.22f, 0.155f, 0.105f }, 0.05f, 8.0f, 0.0f, 12 };
-const Material CONT{ { 0.80f, 0.84f, 0.86f }, 0.3f, 24.0f, 0.0f, 11 };
-const Material CONT2{ { 0.72f, 0.77f, 0.80f }, 0.3f, 24.0f, 0.0f, 11 };
+const Material CONT{ { 0.66f, 0.72f, 0.77f }, 0.3f, 24.0f, 0.0f, 11 };     // 원작: 푸른 회색
+const Material CONT2{ { 0.58f, 0.64f, 0.70f }, 0.3f, 24.0f, 0.0f, 11 };
 const Material CRATE{ { 0.64f, 0.46f, 0.28f }, 0.05f, 8.0f, 0.0f, 13 };
 const Material GLASS{ { 0.6f, 0.68f, 0.75f }, 0.5f, 64.0f, 0.0f, 14 };
 const Material DUCT = bo::metal({ 0.30f, 0.33f, 0.36f });
@@ -36,33 +36,66 @@ const Material LAMP = bo::glow({ 1.0f, 0.85f, 0.6f }, 3.0f);
 const Material EXIT = bo::glow({ 0.24f, 0.86f, 0.35f }, 2.5f);
 
 // 컨테이너: x, z, 돌림(도, 위에서 볼 때 +x 에서 +z(남) 쪽으로), 길이, 층(0 바닥, 1 한 단 위), 기울기(도, 로컬 +x 끝을 든다)
-struct Cont { float x, z, yaw, len; int level; float tilt; };
+// open: 0 꽉 찬 상자, 1 양 끝이 열린 통로, 2 남쪽(로컬 +z) 옆면에 문 구멍 (들여다보기). 속 빈 것은 판 다섯 장, 충돌도 판마다
+struct Cont { float x, z, yaw, len; int level; float tilt; int open = 0; };
 const Cont CONTS[] = {
-    { -13.8f, -15.5f, 0, LONG, 0, 0 },       // 5번: 북벽 앞 가로
+    { -13.8f, -15.5f, 0, LONG, 0, 0, 2 },    // 5번: 북벽 앞 가로, 남쪽 옆문
     { -27.4f, -10.8f, 35, LONG, 0, 0 },      // 서쪽 '>' 위
     { -27.4f, -4.4f, -35, LONG, 0, 0 },      // 서쪽 '>' 아래
     { -38.6f, 0.6f, 90, SHORT, 0, 0 },       // 6번: 꺾인 벽 꼭짓점 앞
-    { -29.3f, 11.8f, 90, LONG, 0, 0 },       // 7번
+    { -29.3f, 11.8f, 90, LONG, 0, 0, 1 },    // 7번: 통로
     { -16.6f, 17.4f, 0, LONG, 0, 0 },        // 9번: 남벽 앞 가로
-    { -15.5f, -2.6f, -53, LONG, 0, 0 },      // 가운데 서쪽 비스듬
+    { -15.5f, -2.6f, -53, LONG, 0, 0, 1 },   // 가운데 서쪽 비스듬: 통로
     { 3.7f, -12.3f, 52, LONG, 0, 0 },        // 3번 무더기 (두 개 나란히 + 위에 하나 엇갈려)
     { 12.6f, -3.2f, 55, LONG, 0, 0 },
     { 8.6f, -7.6f, 35, LONG, 1, 0 },        // 위 칸: 아래 둘에 양 끝을 걸침
     { -0.2f, 8.5f, 35, LONG, 0, 25 },        // 본통: 동쪽 끝을 들어 옆 컨테이너에 걸침
     { 6.6f, 6.4f, 90, SHORT, 0, 0 },
-    { 7.6f, 13.6f, 0, LONG, 0, 0 },          // 4번
+    { 7.6f, 13.6f, 0, LONG, 0, 0, 1 },       // 4번: 통로
     { 23.9f, 3.4f, 50, LONG, 0, 0 },         // 동쪽 비스듬
-    { 26.5f, -11.6f, 90, LONG, 0, 0 },       // 1번
+    { 26.5f, -11.6f, 90, LONG, 0, 0, 1 },    // 1번: 통로
     { 35.8f, 1.7f, 90, SHORT, 0, 0 },        // 블루 문 앞
-    { 27.8f, 17.4f, 0, LONG, 0, 0 },         // 2번: 남벽 앞 가로
+    { 27.8f, 17.4f, 180, LONG, 0, 0, 2 },    // 2번: 남벽 앞 가로, 옆문 (180 도라 문이 북쪽 홀로)
 };
-const glm::vec2 CRATES[] = { { -3.7f, -2.0f }, { 14.6f, -16.8f }, { 26.5f, 11.8f }, { 33.5f, 12.0f }, { -21.5f, 3.4f }, { -38.0f, -17.0f } };
+const glm::vec2 CRATES[] = { { -3.7f, -2.0f }, { 14.6f, -16.8f }, { 26.5f, 11.8f }, { 33.5f, 12.0f }, { -22.5f, 6.0f }, { -38.0f, -17.0f } };
 
 // +x -x +y -y +z -z. 트러스(x = -31.5 + 10.5k) 사이, 컨테이너(5.6m) 위
 const glm::vec3 PORTALS[6] = { { 37.5f, 10.0f, -8.0f }, { -40.5f, 10.5f, 0.0f }, { 5.25f, 18.5f, 0.0f },
                                { -14.0f, 1.5f, 9.0f }, { -5.25f, 10.5f, 16.0f }, { 5.25f, 10.5f, -16.0f } };
 
 Model cube;     // 돌린 상자용 (엔진 큐브 메쉬, 단위 크기)
+const char* DIR = "assets/rooms/05/";
+
+// 사진 텍스처 (Poly Haven CC0, raw/textures/SOURCES.md): 같은 큐브 메쉬에 텍스처만 다른 모델. 모델 경로가 modelColor 에 묶어 준다.
+// 무늬 8 바닥 · 9 벽돌 · 11 컨테이너 · 12 목재 를 이 모델로 그리면 무늬 번호에 8 을 더한다 (room_05.frag 가 사진을 섞는다)
+Model photo[4];         // 0 바닥, 1 벽돌, 2 컨테이너, 3 목재
+Model* photoFor(int pattern) {
+    int i = pattern == 8 ? 0 : pattern == 9 ? 1 : pattern == 11 ? 2 : pattern == 12 ? 3 : -1;
+    return i >= 0 && photo[i].ok ? &photo[i] : nullptr;
+}
+void loadPhotos() {
+    const char* names[4] = { "tex_floor.jpg", "tex_brick.jpg", "tex_cont.jpg", "tex_wood.jpg" };
+    for (int i = 0; i < 4; ++i) {
+        Model& m = photo[i];
+        m.mesh = cubeMesh;
+        m.bmin = glm::vec3(-0.5f);
+        m.bmax = glm::vec3(0.5f);
+        m.pinned = true;
+        if (!m.tex[0]) m.tex[0] = loadTexture2D(std::string(DIR) + names[i], false);   // 한 번만 읽고 계속 둔다
+        m.ok = m.tex[0] != 0;
+    }
+}
+Material photoMat(Material m) { m.pattern += 8; return m; }
+
+// Meshy 모델 하나: 바닥 가운데를 p 에, 위에서 yaw 도 돌림. 모델이 없으면 false (상자로 대신 그린다)
+bool put(Model* m, glm::vec3 p, float yaw, bool collide = true, glm::vec3 tint = glm::vec3(1.0f)) {
+    if (!m) return false;
+    glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
+    c.y = m->bmin.y;
+    addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), glm::radians(-yaw), glm::vec3(0, 1, 0)) *
+                glm::translate(glm::mat4(1.0f), -c), modelMaterial(tint), collide);
+    return true;
+}
 
 // 돌린 상자: 가운데 c, 크기 s (긴 축 = 로컬 x), 위에서 yaw, 로컬 z 축 둘레 tilt
 glm::mat4 orient(glm::vec3 c, float yaw, float tilt) {
@@ -79,7 +112,8 @@ glm::mat4 orient(glm::vec3 c, float yaw, float tilt) {
 // 돌린 상자 하나: 그림은 모델, 충돌은 긴 축을 n 조각으로 잘라 조각마다 감싸는 축 정렬 상자
 void obox(glm::vec3 c, glm::vec3 s, float yaw, float tilt, const Material& m, bool solid = true, int n = 0) {
     glm::mat4 M = orient(c, yaw, tilt);
-    addModel(&cube, M * glm::scale(glm::mat4(1.0f), s), m, false);
+    if (Model* pm = photoFor(m.pattern)) addModel(pm, M * glm::scale(glm::mat4(1.0f), s), photoMat(m), false);
+    else addModel(&cube, M * glm::scale(glm::mat4(1.0f), s), m, false);
     if (!solid) return;
     if (n <= 0) n = std::max(1, (int)ceilf(s.x / 1.5f));
     for (int i = 0; i < n; ++i) {
@@ -99,8 +133,41 @@ void obox(glm::vec3 c, glm::vec3 s, float yaw, float tilt, const Material& m, bo
     }
 }
 
+// 속 빈 컨테이너: 바닥·지붕·옆면 둘 (+ open 2 는 끝면 둘, 남쪽 옆면에 3 x 3.2m 문 구멍). 판마다 돌린 상자, 충돌 조각 0.5m
+// shortcut: open 2 의 끝면은 돌리면 충돌 상자가 안쪽을 막는다, open 2 는 축 정렬(0·90도) 컨테이너에만 쓴다
+void hollow(const Cont& c, const Material& m) {
+    const float T = 0.15f, H = CH - 2 * T, DW = 3.0f, DH = 3.2f;
+    float a = glm::radians(c.yaw);
+    glm::vec3 base(c.x, CH * c.level, c.z), ux(cosf(a), 0, sinf(a)), uz(-sinf(a), 0, cosf(a));
+    auto panel = [&](float lx, float ly, float lz, glm::vec3 s, const Material& mm) {
+        obox(base + ux * lx + glm::vec3(0, ly, 0) + uz * lz, s, c.yaw, 0.0f, mm, true, std::max(1, (int)ceilf(s.x / 0.5f)));
+    };
+    float L = c.len, zs = CW * 0.5f - T * 0.5f;
+    panel(0, T * 0.5f, 0, { L, T, CW }, WOOD);
+    panel(0, CH - T * 0.5f, 0, { L, T, CW }, m);
+    panel(0, CH * 0.5f, -zs, { L, H, T }, m);
+    if (c.open == 2) {
+        float side = (L - DW) * 0.5f;
+        for (float s : { -1.0f, 1.0f }) panel(s * (DW + side) * 0.5f, CH * 0.5f, zs, { side, H, T }, m);
+        panel(0, T + DH + (H - DH) * 0.5f, zs, { DW, H - DH, T }, m);
+        for (float s : { -1.0f, 1.0f }) panel(s * (L * 0.5f - T * 0.5f), CH * 0.5f, 0, { T, H, CW - 2 * T }, m);
+    } else {
+        panel(0, CH * 0.5f, zs, { L, H, T }, m);
+    }
+}
+
 // 축 정렬 상자 (가운데 비움 검사 없이)
-void abox(glm::vec3 lo, glm::vec3 hi, const Material& m, bool solid = true) { addBox((lo + hi) * 0.5f, hi - lo, m, solid); }
+// 사진 텍스처 재질이면 모델로 그리고 충돌은 보이지 않는 상자
+void abox(glm::vec3 lo, glm::vec3 hi, const Material& m, bool solid = true) {
+    glm::vec3 c = (lo + hi) * 0.5f, s = hi - lo;
+    Model* pm = photoFor(m.pattern);
+    if (!pm) { addBox(c, s, m, solid); return; }
+    addModel(pm, glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), photoMat(m), false);
+    if (!solid) return;
+    Box b{ c, s, M_DARK, true };
+    b.hidden = true;
+    localBoxes.push_back(b);
+}
 
 // 벽 띠 세 겹 (벽돌 0~6, 루버 6~10, 위 벽돌 10~WALL). x0~x1, z0~z1 상자. 아래 띠는 y0 부터 (구멍 위)
 void wallBands(float x0, float x1, float z0, float z1, float y0 = 0.0f) {
@@ -133,6 +200,10 @@ void build() {
     cube.bmin = glm::vec3(-0.5f);
     cube.bmax = glm::vec3(0.5f);
     cube.ok = cube.pinned = true;
+    loadPhotos();
+    preloadModels(DIR, { "lamp", "crate", "drums", "pallets", "spool", "panel", "forklift" });
+    Model *lamp = loadModel(DIR, "lamp"), *crate = loadModel(DIR, "crate"), *drums = loadModel(DIR, "drums"), *pallets = loadModel(DIR, "pallets"),
+          *spool = loadModel(DIR, "spool"), *panel = loadModel(DIR, "panel"), *forklift = loadModel(DIR, "forklift");
 
     const float ZO = HZ + 1.5f + VW + 0.8f;            // 개구 바깥벽 바깥면
     roomOpen = true;                                   // 바깥 껍데기 없음: 창고 벽·지붕이 방을 닫는다
@@ -142,6 +213,10 @@ void build() {
     // 바닥 (방 바닥 외벽: 테스트가 구조물을 다 지워도 딛는다)
     Box fl{ glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(2.0f * BASE + 2.0f, 1.0f, 2.0f * ZO), FLOOR, true };
     fl.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
+    if (Model* pm = photoFor(FLOOR.pattern)) {
+        fl.hidden = true;
+        addModel(pm, glm::translate(glm::mat4(1.0f), fl.center) * glm::scale(glm::mat4(1.0f), fl.size), photoMat(FLOOR), false);
+    }
     localBoxes.push_back(fl);
 
     // ===== 긴 벽 (북·남) + 그 바깥 개구 =====
@@ -222,26 +297,41 @@ void build() {
         if (c.tilt != 0.0f) {
             float t = glm::radians(c.tilt);
             obox({ c.x, CH * 0.5f * cosf(t) + sinf(t) * c.len * 0.5f - 0.3f, c.z }, { c.len, CH, CW }, c.yaw, c.tilt, m, true, 12);
-        } else {
+        } else if (!c.open) {
             obox({ c.x, CH * 0.5f + CH * c.level, c.z }, { c.len, CH, CW }, c.yaw, 0.0f, m);
+        } else {
+            hollow(c, m);
         }
     }
     // 나무 상자 무더기 (2.4m, 두셋): 컨테이너 위로 오르는 발판
-    for (glm::vec2 p : CRATES) {
-        abox({ p.x - 1.2f, 0.0f, p.y - 1.2f }, { p.x + 1.2f, 2.4f, p.y + 1.2f }, CRATE);
-        abox({ p.x + 1.3f, 0.0f, p.y - 1.0f }, { p.x + 3.7f, 2.4f, p.y + 1.4f }, CRATE);
-        abox({ p.x - 0.6f, 2.4f, p.y - 1.1f }, { p.x + 1.8f, 4.8f, p.y + 1.3f }, CRATE);
-    }
+    const float CRH = crate ? crate->bmax.y - crate->bmin.y : 2.4f;    // 상자 높이 (모델은 2.22m)
+    for (glm::vec2 p : CRATES)
+        for (glm::vec3 o : { glm::vec3(0, 0, 0), glm::vec3(2.5f, 0, 0.2f), glm::vec3(0.6f, CRH, 0.1f) })
+            if (!put(crate, { p.x + o.x, o.y, p.y + o.z }, 0.0f, true, { 0.55f, 0.42f, 0.32f }))   // 원작 상자는 어두운 갈색
+                abox({ p.x + o.x - 1.2f, o.y, p.y + o.z - 1.2f }, { p.x + o.x + 1.2f, o.y + 2.4f, p.y + o.z + 1.2f }, CRATE);
+
+    // ===== Meshy 소품 (assets/rooms/05, raw/ASSETS.md) =====
+    for (auto [x, z] : { std::pair{ 39.2f, -18.3f }, std::pair{ 39.2f, 18.3f }, std::pair{ -40.6f, -13.5f }, std::pair{ 54.5f, 17.5f } })
+        put(drums, { x, 0, z }, x * 7.0f);
+    for (auto [x, z] : { std::pair{ -54.5f, 17.5f }, std::pair{ -54.5f, -17.5f }, std::pair{ 40.8f, -14.0f }, std::pair{ 12.0f, 18.6f } })
+        put(pallets, { x, 0, z }, z * 5.0f);
+    for (auto [x, z, yaw] : { std::tuple{ -6.0f, -10.0f, 20.0f }, std::tuple{ 17.5f, 9.0f, 70.0f }, std::tuple{ -24.0f, -16.5f, -15.0f } })
+        put(spool, { x, 0, z }, yaw);
+    put(forklift, { 47.5f, 0, -17.5f }, 90.0f);     // 모델 긴 축 = x
+    put(forklift, { -47.0f, 0, 16.5f }, -90.0f);
+    for (float x : { -26.25f, -5.25f, 15.75f, 36.75f }) put(panel, { x, 1.2f, -HZ + 0.2f }, 0.0f, false);    // 벽 배전반: 북벽은 남쪽을 봄
+    for (float x : { -36.75f, -26.25f, 5.25f, 36.75f }) put(panel, { x, 1.2f, HZ - 0.2f }, 180.0f, false);
 
     // ===== 매달린 등 (트러스 아래 두 줄) =====
     for (float x = -31.5f; x <= 31.6f; x += 10.5f)
         for (float z : { -8.5f, 8.5f }) {
-            abox({ x - 0.04f, 11.2f, z - 0.04f }, { x + 0.04f, CHORD - 0.25f, z + 0.04f }, M_DARK, false);
-            abox({ x - 0.55f, 10.7f, z - 0.55f }, { x + 0.55f, 11.2f, z + 0.55f }, LAMP, false);
+            abox({ x - 0.04f, 11.1f, z - 0.04f }, { x + 0.04f, CHORD - 0.25f, z + 0.04f }, M_DARK, false);
+            if (put(lamp, { x, 10.15f, z }, 0.0f, false)) abox({ x - 0.15f, 10.05f, z - 0.15f }, { x + 0.15f, 10.35f, z + 0.15f }, LAMP, false);   // 갓 속 전구
+            else abox({ x - 0.55f, 10.7f, z - 0.55f }, { x + 0.55f, 11.2f, z + 0.55f }, LAMP, false);
             bo::light({ x, 10.3f, z }, glm::vec3(1.0f, 0.82f, 0.58f) * 1.5f, 22.0f);
         }
 }
 
 }  // namespace r05
 
-REGISTER_ROOM(RoomDef{ 5, "WAREHOUSE", "rooms/room_05.frag", r05::build, nullptr, nullptr, STYLE_OW, r05::PORTALS });   // 후처리: AO·블룸·ACES·FXAA
+REGISTER_ROOM(RoomDef{ 5, "WAREHOUSE", "rooms/room_05.frag", r05::build, nullptr, nullptr, STYLE_OW, r05::PORTALS, "rooms/room_05_post.glsl" });   // 후처리: AO·블룸·ACES·FXAA

@@ -12,7 +12,6 @@ constexpr float PLACE_RANGE = 7.0f;
 constexpr float ARM_HOLD = 0.5f;
 constexpr float FUSE = 3.0f;
 constexpr float BLAST_RADIUS = 6.0f;
-constexpr float BLAST_ANIMATION = 0.55f;
 constexpr float APPLE_TIME = 1.5f;
 constexpr float APPLE_COOLDOWN = 12.0f;
 constexpr float BOW_CHARGE = 1.0f;
@@ -23,8 +22,9 @@ const Material red{ glm::vec3(0.73f, 0.10f, 0.07f), 0.22f, 12.0f, 0.0f, PAT_TILE
 const Material paper{ glm::vec3(0.87f, 0.82f, 0.62f), 0.1f, 8.0f, 0.0f, PAT_PLAIN };
 const Material iron{ glm::vec3(0.68f, 0.70f, 0.62f), 0.32f, 14.0f, 0.0f, PAT_PLAIN };
 const Material amber{ glm::vec3(1.0f, 0.62f, 0.10f), 0.46f, 32.0f, 0.32f, PAT_PLAIN };
-const Material wood{ glm::vec3(0.33f, 0.17f, 0.09f), 0.15f, 10.0f, 0.0f, PAT_PLAIN };
-const Material leaves{ glm::vec3(0.24f, 0.36f, 0.13f), 0.12f, 10.0f, 0.0f, PAT_PLAIN };
+
+// 원작 소리 (assets/sounds/steve, tools/sound_convert.py). 음높이 흔들기는 원작 공식: (rand - rand) * k + 1
+float jitter(float k) { return 1.0f + (frand(0.0f, 1.0f) - frand(0.0f, 1.0f)) * k; }
 
 struct Tnt {
     glm::vec3 center{};
@@ -32,9 +32,16 @@ struct Tnt {
     bool placed = false;
 };
 
+// 원작 폭발: 씨앗(explosion_emitter)이 8 틱 동안 틱마다 퍼프(explosion) 6개를 흩뿌린다
 struct Blast {
     glm::vec3 center;
     float age = 0.0f;
+    int spawned = 0;
+};
+
+struct Puff {
+    glm::vec3 pos;
+    float age, life, half, gray;
 };
 
 struct Arrow {
@@ -49,8 +56,10 @@ struct Surface {
 
 std::array<Tnt, TNT_LIMIT> charges;
 std::vector<Blast> blasts;
+std::vector<Puff> puffs;
 std::vector<Arrow> arrows;
 int stock = TNT_STOCK;
+float appleChew = 0.0f, lastHealth = -1.0f;
 float rightHold = 0.0f, appleHold = 0.0f, bowHold = 0.0f, slashT = 0.0f;
 float appleReadyAt = 0.0f, golemReadyAt = 0.0f;
 bool holdingRight = false, holdingApple = false, holdingBow = false, roomWasCleared = false;
@@ -158,13 +167,12 @@ void placeCharge() {
     collider.owner = &*slot;
     boxes.push_back(collider);
     --stock;
+    playSoundAt("steve/place", center, 1.0f, 0.8f);     // TNT 블록 소리 = 풀 (놓기: 볼륨 (1+1)/2, 음높이 0.8)
 }
 
 void applyBlast(glm::vec3 center) {
     blasts.push_back({center});
-    spawnSparks(center, amber.color, 56, 13.0f);
-    spawnSparks(center, red.color, 38, 9.0f);
-    spawnSparks(center, paper.color, 18, 7.0f);
+    playSoundAt("steve/explode", center, 1.0f, jitter(0.2f) * 0.7f, 180.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 target = enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
@@ -209,6 +217,7 @@ const AbilityDecoy* enemyDecoy() {
 void hitGolem() {
     if (!enemyDecoy()) return;
     --golemHp;
+    playSoundAt(golemHp > 0 ? "steve/golem_hurt" : "steve/golem_death", golem.pos + glm::vec3(0, 1.4f, 0), 1.0f, jitter(0.2f));
     spawnSparks(golem.pos + glm::vec3(0, 1.4f, 0), iron.color, 6, 2.0f);
 }
 
@@ -235,12 +244,15 @@ void summon() {
     golemHp = 6;
     golemWait = golemSwing = 0.0f;
     golemReadyAt = globalTime + GOLEM_COOLDOWN;
+    playSoundAt("steve/golem_summon", candidate + glm::vec3(0, 1.4f, 0));
+    playSoundAt("steve/golem_step", candidate);
     spawnSparks(candidate + glm::vec3(0, 0.4f, 0), iron.color, 24, 4.0f);
 }
 
 void tickGolem(float dt) {
     if (!enemyDecoy()) return;
     golemTime = std::max(0.0f, golemTime - dt);
+    if (golemTime <= 0.0f) playSoundAt("steve/golem_death", golem.pos + glm::vec3(0, 1.4f, 0), 1.0f, jitter(0.2f));
     golemSwing = std::max(0.0f, golemSwing - dt);
     golemWait = std::max(0.0f, golemWait - dt);
     if (!enemyDecoy() || golemWait > 0.0f) return;
@@ -261,6 +273,8 @@ void tickGolem(float dt) {
     golemWait = 0.95f;
     golemSwing = 0.30f;
     damageEnemy(*target, 0.7f, glm::normalize(dir + glm::vec3(0, 1.0f, 0)));
+    playSoundAt("steve/golem_attack", golem.pos + glm::vec3(0, 1.4f, 0));
+    playSoundAt("steve/golem_step", golem.pos, 0.6f, jitter(0.1f));
     if (target->alive) target->vy = 6.0f;
 }
 
@@ -268,6 +282,7 @@ void swingSword() {
     if (holdingApple || holdingBow || slashT > 0.0f) return;
     slashT = 0.30f;
     const glm::vec3 forward = flatForward();
+    int hits = 0;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 delta = enemy.pos - player.pos;
@@ -279,9 +294,13 @@ void swingSword() {
         if (segmentBlocked(eyePosition(), target)) continue;
         spawnSparks(target, gem.color, 5, 2.5f);
         damageEnemy(enemy, 1.0f, forward);
+        ++hits;
         if (enemy.alive && !segmentBlocked(target, target + forward * 0.45f))
             enemy.pos += forward * 0.45f;
     }
+    // 원작: 빗맞음 weak, 맞힘 strong, 여럿 sweep, 떨어지며 치면 crit
+    const bool falling = !player.onGround && player.vel.y < 0.0f;
+    playSound(hits == 0 ? "steve/weak" : (falling ? "steve/crit" : (hits > 1 ? "steve/sweep" : "steve/strong")));
 }
 
 void startApple() {
@@ -289,6 +308,7 @@ void startApple() {
         (player.hp >= stats.maxHp && player.bonusHp > 0)) return;
     holdingApple = true;
     appleHold = 0.0f;
+    appleChew = 7.0f * 0.05f;
     holdingRight = false;
 }
 
@@ -308,6 +328,7 @@ void release(AbilityKey key) {
         holdingBow = false;
         const float power = std::clamp(bowHold / BOW_CHARGE, 0.0f, 1.0f);
         const glm::vec3 eye = eyePosition(), dir = forwardDir();
+        playSound("steve/bow", 1.0f, 1.0f / (frand(0.0f, 1.0f) * 0.4f + 1.2f) + power * 0.5f);
         arrows.push_back({eye, dir * glm::mix(26.0f, 68.0f, power),
             glm::mix(0.45f, 1.6f, power), glm::mix(1.05f, 2.0f, power)});
     }
@@ -332,9 +353,11 @@ void tickArrows(float dt) {
         }
         if (nearest) {
             damageEnemy(*nearest, arrow.damage, direction);
+            playSoundAt("steve/bowhit", end, 1.0f, 1.2f / (frand(0.0f, 1.0f) * 0.2f + 0.9f));
             arrow.remaining = 0.0f;
         } else if (wall) {
             spawnSparks(end, paper.color, 4, 2.0f);
+            playSoundAt("steve/bowhit", end, 1.0f, 1.2f / (frand(0.0f, 1.0f) * 0.2f + 0.9f));
             arrow.remaining = 0.0f;
         } else {
             arrow.pos = end;
@@ -349,12 +372,14 @@ void tickArrows(float dt) {
 void clearRoom() {
     for (auto& charge : charges) if (charge.placed) removeCharge(charge);
     blasts.clear();
+    puffs.clear();
     arrows.clear();
     golemTime = golemSwing = golemWait = 0.0f;
     golemHp = 0;
     holdingRight = holdingApple = holdingBow = false;
     rightHold = appleHold = bowHold = slashT = 0.0f;
     orientation = worldOrient;
+    lastHealth = -1.0f;
     roomWasCleared = roomCleared[currentCell];
 }
 
@@ -369,14 +394,35 @@ void reset() {
     appleReadyAt = golemReadyAt = 0.0f;
 }
 
+void tickBlasts(float dt) {
+    constexpr float TICK = 0.05f;     // 원작 1 틱
+    for (auto& blast : blasts) {
+        blast.age += dt;
+        for (; blast.spawned < 8 && blast.age >= blast.spawned * TICK; ++blast.spawned) {
+            const float progress = blast.spawned / 8.0f;
+            for (int i = 0; i < 6; ++i) {
+                const glm::vec3 spread(frand(0, 1) - frand(0, 1), frand(0, 1) - frand(0, 1), frand(0, 1) - frand(0, 1));
+                const float life = (6 + (int)frand(0.0f, 3.999f)) * TICK;
+                puffs.push_back({blast.center + spread * 4.0f, 0.0f, life, 2.0f * (1.0f - progress * 0.5f), frand(0.4f, 1.0f)});
+            }
+        }
+    }
+    blasts.erase(std::remove_if(blasts.begin(), blasts.end(),
+        [](const Blast& blast) { return blast.spawned >= 8; }), blasts.end());
+    for (auto& puff : puffs) puff.age += dt;
+    puffs.erase(std::remove_if(puffs.begin(), puffs.end(),
+        [](const Puff& puff) { return puff.age >= puff.life; }), puffs.end());
+}
+
 void tick(float dt) {
+    const float health = (float)(player.hp + player.bonusHp);     // 맞으면 원작 피격 소리 (hurtPlayer 는 소리를 안 낸다)
+    if (lastHealth >= 0.0f && health < lastHealth && !player.dead) playSound("steve/hurt", 1.0f, jitter(0.2f));
+    lastHealth = health;
     if (orientation != worldOrient) clearRoom();
     if (!roomWasCleared && roomCleared[currentCell]) stock = std::min(TNT_STOCK, stock + 1);
     roomWasCleared = roomCleared[currentCell];
     slashT = std::max(0.0f, slashT - dt);
-    for (auto& blast : blasts) blast.age += dt;
-    blasts.erase(std::remove_if(blasts.begin(), blasts.end(),
-        [](const Blast& blast) { return blast.age >= BLAST_ANIMATION; }), blasts.end());
+    tickBlasts(dt);
     for (auto& charge : charges) {
         if (!charge.placed || charge.fuse < 0.0f) continue;
         charge.fuse -= dt;
@@ -389,16 +435,23 @@ void tick(float dt) {
             Surface surface{};
             if (aimSurface(surface))
                 if (Tnt* charge = chargeAt(surface.box); charge && charge->fuse < 0.0f)
+                {
                     charge->fuse = FUSE;
+                    playSoundAt("steve/fuse", charge->center);
+                }
         }
     }
     if (holdingApple && abilityHeld(AK_E)) {
         appleHold += dt;
+        // 원작: 먹기 7 틱째부터 4 틱마다 씹는 소리 (볼륨 0.5 또는 1, 음높이 ±0.2)
+        for (; appleHold >= appleChew && appleHold < APPLE_TIME; appleChew += 4.0f * 0.05f)
+            playSound("steve/eat", frand(0.0f, 1.0f) < 0.5f ? 0.5f : 1.0f, jitter(0.2f));
         if (appleHold >= APPLE_TIME) {
             holdingApple = false;
             if (player.hp < stats.maxHp) ++player.hp;
             else player.bonusHp = 1;
             appleReadyAt = globalTime + APPLE_COOLDOWN;
+            playSound("steve/burp", 0.5f, frand(0.9f, 1.0f));
             spawnSparks(eyePosition() + forwardDir() * 0.55f, amber.color, 14, 2.3f);
         }
     }
@@ -407,250 +460,189 @@ void tick(float dt) {
     tickArrows(dt);
 }
 
-void piece(const glm::mat4& pose, glm::vec3 pos, glm::vec3 size, const Material& material) {
-    drawMesh(cubeMesh, pose * TRS(pos, size), material);
-}
+// 원작 모델 (tools/bake_mc_obj.py → assets/characters/steve, ABILITIES.md). 단위 1 블록 = 1 m, 앞 = -Z
+enum McModel { MC_SWORD, MC_BOW0, MC_BOW1, MC_BOW2, MC_ARROW, MC_APPLE, MC_TNT, MC_ARM,
+    MC_GOLEM_BODY, MC_GOLEM_HEAD, MC_GOLEM_ARM0, MC_GOLEM_ARM1, MC_GOLEM_LEG0, MC_GOLEM_LEG1,
+    MC_EXPLOSION, MC_COUNT = MC_EXPLOSION + 16 };
+constexpr const char* MC_NAMES[MC_COUNT] = { "diamond_sword", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2",
+    "arrow", "golden_apple", "tnt", "steve_arm",
+    "golem_body", "golem_head", "golem_arm0", "golem_arm1", "golem_leg0", "golem_leg1",
+    "explosion_0", "explosion_1", "explosion_2", "explosion_3", "explosion_4", "explosion_5", "explosion_6", "explosion_7",
+    "explosion_8", "explosion_9", "explosion_10", "explosion_11", "explosion_12", "explosion_13", "explosion_14", "explosion_15" };
+// 골렘 뼈 피벗 (iron_golem_bones.json). 각 부위 메쉬의 원점이 이 점이다
+const glm::vec3 GOLEM_TORSO(0.0f, 1.9375f, 0.0f), GOLEM_NECK(0.0f, 1.9375f, -0.125f);
+const glm::vec3 GOLEM_HIP0(0.25f, 0.8125f, 0.0f), GOLEM_HIP1(-0.3125f, 0.8125f, 0.0f);
 
-void drawDiamondSword(const glm::mat4& pose) {
-    constexpr size_t colors = 5;
-    static const auto meshes = [] {
-        // 한 칸씩 두께를 준 독자적인 픽셀 실루엣. 인접 칸 사이에는 옆면을 만들지 않는다.
-        static constexpr const char* pixels[] = {     // static: 안쪽 람다(empty)가 캡처 없이 읽게 (MSVC C2326)
-            "....1....",
-            "...131...",
-            "..12321..",
-            "..12321..",
-            "..12321..",
-            "..12321..",
-            "..12321..",
-            "..12321..",
-            "..12321..",
-            ".1133211.",
-            "122322221",
-            ".1122211.",
-            "...151...",
-            "...144...",
-            "...151...",
-            "..11211..",
-            "...111...",
-        };
-        constexpr int rows = sizeof(pixels) / sizeof(pixels[0]);
-        constexpr int cols = 9;
-        constexpr float pixel = 0.052f;
-        constexpr float depth = 0.026f;
-        std::array<std::vector<float>, colors> vertices;
-        const auto empty = [&](int row, int col) {
-            return row < 0 || row >= rows || col < 0 || col >= cols || pixels[row][col] == '.';
-        };
-        for (int row = 0; row < rows; ++row) {
-            for (int col = 0; col < cols; ++col) {
-                if (empty(row, col)) continue;
-                const float x = (col - 4.5f) * pixel, y = (13.0f - row) * pixel;
-                const glm::vec3 a(x, y, depth), b(x + pixel, y, depth);
-                const glm::vec3 c(x + pixel, y + pixel, depth), d(x, y + pixel, depth);
-                const glm::vec3 offset(0, 0, 2.0f * depth);
-                auto& face = vertices[pixels[row][col] - '1'];
-                pushQuad(face, a, b, c, d);
-                pushQuad(face, d - offset, c - offset, b - offset, a - offset);
-                auto& side = vertices[0];
-                if (empty(row + 1, col)) pushQuad(side, a - offset, b - offset, b, a);
-                if (empty(row, col + 1)) pushQuad(side, b - offset, c - offset, c, b);
-                if (empty(row - 1, col)) pushQuad(side, c - offset, d - offset, d, c);
-                if (empty(row, col - 1)) pushQuad(side, d - offset, a - offset, a, d);
-            }
+const Model* mc(int id) {
+    static std::array<Model*, MC_COUNT> models{};
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        GLint bound = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        for (int i = 0; i < MC_COUNT; ++i) {
+            models[i] = loadModel("assets/characters/steve/", MC_NAMES[i], true);
+            if (!models[i]) continue;
+            // 16px 원작 텍스처를 픽셀 그대로 (model.cpp 기본은 선형 필터)
+            glBindTexture(GL_TEXTURE_2D, models[i]->tex[0]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
         }
-        std::array<Mesh, colors> result{};
-        for (size_t i = 0; i < result.size(); ++i) result[i] = uploadMesh(vertices[i]);
-        return result;
-    }();
-    const std::array<Material, colors> palette = {{
-        {glm::vec3(0.042f, 0.22f, 0.21f), 0.3f, 18.0f, 0.0f, PAT_PLAIN},
-        {glm::vec3(0.10f, 0.57f, 0.54f), 0.38f, 24.0f, 0.04f, PAT_PLAIN},
-        {glm::vec3(0.36f, 0.88f, 0.76f), 0.4f, 28.0f, 0.11f, PAT_PLAIN},
-        wood,
-        {glm::vec3(0.60f, 0.39f, 0.22f), 0.16f, 13.0f, 0.0f, PAT_PLAIN},
-    }};
-    for (size_t i = 0; i < meshes.size(); ++i) drawMesh(meshes[i], pose, palette[i]);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
+    }
+    return models[id];
 }
 
-void cubeTnt(const glm::mat4& pose, float fuse) {
-    Material face = red;
+void drawMc(int id, const glm::mat4& pose, const Material& material = modelMaterial()) {
+    drawModel(mc(id), pose, material);
+}
+
+glm::mat4 rotated(glm::mat4 m, float x, float y, float z) {
+    if (y != 0.0f) m = glm::rotate(m, y, glm::vec3(0, 1, 0));
+    if (x != 0.0f) m = glm::rotate(m, x, glm::vec3(1, 0, 0));
+    if (z != 0.0f) m = glm::rotate(m, z, glm::vec3(0, 0, 1));
+    return m;
+}
+
+// 아이템 스프라이트 (XY 평면, 한 변 1 m, 가운데 원점)를 grip 점(스프라이트 좌표)이 pose 원점에 오게
+void drawItem(McModel id, const glm::mat4& pose, float size, glm::vec2 grip) {
+    drawMc(id, glm::scale(pose, glm::vec3(size)) * glm::translate(glm::mat4(1.0f), glm::vec3(-grip, 0.0f)));
+}
+
+void drawTnt(const glm::mat4& pose, float fuse) {
+    Material face = modelMaterial();
+    glm::mat4 m = pose;
     if (fuse >= 0.0f) {
-        const float urgency = 1.0f - fuse / FUSE;
-        const float flash = 0.5f + 0.5f * cosf(2.0f * PI * (2.0f * urgency + 7.0f * urgency * urgency));
-        face.color = glm::mix(red.color, glm::vec3(1.0f, 0.84f, 0.64f), flash * 0.75f);
-        face.emissive = 0.8f * flash;
-    }
-    static const Mesh label = [] {
-        constexpr const char* rows[] = {"###.#.#.###", ".#..###..#.", ".#..###..#.", ".#..#.#..#.", ".#..#.#..#."};
-        std::vector<float> vertices;
-        constexpr float pixel = 0.044f;
-        for (int row = 0; row < 5; ++row) {
-            for (int col = 0; col < 11; ++col) {
-                if (rows[row][col] != '#') continue;
-                const float x = (col - 5.5f) * pixel, y = (1.5f - row) * pixel;
-                pushQuad(vertices, {x, y, 0.502f}, {x + pixel, y, 0.502f},
-                    {x + pixel, y + pixel, 0.502f}, {x, y + pixel, 0.502f});
-            }
+        // 원작 TntRenderer: 5 틱마다 흰색 덮개(75%)를 켰다 끄고, 마지막 10 틱 동안 30% 까지 부푼다
+        const float ticks = fuse * 20.0f;
+        if (((int)ticks / 5) % 2 == 0) {
+            face.color = glm::vec3(0.25f);
+            face.emissive = 3.0f;
         }
-        return uploadMesh(vertices);
-    }();
-    piece(pose, {}, glm::vec3(0.98f), face);
-    Material rib = face;
-    rib.color *= 0.60f;
-    Material inset = face;
-    inset.color *= 1.35f;
-    for (int side = 0; side < 4; ++side) {
-        const glm::mat4 panel = glm::rotate(pose, side * PI * 0.5f, glm::vec3(0, 1, 0));
-        piece(panel, {0, 0, 0.494f}, {0.98f, 0.29f, 0.012f}, paper);
-        drawMesh(label, panel, M_DARK);
-        for (float x : {-0.36f, -0.12f, 0.12f, 0.36f}) {
-            for (float y : {-0.33f, 0.33f})
-                piece(panel, {x, y, 0.493f}, {0.075f, 0.29f, 0.009f}, x < 0.0f ? rib : inset);
-        }
-        piece(panel, {-0.39f, 0, 0.503f}, {0.044f, 0.10f, 0.009f}, amber);
+        float swell = glm::clamp(1.0f - (ticks + 1.0f) / 10.0f, 0.0f, 1.0f);
+        swell *= swell;
+        swell *= swell;
+        m = glm::scale(pose, glm::vec3(1.0f + swell * 0.3f));
     }
-    piece(pose, {}, {0.67f, 1.0f, 0.67f}, rib);
-    piece(pose, {0, 0.502f, 0}, {0.39f, 0.012f, 0.39f}, M_DARK);
-    for (float side : {-1.0f, 1.0f}) {
-        piece(pose, {side * 0.26f, 0.507f, 0}, {0.077f, 0.020f, 0.21f}, iron);
-        piece(pose, {0, 0.507f, side * 0.26f}, {0.21f, 0.020f, 0.077f}, iron);
-    }
-    piece(pose, {0.04f, 0.532f, 0}, {0.19f, 0.045f, 0.065f}, fuse >= 0.0f ? amber : wood);
-}
-
-void pixelVine(const glm::mat4& pose, glm::vec3 start, float scale) {
-    const glm::vec2 trail[] = {{0, 0}, {1, -1}, {1, -2}, {0, -3}, {-1, -3}, {-1, -4}};
-    for (size_t i = 0; i < sizeof(trail) / sizeof(trail[0]); ++i) {
-        const glm::vec2 tile = trail[i] * scale;
-        piece(pose, start + glm::vec3(tile.x, tile.y, 0), {scale, scale, 0.018f}, i % 3 == 0 ? amber : leaves);
-    }
+    drawMc(MC_TNT, m, face);
 }
 
 void drawBlasts() {
-    if (blasts.empty()) return;
-    static const Mesh wave = [] {
-        std::vector<float> vertices;
-        for (int i = 0; i < 8; ++i) {
-            const float a = PI * (0.25f * i + 0.125f), b = a + PI * 0.25f;
-            const glm::vec3 p(cosf(a), 0, sinf(a)), q(cosf(b), 0, sinf(b));
-            pushQuad(vertices, p * 0.91f, q * 0.91f, q, p);
-            pushQuad(vertices, p, q, q * 0.91f, p * 0.91f);
-        }
-        return uploadMesh(vertices);
-    }();
-    for (const auto& blast : blasts) {
-        const float fade = blast.age / BLAST_ANIMATION;
-        const float size = std::max(0.15f, BLAST_RADIUS * (1.0f - (1.0f - fade) * (1.0f - fade)));
-        Material fire = amber;
-        fire.color *= 1.0f - 0.78f * fade;
-        fire.emissive = (1.0f - fade) * 3.0f;
-        drawMesh(wave, TRS(blast.center, {size, 1.0f, size}), fire);
-        const float inner = size * 0.74f;
-        drawMesh(wave, TRS(blast.center + glm::vec3(0, 0.27f, 0), {inner, 1.0f, inner}), fire);
-        if (fade < 0.35f) {
-            const float flash = 0.55f + 2.8f * fade;
-            piece(glm::mat4(1.0f), blast.center, {flash, flash * 1.4f, flash}, fire);
-        }
+    // 원작 explosion 스프라이트 16장: 나이에 따라 한 장씩, 카메라를 보는 빌보드. 밝기는 퍼프마다 회색 0.4~1
+    const glm::vec3 eye = eyePosition();
+    for (const auto& puff : puffs) {
+        const int frame = std::min(15, (int)(puff.age / puff.life * 16.0f));
+        Material mat = modelMaterial(glm::vec3(puff.gray));
+        mat.emissive = 0.35f;
+        const glm::mat4 pose = glm::translate(glm::mat4(1.0f), puff.pos) * orientTo(eye - puff.pos);
+        drawMc(MC_EXPLOSION + frame, glm::scale(pose, glm::vec3(2.0f * puff.half)), mat);
     }
+}
+
+void drawGolem() {
+    const glm::mat4 pose = glm::rotate(glm::translate(glm::mat4(1.0f), golem.pos), -golemYaw, glm::vec3(0, 1, 0));
+    // 공격: 두 팔을 앞으로 치켜들었다 내리친다. 평소에는 팔이 조금 흔들린다
+    const float strike = 1.9f * sinf(PI * golemSwing / 0.30f);
+    drawMc(MC_GOLEM_BODY, glm::translate(pose, GOLEM_TORSO));
+    drawMc(MC_GOLEM_HEAD, glm::translate(pose, GOLEM_NECK));
+    for (int side = 0; side < 2; ++side) {
+        const float sway = 0.07f * sinf(2.2f * globalTime + side * PI);
+        drawMc(side ? MC_GOLEM_ARM1 : MC_GOLEM_ARM0,
+            glm::rotate(glm::translate(pose, GOLEM_TORSO), strike + sway, glm::vec3(1, 0, 0)));
+    }
+    drawMc(MC_GOLEM_LEG0, glm::translate(pose, GOLEM_HIP0));
+    drawMc(MC_GOLEM_LEG1, glm::translate(pose, GOLEM_HIP1));
 }
 
 void drawWorld() {
     for (const auto& charge : charges)
-        if (charge.placed) cubeTnt(TRS(charge.center, glm::vec3(BLOCK)), charge.fuse);
-    if (enemyDecoy()) {
-        glm::mat4 pose = glm::translate(glm::mat4(1.0f), golem.pos);
-        pose = glm::rotate(pose, -golemYaw, glm::vec3(0, 1, 0));
-        piece(pose, {0, 1.62f, 0}, {0.95f, 0.94f, 0.65f}, iron);
-        piece(pose, {0, 1.82f, -0.27f}, {1.04f, 0.52f, 0.21f}, paper);
-        piece(pose, {0, 1.33f, -0.33f}, {0.80f, 0.16f, 0.052f}, M_DARK);
-        piece(pose, {0, 2.35f, 0}, {0.54f, 0.55f, 0.52f}, iron);
-        piece(pose, {0, 2.27f, -0.28f}, {0.11f, 0.21f, 0.12f}, iron);
-        piece(pose, {0, 2.48f, -0.270f}, {0.47f, 0.064f, 0.048f}, M_DARK);
-        pixelVine(pose, {-0.31f, 1.89f, -0.388f}, 0.074f);
-        pixelVine(pose, {0.23f, 0.77f, -0.205f}, 0.051f);
-        for (float side : {-1.0f, 1.0f}) {
-            piece(pose, {side * 0.23f, 0.58f, 0}, {0.32f, 1.17f, 0.39f}, iron);
-            piece(pose, {side * 0.14f, 2.42f, -0.272f}, {0.077f, 0.046f, 0.029f}, amber);
-            piece(pose, {side * 0.23f, 0.125f, -0.055f}, {0.34f, 0.20f, 0.53f}, M_DARK);
-            glm::mat4 arm = glm::translate(pose, glm::vec3(side * 0.59f, 1.97f, 0));
-            arm = glm::rotate(arm, -1.65f * sinf(PI * golemSwing / 0.30f), glm::vec3(1, 0, 0));
-            piece(arm, {0, -0.49f, 0}, {0.24f, 1.06f, 0.37f}, iron);
-            piece(arm, {0, -0.18f, 0}, {0.29f, 0.29f, 0.43f}, paper);
-            piece(arm, {0, -0.91f, 0}, {0.26f, 0.22f, 0.39f}, M_DARK);
-            if (side > 0.0f) pixelVine(arm, {0, -0.32f, -0.193f}, 0.055f);
-        }
-    }
+        if (charge.placed) drawTnt(TRS(charge.center, glm::vec3(BLOCK)), charge.fuse);
+    if (enemyDecoy()) drawGolem();
     if (shadowPass) return;
     drawBlasts();
     for (const auto& arrow : arrows) {
-        const glm::mat4 pose = glm::translate(glm::mat4(1.0f), arrow.pos) * orientTo(glm::normalize(arrow.vel));
-        piece(pose, {0, 0, -0.25f}, {0.032f, 0.032f, 0.52f}, wood);
-        piece(pose, {0, 0, 0.02f}, {0.055f, 0.065f, 0.10f}, iron);
+        // 화살 스프라이트 (촉이 오른쪽 위)를 날아가는 방향으로 눕히고, 원작처럼 90도 엇갈린 두 장
+        glm::mat4 pose = glm::translate(glm::mat4(1.0f), arrow.pos) * orientTo(glm::normalize(arrow.vel));
+        pose = glm::translate(pose, glm::vec3(0, 0, -0.22f));
+        for (float roll : {0.0f, PI * 0.5f})
+            drawItem(MC_ARROW, rotated(glm::rotate(pose, roll, glm::vec3(0, 0, 1)), 0.0f, -PI * 0.5f, -PI * 0.25f),
+                0.55f, glm::vec2(0.0f));
     }
 }
 
+// 원작 1인칭 (ItemInHandRenderer, 모델 JSON display.firstperson_righthand). 길이 단위는 블록 = m, 각도는 도
+glm::mat4 turnDeg(glm::mat4 m, float deg, glm::vec3 axis) { return glm::rotate(m, glm::radians(deg), axis); }
+const glm::vec3 AX(1, 0, 0), AY(0, 1, 0), AZ(0, 0, 1);
+
+glm::mat4 itemArm(const glm::mat4& m) { return glm::translate(m, glm::vec3(0.56f, -0.52f, -0.72f)); }
+
+// item/generated · item/handheld · item/bow: rotation [0,-90,25], translation [1.13,3.2,1.13]/16, scale 0.68
+glm::mat4 heldItem(const glm::mat4& m) {
+    glm::mat4 r = glm::translate(m, glm::vec3(1.13f, 3.2f, 1.13f) / 16.0f);
+    r = turnDeg(turnDeg(r, -90.0f, AY), 25.0f, AZ);
+    return glm::scale(r, glm::vec3(0.68f));
+}
+
+// block/block: rotation [0,45,0], scale 0.4
+glm::mat4 heldBlock(const glm::mat4& m) { return glm::scale(turnDeg(m, 45.0f, AY), glm::vec3(0.4f)); }
+
+// 빈손 팔(renderPlayerArm)의 방향: Y45 · Z120 · X200 · Y-135, 자바 모델 → 베드락 메쉬 Z180
+glm::mat4 armTurn() {
+    glm::mat4 r = turnDeg(glm::mat4(1.0f), 45.0f, AY);
+    r = turnDeg(turnDeg(turnDeg(r, 120.0f, AZ), 200.0f, AX), -135.0f, AY);
+    return turnDeg(r, 180.0f, AZ);
+}
+
 void drawHand(const glm::mat4& view, float bx, float by) {
-    glm::vec3 grip(0.32f + bx, -0.32f - by, -0.66f);
-    const bool swordHeld = !holdingApple && !holdingBow && !holdingRight;
-    float swordSweep = 0.0f;
-    if (swordHeld && slashT > 0.0f) {
-        const float phase = 1.0f - slashT / 0.30f;
-        swordSweep = glm::smoothstep(0.0f, 0.44f, phase) *
-            (1.0f - glm::smoothstep(0.55f, 1.0f, phase));
-        grip += glm::vec3(-0.42f, 0.025f, -0.12f) * swordSweep;
-    }
+    glm::mat4 m = glm::translate(view, glm::vec3(bx, -by, 0.0f));
+    int id = MC_SWORD;
+    glm::vec2 grip(-0.34f, -0.34f);         // 주먹이 오는 점 (스프라이트 좌표, 가운데 원점, 한 변 1)
+    bool block = false;
     if (holdingApple) {
-        const float bite = fabsf(sinf(appleHold * 16.0f));
-        grip += glm::vec3(-0.09f, bite * 0.11f, bite * 0.07f);
-    }
-    if (holdingBow) grip.x -= 0.20f;
-    glm::mat4 hand = glm::translate(view, grip);
-    if (swordHeld)
-        hand = glm::rotate(hand, 1.48f * swordSweep, glm::vec3(0, 0, 1));
-    piece(hand, {0, -0.04f, 0.06f}, {0.13f, 0.15f, 0.10f}, paper);
-    piece(hand, {0.06f, -0.13f, 0.19f}, {0.16f, 0.13f, 0.24f}, gem);
-    if (holdingApple) {
-        const Material violet{glm::vec3(0.66f, 0.20f, 0.64f), 0.3f, 20.0f, 0.29f, PAT_PLAIN};
-        const Material goldLight{glm::vec3(1.0f, 0.84f, 0.34f), 0.45f, 22.0f, 0.26f, PAT_PLAIN};
-        piece(hand, {0, 0.139f, -0.065f}, {0.224f, 0.128f, 0.134f}, violet);
-        piece(hand, {0, 0.123f, -0.065f}, {0.174f, 0.183f, 0.145f}, amber);
-        piece(hand, {-0.041f, 0.185f, -0.065f}, {0.095f, 0.075f, 0.153f}, amber);
-        piece(hand, {0.052f, 0.17f, -0.065f}, {0.076f, 0.089f, 0.145f}, amber);
-        piece(hand, {-0.046f, 0.170f, 0.013f}, {0.064f, 0.055f, 0.016f}, goldLight);
-        piece(hand, {0.030f, 0.095f, 0.011f}, {0.054f, 0.025f, 0.019f}, violet);
-        piece(hand, {0.009f, 0.229f, -0.056f}, {0.035f, 0.059f, 0.040f}, wood);
-        piece(hand, {0.049f, 0.254f, -0.061f}, {0.062f, 0.028f, 0.053f}, leaves);
+        // applyEatTransform (먹는 시간 32 틱)
+        const float f = (1.0f - appleHold / APPLE_TIME) * 32.0f, f1 = f / 32.0f;
+        if (f1 < 0.8f) m = glm::translate(m, glm::vec3(0.0f, fabsf(cosf(f / 4.0f * PI) * 0.1f), 0.0f));
+        const float f3 = 1.0f - powf(f1, 27.0f);
+        m = glm::translate(m, glm::vec3(f3 * 0.6f, f3 * -0.5f, 0.0f));
+        m = turnDeg(turnDeg(turnDeg(m, f3 * 90.0f, AY), f3 * 10.0f, AX), f3 * 30.0f, AZ);
+        m = itemArm(m);
+        id = MC_APPLE;
+        grip = glm::vec2(0.0f, -0.32f);
     } else if (holdingBow) {
-        const float pull = bowHold / BOW_CHARGE;
-        const auto limb = [&](glm::vec3 a, glm::vec3 b, float thickness, const Material& material) {
-            const glm::vec3 span = b - a;
-            const glm::mat4 segment = glm::translate(hand, (a + b) * 0.5f) * orientTo(glm::normalize(span));
-            piece(segment, {}, {thickness, thickness, glm::length(span) + 0.019f}, material);
-        };
-        piece(hand, {0, 0.13f, -0.11f}, {0.067f, 0.115f, 0.065f}, M_DARK);
-        for (float side : {-1.0f, 1.0f}) {
-            const glm::vec3 base(0, 0.13f + side * 0.055f, -0.11f);
-            const glm::vec3 elbow(0, 0.13f + side * 0.19f, -0.097f + 0.043f * pull);
-            const glm::vec3 tip(0, 0.13f + side * (0.265f - 0.025f * pull), 0.039f + 0.045f * pull);
-            const glm::vec3 nock(0, 0.13f, 0.042f + 0.24f * pull);
-            limb(base, elbow, 0.059f, wood);
-            limb(elbow, tip, 0.047f, wood);
-            piece(hand, tip, {0.052f, 0.048f, 0.057f}, amber);
-            limb(tip, nock, 0.010f, paper);
-        }
-        piece(hand, {0, 0.13f, -0.116f + 0.24f * pull}, {0.018f, 0.018f, 0.32f}, wood);
-        piece(hand, {0, 0.13f, -0.296f + 0.24f * pull}, {0.041f, 0.044f, 0.047f}, iron);
-    } else if (holdingRight) {
-        cubeTnt(glm::translate(hand, glm::vec3(0, 0.13f, -0.06f)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.19f)), -1.0f);
+        // 활 당기기: 당김 단계 pull 0 / 0.65 / 0.9 (20 틱 = 1)
+        m = itemArm(m);
+        m = glm::translate(m, glm::vec3(-0.2785682f, 0.18344387f, 0.15731531f));
+        m = turnDeg(turnDeg(turnDeg(m, -13.935f, AX), 35.3f, AY), -9.785f, AZ);
+        const float ticks = bowHold * 20.0f, pull = ticks / 20.0f;
+        const float draw = std::min(1.0f, (pull * pull + pull * 2.0f) / 3.0f);
+        if (draw > 0.1f) m = glm::translate(m, glm::vec3(0.0f, sinf((ticks - 0.1f) * 1.3f) * (draw - 0.1f) * 0.004f, 0.0f));
+        m = glm::translate(m, glm::vec3(0.0f, 0.0f, draw * 0.04f));
+        m = glm::scale(m, glm::vec3(1.0f, 1.0f, 1.0f + draw * 0.2f));
+        m = turnDeg(m, -45.0f, AY);
+        id = pull < 0.65f ? MC_BOW0 : (pull < 0.9f ? MC_BOW1 : MC_BOW2);
+        grip = glm::vec2(-0.28f, 0.28f);    // 활 몸 모서리 (화살촉 쪽)
     } else {
-        glm::mat4 sword = glm::translate(hand, glm::vec3(-0.015f, -0.034f, -0.02f));
-        sword = glm::rotate(sword, 0.12f, glm::vec3(0, 0, 1));
-        sword = glm::rotate(sword, -0.33f, glm::vec3(1, 0, 0));
-        sword = glm::rotate(sword, 0.52f, glm::vec3(0, 1, 0));
-        drawDiamondSword(sword);
+        // 휘두르기 (6 틱): 앞쪽 이동 + applyItemArmAttackTransform
+        const float swing = slashT > 0.0f ? 1.0f - slashT / 0.30f : 0.0f, root = sqrtf(swing);
+        m = glm::translate(m, glm::vec3(-0.4f * sinf(root * PI), 0.2f * sinf(root * 2.0f * PI), -0.2f * sinf(swing * PI)));
+        m = itemArm(m);
+        const float f = sinf(swing * swing * PI), f1 = sinf(root * PI);
+        m = turnDeg(m, 45.0f + f * -20.0f, AY);
+        m = turnDeg(turnDeg(m, f1 * -20.0f, AZ), f1 * -80.0f, AX);
+        m = turnDeg(m, -45.0f, AY);
+        if (holdingRight) {
+            block = true;
+            grip = glm::vec2(0.0f, -0.5f);
+        }
     }
+    const glm::mat4 item = block ? heldBlock(m) : heldItem(m);
+    if (block) drawTnt(item, -1.0f);
+    else drawMc(id, item);
+    // 스티브 오른팔 (steve.png, 원작 크기): 빈손 팔 방향 그대로, 주먹 끝이 아이템 grip 에 온다
+    const glm::vec3 fistLocal(0.0625f, -0.56f, 0.0f);   // 팔 메쉬 원점(어깨 피벗)에서 주먹까지
+    const glm::vec3 fist = glm::vec3(item * glm::vec4(grip, 0.0f, 1.0f));
+    const glm::mat4 arm = glm::translate(glm::mat4(1.0f), fist) * glm::mat4(glm::mat3(view)) * armTurn();
+    drawMc(MC_ARM, glm::translate(arm, -fistLocal));
 }
 
 void hud(Batch2D& batch, int width, int height) {

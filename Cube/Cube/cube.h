@@ -515,6 +515,7 @@ struct AbilityDef {
     void (*drawWorld)() = nullptr;      // 월드에 그리기 (그림자 패스에서도 불린다: shadowPass)
     void (*drawHand)(const glm::mat4& invView, float bobX, float bobY) = nullptr;   // 1인칭 손 (기본 총 대신)
     void (*drawHud)(Batch2D& b, int w, int h) = nullptr;   // HUD (Shift 를 가져가면 불릿타임 게이지 자리를 써도 된다)
+    void (*drawEffects)() = nullptr;    // 반투명 패스 (불투명을 다 그린 뒤, 블렌딩 켜짐·깊이 쓰기 꺼짐·법선 버퍼 막힘). 가산 파티클용
     const AbilityDecoy* (*enemyDecoy)() = nullptr; // 적이 플레이어보다 우선 공격하는 대상
 };
 bool registerAbility(const AbilityDef& d);
@@ -774,6 +775,7 @@ struct RoomDef {
     int style = -1;                     // 후처리 스타일 (RenderStyle). -1 이면 칸 번호로 정해진 기본
     const glm::vec3* portals = nullptr; // 포털 6개 자리 (방 좌표, FACE_DIRS 순서 +x -x +y -y +z -z). nullptr 이면 벽 가운데.
                                         // 방 안쪽 빈 공중에 두면 떠 있는 고리로 그려지고, 다른 방에서 넘어오면 그 고리 앞에 선다
+    const char* post = nullptr;         // 방 전용 후처리(합성) 셰이더 ("rooms/room_NN_post.glsl"). nullptr 이면 composite_fragment.glsl
 };
 bool registerRoom(const RoomDef& d);
 const RoomDef* findRoom(int cell);
@@ -782,6 +784,7 @@ void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open = false);   // open
 extern GLuint defaultSceneProg;
 void loadSceneLocs();
 void useRoomProgram(int cell);
+GLuint postProgramFor(int cell);
 
 // 적 몸 메쉬 (enemymesh.cpp)
 extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
@@ -808,6 +811,7 @@ struct GfxSettings {
     float lodDist = 90.0f;          // 이 거리 밖의 방 모델은 단순한 상자로 (방이 lodDist 를 읽는다)
     bool shadows = true, bloom = true, vsync = true;
     float fov = 75.0f, sens = 1.0f;
+    float volume = 0.8f;            // 소리 전체 볼륨 0~1
 };
 extern GfxSettings gfx;
 extern bool settingsOpen;
@@ -832,4 +836,20 @@ extern bool gpuTiming;                             // GPU 시간: 그림자, 장
 extern double loadStat[6];                          // 레벨 읽기 단계별 ms: 파일+압축 해제, 텍스처 디코딩, GPU 업로드, 충돌, 전체, (예비)
 bool tourStep(int frame, int w, int h, const std::vector<int>& only);
 void saveScreenshot(int w, int h, const std::string& path);
+bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir);   // --viewshot N 동작 [폴더]
 int main(int argc, char** argv);
+
+// 소리 (audio.cpp, XAudio2). name "tracer/fire" = assets/sounds/tracer/fire.wav, 없으면 fire1.wav, fire2.wav ... 중 무작위. 사용법 ABILITIES.md "소리"
+void initAudio();
+void shutdownAudio();
+void updateAudio(float dt);                                                    // 매 프레임: 볼륨 설정, 3D 소리 좌우·거리 갱신
+void preloadSound(const std::string& name);                                    // 미리 읽기 (안 해도 처음 재생할 때 읽는다)
+void playSound(const std::string& name, float volume = 1.0f, float pitch = 1.0f);                                  // 2D (내 무기·UI)
+void playSoundAt(const std::string& name, glm::vec3 pos, float volume = 1.0f, float pitch = 1.0f, float maxDist = 140.0f);  // 3D: 거리 감쇠 + 카메라 기준 좌우
+int loopSound(const std::string& name, float volume = 1.0f, float pitch = 1.0f);                                   // 반복. 돌려준 번호로 멈춘다 (0 = 실패)
+int loopSoundAt(const std::string& name, glm::vec3 pos, float volume = 1.0f, float pitch = 1.0f, float maxDist = 140.0f);
+void moveSound(int id, glm::vec3 pos);                                         // 3D 반복 소리 위치 옮기기
+void setSoundVolume(int id, float volume, float pitch = 1.0f);
+void stopSound(int id);
+void stopAllSounds();
+int soundTest(int argc, char** argv);                                          // Cube.exe --soundtest [이름 ...]
