@@ -48,6 +48,68 @@ struct ModelSwap {                   // 블록 안에서 만든 상자를 블록
 };
 size_t headB0 = 0, headB1 = 0;       // 파라오 얼굴 상자 범위
 
+// ----- 둥근 도형: 상자를 만들며 표시해 두면 build 끝 (구역 옮기기 뒤) 에 상자를 숨기고 (충돌은 상자 그대로) 같은 크기의 원기둥·구·원뿔로 그린다 -----
+//   메쉬는 상자처럼 단위 크기 가운데 원점 (-0.5~0.5). 쐐기 = 원뿔의 1/16 조각 (회전목마 줄무늬 지붕)
+enum { SH_CYL, SH_SPH, SH_CONE, SH_WEDGE, SH_N };
+Mesh shMesh[SH_N];
+struct Shape { int k; glm::mat4 m; Material mat; };
+std::vector<Shape> shapes;
+std::vector<std::pair<size_t, int>> shTag;
+void tagFrom(size_t n, int k) { for (size_t i = n; i < localBoxes.size(); ++i) shTag.push_back({ i, k }); }
+void rbox(int k, glm::vec3 c, glm::vec3 s, const Material& m, bool solid = true) { size_t n = localBoxes.size(); bo::box(c, s, m, solid); tagFrom(n, k); }
+void col(float x, float z, float y0, float y1, float w, const Material& m) { size_t n = localBoxes.size(); bo::column(x, z, y0, y1, w, m); tagFrom(n, SH_CYL); }
+void hideFrom(size_t n) { for (size_t i = n; i < localBoxes.size(); ++i) localBoxes[i].hidden = true; }    // 충돌만 남김 (둥근 겉모습은 rbox(..., false) 로)
+void bakeShapes() {
+    shapes.clear();
+    for (auto [i, k] : shTag) {
+        Box& b = localBoxes[i];
+        if (b.hidden) continue;
+        b.hidden = true;
+        shapes.push_back({ k, glm::translate(glm::mat4(1.0f), b.center) * glm::scale(glm::mat4(1.0f), b.size), b.mat });
+    }
+    shTag.clear();
+}
+void buildShapeMeshes() {
+    if (shMesh[SH_CYL].vao) return;
+    const int N = 24;
+    auto ring = [](float a) { return glm::vec3(cosf(a), 0.0f, sinf(a)); };
+    std::vector<float> v;
+    for (int i = 0; i < N; ++i) {            // 원기둥: 옆 + 위·아래 뚜껑
+        glm::vec3 p0 = ring(2 * PI * i / N), p1 = ring(2 * PI * (i + 1) / N), T(0, 0.5f, 0), B(0, -0.5f, 0);
+        glm::vec3 a = p0 * 0.5f + T, b = p0 * 0.5f + B, c = p1 * 0.5f + B, d = p1 * 0.5f + T;
+        pushVert(v, a, p0); pushVert(v, c, p1); pushVert(v, b, p0);
+        pushVert(v, a, p0); pushVert(v, d, p1); pushVert(v, c, p1);
+        pushVert(v, T, { 0, 1, 0 }); pushVert(v, d, { 0, 1, 0 }); pushVert(v, a, { 0, 1, 0 });
+        pushVert(v, B, { 0, -1, 0 }); pushVert(v, b, { 0, -1, 0 }); pushVert(v, c, { 0, -1, 0 });
+    }
+    shMesh[SH_CYL] = uploadMesh(v);
+    v.clear();
+    const int LA = 9, LO = 18;              // 구 (방 9 sphereVerts 와 같은 감김)
+    auto P = [](float th, float ph) { return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph)); };
+    for (int i = 0; i < LA; ++i)
+        for (int j = 0; j < LO; ++j) {
+            float t0 = PI * i / LA, t1 = PI * (i + 1) / LA, q0 = 2 * PI * j / LO, q1 = 2 * PI * (j + 1) / LO;
+            glm::vec3 a = P(t0, q0), b = P(t1, q0), c = P(t1, q1), d = P(t0, q1);
+            pushVert(v, a * 0.5f, a); pushVert(v, c * 0.5f, c); pushVert(v, b * 0.5f, b);
+            pushVert(v, a * 0.5f, a); pushVert(v, d * 0.5f, d); pushVert(v, c * 0.5f, c);
+        }
+    shMesh[SH_SPH] = uploadMesh(v);
+    auto coneVerts = [&](float a0, float a1, int n, bool cap) {
+        v.clear();
+        glm::vec3 T(0, 0.5f, 0), B(0, -0.5f, 0);
+        for (int i = 0; i < n; ++i) {
+            float u0 = a0 + (a1 - a0) * i / n, u1 = a0 + (a1 - a0) * (i + 1) / n;
+            glm::vec3 b = ring(u0) * 0.5f + B, c = ring(u1) * 0.5f + B;
+            glm::vec3 nb = glm::normalize(ring(u0) + glm::vec3(0, 0.5f, 0)), nc = glm::normalize(ring(u1) + glm::vec3(0, 0.5f, 0));
+            pushVert(v, T, glm::normalize(nb + nc)); pushVert(v, c, nc); pushVert(v, b, nb);
+            if (cap) { pushVert(v, B, { 0, -1, 0 }); pushVert(v, b, { 0, -1, 0 }); pushVert(v, c, { 0, -1, 0 }); }
+        }
+        return uploadMesh(v);
+    };
+    shMesh[SH_CONE] = coneVerts(0.0f, 2 * PI, N, true);
+    shMesh[SH_WEDGE] = coneVerts(-PI / 16, PI / 16, 3, true);
+}
+
 const float HX = 131.0f, HZ = 76.0f;            // 방 반경 (벽 바깥면)
 const float WX = 130.0f, WZ = 75.0f;            // 벽 안쪽면 (건물 260 x 150)
 const float ROOF = 34.1f, CROWN = 52.6f;        // 평지붕·천창 처마 / 천창 꼭대기
@@ -143,18 +205,18 @@ void shopFront(float y0, float f, float n, float a, float b, bool alongX, int k,
 void tree(float x, float z, float h) {
     const Material TRUNK = M({ 0.45f, 0.32f, 0.22f }, TEX_CONCRETE), LEAF = M({ 0.30f, 0.58f, 0.30f }, TEX_CONCRETE, 2.0f);
     const Material POT = M({ 0.80f, 0.55f, 0.40f }, TEX_TILE);
-    bo::box({ x, 0.5f, z }, { 2.6f, 1.0f, 2.6f }, POT);
-    bo::column(x, z, 1.0f, h * 0.6f, 0.5f, TRUNK);
-    bo::box({ x, h * 0.62f, z }, { 3.4f, 1.6f, 3.4f }, LEAF, false);
-    bo::box({ x, h * 0.80f, z }, { 2.6f, 1.6f, 2.6f }, LEAF, false);
-    bo::box({ x, h * 0.95f, z }, { 1.4f, 1.0f, 1.4f }, LEAF, false);
+    rbox(SH_CYL, { x, 0.5f, z }, { 2.6f, 1.0f, 2.6f }, POT);
+    col(x, z, 1.0f, h * 0.6f, 0.5f, TRUNK);
+    rbox(SH_SPH, { x, h * 0.68f, z }, { 3.8f, 2.8f, 3.8f }, LEAF, false);
+    rbox(SH_SPH, { x, h * 0.86f, z }, { 2.8f, 2.4f, 2.8f }, LEAF, false);
+    rbox(SH_SPH, { x + 0.9f, h * 0.74f, z - 0.6f }, { 2.0f, 1.8f, 2.0f }, LEAF, false);
 }
 
 void lampPost(float x, float z, float h) {
     const Material POLE = bo::metal({ 0.15f, 0.22f, 0.18f });
-    bo::column(x, z, 0.0f, h, 0.25f, POLE);
+    col(x, z, 0.0f, h, 0.25f, POLE);
     bo::box({ x, h - 0.5f, z }, { 1.6f, 0.15f, 0.15f }, POLE, false);
-    for (float s : { -0.75f, 0.75f }) bo::box({ x + s, h - 0.9f, z }, { 0.5f, 0.6f, 0.5f }, bo::glow({ 1.0f, 0.85f, 0.55f }, 2.5f), false);
+    for (float s : { -0.75f, 0.75f }) rbox(SH_SPH, { x + s, h - 0.9f, z }, { 0.6f, 0.6f, 0.6f }, bo::glow({ 1.0f, 0.85f, 0.55f }, 2.5f), false);
 }
 
 void bench(float x, float z, bool alongX) {
@@ -169,9 +231,9 @@ void cart(float x, float z, int k) {     // 팝콘·풍선 수레 + 파라솔
     const Material UMB = M({ 0.98f, 0.95f, 0.85f }, -1), STRIPE = M(k & 1 ? glm::vec3(0.95f, 0.75f, 0.2f) : glm::vec3(0.95f, 0.4f, 0.6f), -1);
     bo::box({ x, 0.7f, z }, { 2.2f, 1.4f, 1.2f }, BODY);
     bo::box({ x, 1.7f, z }, { 1.2f, 0.6f, 0.9f }, bo::glow({ 1.0f, 0.95f, 0.7f }, 1.2f), false);
-    bo::column(x, z, 1.4f, 3.4f, 0.12f, UMB);
-    bo::box({ x, 3.4f, z }, { 3.2f, 0.25f, 3.2f }, UMB, false);
-    bo::box({ x, 3.6f, z }, { 2.0f, 0.25f, 2.0f }, STRIPE, false);
+    col(x, z, 1.4f, 3.4f, 0.12f, UMB);
+    rbox(SH_CONE, { x, 3.75f, z }, { 3.4f, 0.8f, 3.4f }, UMB, false);
+    rbox(SH_SPH, { x, 4.2f, z }, { 0.3f, 0.3f, 0.3f }, STRIPE, false);
 }
 
 void churros(float x, float z, float yaw, int kind = 0) {     // kind 0 츄러스, 1 팝콘, 2 핫도그. 츄러스 가게 (노점 부스): 몸통·계산대·줄무늬 차양·불 켜진 간판 + 지붕 위 큰 츄러스. yaw = 앞 (0 = -z)
@@ -274,25 +336,29 @@ void pitDetails() {
     {
         const float gx = 31.0f;
         const Material BAND = bo::glow({ 0.95f, 0.75f, 0.45f }, 0.6f);
+        size_t g0 = localBoxes.size();
         bo::box({ gx, -1.3f, 0 }, { 12.0f, 2.6f, 8.0f }, WHITE);
         bo::box({ gx, -1.3f, 0 }, { 8.0f, 2.6f, 12.0f }, WHITE);
-        bo::box({ gx, -1.6f, 0 }, { 12.2f, 1.2f, 8.2f }, BAND, false);
-        bo::box({ gx, -1.6f, 0 }, { 8.2f, 1.2f, 12.2f }, BAND, false);
+        hideFrom(g0);
+        rbox(SH_CYL, { gx, -1.3f, 0 }, { 12.0f, 2.6f, 12.0f }, WHITE, false);
+        rbox(SH_CYL, { gx, -1.6f, 0 }, { 12.2f, 1.2f, 12.2f }, BAND, false);
         bo::span({ gx + 5.0f, -0.6f, -2.0f }, { PA + 1.0f, 0.0f, 2.0f }, WHITE);
-        bo::box({ gx, 0.8f, 0 }, { 3.0f, 1.6f, 3.0f }, WHITE);
+        rbox(SH_CYL, { gx, 0.8f, 0 }, { 3.0f, 1.6f, 3.0f }, WHITE);
         const float R = 4.5f, cy = 6.2f;
-        for (float y = -R + 0.5f; y < R; y += 1.0f) {
+        size_t s0 = localBoxes.size();
+        for (float y = -R + 0.5f; y < R; y += 1.0f) {      // 충돌 (보이지 않음)
             float r = sqrtf(R * R - y * y);
-            const Material& gm = fabsf(y) < 0.6f ? BRASS : WHITE;
-            bo::box({ gx, cy + y, 0 }, { 2.0f * r * 0.86f, 1.0f, 2.0f * r * 0.86f }, gm);
-            bo::box({ gx, cy + y, 0 }, { 2.0f * r, 1.0f, 2.0f * r * 0.55f }, gm, false);
-            bo::box({ gx, cy + y, 0 }, { 2.0f * r * 0.55f, 1.0f, 2.0f * r }, gm, false);
+            bo::box({ gx, cy + y, 0 }, { 2.0f * r * 0.86f, 1.0f, 2.0f * r * 0.86f }, WHITE);
         }
+        hideFrom(s0);
+        rbox(SH_SPH, { gx, cy, 0 }, glm::vec3(2.0f * R), WHITE, false);
+        rbox(SH_CYL, { gx, cy, 0 }, { 2.0f * R + 0.15f, 0.5f, 2.0f * R + 0.15f }, BRASS, false);       // 적도 띠
+        rbox(SH_CYL, { gx, cy, 0 }, { 0.5f, 2.0f * R + 0.6f, 0.5f }, BRASS, false);                    // 축
         static const glm::vec3 FC[4] = { { 0.9f, 0.2f, 0.25f }, { 0.98f, 0.8f, 0.2f }, { 0.25f, 0.5f, 0.9f }, { 0.3f, 0.75f, 0.4f } };
         for (int k = 0; k < 8; ++k) {     // 받침 둘레 깃발
             float a = 2.0f * PI * k / 8;
             glm::vec3 p(gx + cosf(a) * 5.4f, 0.0f, sinf(a) * 5.4f);
-            bo::box({ p.x, 1.6f, p.z }, { 0.08f, 3.2f, 0.08f }, BRASS, false);
+            rbox(SH_CYL, { p.x, 1.6f, p.z }, { 0.08f, 3.2f, 0.08f }, BRASS, false);
             bo::box({ p.x, 2.8f, p.z + 0.5f }, { 0.05f, 0.7f, 1.0f }, M(FC[k % 4], -1), false);
         }
         bo::light({ gx, 12.0f, 0.0f }, { 1.0f, 0.9f, 0.75f }, 25.0f);
@@ -300,7 +366,7 @@ void pitDetails() {
     // 링크 위: 눈 덩이 넷 + 정빙기 (엄폐, 링크 절반 이상은 비움)
     const Material SNOW = M({ 0.95f, 0.97f, 1.0f }, TEX_CONCRETE, 2.0f);
     for (glm::vec2 p : { glm::vec2(-12, -8), glm::vec2(12, 8), glm::vec2(-12, 9), glm::vec2(12, -9) })
-        bo::box({ p.x, PIT + 0.75f, p.y }, { 3.0f, 1.5f, 3.0f }, SNOW);
+        rbox(SH_SPH, { p.x, PIT + 1.1f, p.y }, { 3.0f, 2.2f, 3.0f }, SNOW);
     bo::box({ -22.0f, PIT + 0.9f, 4.0f }, { 2.2f, 1.8f, 4.0f }, M({ 0.20f, 0.35f, 0.75f }, TEX_PANEL));
     bo::light({ 0.0f, -3.0f, 0.0f }, { 0.85f, 0.92f, 1.0f }, 45.0f);
 }
@@ -325,13 +391,9 @@ void tudor(float x0, float x1, float zf, float n, float depth, float h, glm::vec
     }
     bo::span({ x1 - 2.5f, h, za + depth * 0.4f }, { x1 - 1.3f, h + 8.5f, za + depth * 0.6f }, M({ 0.55f, 0.30f, 0.25f }, TEX_TILE), false);   // 굴뚝
 }
-void cone(float x, float z, float y0, float r, float h, const Material& m) {     // 원뿔 지붕 (줄어드는 상자)
-    const int n = 6;
-    for (int j = 0; j < n; ++j) {
-        float w = 2.0f * r * (1.0f - (float)j / n);
-        bo::box({ x, y0 + h * (j + 0.5f) / n, z }, { w, h / n, w }, m, false);
-    }
-    bo::box({ x, y0 + h + 0.6f, z }, { 0.12f, 1.2f, 0.12f }, bo::metal({ 0.9f, 0.75f, 0.4f }), false);
+void cone(float x, float z, float y0, float r, float h, const Material& m) {     // 원뿔 지붕 + 꼭대기 금 막대
+    rbox(SH_CONE, { x, y0 + h * 0.5f, z }, { 2.0f * r, h, 2.0f * r }, m, false);
+    rbox(SH_CYL, { x, y0 + h + 0.6f, z }, { 0.12f, 1.2f, 0.12f }, bo::metal({ 0.9f, 0.75f, 0.4f }), false);
 }
 void plazaDetails() {
     const Material WHITE = M({ 0.97f, 0.96f, 0.94f }, TEX_PANEL), TEAL = M({ 0.25f, 0.62f, 0.62f }, TEX_TILE, 2.0f);
@@ -343,9 +405,9 @@ void plazaDetails() {
         float th = 2.0f * PI * k / 12;
         if (k != 0) {
             glm::vec3 p = ell(PA * 1.08f, PB * 1.08f, th, 0.0f);
-            bo::column(p.x, p.z, 0.0f, 3.8f, 1.6f, WHITE);
-            bo::box({ p.x, 4.0f, p.z }, { 1.9f, 0.4f, 1.9f }, TEAL);
-            bo::box({ p.x, 4.7f, p.z }, { 1.1f, 1.0f, 1.1f }, LAMPG, false);
+            col(p.x, p.z, 0.0f, 3.8f, 1.6f, WHITE);
+            rbox(SH_CYL, { p.x, 4.0f, p.z }, { 1.9f, 0.4f, 1.9f }, TEAL);
+            rbox(SH_CYL, { p.x, 4.7f, p.z }, { 1.1f, 1.0f, 1.1f }, LAMPG, false);
             cone(p.x, p.z, 5.2f, 1.1f, 1.6f, TEAL);
         }
         glm::vec3 q = ell(PA * 1.08f, PB * 1.08f, th + PI / 12.0f, 0.0f);
@@ -368,10 +430,9 @@ void plazaDetails() {
         if (x < -90.0f && fabsf(z) < 20.0f) return;
         for (int k = 0; k < 120; ++k)       // 모노레일 열차 길에 걸리면 뺀다
             if (glm::length(glm::vec2(x, z) - glm::vec2(MA * cosf(2.0f * PI * k / 120), MBZ * sinf(2.0f * PI * k / 120))) < 3.0f) return;
-        bo::box({ x, ROOF * 0.5f, z }, { 1.8f, ROOF, 1.8f }, WHITE);
-        bo::box({ x, ROOF * 0.5f, z }, { 2.2f, ROOF, 1.2f }, WHITE, false);
-        bo::box({ x, ROOF * 0.5f, z }, { 1.2f, ROOF, 2.2f }, WHITE, false);
-        bo::box({ x, 0.5f, z }, { 2.8f, 1.0f, 2.8f }, CREAM);
+        rbox(SH_CYL, { x, ROOF * 0.5f, z }, { 2.1f, ROOF, 2.1f }, WHITE);
+        rbox(SH_CYL, { x, 0.5f, z }, { 2.9f, 1.0f, 2.9f }, CREAM);
+        rbox(SH_CYL, { x, 1.15f, z }, { 2.4f, 0.3f, 2.4f }, CREAM, false);
     };
     for (float x = -75.0f; x <= 75.1f; x += 15.0f) { pillar(x, VB); pillar(x, -VB); }
     for (float s : { -1.0f, 1.0f })
@@ -383,13 +444,12 @@ void plazaDetails() {
     for (int i = 0; i < 8; ++i) {
         float x = 60.0f + (i % 4) * 7.0f, z = 16.0f + (i / 4) * 7.0f;
         const Material TAB = M({ 0.95f, 0.95f, 0.92f }, -1), CH = M({ 0.85f, 0.35f, 0.30f }, -1);
-        bo::box({ x, 0.75f, z }, { 1.3f, 0.1f, 1.3f }, TAB);
+        rbox(SH_CYL, { x, 0.75f, z }, { 1.4f, 0.1f, 1.4f }, TAB);
         bo::box({ x, 0.37f, z }, { 0.15f, 0.75f, 0.15f }, BRASS, false);
         for (glm::vec2 c : { glm::vec2(1.1f, 0), glm::vec2(-1.1f, 0), glm::vec2(0, 1.1f), glm::vec2(0, -1.1f) })
-            bo::box({ x + c.x, 0.25f, z + c.y }, { 0.5f, 0.5f, 0.5f }, CH, false);
+            rbox(SH_CYL, { x + c.x, 0.25f, z + c.y }, { 0.55f, 0.5f, 0.55f }, CH, false);
         bo::box({ x, 1.6f, z }, { 0.08f, 1.8f, 0.08f }, BRASS, false);
-        bo::box({ x, 2.55f, z }, { 2.8f, 0.15f, 2.8f }, TAB, false);
-        bo::box({ x, 2.7f, z }, { 1.6f, 0.15f, 1.6f }, TAB, false);
+        rbox(SH_CONE, { x, 2.8f, z }, { 3.0f, 0.6f, 3.0f }, TAB, false);
     }
     // 가든 스테이지 객석 (무대를 보는 벤치 줄)
     for (float x = -90.0f; x <= -62.0f; x += 3.5f)
@@ -402,7 +462,7 @@ void plazaDetails() {
         bo::span({ 112.0f, 0.0f, 17.0f }, { 115.5f, 14.0f, 33.0f }, CREAM);
         bo::span({ 111.4f, 14.0f, 16.5f }, { 116.0f, 15.0f, 33.5f }, CREAM);
         bo::span({ 112.5f, 15.0f, 20.0f }, { 115.5f, 18.0f, 30.0f }, CREAM);
-        for (float z : { 19.5f, 23.0f, 27.0f, 30.5f }) bo::column(111.6f, z, 0.8f, 14.0f, 0.9f, CREAM);
+        for (float z : { 19.5f, 23.0f, 27.0f, 30.5f }) col(111.6f, z, 0.8f, 14.0f, 0.9f, CREAM);
         bo::span({ 111.6f, 2.0f, 23.6f }, { 112.05f, 11.0f, 26.4f }, M({ 0.45f, 0.42f, 0.38f }, TEX_CONCRETE), false);
         for (int j = 0; j < 4; ++j) bo::span({ 106.0f + j * 0.8f, 0.8f, 20.0f + j * 0.6f }, { 111.5f, 1.6f + j * 0.7f, 30.0f - j * 0.6f }, STONE);
         bo::box({ 110.3f, 5.6f, 25.0f }, { 1.4f, 2.6f, 1.1f }, WHITE);
@@ -425,13 +485,11 @@ void plazaDetails() {
         for (int f = 0; f < 3; ++f)
             for (float x = -70.0f; x < -56.0f; x += 2.6f)
                 bo::span({ x, 2.0f + f * 5.0f, -46.1f }, { x + 1.3f, 4.6f + f * 5.0f, -45.95f }, f == 0 ? M({ 0.35f, 0.22f, 0.15f }, TEX_PANEL) : bo::glow({ 1.0f, 0.88f, 0.62f }, 0.9f), false);
-        for (float x = -70.0f; x <= -55.9f; x += 3.5f) bo::column(x, -45.7f, 0.0f, 17.0f, 0.7f, WHITE);
+        for (float x = -70.0f; x <= -55.9f; x += 3.5f) col(x, -45.7f, 0.0f, 17.0f, 0.7f, WHITE);
         const float R = 5.0f;
-        for (float y = 0.0f; y < R; y += 0.8f) {
-            float r = sqrtf(R * R - y * y);
-            bo::box({ -63.0f, 18.4f + y, -50.0f }, { 2.0f * r, 0.8f, 2.0f * r }, GREEN, false);
-        }
-        bo::box({ -63.0f, 24.2f, -50.0f }, { 1.4f, 1.6f, 1.4f }, CREAM, false);
+        rbox(SH_SPH, { -63.0f, 18.0f, -50.0f }, { 2.0f * R, 2.0f * R, 2.0f * R }, GREEN, false);     // 아래 반은 지붕 속
+        rbox(SH_CYL, { -63.0f, 23.4f, -50.0f }, { 1.2f, 1.2f, 1.2f }, CREAM, false);
+        rbox(SH_CONE, { -63.0f, 24.6f, -50.0f }, { 1.2f, 1.2f, 1.2f }, M({ 0.92f, 0.75f, 0.35f }, -1), false);
     }
     // 천창에 매단 큰 깃발 현수막 둘 (흰 바탕 초록 줄, 아래로 좁아지는 역삼각형)
     for (float x : { -35.0f, 35.0f }) {
@@ -467,38 +525,41 @@ void newRides() {
     // 드렁큰 바스켓 (9): 둥근 판 (8각) + 가운데 축 + 낮은 울타리 (입구 -x)
     {
         const glm::vec3 c(BASKET_C.x, 0.0f, BASKET_C.y);
+        size_t p0 = localBoxes.size();
         for (int k = 0; k < 4; ++k) bo::box(c + glm::vec3(0, 0.2f, 0), k & 1 ? glm::vec3(13.0f, 0.4f, 5.4f) : glm::vec3(5.4f, 0.4f, 13.0f), M({ 0.95f, 0.75f, 0.30f }, TEX_TILE, 2.0f));
         bo::box(c + glm::vec3(0, 0.2f, 0), { 10.0f, 0.41f, 10.0f }, M({ 0.95f, 0.75f, 0.30f }, TEX_TILE, 2.0f));
-        bo::column(c.x, c.z, 0.4f, 3.0f, 1.2f, RAILM);
+        hideFrom(p0);
+        rbox(SH_CYL, c + glm::vec3(0, 0.2f, 0), { 13.6f, 0.4f, 13.6f }, M({ 0.95f, 0.75f, 0.30f }, TEX_TILE, 2.0f), false);
+        col(c.x, c.z, 0.4f, 3.0f, 1.2f, RAILM);
         for (int k = 0; k < 24; ++k) {
             float a = 2.0f * PI * k / 24;
             if (cosf(a) < -0.9f) continue;
-            bo::box(c + glm::vec3(7.6f * cosf(a), 0.5f, 7.6f * sinf(a)), { 0.15f, 1.0f, 0.15f }, RAILM, false);
+            rbox(SH_CYL, c + glm::vec3(7.6f * cosf(a), 0.5f, 7.6f * sinf(a)), { 0.15f, 1.0f, 0.15f }, RAILM, false);
         }
         sign(c + glm::vec3(-8.2f, 3.0f, 0.0f), 6.0f, false, { 1.0f, 0.6f, 0.2f });
-        bo::column(c.x - 8.2f, c.z - 3.2f, 0.0f, 3.7f, 0.25f, RAILM);
-        bo::column(c.x - 8.2f, c.z + 3.2f, 0.0f, 3.7f, 0.25f, RAILM);
+        col(c.x - 8.2f, c.z - 3.2f, 0.0f, 3.7f, 0.25f, RAILM);
+        col(c.x - 8.2f, c.z + 3.2f, 0.0f, 3.7f, 0.25f, RAILM);
     }
     // 유레카 (21): 판 + 가운데 기둥 (팔·차는 draw)
     {
         const glm::vec3 c(EUREKA_C.x, 0.0f, EUREKA_C.y);
-        bo::box(c + glm::vec3(0, 0.15f, 0), { 13.0f, 0.3f, 11.0f }, M({ 0.35f, 0.55f, 0.85f }, TEX_TILE, 2.0f));
-        bo::column(c.x, c.z, 0.3f, 6.5f, 1.4f, M({ 0.95f, 0.80f, 0.25f }, TEX_PANEL));
-        bo::box(c + glm::vec3(0, 6.9f, 0), { 2.4f, 0.8f, 2.4f }, M({ 0.90f, 0.25f, 0.30f }, TEX_PANEL), false);
+        rbox(SH_CYL, c + glm::vec3(0, 0.15f, 0), { 13.0f, 0.3f, 13.0f }, M({ 0.35f, 0.55f, 0.85f }, TEX_TILE, 2.0f));
+        col(c.x, c.z, 0.3f, 6.5f, 1.4f, M({ 0.95f, 0.80f, 0.25f }, TEX_PANEL));
+        rbox(SH_SPH, c + glm::vec3(0, 6.9f, 0), { 2.6f, 1.6f, 2.6f }, M({ 0.90f, 0.25f, 0.30f }, TEX_PANEL), false);
         sign(c + glm::vec3(0.0f, 1.2f, 5.6f), 5.0f, true, { 0.3f, 0.8f, 1.0f });
     }
     // 해님달님 낙하 탑 (18): 받침 + 탑 (좌석 고리는 draw 에서 오르내림) + 꼭대기 해·달
     {
         const glm::vec3 c(DROP_C.x, 0.0f, DROP_C.y);
-        bo::box(c + glm::vec3(0, 0.3f, 0), { 7.0f, 0.6f, 7.0f }, M({ 0.30f, 0.30f, 0.55f }, TEX_TILE, 2.0f));
-        bo::column(c.x, c.z, 0.6f, 18.0f, 1.4f, M({ 0.85f, 0.85f, 0.90f }, TEX_METAL));
-        bo::box(c + glm::vec3(-0.9f, 19.0f, 0), { 1.6f, 1.6f, 0.4f }, bo::glow({ 1.0f, 0.75f, 0.2f }, 1.5f), false);
-        bo::box(c + glm::vec3(0.9f, 19.0f, 0), { 1.4f, 1.4f, 0.4f }, bo::glow({ 0.8f, 0.85f, 1.0f }, 1.2f), false);
+        rbox(SH_CYL, c + glm::vec3(0, 0.3f, 0), { 7.0f, 0.6f, 7.0f }, M({ 0.30f, 0.30f, 0.55f }, TEX_TILE, 2.0f));
+        col(c.x, c.z, 0.6f, 18.0f, 1.4f, M({ 0.85f, 0.85f, 0.90f }, TEX_METAL));
+        rbox(SH_SPH, c + glm::vec3(-0.9f, 19.0f, 0), { 1.6f, 1.6f, 1.6f }, bo::glow({ 1.0f, 0.75f, 0.2f }, 1.5f), false);
+        rbox(SH_SPH, c + glm::vec3(0.9f, 19.0f, 0), { 1.4f, 1.4f, 1.4f }, bo::glow({ 0.8f, 0.85f, 1.0f }, 1.2f), false);
     }
     // 드래곤 와일드 슈팅 성 (16): 돌 성 + 네 귀 탑 (파란 원뿔) + 성벽 위 초록 용 머리
     {
         bo::span({ 84.0f, 0.0f, 19.0f }, { 90.0f, 11.0f, 26.0f }, STONE);
-        for (float x : { 84.0f, 90.0f }) for (float z : { 19.0f, 26.0f }) { bo::column(x, z, 0.0f, 14.0f, 2.4f, STONE); cone(x, z, 14.0f, 1.6f, 4.0f, ROOFB); }
+        for (float x : { 84.0f, 90.0f }) for (float z : { 19.0f, 26.0f }) { col(x, z, 0.0f, 14.0f, 2.4f, STONE); cone(x, z, 14.0f, 1.6f, 4.0f, ROOFB); }
         for (float x = 85.0f; x < 91.5f; x += 1.6f) bo::box({ x, 11.5f, 19.2f }, { 0.8f, 1.0f, 0.5f }, STONE, false);
         bo::span({ 86.5f, 0.0f, 18.7f }, { 89.5f, 4.0f, 19.0f }, M({ 0.30f, 0.20f, 0.12f }, TEX_PANEL), false);
         const Material DR = M({ 0.25f, 0.55f, 0.30f }, TEX_CONCRETE, 2.0f);
@@ -512,7 +573,7 @@ void newRides() {
         bo::span({ 40.0f, 0.0f, -54.0f }, { 53.0f, 7.5f, -48.5f }, WOOD);
         bo::span({ 40.0f, 7.5f, -54.0f }, { 53.0f, 9.0f, -48.3f }, M({ 0.45f, 0.28f, 0.15f }, TEX_PANEL));
         bo::span({ 40.0f, 3.8f, -48.5f }, { 53.0f, 4.1f, -46.8f }, WOOD, false);
-        for (float x = 40.3f; x < 53.0f; x += 3.2f) bo::column(x, -47.0f, 0.0f, 3.8f, 0.25f, WOOD);
+        for (float x = 40.3f; x < 53.0f; x += 3.2f) col(x, -47.0f, 0.0f, 3.8f, 0.25f, WOOD);
         for (float x : { 45.8f, 47.2f }) bo::box({ x, 1.5f, -48.4f }, { 1.3f, 1.4f, 0.1f }, M({ 0.70f, 0.50f, 0.25f }, TEX_PANEL), false);
         for (float x = 41.5f; x < 52.0f; x += 3.0f) bo::box({ x, 5.6f, -48.45f }, { 1.2f, 1.4f, 0.05f }, bo::glow({ 1.0f, 0.75f, 0.4f }, 0.8f), false);
         sign({ 46.5f, 8.3f, -48.2f }, 8.0f, true, { 1.0f, 0.8f, 0.3f });
@@ -528,9 +589,9 @@ void newRides() {
     // 점핑피쉬 (19): 파도 무늬 판 + 가운데 기둥 (물고기 차는 draw)
     {
         const glm::vec3 c(JFISH_C.x, 0.0f, JFISH_C.y);
-        bo::box(c + glm::vec3(0, 0.15f, 0), { 7.5f, 0.3f, 7.5f }, M({ 0.30f, 0.60f, 0.85f }, TEX_TILE, 2.0f));
-        bo::column(c.x, c.z, 0.3f, 4.5f, 0.8f, M({ 0.95f, 0.55f, 0.20f }, TEX_PANEL));
-        bo::box(c + glm::vec3(0, 4.8f, 0), { 1.6f, 0.6f, 1.6f }, M({ 0.30f, 0.80f, 0.85f }, -1), false);
+        rbox(SH_CYL, c + glm::vec3(0, 0.15f, 0), { 7.5f, 0.3f, 7.5f }, M({ 0.30f, 0.60f, 0.85f }, TEX_TILE, 2.0f));
+        col(c.x, c.z, 0.3f, 4.5f, 0.8f, M({ 0.95f, 0.55f, 0.20f }, TEX_PANEL));
+        rbox(SH_CONE, c + glm::vec3(0, 4.9f, 0), { 1.8f, 0.8f, 1.8f }, M({ 0.30f, 0.80f, 0.85f }, -1), false);
         sign(c + glm::vec3(-3.9f, 1.4f, 0.0f), 5.0f, false, { 0.4f, 0.9f, 1.0f });
     }
     // 스윙팡팡 (22): A 자 틀 둘 + 위 축 (흔들리는 배는 draw)
@@ -652,7 +713,7 @@ void details() {
         const Material TIE = bo::metal({ 0.85f, 0.85f, 0.88f });
         glm::vec3 p = coaster(0.0f);
         bo::span({ p.x - 4.0f, p.y + 4.5f, -7.5f }, { p.x + 4.0f, p.y + 5.0f, 7.5f }, M({ 0.20f, 0.36f, 0.85f }, TEX_PANEL), false);   // 승강장 지붕
-        for (float z : { -7.0f, 7.0f }) for (float dx : { -3.5f, 3.5f }) bo::column(p.x + dx, z, p.y - 1.0f, p.y + 4.5f, 0.3f, TIE);   // 궤도가 z ±8 부터 오르므로 지붕은 z ±7.5 까지
+        for (float z : { -7.0f, 7.0f }) for (float dx : { -3.5f, 3.5f }) col(p.x + dx, z, p.y - 1.0f, p.y + 4.5f, 0.3f, TIE);   // 궤도가 z ±8 부터 오르므로 지붕은 z ±7.5 까지
         bo::span({ p.x - 3.0f, p.y + 5.0f, -4.0f }, { p.x + 3.0f, p.y + 7.0f, 4.0f }, bo::glow({ 1.0f, 0.3f, 0.35f }, 2.0f), false);   // 간판
     }
     // ----- 모노레일: 구덩이 둘레 타원 (56 x 36), 기둥 위 7.5m. 청록 기둥·회색 레일 (열차는 draw) -----
@@ -663,8 +724,8 @@ void details() {
             glm::vec3 a = ell(MA, MBZ, 2.0f * PI * i / NM, MONO_Y - 0.6f), b = ell(MA, MBZ, 2.0f * PI * (i + 1) / NM, MONO_Y - 0.6f);
             bo::span(glm::min(a, b) - glm::vec3(0.6f, 0.6f, 0.6f), glm::max(a, b) + glm::vec3(0.6f, 0.6f, 0.6f), MRAIL);
             if (i % 5 == 0) {
-                bo::column(a.x, a.z, 0.0f, MONO_Y - 1.2f, 0.9f, MPOST);
-                bo::box({ a.x, MONO_Y - 1.4f, a.z }, { 2.4f, 0.5f, 2.4f }, MPOST, false);
+                col(a.x, a.z, 0.0f, MONO_Y - 1.2f, 0.9f, MPOST);
+                rbox(SH_CYL, { a.x, MONO_Y - 1.4f, a.z }, { 2.4f, 0.5f, 2.4f }, MPOST, false);
             }
         }
     }
@@ -674,7 +735,7 @@ void details() {
         const Material BULB = bo::glow({ 1.0f, 0.85f, 0.55f }, 0.7f);    // 지붕 밑 꼬마전구 띠 (너무 밝으면 블룸으로 하얗게 번진다)
         bo::box({ cx, 8.6f, 0.0f }, { 21.2f, 0.3f, 15.2f }, BULB, false);
         bo::box({ cx, 8.6f, 0.0f }, { 15.2f, 0.3f, 21.2f }, BULB, false);
-        bo::column(cx, 0.0f, 12.6f, 15.0f, 0.15f, RAILM);
+        col(cx, 0.0f, 12.6f, 15.0f, 0.15f, RAILM);
         bo::box({ cx + 0.8f, 14.5f, 0.0f }, { 1.4f, 0.8f, 0.05f }, M({ 0.9f, 0.2f, 0.3f }, -1), false);
     }
     // ----- 천창 밑 깃발 줄 (아트리움 가로, 28m) -----
@@ -718,7 +779,7 @@ void details() {
         // 정면: 연꽃 기둥 줄 (문 자리 빼고) + 처마 + 날개 해 + 오벨리스크
         for (float x = 78.0f; x <= 110.1f; x += 4.0f) {
             if (fabsf(x - cx) < 1.0f) continue;
-            bo::column(x, ZF + 1.6f, 0.0f, 8.4f, 1.3f, SAND);
+            col(x, ZF + 1.6f, 0.0f, 8.4f, 1.3f, SAND);
             bo::box({ x, 2.0f, ZF + 1.6f }, { 1.4f, 0.3f, 1.4f }, BLUE, false);
             bo::box({ x, 8.6f, ZF + 1.6f }, { 2.0f, 0.5f, 2.0f }, BLUE, false);
             bo::box({ x, 8.9f, ZF + 1.6f }, { 2.2f, 0.2f, 2.2f }, GOLDM, false);
@@ -726,7 +787,7 @@ void details() {
         bo::span({ X0, 9.0f, ZF }, { X1, 10.4f, ZF + 2.6f }, SAND);
         bo::span({ cx - 6.0f, 9.2f, ZF + 2.6f }, { cx + 6.0f, 10.2f, ZF + 2.65f }, GOLDM, false);
         bo::box({ cx, 9.7f, ZF + 2.7f }, { 3.0f, 0.8f, 0.1f }, BLUE, false);
-        for (float x : { cx - 6.5f, cx + 6.5f }) { bo::column(x, ZF + 4.0f, 0.0f, 13.0f, 1.0f, SAND); bo::box({ x, 13.4f, ZF + 4.0f }, { 0.6f, 0.8f, 0.6f }, GOLDM, false); }
+        for (float x : { cx - 6.5f, cx + 6.5f }) { col(x, ZF + 4.0f, 0.0f, 13.0f, 1.0f, SAND); bo::box({ x, 13.4f, ZF + 4.0f }, { 0.6f, 0.8f, 0.6f }, GOLDM, false); }
         // 별 천장
         bo::span({ X0 + 1.0f, H - 0.3f, ZB + 1.0f }, { X1 - 1.0f, H, ZF - 1.0f }, NIGHT, false);
         for (int i = 0; i < 70; ++i)
@@ -752,7 +813,7 @@ void details() {
         // 안 연꽃 기둥 두 줄 (가운데는 얼굴이 보이게 비움)
         for (float z : { ZF - 4.0f, ZB + 4.5f })
             for (float x : { 80.0f, 86.0f, 102.0f, 108.0f }) {
-                bo::column(x, z, 0.3f, H - 1.2f, 1.4f, M({ 0.70f, 0.45f, 0.32f }, TEX_CONCRETE, 3.0f));
+                col(x, z, 0.3f, H - 1.2f, 1.4f, M({ 0.70f, 0.45f, 0.32f }, TEX_CONCRETE, 3.0f));
                 for (float y : { 1.5f, 3.0f, 6.0f }) bo::box({ x, y, z }, { 1.5f, 0.25f, 1.5f }, y == 3.0f ? REDM : BLUE, false);
                 bo::box({ x, H - 1.0f, z }, { 2.4f, 0.8f, 2.4f }, BLUE, false);
                 bo::box({ x, H - 0.5f, z }, { 2.0f, 0.3f, 2.0f }, GOLDM, false);
@@ -785,7 +846,7 @@ void details() {
         // 금 화로 둘 + 자칼 석상 둘
         for (float sx : { -1.0f, 1.0f }) {
             float x = cx + sx * 6.2f;
-            bo::column(x, ZB + 4.0f, 1.0f, 2.6f, 0.5f, GOLDM);
+            col(x, ZB + 4.0f, 1.0f, 2.6f, 0.5f, GOLDM);
             bo::box({ x, 2.8f, ZB + 4.0f }, { 1.4f, 0.4f, 1.4f }, GOLDM, false);
             bo::box({ x, 3.3f, ZB + 4.0f }, { 0.9f, 0.7f, 0.9f }, FIRE, false);
             float jx = cx + sx * 10.5f, jz = ZB + 2.5f;
@@ -885,7 +946,7 @@ void details() {
             for (float y : { 4.3f, 5.6f, 6.9f }) bo::box({ x, y, z - 0.12f }, { 2.0f, 0.06f, 0.05f }, DARKW, false);
         }
         for (float x : { 90.25f, 93.75f, 97.25f, 100.25f }) {
-            bo::column(x, ZB - 2.4f, 1.4f, 9.0f, 0.6f, TEAL);
+            col(x, ZB - 2.4f, 1.4f, 9.0f, 0.6f, TEAL);
             bo::box({ x, 9.2f, ZB - 2.4f }, { 0.9f, 0.4f, 0.9f }, GOLDM, false);
         }
         bo::span({ 89.0f, H - 1.0f, 49.0f }, { 101.0f, H - 0.4f, 49.8f }, DARKW, false);   // 천장 보
@@ -967,7 +1028,7 @@ void details() {
             bo::box(c + glm::vec3(0.0f, sz + sz * 0.1f, 0.0f), { sz * 0.5f, sz * 0.2f, sz * 0.2f }, CANER, false);
         };
         gift({ -105.0f, H + 0.8f, -47.0f }, 5.0f, 0, true); gift({ -83.0f, H + 0.8f, -48.0f }, 4.0f, 1, true); gift({ -99.0f, H + 0.8f, -50.0f }, 3.0f, 2, true);
-        bo::column(cx, -41.0f, H + 0.8f, H + 5.0f, 0.3f, WHITE2);
+        col(cx, -41.0f, H + 0.8f, H + 5.0f, 0.3f, WHITE2);
         for (int k = 0; k < 5; ++k) bo::box({ cx, H + 7.0f, -41.0f + k * 0.03f }, { 5.0f - k, 5.0f - k, 0.3f }, (k & 1) ? WHITE2 : M(NEON[k], -1), false);
         // 입구 네온 고리 터널 (c057·c079): 무지개 고리 다섯
         for (int k = 0; k < 5; ++k) {
@@ -1017,7 +1078,7 @@ void details() {
             const float px = TOY_CAR.x, pz = TOY_CAR.y;
             bo::box({ px, 0.45f, pz }, { 5.0f, 0.5f, 5.0f }, WHITE2);
             bo::box({ px, 0.75f, pz }, { 5.2f, 0.1f, 5.2f }, neon(0, 1.0f), false);
-            bo::column(px, pz, 0.7f, 4.6f, 0.4f, GOLDM);
+            col(px, pz, 0.7f, 4.6f, 0.4f, GOLDM);
             bo::box({ px, 4.6f, pz }, { 5.4f, 0.4f, 5.4f }, PINK, false);
             bo::box({ px, 5.1f, pz }, { 3.6f, 0.6f, 3.6f }, WHITE2, false);
             bo::box({ px, 5.6f, pz }, { 1.8f, 0.6f, 1.8f }, PINK, false);
@@ -1088,8 +1149,8 @@ void details() {
         bo::span({ x1 - 0.4f, 0.3f, z0 }, { x1, 0.9f, z1 }, BUMPER);
         bo::span({ x0, 0.3f, z1 - 0.4f }, { BUMP_C.x - 2.0f, 0.9f, z1 }, BUMPER);
         bo::span({ BUMP_C.x + 2.0f, 0.3f, z1 - 0.4f }, { x1, 0.9f, z1 }, BUMPER);
-        for (float x : { x0, x1 }) for (float z : { z0, z1 }) bo::column(x, z, 0.0f, 6.0f, 0.4f, RAILM);
-        bo::column(BUMP_C.x, z0, 0.0f, 6.0f, 0.4f, RAILM);      // 가운데 기둥은 뒤에만 (앞은 입구)
+        for (float x : { x0, x1 }) for (float z : { z0, z1 }) col(x, z, 0.0f, 6.0f, 0.4f, RAILM);
+        col(BUMP_C.x, z0, 0.0f, 6.0f, 0.4f, RAILM);      // 가운데 기둥은 뒤에만 (앞은 입구)
         for (int i = 0; i < 10; ++i) bo::span({ x0 + i * 2.0f, 6.0f, z0 - 0.5f }, { x0 + (i + 1) * 2.0f, 6.6f, z1 + 0.5f }, (i & 1) ? TENT2 : TENT, false);
         for (int i = 0; i < 10; ++i) bo::box({ x0 + 1.0f + i * 2.0f, 5.75f, z1 + 0.5f }, { 1.6f, 0.5f, 0.1f }, (i & 1) ? TENT : TENT2, false);   // 처마 술
         for (float x = x0 + 2.0f; x < x1; x += 2.0f) bo::span({ x - 0.03f, 5.6f, z0 }, { x + 0.03f, 5.66f, z1 }, GRID, false);
@@ -1113,7 +1174,7 @@ void details() {
         }
         const Material PLAT = M({ 0.80f, 0.72f, 0.60f }, TEX_TILE), STRIPE_R = M({ 0.90f, 0.20f, 0.22f }, -1), STRIPE_W = M({ 0.98f, 0.96f, 0.92f }, -1);
         bo::span({ -7.0f, 0.0f, -43.6f }, { 7.0f, 0.5f, -41.2f }, PLAT);
-        for (float x : { -6.5f, 6.5f }) bo::column(x, -43.2f, 0.5f, 4.2f, 0.25f, RAILM);
+        for (float x : { -6.5f, 6.5f }) col(x, -43.2f, 0.5f, 4.2f, 0.25f, RAILM);
         for (int i = 0; i < 7; ++i) bo::span({ -7.0f + i * 2.0f, 4.2f, -44.0f }, { -5.0f + i * 2.0f, 4.6f, -40.8f }, (i & 1) ? STRIPE_W : STRIPE_R, false);
         bo::box({ 0.0f, 5.3f, -42.4f }, { 6.0f, 1.0f, 0.2f }, M({ 0.98f, 0.80f, 0.25f }, -1), false);
         for (int i = 0; i < 5; ++i) bo::box({ -2.4f + i * 1.2f, 5.3f, -42.28f }, { 0.8f, 0.6f, 0.05f }, bo::glow(i & 1 ? glm::vec3(1.0f, 0.3f, 0.35f) : glm::vec3(0.3f, 0.7f, 1.0f), 1.2f), false);
@@ -1147,7 +1208,7 @@ void details() {
             if (fabsf(x + 18.0f) < 4.0f || fabsf(x - 10.0f) < 4.0f || fabsf(x + 3.1f) < 1.2f || fabsf(x - 21.9f) < 1.2f) continue;   // 공룡·코스터 기둥 자리
             bo::box({ x, 1.3f, z }, { 1.8f, 0.8f, 1.4f }, LEAF, false);
             if (i % 3 == 0) {
-                bo::column(x, z, 0.9f, 4.0f, 0.35f, TRUNK);
+                col(x, z, 0.9f, 4.0f, 0.35f, TRUNK);
                 bo::box({ x, 4.1f, z }, { 3.0f, 0.25f, 0.8f }, LEAF, false);
                 bo::box({ x, 4.1f, z }, { 0.8f, 0.25f, 3.0f }, LEAF, false);
             }
@@ -1192,7 +1253,7 @@ void details() {
         {
             const float x = 47.0f, z = FL_ZC;
             ModelSwap sw(MD_BRACHIO, { x, 0.0f, z }, PI * 0.5f);
-            for (float dx : { -1.4f, 1.4f }) for (float dz : { -0.7f, 0.7f }) bo::column(x + dx, z + dz, 0.0f, 2.6f, 0.7f, DINO3);
+            for (float dx : { -1.4f, 1.4f }) for (float dz : { -0.7f, 0.7f }) col(x + dx, z + dz, 0.0f, 2.6f, 0.7f, DINO3);
             bo::box({ x, 3.4f, z }, { 4.2f, 2.0f, 2.0f }, DINO3);
             beam({ x + 1.8f, 3.8f, z }, { x + 5.0f, 9.4f, z }, 0.8f, DINO3, false);
             bo::box({ x + 5.6f, 9.6f, z }, { 1.5f, 0.7f, 0.7f }, DINO3, false);
@@ -1209,7 +1270,7 @@ void details() {
         bo::span({ -41.1f, 0.35f, zB - HW + 0.2f }, { -40.95f, 7.0f, zB + HW - 0.2f }, bo::glow({ 0.6f, 0.85f, 1.0f }, 0.8f), false);
         // 동쪽 타는 곳 (앞 물길 끝, x 26~34): 나무 판 + 지붕 + 간판
         bo::span({ 26.0f, 0.0f, zA - HW - 1.8f }, { 34.0f, 0.8f, zA - HW }, WOOD);
-        for (float x : { 26.5f, 33.5f }) bo::column(x, zA - HW - 1.4f, 0.8f, 4.4f, 0.3f, TRUNK);
+        for (float x : { 26.5f, 33.5f }) col(x, zA - HW - 1.4f, 0.8f, 4.4f, 0.3f, TRUNK);
         bo::span({ 25.5f, 4.4f, zA - HW - 2.2f }, { 34.5f, 4.8f, zA - HW + 0.4f }, M({ 0.70f, 0.60f, 0.35f }, TEX_PANEL), false);
         bo::box({ 30.0f, 5.5f, zA - HW - 2.0f }, { 6.0f, 1.2f, 0.2f }, M({ 0.30f, 0.55f, 0.25f }, -1), false);
         for (int i = 0; i < 5; ++i) bo::box({ 27.6f + i * 1.2f, 5.5f, zA - HW - 2.12f }, { 0.8f, 0.7f, 0.05f }, bo::glow({ 1.0f, 0.85f, 0.4f }, 1.2f), false);
@@ -1226,7 +1287,7 @@ void details() {
         bo::span({ -90.0f, 2.2f, 47.6f }, { -80.0f, 3.0f, 50.4f }, WOODD);
         bo::span({ -94.0f, 4.5f, 47.5f }, { -92.0f, 7.0f, 50.5f }, WOODD);
         bo::span({ -78.0f, 4.5f, 47.5f }, { -76.0f, 7.0f, 50.5f }, WOODD);
-        bo::column(-85.0f, 49.0f, 5.5f, 12.0f, 0.3f, WOODD);
+        col(-85.0f, 49.0f, 5.5f, 12.0f, 0.3f, WOODD);
         bo::span({ -88.0f, 7.0f, 48.9f }, { -82.0f, 11.0f, 49.1f }, SAIL, false);
         if (mdl[MD_SHIP]) for (size_t i = s0; i < localBoxes.size(); ++i) localBoxes[i].hidden = true;   // 모델 배는 draw 에서 흔든다
         for (float x = -84.0f; x <= -78.0f; x += 0.7f) bo::span({ x, 0.0f, 44.8f }, { x + 0.08f, 1.2f, 44.9f }, RAILM, false);
@@ -1424,6 +1485,10 @@ void draw() {
     auto part = [](const glm::mat4& F, glm::vec3 c, glm::vec3 s, const Material& m) {
         drawPart(F * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), m);
     };
+    auto shp = [](int k, const glm::mat4& F, glm::vec3 c, glm::vec3 s, const Material& m) {     // part 의 둥근 판
+        drawMesh(shMesh[k], F * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), m);
+    };
+    for (const Shape& sh : shapes) drawMesh(shMesh[sh.k], W * sh.m, sh.mat);
     // ----- 회전목마: 바깥 고리 12마리 + 안쪽 고리 16마리, 이웃끼리 반대로 오르내림 -----
     {
         static const Material HORSE[3] = { bo::mat({ 0.97f, 0.97f, 0.95f }, -1), bo::mat({ 0.95f, 0.75f, 0.80f }, -1), bo::mat({ 0.70f, 0.55f, 0.40f }, -1) };
@@ -1439,7 +1504,7 @@ void draw() {
                 glm::mat4 H = F * glm::rotate(glm::mat4(1.0f), -a, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1.0f), glm::vec3(R, 0, 0));
                 // H 의 -z 가 도는 방향: 말 몸은 z 로 길게
                 const Material& m = HORSE[k % 3];
-                part(H, { 0, 4.9f, 0 }, { 0.15f, 8.2f, 0.15f }, POLE);
+                shp(SH_CYL, H, { 0, 4.9f, 0 }, { 0.15f, 8.2f, 0.15f }, POLE);
                 if (dm(MD_HORSE, H * glm::translate(glm::mat4(1.0f), glm::vec3(0, 1.0f + bob, 0)), HORSE[k % 3].color)) continue;
                 part(H, { 0, 2.3f + bob, 0 }, { 0.6f, 0.8f, 1.6f }, m);              // 몸
                 part(H, { 0, 3.0f + bob, -0.9f }, { 0.4f, 0.9f, 0.45f }, m);         // 목·머리
@@ -1454,11 +1519,11 @@ void draw() {
         for (int k = 0; k < 16; ++k) {        // 청록·흰 줄무늬 원뿔 지붕 + 둘레 장식판 (같이 돈다)
             glm::mat4 H = F * glm::rotate(glm::mat4(1.0f), 2.0f * PI * k / 16, glm::vec3(0, 1, 0));
             part(H, { 9.6f, 8.0f, 0 }, { 0.15f, 1.0f, 3.8f }, k & 1 ? GOLDT : TRIM2);
-            glm::mat4 S = H * glm::translate(glm::mat4(1.0f), glm::vec3(5.0f, 10.5f, 0)) * glm::rotate(glm::mat4(1.0f), -0.30f, glm::vec3(0, 0, 1));
-            part(S, { 0, 0, 0 }, { 10.6f, 0.35f, 4.2f }, k & 1 ? CANOPY : TRIM2);
+            shp(SH_WEDGE, H, { 0, 10.5f, 0 }, { 20.4f, 3.2f, 20.4f }, k & 1 ? CANOPY : TRIM2);      // 줄무늬 원뿔 지붕 한 조각
         }
-        part(F, { 0, 12.4f, 0 }, { 3.2f, 1.6f, 3.2f }, PINK);      // 꼭대기 작은 탑
-        part(F, { 0, 13.5f, 0 }, { 2.0f, 0.6f, 2.0f }, TRIM2);
+        shp(SH_CYL, F, { 0, 12.4f, 0 }, { 3.2f, 1.6f, 3.2f }, PINK);      // 꼭대기 작은 탑
+        shp(SH_CONE, F, { 0, 13.8f, 0 }, { 3.6f, 1.2f, 3.6f }, TRIM2);
+        shp(SH_SPH, F, { 0, 14.6f, 0 }, { 0.5f, 0.5f, 0.5f }, GOLDT);
     }
     // ----- 후렌치 레볼루션 열차: 5칸, 루프에서 뒤집힌다 -----
     {
@@ -1553,7 +1618,7 @@ void draw() {
             part(S, { R * cosf(PI / 8.0f), R * sinf(PI / 8.0f), 0 }, { 0.12f, 2.0f * R * sinf(PI / 8.0f), 0.12f }, NM[(k + 3) % 6]);   // 테 한 마디
             part(Wh, { R * cosf(a), R * sinf(a) - 0.55f, 0.15f }, { 0.8f, 0.7f, 0.6f }, TC[k % 4]);     // 곤돌라 (안 돈다)
         }
-        part(Wh, { 0, 0, 0 }, { 0.6f, 0.6f, 0.6f }, NM[2]);
+        shp(SH_SPH, Wh, { 0, 0, 0 }, { 0.7f, 0.7f, 0.7f }, NM[2]);
         static const Material HORSE = bo::mat({ 0.97f, 0.97f, 0.95f }, -1);
         glm::mat4 Fc = W * glm::translate(glm::mat4(1.0f), glm::vec3(-TOY_CAR.x, 0.0f, TOY_CAR.y)) * glm::rotate(glm::mat4(1.0f), -t23 * 0.6f, glm::vec3(0, 1, 0));
         for (int k = 0; k < 4; ++k) {
@@ -1561,7 +1626,7 @@ void draw() {
             float bob = 0.3f * sinf(t23 * 2.0f + k * 1.6f);
             part(H, { 1.8f, 1.6f + bob, 0 }, { 0.5f, 0.6f, 1.3f }, HORSE);
             part(H, { 1.8f, 2.1f + bob, 0.55f }, { 0.35f, 0.6f, 0.35f }, HORSE);
-            part(H, { 1.8f, 2.6f, 0 }, { 0.06f, 3.6f, 0.06f }, GOLD);
+            shp(SH_CYL, H, { 1.8f, 2.6f, 0 }, { 0.06f, 3.6f, 0.06f }, GOLD);
         }
     }
     // ----- 범퍼카 8대: 바닥 안에서 제각각 리사주 길로 돌아다닌다 (방향은 움직이는 쪽). 충돌 상자는 update 가 옮긴다 (올라타기) -----
@@ -1621,22 +1686,22 @@ void draw() {
         for (int k = 0; k < 6; ++k) {
             glm::mat4 C = B * glm::rotate(glm::mat4(1.0f), PI / 3.0f * k, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1.0f), glm::vec3(4.3f, 0, 0)) *
                           glm::rotate(glm::mat4(1.0f), t23 * (1.2f + 0.3f * (k % 3)), glm::vec3(0, 1, 0));
-            part(C, { 0, 0.6f, 0 }, { 2.0f, 1.2f, 2.0f }, BC[k % 3]);
-            part(C, { 0, 0.55f, 0 }, { 2.3f, 0.2f, 1.2f }, BC[(k + 1) % 3]);
-            part(C, { 0, 1.0f, 0 }, { 0.5f, 0.3f, 0.5f }, ARM);
+            shp(SH_CYL, C, { 0, 0.6f, 0 }, { 2.2f, 1.2f, 2.2f }, BC[k % 3]);
+            shp(SH_CYL, C, { 0, 1.2f, 0 }, { 2.4f, 0.2f, 2.4f }, BC[(k + 1) % 3]);        // 테두리
+            shp(SH_CYL, C, { 0, 1.0f, 0 }, { 0.6f, 0.5f, 0.6f }, ARM);                    // 가운데 손잡이
         }
         const glm::vec3 ec(EUREKA_C.x, 6.2f, EUREKA_C.y);
         for (int k = 0; k < 6; ++k) {
             float a = t23 * 0.6f + PI / 3.0f * k, h = 1.8f + 2.2f * sinf(t23 * 0.9f + k * 1.3f);
             glm::vec3 car(ec.x + 5.0f * cosf(a), h, ec.z + 5.0f * sinf(a));
-            for (int j = 1; j < 8; ++j) part(W, glm::mix(ec, car + glm::vec3(0, 0.9f, 0), j / 8.0f), glm::vec3(0.3f), ARM);
+            for (int j = 1; j < 8; ++j) shp(SH_SPH, W, glm::mix(ec, car + glm::vec3(0, 0.9f, 0), j / 8.0f), glm::vec3(0.4f), ARM);
             glm::mat4 F = W * glm::translate(glm::mat4(1.0f), car) * glm::rotate(glm::mat4(1.0f), -a, glm::vec3(0, 1, 0));
-            part(F, { 0, 0.5f, 0 }, { 1.4f, 0.9f, 2.0f }, EC[k % 3]);
+            shp(SH_SPH, F, { 0, 0.5f, 0 }, { 1.5f, 1.1f, 2.1f }, EC[k % 3]);
             part(F, { 0, 1.1f, 0.6f }, { 1.2f, 0.4f, 0.3f }, EC[(k + 1) % 3]);
         }
         float yd = 1.2f + 15.0f * powf(0.5f + 0.5f * sinf(t23 * 0.7f), 3.0f);       // 천천히 올라가 툭 떨어짐
         glm::mat4 D = W * glm::translate(glm::mat4(1.0f), glm::vec3(DROP_C.x, yd, DROP_C.y));
-        part(D, { 0, 0, 0 }, { 3.6f, 0.6f, 3.6f }, ARM);
+        shp(SH_CYL, D, { 0, 0, 0 }, { 5.2f, 0.6f, 5.2f }, ARM);
         for (int k = 0; k < 4; ++k) {
             glm::mat4 S = D * glm::rotate(glm::mat4(1.0f), PI * 0.5f * k, glm::vec3(0, 1, 0));
             part(S, { 0, -0.5f, 2.1f }, { 2.4f, 1.0f, 0.6f }, SEATM);
@@ -1650,14 +1715,14 @@ void draw() {
         for (int k = 0; k < 6; ++k) {
             float a = t23 * 0.7f + PI / 3.0f * k, h = 1.0f + 1.6f * fabsf(sinf(t23 * 1.8f + k * 1.1f));
             glm::mat4 F = W * glm::translate(glm::mat4(1.0f), glm::vec3(JFISH_C.x + 2.7f * cosf(a), h, JFISH_C.y + 2.7f * sinf(a))) * glm::rotate(glm::mat4(1.0f), -a, glm::vec3(0, 1, 0));
-            part(F, { 0, 0.4f, 0 }, { 0.9f, 0.9f, 1.5f }, FC[k % 3]);
-            part(F, { 0, 0.4f, -1.0f }, { 0.15f, 0.8f, 0.6f }, FC[(k + 1) % 3]);
+            shp(SH_SPH, F, { 0, 0.4f, 0 }, { 1.0f, 1.0f, 1.8f }, FC[k % 3]);
+            shp(SH_CONE, F * glm::translate(glm::mat4(1.0f), glm::vec3(0, 0.4f, -1.1f)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)), { 0, 0, 0 }, { 0.9f, 0.6f, 0.3f }, FC[(k + 1) % 3]);   // 꼬리
             for (float sx : { -0.46f, 0.46f }) part(F, { sx, 0.6f, 0.5f }, { 0.05f, 0.2f, 0.2f }, BLK);
-            part(W, glm::vec3(JFISH_C.x + 1.4f * cosf(a), h + 1.5f, JFISH_C.y + 1.4f * sinf(a)), { 0.25f, 0.25f, 0.25f }, ROD);
+            shp(SH_SPH, W, glm::vec3(JFISH_C.x + 1.4f * cosf(a), h + 1.5f, JFISH_C.y + 1.4f * sinf(a)), { 0.3f, 0.3f, 0.3f }, ROD);
         }
         float sw = 0.9f * sinf(t23 * 1.1f);
         glm::mat4 S = W * glm::translate(glm::mat4(1.0f), glm::vec3(SWING_C.x, 5.5f, SWING_C.y)) * glm::rotate(glm::mat4(1.0f), sw, glm::vec3(1, 0, 0));
-        for (float dx : { -2.2f, 2.2f }) part(S, { dx, -2.0f, 0 }, { 0.12f, 4.0f, 0.12f }, ROD);
+        for (float dx : { -2.2f, 2.2f }) shp(SH_CYL, S, { dx, -2.0f, 0 }, { 0.12f, 4.0f, 0.12f }, ROD);
         part(S, { 0, -4.3f, 0 }, { 5.0f, 0.9f, 1.8f }, BOATM);
         part(S, { 0, -3.8f, 0 }, { 4.4f, 0.2f, 1.4f }, WHT);
         for (float dx : { -2.7f, 2.7f }) part(S, { dx, -3.9f, 0 }, { 0.6f, 1.2f, 1.6f }, BOATM);
@@ -1665,8 +1730,10 @@ void draw() {
             float a = t23 * 0.5f + PI * 0.5f * k;
             glm::mat4 B = W * glm::translate(glm::mat4(1.0f), glm::vec3(BOONG_C.x + 1.6f * cosf(a), 0.35f + 0.1f * sinf(t23 * 3.0f + k), BOONG_C.y + 1.6f * sinf(a))) *
                           glm::rotate(glm::mat4(1.0f), t23 * 1.5f + k, glm::vec3(0, 1, 0));
-            part(B, { 0, 0.5f, 0 }, { 1.2f, 1.0f, 1.2f }, PUFF);
-            for (int j = 0; j < 4; ++j) part(B * glm::rotate(glm::mat4(1.0f), PI * 0.5f * j + 0.78f, glm::vec3(0, 1, 0)), { 0, 0.5f, 0.75f }, { 0.12f, 0.12f, 0.35f }, SPIKE);
+            shp(SH_SPH, B, { 0, 0.55f, 0 }, { 1.4f, 1.2f, 1.4f }, PUFF);
+            for (int j = 0; j < 8; ++j)       // 가시 (옆으로 눕힌 원뿔)
+                shp(SH_CONE, B * glm::translate(glm::mat4(1.0f), glm::vec3(0, 0.55f + (j & 1 ? 0.3f : -0.1f), 0)) * glm::rotate(glm::mat4(1.0f), PI * 0.25f * j + 0.4f, glm::vec3(0, 1, 0)) *
+                                    glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 0.75f)) * glm::rotate(glm::mat4(1.0f), PI * 0.5f, glm::vec3(1, 0, 0)), { 0, 0, 0 }, { 0.2f, 0.35f, 0.2f }, SPIKE);
             for (float sx : { -0.3f, 0.3f }) part(B, { sx, 0.75f, 0.61f }, { 0.18f, 0.18f, 0.05f }, BLK);
         }
     }
@@ -1812,8 +1879,8 @@ void build() {
             bo::span({ -GX, LV[l] + 1.1f, s * GZ - 0.1f }, { GX, LV[l] + 1.2f, s * GZ + 0.1f }, RAIL, false);
             bo::span({ s * GX - 0.1f, LV[l] + 1.1f, -GZ }, { s * GX + 0.1f, LV[l] + 1.2f, GZ }, RAIL, false);
         }
-        for (float x = -GX; x <= GX + 0.1f; x += 14.5f) bo::column(x, s * GZ, 0.0f, ROOF, 1.2f, SLAB);
-        for (float z = -GZ; z <= GZ + 0.1f; z += 14.25f) bo::column(s * GX, z, 0.0f, ROOF, 1.2f, SLAB);
+        for (float x = -GX; x <= GX + 0.1f; x += 14.5f) col(x, s * GZ, 0.0f, ROOF, 1.2f, SLAB);
+        for (float z = -GZ; z <= GZ + 0.1f; z += 14.25f) col(s * GX, z, 0.0f, ROOF, 1.2f, SLAB);
         // 가게 앞면 (층마다, 벽에서 8m 깊이): 긴 벽 쪽 18m 폭, 끝 벽 쪽 14m
         int k = 0;
         for (int l = 0; l < 4; ++l) {
@@ -1843,7 +1910,7 @@ void build() {
         glm::vec3 a = coaster(t0), b = coaster(t1);
         if (fabsf(t0 - PI * 1.5f) < 0.10f) continue;                        // 루프 자리 (아래에서 따로)
         beam(a, b, 1.2f, TRACK);
-        if (i % 8 == 0) bo::column(a.x, a.z, 0.0f, a.y - 0.6f, 0.8f, SUPPORT);
+        if (i % 8 == 0) col(a.x, a.z, 0.0f, a.y - 0.6f, 0.8f, SUPPORT);
     }
     {
         glm::vec3 c = coaster(PI * 1.5f) + glm::vec3(0.0f, 6.0f, 0.0f);     // 루프 (반지름 6, x-y 평면, 꼭대기 30m < 지붕)
@@ -1856,8 +1923,8 @@ void build() {
             prev = q;
         }
         beam(prev, p1, 1.2f, TRACK);
-        bo::column(c.x - 7.5f, c.z, 0.0f, c.y, 1.0f, SUPPORT);
-        bo::column(c.x + 7.5f, c.z, 0.0f, c.y, 1.0f, SUPPORT);
+        col(c.x - 7.5f, c.z, 0.0f, c.y, 1.0f, SUPPORT);
+        col(c.x + 7.5f, c.z, 0.0f, c.y, 1.0f, SUPPORT);
     }
     for (size_t k = trk0; k < localBoxes.size(); ++k)       // beam 상자 (1.2 정육면체) 만 숨긴다. 받침 기둥은 보인다
         if (localBoxes[k].size == glm::vec3(1.2f)) localBoxes[k].hidden = true;
@@ -1902,9 +1969,12 @@ void build() {
     // ===== 회전목마 (카멜롯, 지름 20m): 받침·가운데 기둥 고정, 말·지붕은 draw 에서 돈다. 지붕 충돌은 숨은 상자 =====
     {
         const float cx = CAR_X;
+        size_t c0 = localBoxes.size();
         bo::box({ cx, 0.4f, 0 }, { 20.0f, 0.8f, 14.0f }, GOLD);
         bo::box({ cx, 0.4f, 0 }, { 14.0f, 0.8f, 20.0f }, GOLD);
-        bo::column(cx, 0.0f, 0.8f, 9.0f, 2.0f, GOLD);
+        hideFrom(c0);
+        rbox(SH_CYL, { cx, 0.4f, 0 }, { 20.0f, 0.8f, 20.0f }, GOLD, false);
+        col(cx, 0.0f, 0.8f, 9.0f, 2.0f, GOLD);
         Box roofB{ glm::vec3(cx, 10.6f, 0.0f), glm::vec3(18.0f, 1.4f, 18.0f), GOLD, true };
         roofB.hidden = true;
         localBoxes.push_back(roofB);
@@ -1915,8 +1985,8 @@ void build() {
     bo::span({ -106.0f, 0.0f, -16.0f }, { -94.0f, 1.5f, 16.0f }, STAGE);
     bo::span({ -116.8f, 0.0f, -18.0f }, { -113.3f, 22.0f, 18.0f }, CASTLE);      // 코스터 (x -110 ± 1.3) 뒤로 붙임
     for (float z : { -16.0f, -6.0f, 6.0f, 16.0f }) {
-        bo::column(-115.05f, z, 0.0f, 25.5f, 3.5f, CASTLE);
-        bo::box({ -115.05f, 26.75f, z }, { 3.0f, 2.5f, 3.0f }, ROOFBLUE);            // 꼭대기 28 < 열기구 몸통 밑 28.2
+        col(-115.05f, z, 0.0f, 25.5f, 3.5f, CASTLE);
+        rbox(SH_CONE, { -115.05f, 26.75f, z }, { 4.2f, 2.5f, 4.2f }, ROOFBLUE);            // 꼭대기 28 < 열기구 몸통 밑 28.2
     }
     bo::light({ -100.0f, 12.0f, 0.0f }, { 1.0f, 0.6f, 0.8f }, 35.0f);
 
@@ -1926,6 +1996,9 @@ void build() {
         for (float x = -100.0f; x <= 100.0f; x += 50.0f)
             for (int l = 0; l < 4; l += 2) bo::light({ x, LV[l] + 6.0f, s * 64.0f }, { 1.0f, 0.82f, 0.6f }, 35.0f);
     details();
+    bakeShapes();
+    buildShapeMeshes();
+    for (const Mesh& m : shMesh) registerInstanced(&m);
 }
 
 }  // namespace r23
