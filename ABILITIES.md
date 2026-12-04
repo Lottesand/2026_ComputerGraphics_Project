@@ -624,7 +624,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   털: `drawFurShells` (털 껍질 셰이더 `FUR_VS/FS`) 가 바탕 모델 위에 법선 방향으로 1.7 cm 까지 10 겹을 더 그려 가닥을 세운다.
   텍스처가 어두운 곳에만 나고(붕대 제외), 갈색기를 빼 검회색, 뿌리는 어둡고 끝은 밝게, 가장자리 윤기. 손등·팔도 영화처럼 보송하게 보인다.
   (1차로 만든 편 발바닥 팔 `arm` 은 "영화 같지 않다"는 사용자 의견으로 뺐다. Meshy 이 능력 누적 51 크레딧)
-- **소리** `assets/sounds/po/` (6개, 340 KB): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
+- **소리** `assets/sounds/po/` (9개, 628 KB): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
   모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
 
 | 이름 | 쓰는 곳 | 프롬프트 (앞부분) | 길이 |
@@ -635,11 +635,17 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 | `gong` | 우시 손가락 파동 (3D), 내면의 평화 (작게, 높게) | Single large Chinese gong strike, bright attack and shimmering metallic ring that fades out. | 1.5 |
 | `finger` | 우시 손가락 "띵" | Tiny crisp magical finger flick ting, a small high bell-like ping with a sparkle. | 0.6 |
 | `roll` | 구르기 | Heavy furry body tumbling roll across a wooden floor, soft rumbling thuds and a fabric swoosh. | 1.0 |
+| `boom` | 우시 손가락 파동 시작 (3D, 과녁) | Huge magical kung fu energy impact, deep sub boom with a bright golden shockwave burst and crackle. | 1.2 |
+| `swirl` | 용이 감아 오르기 시작 (3D, 과녁) | Swirling magical golden wind spiraling upward fast, sparkling whoosh with shimmering chimes. | 1.2 |
+| `roar` | 용 포효 (진행 0.3, 3D, 용 머리) | Majestic Chinese golden dragon roar, deep throaty growl rising into a bright resonant roar with a fiery breath hiss. | 1.5 |
+
+(`boom`·`swirl`·`roar` 3개는 프롬프트 끝을 "Epic fantasy movie sound design, powerful and clean, no music, no voice." 로 바꿨다. 18 크레딧.)
 
 - **황금 용 (Q)** `assets/characters/po/dragon` (9.6k 삼각형): Unity AI `gpt-image-2-6-flare` 2048×768 (6 크레딧)
   "Side view of a long Chinese imperial dragon (lung), body stretched out completely STRAIGHT and horizontal like a long snake, head on the right ... made of polished gold, stylized 3D render, plain white background ..."
   → `model3d-tripo3-1` 이미지→3D (39 크레딧) → `python -E tools/bake_model.py raw/dragon/dragon.glb --name dragon --out Cube/Cube/assets/characters/po` (노멀맵은 512 로 줄임).
   몸을 곧게 편 모델(+X 머리)을 `ability_9.cpp` 의 `DRAGON_VS` 가 x 를 나선 경로 매개변수로 바꿔 과녁을 감아 오르게 구부린다 (경로 48점을 CPU 에서 계산).
+  이펙트: 시작 섬광 공, 바닥에 퍼지는 충격파 고리, 몸을 따라 흩날리는 금가루, 포효 때 입에서 불꽃, 끝무렵 몸 전체 금가루 (`dragonTick`). 경로는 `dragonCoil` 하나를 같이 쓴다.
   금 텍스처 + 반사광 + 가장자리 빛 + 머리→꼬리로 흐르는 기운 띠, 머리부터 나타나 꼬리부터 금가루로 흩어진다. 과녁이 가까우면 똬리를 줄인다.
   둘레 고리는 발광 셰이더(`GLOW_VS/FS`, `drawEffects` 반투명 패스). 주의: `drawWorld` 에서 자기 셰이더로 그리면 화면에 안 남는다 → 이펙트는 `drawEffects` 에.
-- Unity AI 이 능력 누적: 소리 36 + 용 45 = 81 크레딧.
+- Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 = 99 크레딧.

@@ -116,7 +116,9 @@ void fingerHold() {
     }
     spawnSparks(waveCenter, gold.color, 40, 8.0f);
     playSound("po/finger");
-    playSoundAt("po/gong", waveCenter, 1.0f, 0.9f);
+    playSoundAt("po/boom", waveCenter, 1.0f);
+    playSoundAt("po/swirl", waveCenter, 0.8f);
+    playSoundAt("po/gong", waveCenter, 0.6f, 0.9f);
 }
 
 void innerPeace() {
@@ -148,6 +150,32 @@ glm::vec2 groundVelocity(float dt, glm::vec2, glm::vec2 adjusted) {
     return rushDir * speed * std::min(1.0f, rushT / dt);
 }
 
+// 황금 용이 지나는 나선 경로 (t 0 머리 → 1 꼬리). 그리기·이펙트·소리가 같이 쓴다
+glm::vec3 dragonCoil(float t, float progress) {
+    // 과녁이 가까우면 똬리를 줄인다 (안 그러면 용이 플레이어까지 감아 화면을 덮는다)
+    const float room = glm::clamp((glm::distance(eyePosition(), waveCenter) - 0.6f) / 2.6f, 0.4f, 1.0f);
+    const float a = progress * 4.2f - t * 6.6f;
+    const float radius = room * (1.1f + 1.3f * sinf(t * PI)) + 0.12f * sinf(t * 17.0f + globalTime * 5.0f);
+    return waveCenter + glm::vec3(cosf(a) * radius, -0.6f + progress * 0.9f + room * (1.0f - t) * 2.2f + 0.18f * sinf(t * 11.0f + globalTime * 3.0f),
+        sinf(a) * radius);
+}
+
+// 용이 있는 동안 매 프레임: 몸을 따라 금가루, 0.3 쯤 포효하며 입에서 불꽃, 끝무렵 몸 전체가 금가루로 흩어진다
+void dragonTick(float before) {
+    if (waveT <= 0.0f) return;
+    const float progress = 1.0f - waveT / WAVE_DURATION, reveal = glm::smoothstep(0.0f, 0.3f, progress);
+    const glm::vec3 ember(1.0f, 0.45f, 0.08f);
+    for (int k = 0; k < 2; ++k) spawnSparks(dragonCoil(frand(0.0f, reveal), progress), gold.color, 1, 1.4f);
+    if (progress > 0.7f)
+        for (int k = 0; k < 4; ++k) spawnSparks(dragonCoil(frand(0.0f, 1.0f), progress), gold.color, 1, 2.2f);
+    if (before < 0.3f && progress >= 0.3f) {
+        const glm::vec3 head = dragonCoil(0.0f, progress);
+        const glm::vec3 jaw = glm::normalize(head - dragonCoil(0.02f, progress));
+        playSoundAt("po/roar", head, 1.0f, 1.0f);
+        for (int k = 0; k < 6; ++k) spawnSparks(head + jaw * (0.3f + 0.25f * k), k % 2 ? ember : gold.color, 6, 3.5f);
+    }
+}
+
 void stopRush() {
     rush = Rush::None;
     rollGuard = false;
@@ -157,7 +185,9 @@ void stopRush() {
 void tick(float dt) {
     punchT = std::max(0.0f, punchT - dt);
     peaceT = std::max(0.0f, peaceT - dt);
+    const float before = waveT > 0.0f ? 1.0f - waveT / WAVE_DURATION : 1.0f;
     waveT = std::max(0.0f, waveT - dt);
+    dragonTick(before);
     if (rush == Rush::None) return;
     const glm::vec3 from = previousPos, to = player.pos;
     previousPos = to;
@@ -202,7 +232,8 @@ void clearActive() {
 }
 
 void equip() {
-    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll"}) preloadSound(name);
+    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll", "po/roar", "po/swirl", "po/boom"})
+        preloadSound(name);
     clearActive();
 }
 
@@ -573,15 +604,7 @@ bool dragonReady() {
 void drawDragon(float progress) {
     if (!dragonReady()) return;
     const Model* m = dragonModel();
-    const float angle = progress * 4.2f;
-    // 과녁이 가까우면 똬리를 줄인다 (안 그러면 용이 플레이어까지 감아 화면을 덮는다)
-    const float room = glm::clamp((glm::distance(eyePosition(), waveCenter) - 0.6f) / 2.6f, 0.4f, 1.0f);
-    const auto coil = [&](float t) {   // t 0 머리 → 1 꼬리
-        const float a = angle - t * 6.6f;
-        const float radius = room * (1.1f + 1.3f * sinf(t * PI)) + 0.12f * sinf(t * 17.0f + globalTime * 5.0f);
-        return waveCenter + glm::vec3(cosf(a) * radius, -0.6f + progress * 0.9f + room * (1.0f - t) * 2.2f + 0.18f * sinf(t * 11.0f + globalTime * 3.0f),
-            sinf(a) * radius);
-    };
+    const auto coil = [&](float t) { return dragonCoil(t, progress); };
     glm::vec3 P[DRAGON_PATH], T[DRAGON_PATH], U[DRAGON_PATH];
     float length = 0.0f;
     for (int i = 0; i < DRAGON_PATH; ++i) {
@@ -650,6 +673,24 @@ void drawEffects() {
     if (!glowReady()) return;
     const GlowScope scope;
     const float fire = glm::smoothstep(0.0f, 0.08f, progress) * (1.0f - progress * progress) * 1.6f;
+    // 시작 섬광: 과녁에서 터지는 금빛 공, 0.15 안에 부풀며 사라진다
+    if (progress < 0.15f) {
+        const float k = progress / 0.15f;
+        const glm::vec3 up(0, 1, 0);
+        energyStroke(waveCenter - up * 0.01f, waveCenter + up * 0.01f, 0.4f + 2.6f * k, 3.0f * (1.0f - k) * (1.0f - k));
+    }
+    // 바닥 충격파: 발밑에서 납작한 고리가 빠르게 퍼진다
+    const float floorY = groundHeightAt(waveCenter, 0.3f);
+    if (progress < 0.45f && floorY > VOID_Y + 1.0f) {   // 발밑이 뚫렸으면 (VOID_Y) 충격파 없음
+        const float k = progress / 0.45f;
+        const float r = 0.5f + 7.5f * (1.0f - (1.0f - k) * (1.0f - k));
+        const glm::vec3 ground(waveCenter.x, floorY + 0.06f, waveCenter.z);
+        for (int i = 0; i < 48; ++i) {
+            const float a0 = 2.0f * PI * i / 48, a1 = 2.0f * PI * (i + 1) / 48;
+            energyStroke(ground + r * glm::vec3(cosf(a0), 0, sinf(a0)), ground + r * glm::vec3(cosf(a1), 0, sinf(a1)),
+                0.25f * (1.0f - k) + 0.05f, 1.6f * (1.0f - k));
+        }
+    }
     const float radius = glm::mix(0.20f, WAVE_RADIUS, glm::smoothstep(0.0f, 0.84f, progress));
     constexpr int segments = 40;
     // Draw full great circles in several planes so the expanding shell reads as a sphere.

@@ -12,7 +12,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from sound_convert import process, write_wav, OUT_DIR, REPO
 
 SRC = os.path.join(REPO, "raw", "sounds", "po")
-SOUNDS = {"swing": 0.5, "hit": 0.5, "bump": 0.8, "gong": 1.5, "finger": 0.6, "roll": 1.0}   # 이름: 최대 초
+SOUNDS = {"swing": 0.5, "hit": 0.5, "bump": 0.8, "gong": 1.5, "finger": 0.6, "roll": 1.0,
+          "roar": 1.5, "swirl": 1.2, "boom": 1.2}   # 이름: 최대 초
 
 
 def decode(path, rate=44100):
