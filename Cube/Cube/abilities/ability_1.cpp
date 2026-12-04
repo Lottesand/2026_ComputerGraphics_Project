@@ -302,6 +302,7 @@ static void drawArm(const char* name, const glm::mat4& M) {
 }
 
 // 카메라 공간 팔 행렬: 손목 자리에 손이 오게. 좌우(yaw) → 위아래(pitch) → 팔 축 비틀기(roll), 원작 크기의 0.8 배
+// yaw + 는 손끝이 왼쪽(-X), pitch + 는 위, roll + 는 손바닥(-Y)이 오른쪽(+X). 팔꿈치(잘린 끝)는 화면 아래 밖에 두어야 한다
 static const float ARM_SCALE = 0.8f, ARM_WRIST = 0.28f;     // 원작 팔꿈치 → 손목 28cm (rig.txt)
 static glm::mat4 capArm(glm::vec3 wrist, float yaw, float pitch, float roll) {
     glm::mat4 R = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
@@ -312,16 +313,16 @@ static glm::mat4 capArm(glm::vec3 wrist, float yaw, float pitch, float roll) {
 }
 
 // ---- 이펙트: 원작 텍스처(마블 라이벌즈 NS_102261 방패 던지기)를 우리 셰이더로 ----
-// fx_trail.png  T_Trail_6_701_M: 아래쪽 줄을 띠 단면 밝기로 (가운데 밝고 가장자리로 사라짐)
+// fx_trail.png  T_Trail_6_616_M: 세로 한 줄이 띠 단면 (가운데 흰 심, 양옆 회색 띠, 바깥 0)
 // fx_hit.png    T_Flash_17_202_FP_D: 2×2 만화풍 섬광 (맞힘·튕김 자리에 0.2초 동안 4프레임)
 struct CapFx {
     bool tried = false;
     GLuint prog = 0, vao = 0, vbo = 0, trailTex = 0, hitTex = 0;
-    GLint vp = -1, tex = -1, mode = -1;
+    GLint vp = -1, tex = -1, mode = -1, gain = -1;
     std::vector<glm::vec4> trail;       // 방패가 지난 자리 (xyz, 시각) 앞이 최신
     std::vector<glm::vec4> hits;        // 섬광 (xyz, 시작 시각)
 } capFx;
-static const float TRAIL_LIFE = 0.25f, HIT_LIFE = 0.2f;
+static const float TRAIL_LIFE = 0.4f, HIT_LIFE = 0.2f;
 
 static const char* const CAP_FX_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
@@ -334,10 +335,12 @@ static const char* const CAP_FX_FS = R"(#version 330 core
 in vec3 vUVA;
 uniform sampler2D uTex;
 uniform int uMode;
+uniform float uGain;
 layout(location = 0) out vec4 frag;
 void main() {
-    if (uMode == 0) {   // 띠: v -1..1 단면 → 원작 트레일 아래 줄, 파란 비브라늄 빛에 흰 심
-        float k = texture(uTex, vec2(0.5 + 0.5 * vUVA.y, 0.93)).r * vUVA.z;
+    if (uMode != 1) {   // 띠(0): v -1..1 단면 / 빛 덩어리(2): 가운데에서 거리 → 원작 트레일 단면, 파란 비브라늄 빛에 흰 심
+        float r = uMode == 0 ? vUVA.y : min(length(vUVA.xy), 1.0);
+        float k = texture(uTex, vec2(0.5, 0.5 + 0.5 * r)).r * vUVA.z * uGain;
         frag = vec4(mix(vec3(0.35, 0.6, 1.0), vec3(1.0), k * k) * k, k);
     } else {            // 섬광: 원작 색 그대로 (알파로 가림)
         vec4 c = texture(uTex, vUVA.xy);
@@ -365,6 +368,7 @@ static bool capFxReady() {
     capFx.vp = glGetUniformLocation(capFx.prog, "uVP");
     capFx.tex = glGetUniformLocation(capFx.prog, "uTex");
     capFx.mode = glGetUniformLocation(capFx.prog, "uMode");
+    capFx.gain = glGetUniformLocation(capFx.prog, "uGain");
     glGenVertexArrays(1, &capFx.vao);
     glGenBuffers(1, &capFx.vbo);
     glBindVertexArray(capFx.vao);
@@ -402,10 +406,23 @@ static void capDrawEffects() {
         glm::vec3 d = b - a;
         if (glm::length(d) < 1e-4f) continue;
         float ka = 1.0f - (globalTime - capFx.trail[i].w) / TRAIL_LIFE, kb = 1.0f - (globalTime - capFx.trail[i + 1].w) / TRAIL_LIFE;
-        glm::vec3 side = glm::normalize(glm::cross(d, eye - a));
+        glm::vec3 dn = glm::normalize(d), side = glm::cross(dn, glm::normalize(eye - a));
+        if (glm::length(side) < 0.3f) side = glm::cross(dn, std::fabs(dn.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0));   // 시선 방향으로 날면 띠가 선이 되니 눕힌다
+        side = glm::normalize(side);
         quad(a, b, side * 0.45f * ka, side * 0.45f * kb, glm::vec4(0, -1, 0, 1), std::max(ka, 0.0f), std::max(kb, 0.0f));
     }
     const GLsizei nTrail = (GLsizei)(v.size() / 6);
+    // 빛 덩어리: 시선 방향으로 날면 띠가 선으로 줄어드니, 지난 자리마다 카메라를 보는 둥근 빛을 겹친다
+    for (size_t i = 0; i + 1 < capFx.trail.size(); ++i) {
+        const glm::vec4& t = capFx.trail[i];
+        if (glm::distance(glm::vec3(t), glm::vec3(capFx.trail[i + 1])) < 0.05f) continue;    // 멈춘 방패(벽에 박힘)엔 안 쌓는다
+        glm::vec3 p(t), f = glm::normalize(eye - p), r = glm::normalize(glm::cross(std::fabs(f.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), f)), u = glm::cross(f, r);
+        float k = 1.0f - (globalTime - t.w) / TRAIL_LIFE, sz = 0.22f * k;
+        if (k <= 0.0f) continue;
+        put(p - r * sz - u * sz, -1, -1, k); put(p + r * sz - u * sz, 1, -1, k); put(p + r * sz + u * sz, 1, 1, k);
+        put(p - r * sz - u * sz, -1, -1, k); put(p + r * sz + u * sz, 1, 1, k); put(p - r * sz + u * sz, -1, 1, k);
+    }
+    const GLsizei nPuff = (GLsizei)(v.size() / 6) - nTrail;
     // 섬광: 카메라를 보는 판, 4프레임
     for (const auto& h : capFx.hits) {
         glm::vec3 p(h), f = glm::normalize(eye - p), r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), f)), u = glm::cross(f, r);
@@ -426,15 +443,31 @@ static void capDrawEffects() {
     glBindVertexArray(capFx.vao);
     glBindBuffer(GL_ARRAY_BUFFER, capFx.vbo);
     glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STREAM_DRAW);
+    const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);      // 띠는 진행 방향 따라 감김이 뒤집힌다
     glBlendFunc(GL_ONE, GL_ONE);
     glUniform1i(capFx.mode, 0);
     glBindTexture(GL_TEXTURE_2D, capFx.trailTex);
-    if (nTrail) glDrawArrays(GL_TRIANGLES, 0, nTrail);
+    if (nTrail) {       // 가려진 부분(맞은 적 몸 뒤 등)도 옅게 비치게 깊이 검사 없이 한 번, 그 위에 제대로 한 번
+        glDisable(GL_DEPTH_TEST);
+        glUniform1f(capFx.gain, 0.4f);
+        glDrawArrays(GL_TRIANGLES, 0, nTrail);
+        glUniform1i(capFx.mode, 2);
+        glDrawArrays(GL_TRIANGLES, nTrail, nPuff);
+        glEnable(GL_DEPTH_TEST);
+        glUniform1f(capFx.gain, 1.0f);
+        glUniform1i(capFx.mode, 0);
+        glDrawArrays(GL_TRIANGLES, 0, nTrail);
+        glUniform1i(capFx.mode, 2);
+        glDrawArrays(GL_TRIANGLES, nTrail, nPuff);
+    }
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUniform1i(capFx.mode, 1);
     glBindTexture(GL_TEXTURE_2D, capFx.hitTex);
-    if ((GLsizei)(v.size() / 6) > nTrail) glDrawArrays(GL_TRIANGLES, nTrail, (GLsizei)(v.size() / 6) - nTrail);
+    const GLsizei nAll = (GLsizei)(v.size() / 6), nFx = nTrail + nPuff;
+    if (nAll > nFx) glDrawArrays(GL_TRIANGLES, nFx, nAll - nFx);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);   // render.cpp 가 넘겨준 상태로
+    if (cull) glEnable(GL_CULL_FACE);
     glBindVertexArray(0);
     glUseProgram(prev);
 }
@@ -453,15 +486,15 @@ static void capDrawHand(const glm::mat4& invView, float bx, float by) {
     glm::vec3 bob(bx, -by, 0.0f);
     // 왼손 주먹 (방패가 없으면 오른손도 주먹)
     auto fist = [&](float side, float lp, const char* name) {
-        glm::vec3 w = glm::mix(glm::vec3(side * 0.21f, -0.19f, -0.5f), glm::vec3(side * 0.07f, -0.1f, -0.72f), lp);
-        drawArm(name, invView * capArm(w + bob, -side * (0.25f + 0.1f * lp), 0.3f - 0.2f * lp, side * 0.5f));
+        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.1f, -0.13f, -0.56f), lp);
+        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.15f * lp), 0.6f + 0.12f * lp, -side * (0.9f + 0.4f * lp)));
     };
     fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f, "arm_l_fist");
     if (!held) { fist(1.0f, 0.0f, "arm_r_fist"); return; }
     // 오른팔 + 방패: 평소 ↔ 가드를 섞는다. 방패치기는 앞으로 밀어낸다
     float sp = cap.meleeSide == 0 ? punch : 0.0f, g = glm::smoothstep(0.0f, 1.0f, guardBlend);
-    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.3f, -0.23f, -0.5f), glm::vec3(0.12f, -0.16f, -0.7f), sp), glm::vec3(0.08f, -0.24f, -0.42f), g) + bob;
-    glm::mat4 A = invView * capArm(w, glm::mix(-0.2f + 0.45f * sp, PI * 0.5f, g), glm::mix(0.35f, 0.0f, g), glm::mix(-1.4f, -PI * 0.5f, g));
+    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.2f, -0.2f, -0.46f), glm::vec3(0.1f, -0.15f, -0.6f), sp), glm::vec3(0.08f, -0.2f, -0.45f), g) + bob;
+    glm::mat4 A = invView * capArm(w, glm::mix(0.3f + 0.2f * sp, PI * 0.5f, g), glm::mix(0.55f - 0.2f * sp, 0.0f, g), glm::mix(-1.1f, -PI * 0.5f, g));
     drawArm("arm_r_grip", A);
     // 방패: 아래팔 등(+Y) 쪽에 앞면이 바깥을 보게
     drawShield(A * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.09f, -0.17f)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) *
