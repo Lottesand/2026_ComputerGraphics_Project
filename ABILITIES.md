@@ -588,8 +588,8 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 모델  Meshy text-to-image (nano-banana-2-lite, 3 크레딧) → image-to-3d (smart topology meshy-t2, target 4000, 텍스처 meshy-n1 2K, 15 크레딧)
       python -E tools/bake_model.py <raw>/pole3d/model.glb  --name pole  --out Cube/Cube/assets/characters/chiikawa --tex 512
       python -E tools/bake_model.py <raw>/grass3d/model.glb --name grass --out Cube/Cube/assets/characters/chiikawa --tex 512
-      python -E tools/bake_model.py <raw>/body3d/model.glb  --name body  --out Cube/Cube/assets/characters/chiikawa --tex 512
       python -E tools/bake_model.py <raw>/hachi3d/model.glb --name hachi --out Cube/Cube/assets/characters/chiikawa --tex 1024
+      python -E tools/bake_model.py <raw>/usagi3d/model.glb --name usagi --out Cube/Cube/assets/characters/chiikawa --tex 1024
 소리  Unity AI → ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧)
       앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노, 5개 180 KB)
 ```
@@ -598,7 +598,6 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 |---|---|---|
 | `pole` 토벌봉 | 4,204 | A single cute toy sasumata (Japanese two-pronged capture pole) weapon in Chiikawa anime style: straight smooth pastel pink round pole with a rounded cream white end cap, ending in a U-shaped fork of two curved pink prongs with small blunt white spikes along the inner edges. Chunky, soft, rounded cartoon proportions, flat simple pastel colors, plain white background, whole object visible, lying diagonally, product shot, no hands, no characters, no text. |
 | `grass` 풀 한 포기 | 4,002 | A single small clump of bright green grass weed pulled up from the ground, with a little ball of brown soil and short white roots hanging below, about seven rounded blade leaves fanning upward, cute chunky cartoon Chiikawa anime style, flat simple pastel colors, plain white background, whole object visible, centered, product shot, no hands, no text. |
-| `body` 동료 몸 (하치와레·우사기 같이 씀) | 4,101 | A single cute small round white plush creature body in Chiikawa anime style, front view, standing upright: one soft rounded mochi-like bean shape that is head and body together, slightly wider at the bottom, simple face with two small black oval eyes with white highlights, tiny pink blush ovals on the cheeks and a tiny small mouth. NO ears, NO arms, NO legs, NO tail, nothing attached. Plain pure white color, matte, flat simple pastel shading, plain light grey background, whole object visible, centered, product shot, no text. |
 | `hop` 폴짝 | 0.28 s | Tiny cute cartoon hop: a soft high-pitched squeaky boing, like a small plush toy bouncing once, short and light, dry, no music |
 | `pluck` 풀 뽑기 | 0.60 s | Cute cartoon pulling a small weed out of soft soil: a quick little pop with crumbly dirt rustle and a tiny leafy swish, short, light, dry, no music |
 | `jab` 찌르기 | 0.21 s | Tiny cute cartoon poke: a short soft plastic toy stick thrust with a small whoosh and a squeaky boop at the end, very short, light, dry, no music |
@@ -608,10 +607,10 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 코드: `abilities/ability_12.cpp`. 토벌봉 메쉬는 +Z 가 흰 손잡이, -Z 가 갈래(X 로 벌어짐)라 `poleFit` 행렬로 코드 공간(손잡이 -X, 갈래 +X)에 맞춘다. 1인칭 조명에서 색이 탁해 `modelMaterial(1.35)`.
   동료(하치와레·우사기)의 봉과 모델 파일이 없을 때는 예전 코드 도형 `pole()` 그대로.
 - 손은 모델 없이 코드 도형: 손가락 없는 둥근 주먹 + 엄지 혹 + 옅은 분홍 바닥 (`palm`).
-- 우사기 몸 `body`: 귀·팔·발 없는 흰 몸에 노랑을 곱하고 귀·발·손·봉은 코드 도형.
-- 하치와레 `hachi`: 사용자가 준 원작 피규어 사진(`raw/hachi_ref/photo.png`, 커밋 안 함)을 그대로 Meshy image-to-3d (smart topology meshy-t2, target 5000, meshy-n1, 15 크레딧) → `bake_model.py ... --name hachi --tex 1024`.
-  머리 덮개·귀·얼굴·팔다리가 한 덩어리 (5,274 삼각형). 코드는 봉과 봉을 쥔 손만 더 그린다.
-- 쓴 크레딧: Meshy 69 (이미지 3×3, 3D 15×4. 하치와레 사진 생성 15 는 사용자 승인으로 한도 60 초과), Unity AI 10 (효과음 2×5).
+- 하치와레 `hachi`·우사기 `usagi`: 사용자가 준 원작 피규어 사진(`raw/hachi_ref/photo.png`, `raw/usagi_ref/photo.png`, 커밋 안 함)을 그대로 Meshy image-to-3d (smart topology meshy-t2, target 5000, meshy-n1, 각 15 크레딧) → `bake_model.py ... --name hachi|usagi --tex 1024`.
+  머리·귀·얼굴·팔다리가 한 덩어리 (5,274 / 5,313 삼각형). 머리 폭을 맞춰 1.15 / 1.45 배. 코드는 봉과 봉을 쥔 손만 더 그린다.
+  처음 만든 공용 흰 몸(`body`, 15 크레딧)은 둘 다 사진 모델로 바뀌어 지웠다.
+- 쓴 크레딧: Meshy 84 (이미지 3×3, 3D 15×5. 하치와레·우사기 사진 생성 30 은 사용자 요청으로 한도 60 초과), Unity AI 10 (효과음 2×5).
 
 ## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
 

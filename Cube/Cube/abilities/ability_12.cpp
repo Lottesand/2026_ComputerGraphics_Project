@@ -20,6 +20,7 @@ const Material blue{{0.27f, 0.63f, 0.85f}, 0.25f, 25, 0.14f, PAT_PLAIN};
 const Material amber{{0.99f, 0.76f, 0.39f}, 0.23f, 19, 0.13f, PAT_PLAIN};
 const Material leaf{{0.30f, 0.78f, 0.36f}, 0.14f, 18, 0.16f, PAT_PLAIN};
 const Material skin{{1.0f, 0.97f, 0.93f}, 0.16f, 20, 0.18f, PAT_PLAIN};   // 치이카와 손: 따뜻한 흰색
+const Material usagiFur{{1.0f, 0.92f, 0.70f}, 0.18f, 20, 0.14f, PAT_PLAIN};   // usagi 모델 털색 (봉을 쥔 손)
 const Material blush{{1.0f, 0.74f, 0.78f}, 0.16f, 20, 0.14f, PAT_PLAIN};
 Model* asset(const char* name) { return loadModel("assets/characters/chiikawa/", name, true); }
 
@@ -344,18 +345,18 @@ void drawWorld() {
             glm::rotate(glm::mat4(1), atan2f(heading.x, heading.z), glm::vec3(0, 1, 0)) *
             glm::scale(glm::mat4(1), glm::vec3(std::max(0.01f, scale)));
         const Material& color = i == 0 ? blue : amber;
-        const Material& coat = i == 0 ? cream : color;
-        // 하치와레: 사용자가 준 원작 피규어 사진으로 만든 전신 (Meshy, 머리 덮개·귀·팔다리가 한 덩어리). 발이 -0.80 에 닿게 1.15 배
-        // 우사기: 같이 쓰던 흰 몸(body)에 노랑을 곱하고 귀·발은 코드 도형
-        Model* shell = asset(i == 0 ? "hachi" : "body");
-        if (shell && i == 0) drawModel(shell, glm::translate(body, {0, -0.225f, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.15f)), modelMaterial());
-        else if (shell) drawModel(shell, glm::translate(body, {0, -0.12f, 0}), modelMaterial(coat.color));
+        const Material& coat = i == 0 ? cream : usagiFur;
+        // 하치와레·우사기: 사용자가 준 원작 피규어 사진으로 만든 전신 (Meshy, 머리·귀·얼굴·팔다리가 한 덩어리, 얼굴 +Z, 키 1).
+        // 발이 -0.80 에 닿고 머리 폭이 같아지게: 하치와레 1.15 배, 우사기(귀가 길어 머리가 작다) 1.45 배
+        Model* shell = asset(i == 0 ? "hachi" : "usagi");
+        const float fit = i == 0 ? 1.15f : 1.45f;
+        if (shell) drawModel(shell, glm::translate(body, {0, -0.80f + 0.5f * fit, 0}) * glm::scale(glm::mat4(1), glm::vec3(fit)), modelMaterial());
         else {
             oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
             oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
             if (i == 0) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
         }
-        const bool wholeModel = shell && i == 0;
+        const bool wholeModel = shell != nullptr;
         for (float side : {-1.0f, 1.0f}) {
             if (!wholeModel) {
                 oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0}, {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
