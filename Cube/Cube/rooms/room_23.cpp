@@ -63,7 +63,11 @@ void beam(glm::vec3 a, glm::vec3 b, float w, const Material& m, bool solid = tru
 }
 
 // 후렌치 레볼루션 궤도 (t 0~2π). 아트리움을 감는 타원 + 언덕 (6~18m)
-glm::vec3 coaster(float t) { return { 110.0f * cosf(t), 12.0f + 6.0f * sinf(3.0f * t), 50.0f * sinf(t) }; }
+//   동쪽 승강장 (t = 0 둘레, z ±7) 은 곧고 평평하게: 승강장 판과 나란히 서야 탄다. 그 밖 (|t| > 0.5) 은 원래 길
+glm::vec3 coaster(float t) {
+    float d = fabsf(atan2f(sinf(t), cosf(t))), w = glm::smoothstep(0.14f, 0.5f, d);
+    return { 110.0f - 110.0f * (1.0f - cosf(t)) * w, 12.0f + 6.0f * sinf(3.0f * t) * w, 50.0f * sinf(t) };
+}
 
 // ===================================================================
 // 세부 (블록만): 유럽 거리 가게 정면, 발코니 난간 기둥·등, 천장 보, 퍼레이드 가로등, 광장 소품,
@@ -1579,8 +1583,8 @@ void build() {
     // 승강장 (동쪽 끝, 궤도 높이)
     {
         glm::vec3 p = coaster(0.0f);
-        bo::slab(p.x - 6.0f, 0.0f, p.y - 1.0f, 8.0f, 14.0f, SLAB, 0.8f);
-        bo::stairs({ p.x - 11.5f, 0.0f, -14.0f }, { 0, 0, 1 }, (int)((p.y - 1.0f) / 0.5f), 0.5f, 0.6f, 3.0f, SLAB);
+        bo::slab(p.x - 5.5f, 0.0f, p.y, 9.0f, 14.0f, SLAB, 0.8f);      // 윗면 = 궤도 높이, 열차 옆 (x 109) 까지
+        bo::stairs({ p.x - 11.5f, 0.0f, -14.0f }, { 0, 0, 1 }, (int)(p.y / 0.5f), 0.5f, 0.6f, 3.0f, SLAB);
     }
 
     // ===== 열기구 여행: 건물 둘레 천장 레일 (33.3m, 둥근 네모 223 x 106) + 지붕에 매단 걸이 + 4층 동쪽 승강장 =====
