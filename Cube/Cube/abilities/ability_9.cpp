@@ -201,7 +201,18 @@ void stopRush() {
     rushT = 0.0f;
 }
 
+// 맞음·죽음 소리: 게임 공용 상태를 본다 (hurtPlayer 가 hurtT 를 1 로 올린다, 능력 3 과 같은 방식)
+bool wasDead = false;
+float lastHurtT = 0.0f;
+void painVoice() {
+    if (player.dead && !wasDead) playSound("po/death", 0.9f);
+    else if (!player.dead && player.hurtT > lastHurtT + 0.5f) playSound("po/hurt", 0.8f, frand(0.92f, 1.08f));
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
+}
+
 void tick(float dt) {
+    painVoice();
     punchT = std::max(0.0f, punchT - dt);
     peaceT = std::max(0.0f, peaceT - dt);
     const float before = waveT > 0.0f ? 1.0f - waveT / WAVE_DURATION : 1.0f;
@@ -264,7 +275,7 @@ void clearActive() {
 }
 
 void equip() {
-    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll", "po/roar", "po/swirl", "po/boom"})
+    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll", "po/roar", "po/swirl", "po/boom", "po/hurt", "po/death"})
         preloadSound(name);
     clearActive();
 }

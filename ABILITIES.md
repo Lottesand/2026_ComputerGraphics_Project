@@ -624,7 +624,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   털: `drawFurShells` (털 껍질 셰이더 `FUR_VS/FS`) 가 바탕 모델 위에 법선 방향으로 1.7 cm 까지 10 겹을 더 그려 가닥을 세운다.
   텍스처가 어두운 곳에만 나고(붕대 제외), 갈색기를 빼 검회색, 뿌리는 어둡고 끝은 밝게, 가장자리 윤기. 손등·팔도 영화처럼 보송하게 보인다.
   (1차로 만든 편 발바닥 팔 `arm` 은 "영화 같지 않다"는 사용자 의견으로 뺐다. Meshy 이 능력 누적 51 크레딧)
-- **소리** `assets/sounds/po/` (9개, 628 KB): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
+- **소리** `assets/sounds/po/` (9개, 628 KB → 맞음·죽음 더해 11개): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
   모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
 
 | 이름 | 쓰는 곳 | 프롬프트 (앞부분) | 길이 |
@@ -653,4 +653,8 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   배치기(RMB) 배 앞으로 퍼지는 반원 공기 충격파 세 겹 + 맞은 적 충격파. 배치기·구르기 동안 발밑 흙먼지.
   내면의 평화(E) 발밑에서 도는 금빛 연꽃 (꽃잎 8, 원 2겹) + 몸을 휘감아 오르는 빛줄기 6 + 떠오르는 금빛 티끌 (예전 노란 공 오라는 뺌).
   구르기(Shift) 몸을 앞으로 감싸 도는 바람 고리 3.
-- Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 = 99 크레딧.
+- **맞음·죽음 소리** `po/hurt` (0.7초), `po/death` (2.2초): Unity AI `elevenlabs-sound-effects-v3` (6+6 크레딧).
+  "Cartoon chubby bear character short comedic grunt 'oof', bouncy soft belly bump. Family animation style, clean, no music."
+  "Cartoon chubby bear character dizzy comedic long sigh 'ohhh' fading out, then a soft heavy flop onto a wooden floor. Family animation style, clean, no music."
+  ("panda ... gets punched" 문구는 콘텐츠 필터에 막혀 과금 없이 거절됨). `player.hurtT`·`player.dead` 를 보고 튼다 (`painVoice`, 능력 3 과 같은 방식).
+- Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 + 맞음·죽음 12 = 111 크레딧.
