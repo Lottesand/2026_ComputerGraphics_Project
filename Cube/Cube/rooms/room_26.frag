@@ -9,7 +9,7 @@ uniform mat3 roomRot;       // 월드 → 방 좌표 회전 (방 가운데 roomC
 uniform vec3 roomC;
 
 const int P_WALL = 20, P_WOOD = 21, P_CEIL = 22, P_CARPET = 23, P_CURT = 24, P_DESK = 25, P_DRAWER = 26,
-          P_FUS = 27, P_BOOK = 28, P_SKY = 29, P_CAL = 30, P_PLAIN = 31;
+          P_FUS = 27, P_BOOK = 28, P_SKY = 29, P_CAL = 30, P_PLAIN = 31, P_DOOR = 32, P_VIEW = 33;
 const vec3 KEY = vec3(0.25, 0.80, 0.55);                 // 방 좌표: 표면 → 빛 (창 쪽 위)
 const vec3 SHADE = vec3(0.84, 0.84, 0.93);               // 그늘 배율 (살짝 보랏빛)
 
@@ -31,6 +31,11 @@ void main()
     vec2 sz = an.y > 0.5 ? objScale.xz : (an.x > 0.5 ? objScale.zy : objScale.xy);
     vec2 edge = sz * 0.5 - abs(uv);                      // 면 가장자리까지 거리
 
+    if (pattern == P_WALL || pattern == P_CEIL || pattern == P_CARPET || pattern == P_PLAIN) {
+        // 면 덮개 판: 옆면은 그리지 않는다 (겹친 판의 옆면이 이웃 판 윗면과 같은 높이라 점·점선으로 비쳤다)
+        int th = objScale.x <= objScale.y && objScale.x <= objScale.z ? 0 : (objScale.y <= objScale.z ? 1 : 2);
+        if (abs(oNormal[th]) < 0.5) discard;
+    }
     vec3 base = objColor;
     if (isModel) {
         N = modelNormalAt(N);
@@ -50,6 +55,21 @@ void main()
             if (t.y < 0.12) sky = vec3(0.84, 0.82, 0.76);
         }
         outColor = vec4(toLinear(sky), 1.0);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
+
+    // ---- 어디로든 문 저편: 풀밭 언덕과 하늘 (빛나는 판) ----
+    if (pattern == P_VIEW) {
+        vec2 t = uv / sz + 0.5;
+        vec3 c = mix(vec3(0.86, 0.93, 0.98), vec3(0.45, 0.68, 0.95), smoothstep(0.35, 1.0, t.y));
+        c = mix(c, vec3(1.0), smoothstep(0.6, 0.75, noise(vec2(uv.x / 9.0, uv.y / 4.0) + 7.0)) * smoothstep(0.45, 0.7, t.y) * 0.9);
+        float hill = 0.30 + 0.06 * sin(uv.x * 0.09 + 1.0) + 0.03 * sin(uv.x * 0.23);
+        float far = 0.38 + 0.05 * sin(uv.x * 0.05 + 2.5);
+        if (t.y < far) c = vec3(0.62, 0.78, 0.62);
+        if (t.y < hill) c = mix(vec3(0.42, 0.72, 0.36), vec3(0.55, 0.82, 0.42), smoothstep(0.0, hill, t.y));
+        if (abs(t.y - hill) < 0.006 || abs(t.y - far) < 0.005) c *= 0.7;   // 능선 선
+        outColor = vec4(toLinear(c), 1.0);
         outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
         return;
     }
@@ -93,7 +113,9 @@ void main()
                 if (length(fract(g) - 0.5) < 0.18) base = fract(g.x / 7.0) < 0.14 ? vec3(0.8, 0.25, 0.22) : vec3(0.3);
             } else if (t.y > 0.95) base = vec3(0.78, 0.25, 0.22);
         }
-    } else if (pattern == P_PLAIN) {
+    } else if (pattern == P_DOOR) {
+        // 문짝 (둥근 메쉬라 크기 = 1): 앞뒤 면에 안쪽 테 선 하나. 반크기 1.25 x 57.5 x 23
+        if (abs(oNormal.x) > 0.7) f = 1.0 - 0.25 * line(min(23.0 - abs(oPos.z), 57.5 - abs(oPos.y)) - 4.0, 0.5);
     }
     base *= f;
     base = mix(saturateCol(base, 0.8), vec3(0.93, 0.91, 0.86), 0.1);   // 원작 칠처럼 파스텔로 (원색 책·방석·문이 튀지 않게)

@@ -11,7 +11,7 @@ static float rnd(float a, float b) { return std::uniform_real_distribution<float
 
 static const float H = bo::H, TOP = bo::TOP;
 // 손그림 무늬 번호 (room_26.frag 와 같다)
-enum { P_WALL = 20, P_WOOD, P_CEIL, P_CARPET, P_CURT, P_DESK, P_DRAWER, P_FUS, P_BOOK, P_SKY, P_CAL, P_PLAIN };
+enum { P_WALL = 20, P_WOOD, P_CEIL, P_CARPET, P_CURT, P_DESK, P_DRAWER, P_FUS, P_BOOK, P_SKY, P_CAL, P_PLAIN, P_DOOR, P_VIEW };
 static Material pat(Material m, int p) { m.pattern = p; return m; }
 static const Material WALL = pat(bo::mat({ 0.77f, 0.71f, 0.62f }, -1, 3.0f, 0.05f, 8.0f), P_WALL);   // 흙벽 베이지
 static const Material WOOD = pat(bo::mat({ 0.74f, 0.60f, 0.43f }, -1, 8.0f), P_WOOD);                     // 기둥·나게시
@@ -62,26 +62,27 @@ static void longBox(glm::vec3 a, glm::vec3 b, const Material& m, float piece = 3
 // n = 면 법선 축(0 x, 1 y, 2 z), at = 판이 붙는 면 위치, out = 두께를 쌓을 쪽(+1/-1, 방 안쪽), (a0..a1, b0..b1) = 나머지 두 축 범위, (ca, cb) = 구멍 가운데
 static void facePlate(int n, float at, float out, float a0, float a1, float b0, float b1, float ca, float cb, const Material& m, float t = 0.4f) {
     int ia = (n + 1) % 3, ib = (n + 2) % 3;
-    auto rect = [&](float p0, float p1, float q0, float q1) {
+    auto rect = [&](float p0, float p1, float q0, float q1, float tt) {
         if (p1 - p0 < 0.1f || q1 - q0 < 0.1f) return;
         glm::vec3 c, s;
-        c[n] = at + out * t * 0.5f; s[n] = t;
+        c[n] = at + out * tt * 0.5f; s[n] = tt;
         c[ia] = (p0 + p1) * 0.5f; s[ia] = p1 - p0;
         c[ib] = (q0 + q1) * 0.5f; s[ib] = q1 - q0;
         addBox(c, s, m, false);
     };
-    const float r = 8.0f;
-    rect(a0, a1, b0, cb - r);
-    rect(a0, a1, cb + r, b1);
-    rect(a0, ca - r, cb - r, cb + r);
-    rect(ca + r, a1, cb - r, cb + r);
+    // ov: 판끼리 살짝 겹쳐 T 이음새 바늘구멍을 막는다. 겹친 곳에서 옆면이 윗면과 같은 높이로 비치는 점은 room_26.frag 가 판의 옆면을 안 그려서 없앤다
+    const float r = 8.0f, ov = 0.3f, thin = t;
+    rect(a0, a1, b0, cb - r + ov, t);
+    rect(a0, a1, cb + r - ov, b1, t);
+    rect(a0, ca - r, cb - r, cb + r, thin);
+    rect(ca + r, a1, cb - r, cb + r, thin);
 }
 
 
 // ---------- 둥근 물건: 상자 대신 모서리를 굴린 메쉬 (애니 그림처럼 말랑하게) ----------
 // 평면은 모서리 반지름 rc 의 둥근 사각형, 위아래 테두리는 반지름 rv 로 굴린다. rc = 반폭이면 원기둥(밥상·찻잔), rc = rv 면 둥근 상자
 static std::map<std::array<float, 5>, Mesh> softMeshes;   // 모양마다 한 번만 만들고 방을 다시 지어도 계속 쓴다
-struct SoftItem { const Mesh* mesh; glm::vec3 c; Material m; };
+struct SoftItem { const Mesh* mesh; glm::mat4 M; Material m; };
 static std::vector<SoftItem> softItems;
 
 static const Mesh* softMesh(glm::vec3 h, float rc, float rv) {
@@ -146,9 +147,11 @@ static bool prop(const char* name, glm::vec3 p, float yawDeg) {
 static void soft(glm::vec3 a, glm::vec3 b, const Material& m, float rc, float rv, bool solid = true) {
     glm::vec3 c = (a + b) * 0.5f, s = glm::abs(b - a);
     if (bo::inPortal(c) || bo::inSpawnHole(c, s)) return;
-    if (!gHide) softItems.push_back({ softMesh(s * 0.5f, rc, rv), c, m });
+    if (!gHide) softItems.push_back({ softMesh(s * 0.5f, rc, rv), glm::translate(glm::mat4(1.0f), c), m });
     if (solid) { addBox(c, s, m, true); localBoxes.back().hidden = true; }
 }
+// 돌린 둥근 물건 (충돌 없음): M = 가운데로 옮기고 돌리는 행렬, s = 크기
+static void softM(const glm::mat4& M, glm::vec3 s, const Material& m, float rc, float rv) { softItems.push_back({ softMesh(s * 0.5f, rc, rv), M, m }); }
 static void softAt(glm::vec3 c, glm::vec3 s, const Material& m, float rc, float rv, bool solid = true) { soft(c - s * 0.5f, c + s * 0.5f, m, rc, rv, solid); }
 
 static void draw() {
@@ -163,7 +166,7 @@ static void draw() {
     }
     glm::mat4 W = roomToWorld();
     for (const SoftItem& it : softItems)
-        if (!(shadowPass && it.m.emissive > 0.0f)) drawMesh(*it.mesh, W * glm::translate(glm::mat4(1.0f), it.c), it.m);
+        if (!(shadowPass && it.m.emissive > 0.0f)) drawMesh(*it.mesh, W * it.M, it.m);
 }
 
 static void build() {
@@ -321,6 +324,23 @@ static void build() {
     gHide = prop("teacup", { TX - 8.0f, TT, TZ - 6.0f }, 0.0f);
     softAt({ TX - 8.0f, TT + 2.0f, TZ - 6.0f }, { 6.0f, 4.0f, 6.0f }, WHITE, 2.75f, 0.6f);            // 찻잔
     gHide = false;
+
+    // ---------- 어디로든 문 (도코데모 도어): 사람 키 문을 66배로 (문틀 안 46 x 116), 벽장 앞 빈 자리에 x 방향을 보고 선다.
+    // 방 쪽으로 35° 열려 있고, 문틀 안에는 저편 풍경(풀밭 언덕·하늘)이 빛난다 (room_26.frag P_VIEW)
+    {
+        const float DX = 24.0f, Z0 = -82.0f, Z1 = -28.0f, DH = 116.0f;
+        const Material PINK = pat(bo::mat({ 0.94f, 0.58f, 0.73f }, -1), P_DOOR), PINKF = bo::mat({ 0.88f, 0.50f, 0.66f }, -1);
+        soft({ DX - 2.0f, 0.0f, Z0 }, { DX + 2.0f, DH + 5.0f, Z0 + 4.0f }, PINKF, 1.0f, 0.6f);           // 문설주
+        soft({ DX - 2.0f, 0.0f, Z1 - 4.0f }, { DX + 2.0f, DH + 5.0f, Z1 }, PINKF, 1.0f, 0.6f);
+        soft({ DX - 2.0f, DH, Z0 }, { DX + 2.0f, DH + 5.0f, Z1 }, PINKF, 1.0f, 0.6f, false);              // 문 위 가로대
+        soft({ DX - 2.0f, 0.0f, Z0 }, { DX + 2.0f, 1.0f, Z1 }, PINKF, 0.4f, 0.3f, false);                  // 문지방
+        addBox({ DX, DH * 0.5f, (Z0 + Z1) * 0.5f }, { 0.3f, DH, Z1 - Z0 - 8.0f }, pat(bo::glow({ 1.0f, 1.0f, 1.0f }, 1.0f), P_VIEW), false);   // 저편 풍경
+        const glm::vec3 hinge(DX - 2.0f, 1.0f, Z1 - 4.0f);
+        const glm::mat4 R = glm::translate(glm::mat4(1.0f), hinge) * glm::rotate(glm::mat4(1.0f), glm::radians(35.0f), glm::vec3(0, 1, 0));
+        softM(R * glm::translate(glm::mat4(1.0f), { -1.25f, (DH - 1.0f) * 0.5f, -23.0f }), { 2.5f, DH - 1.0f, 46.0f }, PINK, 1.2f, 0.8f);   // 문짝
+        for (float sx : { -3.3f, 0.8f }) softM(R * glm::translate(glm::mat4(1.0f), { sx, 55.0f, -41.0f }), glm::vec3(3.6f), bo::mat({ 0.92f, 0.86f, 0.62f }, -1), 1.8f, 1.8f);   // 손잡이
+        bo::light({ DX - 14.0f, 60.0f, (Z0 + Z1) * 0.5f }, { 1.6f, 1.8f, 1.6f }, 50.0f);
+    }
 
     // ---------- 바닥 소품: 방석, 0점 시험지, 만화책 무더기, 연필, 종이 뭉치, 란도셀 ----------
     gHide = prop("zabuton", { 46.0f, 0.0f, -70.0f }, 10.0f);
