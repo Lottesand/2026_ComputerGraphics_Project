@@ -486,15 +486,15 @@ static void capDrawHand(const glm::mat4& invView, float bx, float by) {
     glm::vec3 bob(bx, -by, 0.0f);
     // 왼손 주먹 (방패가 없으면 오른손도 주먹)
     auto fist = [&](float side, float lp, const char* name) {
-        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.1f, -0.13f, -0.56f), lp);
-        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.15f * lp), 0.6f + 0.12f * lp, -side * (0.9f + 0.4f * lp)));
+        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.09f, -0.16f, -0.5f), lp);
+        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.15f * lp), 0.6f + 0.7f * lp, -side * (0.9f + 0.4f * lp)));
     };
     fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f, "arm_l_fist");
     if (!held) { fist(1.0f, 0.0f, "arm_r_fist"); return; }
     // 오른팔 + 방패: 평소 ↔ 가드를 섞는다. 방패치기는 앞으로 밀어낸다
     float sp = cap.meleeSide == 0 ? punch : 0.0f, g = glm::smoothstep(0.0f, 1.0f, guardBlend);
-    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.2f, -0.2f, -0.46f), glm::vec3(0.1f, -0.15f, -0.6f), sp), glm::vec3(0.08f, -0.2f, -0.45f), g) + bob;
-    glm::mat4 A = invView * capArm(w, glm::mix(0.3f + 0.2f * sp, PI * 0.5f, g), glm::mix(0.55f - 0.2f * sp, 0.0f, g), glm::mix(-1.1f, -PI * 0.5f, g));
+    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.2f, -0.2f, -0.46f), glm::vec3(0.1f, -0.16f, -0.55f), sp), glm::vec3(0.08f, -0.2f, -0.45f), g) + bob;
+    glm::mat4 A = invView * capArm(w, glm::mix(0.3f + 0.2f * sp, PI * 0.5f, g), glm::mix(0.55f + 0.25f * sp, 0.0f, g), glm::mix(-1.1f, -PI * 0.5f, g));
     drawArm("arm_r_grip", A);
     // 방패: 아래팔 등(+Y) 쪽에 앞면이 바깥을 보게
     drawShield(A * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.09f, -0.17f)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) *

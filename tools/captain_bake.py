@@ -42,13 +42,13 @@ SHIELD = SRC / "Weapons/Shield/Meshes/WP_1022001_Shield.glb"
 TEX = SRC / "Texture"
 ARM_MATS = {"MI_1022001_Body": "T_1022001_Body", "MI_1022001_Equip_02": "T_1022001_Equip_02"}
 FINGERS = ("index", "middle", "ring", "pinky")
-# 자세: 손가락 마디(01, 02, 03)를 손바닥 쪽으로 굽히는 각도(도). 엄지는 (01, 02, 03)
+# 자세: 손가락 마디(01, 02, 03)를 손바닥 쪽으로 굽히는 각도(도). 엄지는 굽힌 검지(thumb_to)·중지 둘째 마디 쪽으로 돌린 뒤 02·03 을 더 굽힌다
 POSES = {
-    "fist": dict(f=(80, 100, 70), thumb=(25, 45, 50)),
-    "grip": dict(f=(75, 95, 65), thumb=(20, 40, 40)),
+    "fist": dict(f=(85, 100, 75), thumb=(0, 15, 20), thumb_to=0.7),
+    "grip": dict(f=(75, 95, 65), thumb=(0, 15, 20), thumb_to=0.7),
 }
 BAKE = [("r", "fist"), ("r", "grip"), ("l", "fist")]
-KEEP_BEHIND = 0.12      # 팔꿈치 뒤로 남길 길이 (팔을 앞으로 뻗어도 잘린 끝이 화면에 안 보이게)
+KEEP_BEHIND = 0.0       # 팔꿈치 뒤(위팔 소매)는 버린다. 1인칭 자세가 팔꿈치를 화면 아래 밖에 둔다
 ATLAS_MAX = 1024
 
 
@@ -97,20 +97,40 @@ class Rig:
     def pose(self, s, pose):
         G = [g.copy() for g in self.G]
         n = self.palm_normal(G, s)
-        chains = [[f"{f}_0{k}_{s}" for k in (1, 2, 3)] for f in FINGERS] + [[f"thumb_0{k}_{s}" for k in (1, 2, 3)]]
+        chains = [[f"{f}_0{k}_{s}" for k in (1, 2, 3)] for f in FINGERS]
         for ch in chains:
-            angs = pose["thumb"] if ch[0].startswith("thumb") else pose["f"]
+            angs = pose["f"]
+            # 굽히는 축은 손가락마다 하나 (첫 마디 방향 × 손바닥 법선). 마디마다 다시 구하면 앞 마디가 굽은 뒤 축이 틀어진다
+            ax = np.cross(G[self.idx(ch[1])][:3, 3] - G[self.idx(ch[0])][:3, 3], n)
             for k, j in enumerate(ch):
                 i = self.idx(j)
-                child = self.idx(ch[k + 1]) if k + 1 < len(ch) else None
                 piv = G[i][:3, 3]
-                d = (G[child][:3, 3] if child is not None else piv + (piv - G[self.idx(ch[k - 1])][:3, 3])) - piv
-                ax = np.cross(d, n)
                 T = np.eye(4); T[:3, 3] = piv
                 Ti = np.eye(4); Ti[:3, 3] = -piv
                 M = T @ rot(ax, np.radians(angs[k])) @ Ti
                 for t in self.subtree(i):
                     G[t] = M @ G[t]
+        # 엄지: 굽힌 검지·중지 둘째 마디 쪽으로 통째로 돌려 덮고(주먹), 끝 두 마디는 조금 더 굽힌다
+        th = [self.idx(f"thumb_0{k}_{s}") for k in (1, 2, 3)]
+        a = G[th[0]][:3, 3]
+        tip = G[th[2]][:3, 3] * 2 - G[th[1]][:3, 3]
+        tgt = (self.p(G, f"index_02_{s}") * pose["thumb_to"] + self.p(G, f"middle_02_{s}") * (1 - pose["thumb_to"]))
+        cur, want = tip - a, tgt - a
+        ax = np.cross(cur, want)
+        ang = np.arccos(np.clip(np.dot(cur, want) / np.linalg.norm(cur) / np.linalg.norm(want), -1, 1))
+        T = np.eye(4); T[:3, 3] = a
+        Ti = np.eye(4); Ti[:3, 3] = -a
+        M = T @ rot(ax, ang) @ Ti
+        for t in self.subtree(th[0]):
+            G[t] = M @ G[t]
+        ax = np.cross(G[th[1]][:3, 3] - G[th[0]][:3, 3], n)
+        for k in (1, 2):
+            piv = G[th[k]][:3, 3]
+            T = np.eye(4); T[:3, 3] = piv
+            Ti = np.eye(4); Ti[:3, 3] = -piv
+            M = T @ rot(ax, np.radians(pose["thumb"][k])) @ Ti
+            for t in self.subtree(th[k]):
+                G[t] = M @ G[t]
         return G
 
     def frame(self, G, s):
