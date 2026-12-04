@@ -389,9 +389,9 @@ void shotScript(int frame, int w, int h) {
         boxes.clear();
         abilityKey(AK_Q, true);
         const float beforeGrowth = eyePosition().y;
-        abilityUpdate(0.50f);
+        abilityUpdate(0.74f);                                    // 버섯 먹기 0.42초 + 커지기 절반
         const float midGrowth = eyePosition().y;
-        abilityUpdate(0.37f);
+        abilityUpdate(0.40f);
         check(midGrowth > beforeGrowth + 0.25f && eyePosition().y > midGrowth + 0.25f,
             "mushroom raises camera gradually");
         const bool enlarged = mario->bodyScale() > 2.2f && eyePosition().y > 3.5f;
@@ -952,7 +952,9 @@ void shotScript(int frame, int w, int h) {
         tracerCheck(player.pos.x > afterRightClick.x + 1.0f && player.pos.y == oldPos.y, "shift blink");
         player.hp = 1;
         globalTime += 2.0f;
+        abilityUpdate(0.0f);                                     // 지금 자리도 기록해야 되짚을 경로가 생긴다
         abilityKey(AK_E, true);
+        for (int i = 0; i < 30; ++i) abilityUpdate(0.05f);     // 역행은 1.25초 동안 지난 경로를 되짚는다
         tracerCheck(glm::distance(player.pos, oldPos) < 0.001f && player.hp == oldHp, "recall position and hp");
 
         player.pitch = 0.0f;
