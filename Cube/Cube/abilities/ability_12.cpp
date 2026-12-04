@@ -257,6 +257,31 @@ void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip, float width = 
         glm::scale(glm::mat4(1), {width, width, glm::length(axis)}), color);
 }
 
+// 하치와레 귀 (원작 피규어 사진): 넓은 밑변에서 끝이 둥글게 닫히는 납작한 삼각형. 로컬 Y 위, X 폭 1, Z 두께 0.42, 매끈한 법선
+void catEar(const glm::mat4& model, const Material& color) {
+    static const Mesh mesh = [] {
+        constexpr int rings = 14, sides = 24;
+        const auto at = [](int i, int j) {
+            const float t = float(i) / rings, a = 2.0f * PI * j / sides;
+            const float r = 0.5f * sqrtf(std::max(0.0f, 1.0f - powf(t, 2.4f))) * (1.0f - 0.62f * t);
+            return glm::vec3(cosf(a) * r, t, sinf(a) * r * 0.42f);
+        };
+        const auto normal = [&](int i, int j) {
+            if (i >= rings) return glm::vec3(0, 1, 0);
+            const glm::vec3 du = at(i + 1, j) - at(std::max(i - 1, 0), j), dv = at(i, j + 1) - at(i, j - 1);
+            return glm::normalize(glm::cross(dv, du));
+        };
+        std::vector<float> vertices;
+        for (int i = 0; i < rings; ++i)
+            for (int j = 0; j < sides; ++j) {
+                const int q[4][2] = {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}};
+                for (int k : {0, 1, 2, 0, 2, 3}) pushVert(vertices, at(q[k][0], q[k][1]), normal(q[k][0], q[k][1]));
+            }
+        return uploadMesh(vertices);
+    }();
+    drawMesh(mesh, model, color);
+}
+
 void pole(const glm::mat4& model, const Material& color) {
     rod(model, {-0.50f, 0, 0}, {0.43f, 0, 0}, 0.064f, color);
     rod(model, {-0.51f, 0, 0}, {-0.33f, 0, 0}, 0.066f, ivory);
@@ -356,7 +381,8 @@ void drawWorld() {
         }
         if (i == 0 && !shell) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
         for (float side : {-1.0f, 1.0f}) {
-            if (i == 0 && shell) tooth(body, {side * 0.27f, 0.24f, -0.02f}, {side * 0.36f, 0.47f, -0.02f}, 0.36f, hachiBlue);   // 뾰족한 고양이 귀
+            if (i == 0 && shell) catEar(glm::translate(body, {side * 0.29f, 0.20f, -0.03f}) *
+                glm::rotate(glm::mat4(1), -side * 0.30f, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1), {0.34f, 0.30f, 0.34f}), hachiBlue);
             else oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
                 {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
             if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);

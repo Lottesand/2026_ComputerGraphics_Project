@@ -28,7 +28,7 @@ def warp(pos):
     """머리는 크게, 몸은 작게 (사진: 머리 폭이 몸의 약 1.6배). y 는 그대로 두고 xz 만 키를 따라 늘이고 줄인다"""
     t = np.clip((pos[:, 1] + 0.18) / 0.20, 0, 1)
     t = t * t * (3 - 2 * t)
-    k = 0.74 + (1.14 - 0.74) * t
+    k = 0.70 + (1.24 - 0.70) * t
     out = pos.copy()
     out[:, 0] *= k
     out[:, 2] *= k
@@ -56,6 +56,7 @@ def main():
     h, w = img.shape[:2]
     mask = np.zeros((h, w), bool)
     soft = np.zeros((h, w))
+    where = np.full((h, w, 3), np.nan)
     for tri in idx:
         P, T = v[tri, :3], v[tri, 6:8] * [w, h]
         x0, y0 = np.floor(T.min(0) - 1).astype(int)
@@ -76,10 +77,24 @@ def main():
         hit = inside & blue_at(pos)
         mask[ys[hit], xs[hit]] = True
         soft[ys[inside], xs[inside]] = 1
+        where[ys[inside], xs[inside]] = pos[inside]
     # 텍스처 원래 명암(주름·그늘)은 살리고 색만 파랑으로: 밝기 비율을 곱한다
     lum = img.mean(-1, keepdims=True) / 235.0
     out = img.copy()
     out[mask] = np.clip(BLUE * lum[mask], 0, 255)
+    # 눈썹 점 둘 (사진: 눈 바로 위 안쪽의 작은 까만 점). 눈 위치는 얼굴 앞쪽의 까만 텍셀로 찾는다
+    ok = ~np.isnan(where[..., 0])
+    dark = ok & (img.mean(-1) < 70) & (where[..., 2] > 0.12) & (where[..., 1] > 0.0) & (where[..., 1] < 0.2)
+    for sgn in (-1, 1):
+        eye = where[dark & (np.sign(where[..., 0]) == sgn)]
+        if len(eye) < 5:
+            print("eye not found", sgn)
+            continue
+        c = np.median(eye, 0)
+        brow = c + [-sgn * 0.012, 0.105, 0]
+        d = (where[..., 0] - brow[0]) ** 2 / 0.016 ** 2 + (where[..., 1] - brow[1]) ** 2 / 0.013 ** 2
+        out[ok & (d < 1) & (where[..., 2] > 0)] = (38, 36, 40)
+        print("eye", sgn, c.round(3))
     Image.fromarray(out.astype(np.uint8)).save(D / "body_hachi_color.jpg", format="JPEG", quality=92)
     vw = v.copy()
     vw[:, :3] = warp(v[:, :3])
