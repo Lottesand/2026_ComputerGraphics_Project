@@ -341,6 +341,11 @@ static void draw() {
             glUniformMatrix3fv(::U(sceneProg, "worldToRoom"), 1, GL_FALSE, &inv[0][0]);
         }
     }
+    // 엔진(render.cpp)은 큐브가 돌아 맨 위로 온 외벽 면을 빼서 바깥 하늘을 보인다. 이 방은 닫힌 성이라 그 면도 그려 막는다
+    if (!shadowPass)
+        for (const Box& b : boxes)
+            if (b.shellDir != glm::vec3(0.0f) && (b.shellDir.y > 0.5f || (rotAnimActive && glm::dot(b.shellDir, preTopDir) > 0.5f)))
+                drawMesh(cubeMesh, TRS(b.center, b.size), b.mat);
     glm::mat4 W = roomToWorld();
     for (const Swing& s : swings) {
         float a = swingAngle(s);

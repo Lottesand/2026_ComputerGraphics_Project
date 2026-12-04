@@ -23,8 +23,8 @@ vec2 faceUV(vec3 N, vec3 p) { return abs(N.y) > 0.5 ? p.xz : (abs(N.x) > 0.5 ? p
 float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 vec3 skyDome(vec3 d)
 {
-    float up = clamp(d.y, 0.0, 1.0);
-    vec3 col = mix(vec3(0.15, 0.17, 0.33), vec3(0.035, 0.05, 0.13), pow(up, 0.6));    // 수평선 쪽이 밝은 남색 → 꼭대기는 짙은 밤
+    float up = abs(d.y);            // 방이 돌아가므로 위아래 없는 파란 돔: 어느 쪽을 봐도 같은 밤하늘
+    vec3 col = mix(vec3(0.10, 0.12, 0.26), vec3(0.035, 0.05, 0.13), pow(up, 0.6));    // 수평선 쪽이 밝은 남색 → 꼭대기는 짙은 밤
     // 별: 방향을 3D 격자로 나눠 칸마다 하나 (어느 면에서 봐도 같은 하늘)
     for (int l = 0; l < 2; ++l) {
         float N = l == 0 ? 70.0 : 140.0;
@@ -53,24 +53,11 @@ vec3 skyDome(vec3 d)
         col = mix(col, moon * 1.15, smoothstep(R, R - 0.003, ang));
     }
     // 구름: 하늘 평면에 투영한 fbm 이 천천히 흐른다. 달빛을 받은 가장자리가 밝다
-    vec2 cq = d.xz / max(d.y + 0.25, 0.1) * 1.6 + vec2(roomTime * 0.01, roomTime * 0.004);
+    vec2 cq = d.xz / (abs(d.y) + 0.25) * 1.6 + vec2(roomTime * 0.01, roomTime * 0.004);
     float cl = fbm(cq + vec2(3.0, 7.0));
-    float cover = smoothstep(0.48, 0.78, cl) * smoothstep(-0.12, 0.06, d.y);   // 수평선 아래로 내려다볼 때 구름이 늘어지지 않게
+    float cover = smoothstep(0.48, 0.78, cl);
     vec3 cloudCol = mix(vec3(0.13, 0.14, 0.25), vec3(0.42, 0.45, 0.62), smoothstep(0.55, 0.9, cl) * (0.5 + 0.5 * max(dot(d, md), 0.0)));
     col = mix(col, cloudCol, cover * 0.85);
-    // 지평선 아래: 먼 산 그림자와 검은 호수 (위층에서 벽 하늘을 내려다봐도 하늘이 뚫린 것처럼 안 보이게)
-    vec2 az = normalize(d.xz + 1e-5);
-    float ridge = 0.02 + 0.09 * fbm(az * 2.2 + 5.0) + 0.04 * fbm(az * 9.0);
-    if (d.y < ridge) {
-        float rim = exp(-(ridge - d.y) / 0.01) * (0.3 + 0.7 * max(dot(normalize(vec3(az.x, 0.0, az.y)), normalize(vec3(md.x, 0.0, md.z))), 0.0));
-        vec3 hill = vec3(0.025, 0.03, 0.06) + vec3(0.12, 0.14, 0.24) * rim;
-        if (d.y < 0.0) {            // 호수: 하늘빛이 어둡게 비치고 달빛 길이 반짝인다
-            float glint = exp(-pow(dot(az, normalize(md.xz)) - 1.0, 2.0) / 0.0004) * smoothstep(0.55, 0.9, noise(vec2(d.x / d.y, d.z / d.y) * 3.0 + roomTime * 0.3));
-            hill = mix(vec3(0.03, 0.04, 0.09), vec3(0.01, 0.012, 0.03), smoothstep(0.0, -0.5, d.y)) + vec3(0.6, 0.65, 0.8) * glint * 0.3;
-            hill = mix(hill, vec3(0.025, 0.03, 0.06), smoothstep(-0.015, 0.0, d.y));   // 물가
-        }
-        col = hill;
-    }
     return col;
 }
 
