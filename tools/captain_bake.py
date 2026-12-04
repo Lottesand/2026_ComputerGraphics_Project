@@ -14,6 +14,8 @@
   arm_tex .mesh(자리표시 삼각형) _color.jpg _orm.jpg _normal.png    팔 텍스처 묶음
   shield .mesh + 텍스처                                              방패: 원점 중심, 앞면 +Z, 반지름 1 (shield.cpp 와 같은 꼴)
   rig.txt                                                            wrist_r/l = 팔 공간 손목 위치
+  fx_trail.png, fx_hit.png                                           이펙트 텍스처 (방패 던지기 NS_102261 이 쓰는 것. 코드가 띠·섬광으로 다시 짠다)
+    원본: mr_extract tex Marvel/Content/Marvel/VFX/Textures/{Characters/1022/T_Trail_6_701_M, Common/Flash/T_Flash_17_202_FP_D}.uasset out/marvel_rivals/fx
 노멀은 언리얼(DirectX) → OpenGL 로 G 를 뒤집는다. ORM 은 원작 그대로 (R AO, G 거칠기, B 금속).
 """
 import struct, subprocess, sys
@@ -289,6 +291,12 @@ def bake_shield():
     return ("shield", P, N, UV, T)
 
 
+def bake_fx():
+    fx = main_checkout() / "out/marvel_rivals/fx"
+    Image.open(fx / "T_Trail_6_701_M.png").convert("RGB").resize((128, 128), Image.LANCZOS).save(OUT / "fx_trail.png", optimize=True)
+    Image.open(fx / "T_Flash_17_202_FP_D.png").convert("RGBA").resize((256, 256), Image.LANCZOS).save(OUT / "fx_hit.png", optimize=True)
+
+
 def render(path, P, N, UV, T, tex, view):
     """확인용: 정사영 + 깊이 정렬 다각형 + 텍스처 색 × 램버트"""
     W = 512
@@ -320,6 +328,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     shots, atlas = bake_arms("--preview" in sys.argv)
     sh = bake_shield()
+    bake_fx()
     if "--preview" in sys.argv:
         pv = main_checkout() / "out/marvel_rivals"
         side = np.array([[0, 0, 1, 0], [0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1]], float)   # 옆에서 (팔 -Z 가 화면 왼쪽)

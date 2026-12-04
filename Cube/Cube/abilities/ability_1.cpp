@@ -10,10 +10,13 @@ const int RICO_BOUNCES = 12;
 static float guardBlend = 0.0f;         // 1인칭 그림: 0 평소 ↔ 1 가드 자세 (부드럽게)
 static float hitSndCd = 0.0f;           // 날아가는 방패가 한 적을 여러 프레임 긁어도 맞는 소리는 한 번
 
-// 원작 소리 (마블 라이벌즈, tools/captain_sounds.py → sound_convert.py captain)
+// 원작 소리 (마블 라이벌즈, tools/captain_sounds.py → sound_convert.py captain). 맞은 자리엔 섬광도
+static void capFxHit(glm::vec3 at);
+static void capFxUpdate();
 static void shieldHitSound(glm::vec3 at, float vol = 1.0f) {
     if (hitSndCd > 0.0f) return;
     hitSndCd = 0.08f;
+    capFxHit(at);
     playSoundAt("captain/shield_hit", at, vol, 0.95f + 0.1f * frand(0.0f, 1.0f));
 }
 
@@ -67,6 +70,7 @@ void capMelee() {
         if (d > 0.3f && glm::dot(to / d, fH) < 0.35f) continue;
         spawnSparks(e.pos + glm::vec3(0, 1.2f, 0), held ? glm::vec3(0.9f, 0.9f, 1.0f) : glm::vec3(1.0f, 0.7f, 0.4f), 6, 3.0f);
         damageEnemy(e, dmg, fH);
+        if (held && cap.meleeSide == 0) capFxHit(e.pos + glm::vec3(0, 1.2f, 0));   // 방패치기만 섬광 (주먹은 불꽃만)
         if (e.alive) e.pos += fH * 0.8f;    // 살아남으면 밀려난다
         hit = true;
     }
@@ -268,10 +272,12 @@ static void capUpdate(float dt) {
     lastSlide = slideT;
     if (abilityHeld(AK_LMB)) capMelee();
     updateShield(dt);
+    capFxUpdate();
     guardBlend = glm::clamp(guardBlend + (cap.guarding ? dt : -dt) * 7.0f, 0.0f, 1.0f);
 }
 
-static void capReset() { cap = CapState{}; }
+static void capFxClear();
+static void capReset() { cap = CapState{}; capFxClear(); }
 static void capEquip() { capReset(); playSound("captain/vo_equip"); }
 static void capEnterRoom() { cap.shield = SH_HELD; cap.guarding = false; }   // 나가 있던 방패는 손으로
 static float capMoveMul() { return cap.guarding ? 0.5f : 1.0f; }
@@ -303,6 +309,134 @@ static glm::mat4 capArm(glm::vec3 wrist, float yaw, float pitch, float roll) {
     R = glm::rotate(R, roll, glm::vec3(0, 0, 1));
     glm::vec3 elbow = wrist - glm::vec3(R * glm::vec4(0, 0, -ARM_WRIST * ARM_SCALE, 0));
     return glm::translate(glm::mat4(1.0f), elbow) * R * glm::scale(glm::mat4(1.0f), glm::vec3(ARM_SCALE));
+}
+
+// ---- 이펙트: 원작 텍스처(마블 라이벌즈 NS_102261 방패 던지기)를 우리 셰이더로 ----
+// fx_trail.png  T_Trail_6_701_M: 아래쪽 줄을 띠 단면 밝기로 (가운데 밝고 가장자리로 사라짐)
+// fx_hit.png    T_Flash_17_202_FP_D: 2×2 만화풍 섬광 (맞힘·튕김 자리에 0.2초 동안 4프레임)
+struct CapFx {
+    bool tried = false;
+    GLuint prog = 0, vao = 0, vbo = 0, trailTex = 0, hitTex = 0;
+    GLint vp = -1, tex = -1, mode = -1;
+    std::vector<glm::vec4> trail;       // 방패가 지난 자리 (xyz, 시각) 앞이 최신
+    std::vector<glm::vec4> hits;        // 섬광 (xyz, 시작 시각)
+} capFx;
+static const float TRAIL_LIFE = 0.25f, HIT_LIFE = 0.2f;
+
+static const char* const CAP_FX_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aUVA;     // u, v, 세기
+uniform mat4 uVP;
+out vec3 vUVA;
+void main() { vUVA = aUVA; gl_Position = uVP * vec4(aPos, 1.0); }
+)";
+static const char* const CAP_FX_FS = R"(#version 330 core
+in vec3 vUVA;
+uniform sampler2D uTex;
+uniform int uMode;
+layout(location = 0) out vec4 frag;
+void main() {
+    if (uMode == 0) {   // 띠: v -1..1 단면 → 원작 트레일 아래 줄, 파란 비브라늄 빛에 흰 심
+        float k = texture(uTex, vec2(0.5 + 0.5 * vUVA.y, 0.93)).r * vUVA.z;
+        frag = vec4(mix(vec3(0.35, 0.6, 1.0), vec3(1.0), k * k) * k, k);
+    } else {            // 섬광: 원작 색 그대로 (알파로 가림)
+        vec4 c = texture(uTex, vUVA.xy);
+        frag = vec4(c.rgb * c.a * vUVA.z, c.a * vUVA.z);
+    }
+}
+)";
+
+static bool capFxReady() {
+    if (capFx.tried) return capFx.prog != 0;
+    capFx.tried = true;
+    GLuint vs = compileShader(GL_VERTEX_SHADER, CAP_FX_VS, "captain_fx.vert"), fs = compileShader(GL_FRAGMENT_SHADER, CAP_FX_FS, "captain_fx.frag");
+    capFx.trailTex = loadTexture2D(std::string(CAP_DIR) + "fx_trail.png", true);
+    capFx.hitTex = loadTexture2D(std::string(CAP_DIR) + "fx_hit.png", true);
+    if (!vs || !fs || !capFx.trailTex || !capFx.hitTex) return false;
+    capFx.prog = glCreateProgram();
+    glAttachShader(capFx.prog, vs);
+    glAttachShader(capFx.prog, fs);
+    glLinkProgram(capFx.prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = 0;
+    glGetProgramiv(capFx.prog, GL_LINK_STATUS, &ok);
+    if (!ok) { glDeleteProgram(capFx.prog); capFx.prog = 0; return false; }
+    capFx.vp = glGetUniformLocation(capFx.prog, "uVP");
+    capFx.tex = glGetUniformLocation(capFx.prog, "uTex");
+    capFx.mode = glGetUniformLocation(capFx.prog, "uMode");
+    glGenVertexArrays(1, &capFx.vao);
+    glGenBuffers(1, &capFx.vbo);
+    glBindVertexArray(capFx.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, capFx.vbo);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+    return true;
+}
+
+static void capFxHit(glm::vec3 at) { capFx.hits.push_back(glm::vec4(at, globalTime)); }
+static void capFxClear() { capFx.trail.clear(); capFx.hits.clear(); }
+
+static void capFxUpdate() {
+    if (cap.shield != SH_HELD) capFx.trail.insert(capFx.trail.begin(), glm::vec4(cap.sPos, globalTime));
+    while (!capFx.trail.empty() && globalTime - capFx.trail.back().w > TRAIL_LIFE) capFx.trail.pop_back();
+    capFx.hits.erase(std::remove_if(capFx.hits.begin(), capFx.hits.end(), [](const glm::vec4& h) { return globalTime - h.w > HIT_LIFE; }), capFx.hits.end());
+}
+
+// 반투명 패스 (가산 섞기·깊이 쓰기 꺼짐은 render.cpp 가 켜 둔다)
+static void capDrawEffects() {
+    if ((capFx.trail.size() < 2 && capFx.hits.empty()) || !capFxReady()) return;
+    const glm::vec3 eye = eyePosition();
+    std::vector<float> v;
+    auto put = [&](glm::vec3 p, float a, float b, float c) { v.insert(v.end(), { p.x, p.y, p.z, a, b, c }); };
+    auto quad = [&](glm::vec3 p0, glm::vec3 p1, glm::vec3 s0, glm::vec3 s1, glm::vec4 uv, float k0, float k1) {
+        put(p0 - s0, uv.x, uv.y, k0); put(p1 - s1, uv.z, uv.y, k1); put(p1 + s1, uv.z, uv.w, k1);
+        put(p0 - s0, uv.x, uv.y, k0); put(p1 + s1, uv.z, uv.w, k1); put(p0 + s0, uv.x, uv.w, k0);
+    };
+    // 띠: 지난 자리를 이어 카메라를 보는 띠 (머리 쪽 굵고 밝게)
+    for (size_t i = 0; i + 1 < capFx.trail.size(); ++i) {
+        glm::vec3 a(capFx.trail[i]), b(capFx.trail[i + 1]);
+        glm::vec3 d = b - a;
+        if (glm::length(d) < 1e-4f) continue;
+        float ka = 1.0f - (globalTime - capFx.trail[i].w) / TRAIL_LIFE, kb = 1.0f - (globalTime - capFx.trail[i + 1].w) / TRAIL_LIFE;
+        glm::vec3 side = glm::normalize(glm::cross(d, eye - a));
+        quad(a, b, side * 0.45f * ka, side * 0.45f * kb, glm::vec4(0, -1, 0, 1), std::max(ka, 0.0f), std::max(kb, 0.0f));
+    }
+    const GLsizei nTrail = (GLsizei)(v.size() / 6);
+    // 섬광: 카메라를 보는 판, 4프레임
+    for (const auto& h : capFx.hits) {
+        glm::vec3 p(h), f = glm::normalize(eye - p), r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), f)), u = glm::cross(f, r);
+        float age = (globalTime - h.w) / HIT_LIFE;
+        int fr = std::min(3, (int)(age * 4.0f));
+        glm::vec2 o(0.5f * (fr % 2), 0.5f * (fr / 2));
+        float sz = 0.45f + 0.3f * age;     // 반폭 (미터)
+        p += f * 0.4f;      // 맞은 몸에 안 묻히게 카메라 쪽으로
+        put(p - r * sz - u * sz, o.x, o.y + 0.5f, 1); put(p + r * sz - u * sz, o.x + 0.5f, o.y + 0.5f, 1); put(p + r * sz + u * sz, o.x + 0.5f, o.y, 1);
+        put(p - r * sz - u * sz, o.x, o.y + 0.5f, 1); put(p + r * sz + u * sz, o.x + 0.5f, o.y, 1); put(p - r * sz + u * sz, o.x, o.y, 1);
+    }
+    GLint prev = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev);
+    glUseProgram(capFx.prog);
+    glUniformMatrix4fv(capFx.vp, 1, GL_FALSE, glm::value_ptr(sceneVP));
+    glUniform1i(capFx.tex, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(capFx.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, capFx.vbo);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STREAM_DRAW);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glUniform1i(capFx.mode, 0);
+    glBindTexture(GL_TEXTURE_2D, capFx.trailTex);
+    if (nTrail) glDrawArrays(GL_TRIANGLES, 0, nTrail);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUniform1i(capFx.mode, 1);
+    glBindTexture(GL_TEXTURE_2D, capFx.hitTex);
+    if ((GLsizei)(v.size() / 6) > nTrail) glDrawArrays(GL_TRIANGLES, nTrail, (GLsizei)(v.size() / 6) - nTrail);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);   // render.cpp 가 넘겨준 상태로
+    glBindVertexArray(0);
+    glUseProgram(prev);
 }
 
 // 던진 방패: 원반처럼 눕혀서 돈다
@@ -372,6 +506,7 @@ static AbilityDef def() {
     d.onHit = capOnHit;
     d.moveMul = capMoveMul;
     d.drawWorld = capDrawWorld;
+    d.drawEffects = capDrawEffects;
     d.drawHand = capDrawHand;
     d.drawHud = capDrawHud;
     return d;
