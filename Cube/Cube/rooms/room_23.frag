@@ -38,9 +38,31 @@ vec3 bricks(vec3 c, vec2 q, float s)
     return mix(b, c * 0.5 + 0.12, mortar);
 }
 
+// 색 보정 (방 스타일 FLAT = 후처리 없음이라 여기서 끝낸다): 실내 사진처럼 맑고 선명하게.
+//   노출 → ACES 필름 곡선 → 채도 올림 → 그늘은 살짝 푸르게, 밝은 곳은 따뜻하게. 안개는 옅게 (먼 회랑만 살짝 흐림)
+vec3 grade(vec3 c)
+{
+    c *= 0.95;
+    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+    c = mix(c, smoothstep(0.0, 1.0, c), 0.35);                       // S 곡선으로 대비
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, 1.2);
+    c *= mix(vec3(0.96, 0.99, 1.05), vec3(1.04, 1.0, 0.95), smoothstep(0.2, 0.8, l));
+    return clamp(c, 0.0, 1.0);
+}
+const float FOG_MUL = 0.35;
+
 void main()
 {
-    if (pattern == 4 || pattern == 5 || emissive > 0.3) { sceneMain(); return; }
+    if (pattern == 4 || pattern == 5 || emissive > 0.3) {
+        sceneMain();
+        // sceneMain 은 짙은 안개를 이미 섞었다: 옅은 안개 몫만 남기도록 되돌린다
+        float dist = length(viewPos - wPos);
+        float f1 = 1.0 - exp(-fogDensity * dist), f2 = 1.0 - exp(-fogDensity * FOG_MUL * dist);
+        vec3 c = f1 < 0.999 ? (outColor.rgb - fogColor * f1) / (1.0 - f1) : outColor.rgb;
+        outColor.rgb = grade(mix(c, fogColor, f2));
+        return;
+    }
 
     vec3 N = normalize(wNormal);
     vec3 L = normalize(sunDir);
@@ -145,8 +167,9 @@ void main()
     float F = f0 + (1.0 - f0) * fres;
     vec3 H = normalize(L + V);
     float spec = NdotL > 0.0 ? pow(max(dot(N, H), 0.0), shin * 2.0) * (shin + 8.0) / 25.0 * F : 0.0;
-    amb *= 0.85 + 0.3 * F;
-    vec3 col = base * (amb + sunColor * NdotL * sh) + sunColor * spec * sh;
+    amb *= (0.85 + 0.3 * F) * 0.6;                                   // 실내 그늘은 더 어둡게 (대비)
+    vec3 skyl = vec3(1.0, 0.97, 0.9) * 0.35 * max(N.y, 0.0);          // 천창 유리로 내려오는 하늘빛 (위를 보는 면)
+    vec3 col = base * (amb + skyl + sunColor * NdotL * sh * 1.35) + sunColor * spec * sh;
     col += skyAmb * fres * ks * 0.9;
     for (int i = 0; i < numLights; ++i) {
         vec3 lv = lightPos[i] - wPos;
@@ -165,8 +188,8 @@ void main()
         col += base * pointColor * max(dot(N, lv / d), 0.0) * pointPower / (1.0 + 0.5 * d + 0.3 * d * d);
     }
     col += objColor * emissive + glowAdd;
-    float fog = 1.0 - exp(-fogDensity * length(viewPos - wPos));
+    float fog = 1.0 - exp(-fogDensity * FOG_MUL * length(viewPos - wPos));
     col = mix(col, fogColor, fog);
-    outColor = vec4(col, alpha);
+    outColor = vec4(grade(col), alpha);
     outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }

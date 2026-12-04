@@ -1850,7 +1850,7 @@ void build() {
     preloadModels("assets/rooms/23/", { std::begin(MD_NAME), std::end(MD_NAME) });
     for (int k = 0; k < MD_N; ++k) mdl[k] = loadModel("assets/rooms/23/", MD_NAME[k]);
 
-    const Material FLOOR = bo::mat({ 0.70f, 0.40f, 0.32f }, TEX_TILE, 3.0f, 0.3f, 32.0f);      // 광장 테라코타 타일
+    const Material FLOOR = bo::mat({ 0.82f, 0.76f, 0.67f }, TEX_TILE, 3.0f, 0.3f, 32.0f);      // 광장 베이지 돌 판석 (사진: 밝은 대리석빛)
     const Material ICE = PT(bo::mat({ 0.90f, 0.95f, 1.0f }, TEX_TILE, 8.0f, 0.6f, 64.0f), 10);
     const Material WALL = bo::mat({ 0.93f, 0.88f, 0.78f }, TEX_PANEL, 8.0f);
     const Material SLAB = bo::mat({ 0.90f, 0.86f, 0.80f }, TEX_CONCRETE, 6.0f);
@@ -1873,7 +1873,7 @@ void build() {
 
     // ===== 바닥·벽·지붕 =====
     Box fl{ glm::vec3(0.0f, PIT - 0.5f, 0.0f), glm::vec3(HX * 2.0f, 1.0f, HZ * 2.0f), ICE, true };      // 방 바닥 = 아이스링크
-    fl.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
+    // shellDir 를 주지 않는다: 바닥 면이 '막힌 면' 이 되면 게임이 땅을 월드 y 0 (광장) 아래로 못 내려가게 해서 링크로 내려갈 수 없다
     localBoxes.push_back(fl);
     bo::span({ -HX, 0, -HZ }, { HX, ROOF + 1.0f, -WZ }, WALL);
     bo::span({ -HX, 0, WZ }, { HX, ROOF + 1.0f, HZ }, WALL);
@@ -2065,4 +2065,4 @@ void build() {
 
 }  // namespace r23
 
-REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", "rooms/room_23.frag", r23::build, r23::update, r23::draw, STYLE_REAL, r23::PORTALS });
+REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", "rooms/room_23.frag", r23::build, r23::update, r23::draw, STYLE_FLAT, r23::PORTALS });
