@@ -2,7 +2,6 @@
 // 설계·출처·크기표: assets/rooms/26/LAYOUT.md, 그림: assets/rooms/26/concept.svg
 // 축: +z 벽 = 창(초록 커튼) + 책상, +x 벽 = 벽장(오시이레, 가운데 칸 = 도라에몽 잠자리), -x 벽 = 책장, -z 벽 = 미닫이 출입문
 // 높이: 밥상 22, 의자 25, 책상 45, 벽장 가운데 칸 54, 창 52~116, 나게시 118~124, 책장 120, 덴부쿠로 124~152, 전등 148~160, 천장 179.4
-// 걸어 오르는 길: ① 만화책 계단 (바닥 → 밥상 22)  ② 장난감 블록 꺾인 계단 (바닥 → 의자 25 → 책상 45)
 #include "blockout.h"
 
 static std::mt19937 roomRng;
@@ -70,29 +69,6 @@ static void facePlate(int n, float at, float out, float a0, float a1, float b0, 
     rect(a0, a1, cb + r, b1);
     rect(a0, ca - r, cb - r, cb + r);
     rect(ca + r, a1, cb - r, cb + r);
-}
-
-// 꺾인 계단 (장난감 블록): (x, z) 에서 +x 로 10칸(5m) 오르고, 층참에서 z+w 줄로 옮겨 -x 로 되돌아온다. flights 번.
-// flights 가 홀수면 끝 칸은 (x+9, y0+5*flights, z) 에서 +x, 짝수면 (x, y0+5*flights, z+w) 에서 -x 를 본다
-static void switchback(float x, float z, float y0, int flights, float w) {
-    for (int k = 0; k < flights; ++k) {
-        bool fwd = (k % 2 == 0);
-        float y = y0 + 5.0f * k;
-        bo::stairs({ fwd ? x : x + 9.0f, y, z + (fwd ? 0.0f : w) }, { fwd ? 1.0f : -1.0f, 0.0f, 0.0f }, 10, 0.5f, 0.9f, w, k % 3 == 0 ? RED : (k % 3 == 1 ? YEL : BLUE));
-        if (k + 1 < flights) bo::slab(fwd ? x + 10.5f : x - 1.5f, z + w * 0.5f, y + 5.0f, 3.0f, w * 2.0f, BOOKS[(k + 3) % 6], 0.6f);
-    }
-}
-
-// 만화책 계단: 한 권 = 한 칸 (0.5m 오르고 0.9m 나아감), 권마다 색이 다르다
-static void bookStairs(glm::vec3 from, glm::vec3 dir, int n, float w) {
-    glm::vec3 side = glm::abs(glm::vec3(dir.z, 0.0f, dir.x));
-    for (int i = 0; i < n; ++i) {
-        glm::vec3 c = from + dir * (0.9f * i + 0.45f);
-        float top = from.y + 0.5f * (i + 1);
-        bo::box({ c.x, top - 0.25f, c.z }, side * (w + ((i * 5) % 3) * 0.6f) + glm::abs(dir) * 0.9f + glm::vec3(0.0f, 0.5f, 0.0f), BOOKS[(i * 7 + 3) % 6]);
-        float base = from.y + 0.5f * i;   // 바닥부터 채운 책 더미
-        if (base > 0.0f) bo::box({ c.x, base * 0.5f, c.z }, side * w + glm::abs(dir) * 0.9f + glm::vec3(0.0f, base, 0.0f), BOOKS[(i * 3) % 6]);
-    }
 }
 
 static void build() {
@@ -192,10 +168,6 @@ static void build() {
     bo::column(-13.0f, 23.0f, 2.5f, 21.0f, 4.0f, GRAYM);
     bo::span({ -27.0f, 0.0f, 21.5f }, { 1.0f, 2.5f, 24.5f }, BLACK);
     bo::span({ -14.5f, 0.0f, 11.0f }, { -11.5f, 2.5f, 35.0f }, BLACK);
-    // ② 장난감 블록 계단: 바닥 → 의자 (서쪽에서 +x 로 올라 좌판 x -28 에 닿는다), 좌판 위 → 45 → 책상으로 잇는 판
-    switchback(-37.0f, 28.0f, 0.0f, 5, 3.0f);
-    switchback(-20.0f, 20.0f, 25.0f, 4, 3.0f);
-    bo::slab(-22.0f, 36.0f, DT, 4.0f, 22.0f, BOOKS[1], 0.6f);
 
     // ---------- +x 벽: 벽장 (x 44~H, z -54~68). 가운데 칸(54) 위에 도라에몽 이불·베개, 미닫이 한 짝은 열림 ----------
     const float KX = 44.0f, KZ0 = -54.0f, KZ1 = 68.0f, KM = 6.0f;
@@ -257,10 +229,6 @@ static void build() {
         bo::box({ x, TT + 2.5f, z }, { 5.2f, 0.8f, 5.2f }, BROWN);
     }
     bo::box({ TX - 8.0f, TT + 3.5f, TZ - 6.0f }, { 5.5f, 7.0f, 5.5f }, WHITE);
-    // ① 만화책 계단: (-60, -66) 에서 +x 로 11m 올라 책 무더기 층참, +z 로 11m 더 올라 밥상 가장자리 (z -43)
-    bookStairs({ -60.0f, 0.0f, -66.0f }, { 1.0f, 0.0f, 0.0f }, 22, 7.0f);
-    bo::span({ -41.2f, 0.0f, -69.5f }, { -36.0f, 11.0f, -62.5f }, BOOKS[2]);
-    bookStairs({ -38.5f, 11.0f, -62.5f }, { 0.0f, 0.0f, 1.0f }, 22, 5.0f);
 
     // ---------- 바닥 소품: 방석, 0점 시험지, 만화책 무더기, 연필, 종이 뭉치, 란도셀 ----------
     bo::box({ 46.0f, 2.0f, -70.0f }, { 33.0f, 4.0f, 33.0f }, CUSH);
@@ -295,4 +263,4 @@ static void build() {
     bo::light({ -40.0f, 120.0f, 40.0f }, WARM * 0.8f, 60.0f);
 }
 
-REGISTER_ROOM(RoomDef{ 26, "NOBITA ROOM", nullptr, build, nullptr, nullptr, STYLE_TOON });
+REGISTER_ROOM(RoomDef{ 26, "NOBITA ROOM", nullptr, build, nullptr, nullptr, STYLE_TOON, {}, "rooms/room_26_post.glsl" });   // 후처리: 도라에몽 셀화
