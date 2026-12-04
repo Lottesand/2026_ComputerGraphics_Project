@@ -333,7 +333,8 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float kick = 0.07f * glm::smoothstep(0.62f, 0.86f, boltT);
     const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
     const float hip = 1.0f - ads;
-    const glm::vec3 shift(-0.085f * ads, 0.115f * ads - 0.06f * reloadK, kick + 0.05f * ads);
+    // 조준: 조준경 축(총 기준 x -0.016, y 0.176)이 눈높이로, 접안렌즈(z 0.154)가 눈앞 0.22 에 오게
+    const glm::vec3 shift(-0.069f * ads, 0.104f * ads - 0.06f * reloadK, kick + 0.126f * ads);
     // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
     const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.28f, -0.50f) + shift)
         * glm::rotate(glm::mat4(1), 0.035f * hip, {0, 1, 0})
@@ -399,7 +400,7 @@ void drawWorld() {
 
 void drawHud(Batch2D& b, int w, int h) {
     const float ui = h / 480.0f, x = w * 0.5f, y = h * 0.5f;
-    const float scopeFade = glm::smoothstep(0.20f, 0.95f, zoom);
+    const float scopeFade = glm::smoothstep(0.75f, 1.0f, zoom);   // 총의 조준경이 눈앞까지 올라온 뒤 확대 화면으로
     if (scopeFade > 0.0f) {
         const glm::vec2 center(x, y);
         const float r = h * 0.35f;
