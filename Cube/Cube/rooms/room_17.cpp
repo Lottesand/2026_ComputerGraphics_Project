@@ -37,7 +37,7 @@ static void build() {
                Material{ { 0.05f, 0.05f, 0.05f }, 1.0f, 200.0f, 0.0f, 10, -1, (float)q }, false);
 
     // 벽돌 공동주택: room_17.frag 무늬 8 (창 격자). texScale = 상자 바닥 높이 (건물은 모두 땅에서 선다)
-    const Material bricks[3] = { Material{ { 0.36f, 0.22f, 0.19f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
+    const Material bricks[3] = { Material{ { 0.42f, 0.20f, 0.16f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
                                  Material{ { 0.30f, 0.26f, 0.24f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f },
                                  Material{ { 0.50f, 0.44f, 0.36f }, 0.08f, 20.0f, 0.0f, 8, -1, 0.0f } };
     const Material cloth = bo::mat({ 0.75f, 0.74f, 0.70f }, -1);
@@ -334,6 +334,38 @@ static void build() {
         bo::box({ U(-84, 84), U(2, 110), U(-84, 84) }, { 0.04f, U(2.0f, 4.0f), 0.04f }, rain, false);
 }
 
+// 빨간 자국: 총알이 맞은 자리(새 불꽃)와 적이 죽은 자리(새 파편 무더기)에 빛나는 빨간 점을 남긴다. 불꽃·파편도 빨갛게 칠한다
+// (후처리가 빨강만 색으로 남기므로 흑백 화면에서 타점만 빨갛게 보인다). 좌표는 불꽃·파편과 같은 월드 좌표
+struct Mark17 { glm::vec3 pos; float age, life, size; };
+static std::vector<Mark17> marks17;
+static size_t shardsSeen17 = 0;
+static const glm::vec3 RED17(1.0f, 0.04f, 0.03f);
+
+static void update(float dt) {
+    for (auto& m : marks17) m.age += dt;
+    marks17.erase(std::remove_if(marks17.begin(), marks17.end(), [](const Mark17& m) { return m.age > m.life; }), marks17.end());
+    const glm::vec3 eye = eyePosition();
+    auto mark = [](glm::vec3 p, float life, float size) {
+        for (const auto& m : marks17)
+            if (m.age < 0.05f && glm::length(m.pos - p) < 0.5f) return;     // 같은 순간 같은 자리 불꽃 여럿은 하나로
+        if (marks17.size() >= 96) marks17.erase(marks17.begin());
+        marks17.push_back({ p, 0.0f, life, size });
+    };
+    for (auto& s : sparks) {
+        if (s.color == RED17) continue;                                   // 이미 본 불꽃
+        if (glm::length(s.pos - eye) > 2.0f) mark(s.pos, 6.0f, 0.22f);    // 총구 불꽃은 자국 없이 색만
+        s.color = RED17;
+    }
+    if (shards.size() < shardsSeen17) shardsSeen17 = shards.size();       // 오래된 파편이 지워졌다 (방 이동·700개 넘음)
+    if (shards.size() > shardsSeen17 + 4) {                               // 적 하나가 부서졌다: 새 파편 가운데에 큰 자국
+        glm::vec3 c(0.0f);
+        for (size_t i = shardsSeen17; i < shards.size(); ++i) c += shards[i].pos;
+        mark(c / (float)(shards.size() - shardsSeen17), 12.0f, 0.9f);
+    }
+    shardsSeen17 = shards.size();
+    for (auto& s : shards) s.color = s.glow ? RED17 : RED17 * 0.45f;
+}
+
 // 비구름 밤하늘 돔 (room_17.frag 무늬 13). 구조물 다음에 깊이 검사를 켠 채 빈 곳만 채운다
 static void draw() {
     if (shadowPass) return;
@@ -359,6 +391,12 @@ static void draw() {
     drawMesh(sphere, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(300.0f)),
              Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 13, -1, globalTime });
     glDepthMask(GL_TRUE);
+    for (const auto& m : marks17) {     // 빨간 자국: 처음엔 크게 번쩍, 그다음 천천히 작아지며 꺼진다
+        float k = m.age / m.life, flash = 1.0f + 1.5f * std::max(0.0f, 1.0f - m.age * 6.0f);
+        drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), m.pos) * glm::rotate(glm::mat4(1.0f), m.size * 7.0f, glm::vec3(0.3f, 1, 0.5f))
+                     * glm::scale(glm::mat4(1.0f), glm::vec3(m.size * flash * (1.0f - 0.6f * k))),
+                 Material{ RED17, 0.0f, 1.0f, 3.0f * (1.0f - k), 0 });
+    }
 }
 
-REGISTER_ROOM(RoomDef{ 17, "NOIR", "rooms/room_17.frag", build, nullptr, draw, STYLE_NOIR, nullptr, "rooms/room_17_post.glsl" });
+REGISTER_ROOM(RoomDef{ 17, "NOIR", "rooms/room_17.frag", build, update, draw, STYLE_NOIR, nullptr, "rooms/room_17_post.glsl" });
