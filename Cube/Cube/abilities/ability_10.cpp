@@ -39,7 +39,7 @@ std::vector<ShieldHit> shieldHits;      // 방패 물결 (최근 4개)
 int windLoop = 0;                       // 비행 바람 소리
 // 1인칭 오른팔: 팔뚝이 지팡이 축에서 오른쪽 아래로 꺾이는 양, 주먹 손등을 위로 돌리는 각 (--viewshot 10 으로 맞춤)
 const glm::vec3 ARM_BEND(0.0f);   // 모델 주먹은 막대를 팔뚝과 나란히 쥔다: 꺾으면 지팡이가 주먹 옆으로 샌다
-constexpr float HAND_ROLL = 1.57f;
+constexpr float HAND_ROLL = 1.32f;   // 클수록 보는 쪽에서 반시계
 
 glm::vec3 muzzle() {
     const glm::vec3 right(cosf(player.yaw), 0, sinf(player.yaw));
@@ -531,7 +531,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
     const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.23f, -0.18f, -0.55f), aim);
-        const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.12f, 0.25f, -0.96f), glm::vec3(-0.08f, 0.20f, -0.98f), aim)
+        const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.17f, 0.25f, -0.95f), glm::vec3(-0.12f, 0.20f, -0.97f), aim)
         + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
     const glm::vec3 reach = glm::normalize(dir + ARM_BEND);
     drawModel(part("arm_r"), view * armPose(grip, reach, HAND_ROLL, 1.0f), robe);
