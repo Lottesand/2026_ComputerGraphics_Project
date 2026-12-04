@@ -129,7 +129,9 @@ static GLuint makeInstVao(const Mesh* mesh, bool modelLayout) {
 
 void createInstancing() {
     glGenBuffers(1, &instVbo);
-    const Mesh* meshes[] = { &cubeMesh, &tetraMesh, &enemyHeadMesh, &enemyTorsoMesh, &enemyArmMesh, &enemyLegMesh, &droneBodyMesh };
+    const Mesh* meshes[] = { &cubeMesh, &tetraMesh, &enemyPartMesh[EP_PELVIS], &enemyPartMesh[EP_CHEST], &enemyPartMesh[EP_HEAD],
+                             &enemyPartMesh[EP_UARM], &enemyPartMesh[EP_FARM], &enemyPartMesh[EP_HAND], &enemyPartMesh[EP_THIGH],
+                             &enemyPartMesh[EP_SHIN], &enemyPartMesh[EP_FOOT], &droneBodyMesh, &bladeMesh, &shieldMesh, &grenadeMesh, &bottleMesh };
     batches.resize(std::size(meshes));
     for (size_t b = 0; b < batches.size(); ++b) {
         batches[b].mesh = meshes[b];
@@ -277,19 +279,55 @@ static void drawDrone(const Enemy& e) {
     if (!e.rusher) drawMesh(cubeMesh, R * TRS({ 0, -0.24f, 0.3f }, { 0.07f, 0.07f, 0.34f }), M_DARK);
 }
 
+// 투척물 (투척병 손에 든 것, 날아가는 것): 1 칼, 2 병, 3 수류탄
+static void drawThrowable(int look, const glm::mat4& m) {
+    static const Material steel{ glm::vec3(0.75f, 0.78f, 0.82f), 1.0f, 90.0f, 0.0f, 0 };
+    static const Material glass{ glm::vec3(0.2f, 0.55f, 0.25f), 1.2f, 120.0f, 0.3f, PAT_CRYSTAL };
+    if (look == 1) drawMesh(bladeMesh, m * glm::translate(glm::mat4(1.0f), glm::vec3(0, -0.25f, 0)), steel);
+    else if (look == 2) drawMesh(bottleMesh, m, glass);
+    else drawMesh(grenadeMesh, m, M_DARK);
+}
+
 void drawEnemy(const Enemy& e) {
     if (e.drone) { drawDrone(e); return; }
     EnemyRig r = enemyRig(e);
-    // 유리 같은 로우폴리 사람형 (enemymesh.cpp). 근접형은 파랑, 원거리형은 빨강
-    Material skin = e.rusher ? M_RUSHER : M_ENEMY;
+    // 면이 큰 로우폴리 사람형 15조각 (enemymesh.cpp). 근접형은 파랑, 원거리형은 빨강. 왼·오른 짝은 같은 메쉬
+    // 유리 결정 무늬 대신 단색 평면 음영: 가는 팔다리의 비스듬한 면이 하얗게 번지지 않고, 면마다 명암만 갈린다
+    Material skin{ (e.rusher ? M_RUSHER : M_ENEMY).color, 0.3f, 24.0f, 0.12f, 0 };
     if (e.spawnT < 1.0f) skin.emissive = (1.0f - e.spawnT) * 2.0f;
-    for (int i = 0; i < 2; ++i) {
-        drawMesh(enemyLegMesh, r.legs[i], skin);
-        drawMesh(enemyArmMesh, r.arms[i] * (i == 0 ? glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : glm::mat4(1.0f)), skin);
+    if (e.kind == EK_BOMBER) {      // 자폭병: 늘 은은히 빛나고, 불이 붙으면 점점 빨리 깜박인다
+        float f = e.atkT > 0.0f ? 1.0f - e.atkT / BOMBER_FUSE : 0.0f;
+        skin.emissive = std::max(skin.emissive, 0.6f + 0.4f * sinf(globalTime * 6.0f) + f * (2.5f + 2.5f * sinf(globalTime * (20.0f + 40.0f * f))));
     }
-    drawMesh(enemyTorsoMesh, r.torso, skin);
-    drawMesh(enemyHeadMesh, r.head, skin);
-    if (!e.rusher) drawMesh(cubeMesh, r.arms[1] * TRS({ 0, -0.75f, 0.04f }, { 0.08f, 0.34f, 0.12f }), M_DARK);   // 총 (근접형은 맨손)
+    if (e.hitT > 0.0f) skin.emissive = std::max(skin.emissive, e.hitT * 1.5f);
+    for (int p = 0; p < EP_COUNT; ++p) drawMesh(enemyPartMesh[p < EP_UARM ? p : p - (p - EP_UARM) % 2], r.part[p], skin);
+    static const Material steel{ glm::vec3(0.75f, 0.78f, 0.82f), 1.0f, 90.0f, 0.0f, 0 };
+    const glm::mat4& P = r.prop;
+    const glm::mat4 along = glm::rotate(glm::mat4(1.0f), PI, glm::vec3(1, 0, 0));    // 손끝(-Y) 방향으로 뻗게
+    switch (e.kind) {
+    case EK_SHIELD:     // 방패: 가슴 앞 판 + 가운데 띠
+        drawMesh(shieldMesh, P * glm::scale(glm::mat4(1.0f), glm::vec3(0.8f)), Material{ glm::vec3(0.2f, 0.22f, 0.28f), 0.8f, 64.0f, 0.0f, 0 });
+        drawMesh(cubeMesh, P * TRS({ 0, 0, 0.045f }, { 0.1f, 0.72f, 0.02f }), skin);
+        break;
+    case EK_SNIPER:     // 저격총: 긴 총열 + 개머리 + 조준경
+        drawMesh(cubeMesh, P * TRS({ 0, -0.45f, 0.03f }, { 0.045f, 1.0f, 0.06f }), M_DARK);
+        drawMesh(cubeMesh, P * TRS({ 0, 0.1f, 0.0f }, { 0.06f, 0.32f, 0.12f }), M_DARK);
+        drawMesh(cubeMesh, P * TRS({ 0, -0.12f, 0.1f }, { 0.04f, 0.22f, 0.05f }), steel);
+        drawMesh(cubeMesh, P * TRS({ 0, -0.02f, -0.06f }, { 0.035f, 0.06f, 0.1f }), M_DARK);
+        break;
+    case EK_THROWER:    // 다음에 던질 것을 손에 쥐고 있다 (던진 직후 잠깐 빈손)
+        if (e.kick < 0.5f) drawThrowable(1 + e.var, P * along);
+        break;
+    case EK_BOMBER: break;
+    default:
+        if (!e.rusher) {    // 권총: 총열 + 손잡이
+            drawMesh(cubeMesh, P * TRS({ 0, -0.1f, 0.03f }, { 0.04f, 0.22f, 0.06f }), M_DARK);
+            drawMesh(cubeMesh, P * TRS({ 0, 0.0f, -0.02f }, { 0.035f, 0.06f, 0.11f }), M_DARK);
+        } else if (e.var > 0) {     // 돌격병 칼 (var 0 은 맨손)
+            drawMesh(cubeMesh, P * TRS({ 0, 0, 0 }, { 0.035f, 0.05f, 0.1f }), M_DARK);
+            drawMesh(bladeMesh, P * glm::rotate(glm::mat4(1.0f), PI * 0.5f, glm::vec3(1, 0, 0)), steel);
+        }
+    }
 }
 
 void drawPart(const glm::mat4& m, const Material& mat) {
@@ -512,15 +550,33 @@ void drawWorld(bool withEffects) {
     if (!withEffects) return;
 
     for (const auto& b : bullets) {
+        if (b.look) {   // 던진 것: 돌면서 날아간다
+            drawThrowable(b.look, glm::translate(glm::mat4(1.0f), b.pos) * glm::rotate(glm::mat4(1.0f), b.life * 14.0f, glm::vec3(1, 0, 0)));
+            continue;
+        }
         glm::vec3 dir = glm::normalize(b.vel);
         glm::mat4 o = orientTo(dir);
-        Material core{ b.fromPlayer ? glm::vec3(0.7f, 0.95f, 1.0f) : glm::vec3(1.0f, 0.45f, 0.12f), 0.0f, 1.0f, 6.0f, 0 };
+        Material core{ b.fromPlayer ? glm::vec3(0.7f, 0.95f, 1.0f) : glm::vec3(1.0f, 0.1f, 0.06f), 0.0f, 1.0f, 6.0f, 0 };
         Material trail = core;
         trail.emissive = 1.6f;
         float len = b.fromPlayer ? 0.9f : 0.45f, thick = b.fromPlayer ? 0.035f : 0.07f;
         drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), b.pos - dir * len * 0.5f) * o * glm::scale(glm::mat4(1.0f), glm::vec3(thick, thick, len)), core);
         float tl = b.fromPlayer ? 3.0f : 2.2f;
         drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), b.pos - dir * (len + tl * 0.5f)) * o * glm::scale(glm::mat4(1.0f), glm::vec3(thick * 0.45f, thick * 0.45f, tl)), trail);
+    }
+    // 저격수 레이저 조준선: 충전하는 동안 총구에서 플레이어까지 (벽에 막히면 거기까지). 쏘기 직전엔 깜박인다
+    for (const auto& e : enemies) {
+        if (!e.alive || e.kind != EK_SNIPER || e.atkT <= 0.0f || player.dead) continue;
+        glm::vec3 m0 = enemyMuzzle(e), to = player.pos + glm::vec3(0, 1.25f, 0);
+        float tHit = 1.0f;
+        if (segmentBlocked(m0, to, &tHit)) to = m0 + (to - m0) * tHit;
+        glm::vec3 d = to - m0;
+        float L = glm::length(d), c = e.atkT / SNIPE_CHARGE;
+        if (L < 0.05f) continue;
+        bool blink = c > 0.8f && fmodf(globalTime * 14.0f, 1.0f) < 0.5f;
+        Material laser{ glm::vec3(1.0f, 0.05f, 0.03f), 0.0f, 1.0f, blink ? 9.0f : 1.5f + 4.0f * c, 0 };
+        float th = 0.012f + 0.02f * c;
+        drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), m0 + d * 0.5f) * orientTo(d) * glm::scale(glm::mat4(1.0f), glm::vec3(th, th, L)), laser);
     }
     for (const auto& s : sparks) {
         Material m{ s.color, 0.0f, 1.0f, 4.0f, 0 };

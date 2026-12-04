@@ -118,7 +118,17 @@ struct Enemy {
     float enlargedUntil = 0.0f;
     unsigned poRushHit = 0;
     bool drone = false;     // 떠다니는 드론형 (중력 없음). rusher 면 파랑 자폭형, 아니면 빨강 원거리형
+    uint8_t kind = 0;       // EK_*. 0 이면 rusher/drone 으로 정해지는 기본형 (돌격병·사수·드론)
+    uint8_t var = 0;        // 같은 종류 안의 무기 갈래 (돌격병 맨손/칼, 투척병 칼·병·수류탄)
+    float kick = 0.0f;      // 쏘기·던지기 직후 반동 (1 → 0)
+    float hitT = 0.0f;      // 맞고 살아남았을 때 젖혀지는 반동 (1 → 0)
+    glm::vec3 hitDir{ 0.0f };
 };
+// 적 종류 (몸은 모두 같고 무기·행동만 다르다). 색: 근거리(rusher) 파랑, 원거리 빨강
+enum EnemyKind : uint8_t { EK_BASIC = 0, EK_THROWER, EK_SNIPER, EK_SHIELD, EK_BOMBER };
+const float SNIPE_CHARGE = 2.2f;        // 저격수 레이저 조준선이 켜져 있는 시간 → 한 발
+const float BOMBER_FUSE = 0.6f;         // 자폭병이 붙어서 빛나다 터지기까지
+const float BOMBER_BLAST_R = 3.4f;
 const float DRONE_Y = 1.0f;             // 드론 몸 가운데 높이 (pos 기준. 맞는 원기둥은 사람형과 같다)
 const float DRONE_SPEED = 10.5f;        // 자폭형이 날아드는 속도
 const float DRONE_BLAST_R = 3.6f;       // 자폭 피해 반경
@@ -131,6 +141,8 @@ struct Bullet {
     bool fromPlayer, alive;
     float life;
     int pierce = 0;     // 플레이어 총알이 적을 더 뚫고 지나갈 수 있는 수
+    float grav = 0.0f;  // 투척물: 포물선으로 떨어진다
+    int look = 0;       // 0 총알, 1 칼, 2 병, 3 수류탄(닿은 곳에서 터진다)
 };
 
 
@@ -265,7 +277,10 @@ struct Grapple {
 
 
 // 적 몸체 각 부위의 월드 행렬 (그리기/총구/파편 생성 공용)
-struct EnemyRig { glm::mat4 root, legs[2], arms[2], torso, head; };
+// 15조각: 골반·가슴·머리, 팔(위·아래·손) 2, 다리(허벅지·정강이·발) 2. prop = 손에 든 무기·방패 자리
+enum EnemyPart { EP_PELVIS, EP_CHEST, EP_HEAD, EP_UARM, EP_FARM = EP_UARM + 2, EP_HAND = EP_FARM + 2,
+                 EP_THIGH = EP_HAND + 2, EP_SHIN = EP_THIGH + 2, EP_FOOT = EP_SHIN + 2, EP_COUNT = EP_FOOT + 2 };
+struct EnemyRig { glm::mat4 root, part[EP_COUNT], prop; };
 
 const int DRAG_NONE = 0, DRAG_CUBE = 1, DRAG_PENDING = 2, DRAG_SLICE = 3, DRAG_SNAP = 4;
 
@@ -364,6 +379,7 @@ struct BenchScene {
     float pitch;
     int extraBoxes;     // 방을 꽉 채우는 스트레스용 추가 상자 수
     bool enemies;
+    int waves = 2;      // 적이 있으면 몇 웨이브를 한꺼번에 낼지 (물량전 측정은 많이)
 };
 
 const BenchScene BENCH[] = {
@@ -374,6 +390,7 @@ const BenchScene BENCH[] = {
     { "ROOM 24 rotated", 24, glm::vec3(0, 0, 0), 0.1f, 0, true },
     { "STRESS 14 +2000 box", 14, glm::vec3(0, 0, 0), 0.2f, 2000, true },
     { "STRESS 14 +8000 box", 14, glm::vec3(0, 0, 0), 0.2f, 8000, true },
+    { "SWARM 26 x6 waves", ARENA_CELL, glm::vec3(0, 0, 4), 0.1f, 0, true, 6 },
 };
 
 const int BENCH_WARM = 120, BENCH_MEAS = 240;
@@ -703,6 +720,8 @@ EnemyRig enemyRig(const Enemy& e);
 float enemyScale(const Enemy& e);
 glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
+bool shieldBlocks(const Enemy& e, glm::vec3 hitDir);   // 방패병 정면으로 들어온 공격은 막힌다
+void debugSpawnEnemy(int k);    // 디버그 (Ctrl+1~7): 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병
 void hurtPlayer();
 void hurtPlayerFromEnvironment();
 void firePlayer();
@@ -801,7 +820,9 @@ void useRoomProgram(int cell);
 GLuint postProgramFor(int cell);
 
 // 적 몸 메쉬 (enemymesh.cpp)
-extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
+extern Mesh enemyPartMesh[EP_COUNT], droneBodyMesh, bladeMesh, shieldMesh, grenadeMesh, bottleMesh;
+// 조각마다 파편을 뿌릴 상자 (관절 좌표계): 가운데, 반 크기
+extern const glm::vec3 ENEMY_PART_C[EP_COUNT], ENEMY_PART_H[EP_COUNT];
 void buildEnemyMeshes();
 void drawPortals(bool films);
 void drawWorld(bool withEffects);
