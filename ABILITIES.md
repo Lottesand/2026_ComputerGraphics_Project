@@ -634,15 +634,17 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 모델 방향 (굽고 난 뒤): 소총은 총구 -X·조준경 위, 팔은 주먹 -X·소매 +X, 구급상자는 십자 +Z.
 크레딧: Meshy 97 (이미지 4×4 + 3D 4×15, 소총 다시 뽑기 6+15), Unity AI 18 (9×2). 1차 소총(meshy-t2, 텍스처가 어두움)은 버렸다.
 
-| 소리 | 엔진 이름 | 프롬프트 (뒤에 공통 "single dry close-up sound effect, no music, no reverb tail") |
+| 소리 | 엔진 이름 | 출처·프롬프트 (AI 소리는 뒤에 공통 "single dry close-up sound effect, no music, no reverb tail") |
 |---|---|---|
-| 사격 변형 3 | `pubg/shot` (shot1~3) | Kar98k bolt-action rifle single gunshot … / powerful bolt-action sniper rifle firing one shot … / single high-caliber rifle shot outdoors … |
-| 노리쇠 | `pubg/bolt` | rifle bolt action cycling: bolt lifted, pulled back, pushed forward and locked |
-| 재장전 | `pubg/reload` | loading rifle with stripper clip: bolt opens, five cartridges pressed into magazine, bolt closes |
+| 사격 | `pubg/shot` | **배그 원본**: pubg.wiki.gg `Regular_Kar_Shot.ogg` 0.72s 부터 1.6초 (게임에서 뽑은 Kar98k 발사음) |
+| 노리쇠 | `pubg/bolt` | **배그 원본**: pubg.wiki.gg `M24-reload.ogg` 의 노리쇠 열기(1.25~1.75s)와 닫기(4.35~4.78s)를 이어 붙임 |
+| 재장전 | `pubg/reload` | **배그 원본**: 같은 `M24-reload.ogg` 의 열기·탄 넣기 3번·닫기를 이어 1.4초로 줄임 (원본 6.4초) |
 | 핀 뽑기 | `pubg/pin` | hand grenade safety pin pulled out with metallic ping and spoon lever click |
 | 폭발 | `pubg/explode` | frag grenade explosion, loud deep blast with debris |
 | 구급상자 | `pubg/heal` | opening a first aid kit and wrapping a bandage, plastic case clasps and fabric rustle |
 | 길리 | `pubg/cloak` | ghillie suit fabric and leaves rustling as soldier crouches |
+
+배그 원본 ogg 는 위키가 자동 다운로드를 막아 브라우저로 받아 `assets/sounds/pubg/raw/web/` 에 둔다 (커밋 안 함). 사격·노리쇠·재장전의 처음 AI 소리(shot1~3 등)는 버렸다. 핀·폭발·구급상자·길리는 원본을 못 구해 AI 소리 그대로. 변환: `python -E tools/pubg_sounds.py` (soundfile 필요).
 
 이펙트: 총구 불꽃은 빛나는 덩어리 + 총구 자리 불티(`spawnSparks`), 길리 은신은 HUD 에서 화면 아래·옆 가장자리 풀잎 120개가 흔들리고 옅은 녹색이 깔린다.
 
