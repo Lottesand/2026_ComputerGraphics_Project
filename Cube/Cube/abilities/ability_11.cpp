@@ -333,8 +333,8 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float kick = 0.07f * glm::smoothstep(0.62f, 0.86f, boltT);
     const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
     const float hip = 1.0f - ads;
-    // 조준: 조준경 축(총 기준 x -0.016, y 0.176)이 눈높이로, 접안렌즈(z 0.154)가 눈앞 0.22 에 오게
-    const glm::vec3 shift(-0.069f * ads, 0.104f * ads - 0.06f * reloadK, kick + 0.126f * ads);
+    // 조준: 조준경 축(총 기준 x -0.0095, y 0.167)이 눈높이로, 접안렌즈(z 0.114)가 눈앞 0.22 에 오게
+    const glm::vec3 shift(-0.0755f * ads, 0.113f * ads - 0.06f * reloadK, kick + 0.166f * ads);
     // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
     const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.28f, -0.50f) + shift)
         * glm::rotate(glm::mat4(1), 0.035f * hip, {0, 1, 0})
@@ -344,7 +344,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
     // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 조준경 가운데를 y 0.166 에
     drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.05f, -0.17f})
-        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f)), modelMaterial(glm::vec3(2.0f)));   // Meshy 텍스처가 어두워 나무색이 보이게 2배
+        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f)), modelMaterial(glm::vec3(1.2f)));   // 허브 조명이 어두워 나무색이 살게 조금 밝게
     // 오른손: 개머리 목을 쥐고, 노리쇠를 당길 때는 오른쪽 위 노리쇠 손잡이로 올라가 뒤로 당긴다
     const glm::vec3 grip = glm::mix(glm::vec3(0.0f, -0.07f, 0.04f), glm::vec3(0.07f, 0.06f, 0.10f), glm::min(1.0f, boltMove * 1.6f))
         + glm::vec3(0, 0, 0.10f * boltMove);
