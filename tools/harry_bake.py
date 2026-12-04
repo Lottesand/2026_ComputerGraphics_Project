@@ -66,7 +66,7 @@ save("wand", v, i)
 # 팔: Y 위로 주먹, 위로 지팡이 토막(y > 0.37), 아래로 소매. 토막 축 (x -0.045, z -0.025)
 v, i = load("arm")
 i = i[(v[i, 1] < 0.37).all(1)]
-grip = np.array([-0.045, 0.27, -0.025])
+grip = np.array([-0.05, 0.27, 0.01])     # 토막 축(z -0.027)은 주먹 가장자리라 지팡이가 손등 위로 샌다: 주먹 안쪽으로
 frame(v, grip, np.array([[1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]]))   # +Y → -Z, -Y(소매) → +Z
 save("arm_r", v, i)
 for s in ("_color.jpg", "_orm.jpg", "_normal.png"):

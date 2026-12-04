@@ -38,7 +38,7 @@ constexpr float SHIELD_HIT_TIME = 0.55f;
 std::vector<ShieldHit> shieldHits;      // 방패 물결 (최근 4개)
 int windLoop = 0;                       // 비행 바람 소리
 // 1인칭 오른팔: 팔뚝이 지팡이 축에서 오른쪽 아래로 꺾이는 양, 주먹 손등을 위로 돌리는 각 (--viewshot 10 으로 맞춤)
-const glm::vec3 ARM_BEND(0.30f, -0.18f, 0.05f);
+const glm::vec3 ARM_BEND(0.0f);   // 모델 주먹은 막대를 팔뚝과 나란히 쥔다: 꺾으면 지팡이가 주먹 옆으로 샌다
 constexpr float HAND_ROLL = 1.57f;
 
 glm::vec3 muzzle() {
@@ -505,17 +505,17 @@ glm::mat4 wandPose(glm::vec3 butt, glm::vec3 dir, float length) {
     return glm::translate(glm::mat4(1), butt) * orientTo(-dir) * glm::scale(glm::mat4(1), glm::vec3(length * 1.5f, length * 1.5f, length));
 }
 
-constexpr float WAND_LENGTH = 0.40f, WAND_BACK = 0.09f;    // 주먹 뒤로 나온 손잡이 길이
+constexpr float WAND_LENGTH = 0.40f, WAND_BACK = 0.05f;    // 주먹 뒤로 나온 손잡이 길이
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::mat4 view = glm::translate(invView, {bx * 0.55f, by * 0.55f, 0});
     const Material robe = modelMaterial();
     if (flight > 0.0f) {
         // 빗자루: 자루 앞 끝이 화면 아래 가운데, 솔은 몸 뒤. 왼손이 자루를 쥔다
-        const glm::vec3 rear(0.0f, -0.50f, -0.3f), front(-0.02f, -0.30f, -1.6f);
+        const glm::vec3 rear(0.0f, -0.60f, 0.0f), front(0.0f, -0.30f, -4.2f);
         drawModel(part("broom"), view * glm::translate(glm::mat4(1), front) * orientTo(glm::normalize(rear - front))
-            * glm::scale(glm::mat4(1), glm::vec3(2.2f)), robe);
-        drawModel(part("arm_r"), view * armPose(glm::mix(rear, front, 0.6f), glm::normalize(front - rear) + glm::vec3(0.55f, 0.1f, 0.25f), HAND_ROLL, -1.0f), robe);
+            * glm::scale(glm::mat4(1), glm::vec3(2.0f, 2.0f, 6.4f)), robe);   // 자루를 화면 앞 지평선 가까이까지 길게
+        drawModel(part("arm_r"), view * armPose(glm::mix(rear, front, 0.27f), glm::normalize(front - rear) + glm::vec3(0.55f, 0.1f, 0.25f), HAND_ROLL, -1.0f), robe);
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
     const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.19f, -0.16f, -0.58f), aim);
