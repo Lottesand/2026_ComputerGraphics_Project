@@ -721,3 +721,43 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
   "Cartoon chubby bear character dizzy comedic long sigh 'ohhh' fading out, then a soft heavy flop onto a wooden floor. Family animation style, clean, no music."
   ("panda ... gets punched" 문구는 콘텐츠 필터에 막혀 과금 없이 거절됨). `player.hurtT`·`player.dead` 를 보고 튼다 (`painVoice`, 능력 3 과 같은 방식).
 - Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 + 맞음·죽음 12 = 111 크레딧.
+## 능력 11 배틀그라운드: Meshy·Unity AI 로 만든 1인칭 에셋 (2026-12-05)
+
+게임 쪽은 Kar98k(볼트액션 5발)라서 소총은 M416 대신 **Kar98k + 8배율 조준경**으로 만들었다.
+
+```
+참고 이미지   Meshy text-to-image nano-banana-2-1 (장당 4)      → assets/characters/pubg/raw/img_*/  (커밋 안 함)
+3D           Meshy image-to-3d smart-topology meshy-t2 + texture meshy-n1 (개당 15) → raw/<이름>.glb
+굽기          python -E tools/bake_model.py <glb> --out Cube/Cube/assets/characters/pubg --tex 512 --size 1 1 1
+소리          Unity AI ElevenLabs Sound Effects V3 (wav_mono, 개당 2) → assets/sounds/pubg/raw/ → python -E tools/pubg_sounds.py
+코드          abilities/ability_11.cpp (drawArm: 오른팔 모델을 x 로 뒤집어 왼팔, drawGrenade, 구급상자·총은 drawModel)
+```
+
+| 모델 | 삼각형 | 이미지 프롬프트 (요약) |
+|---|---|---|
+| arm | 6.4k | 군인 오른 팔뚝, 올리브 야전 상의 소매, 검은 반장갑, 주먹 쥔 손, 옆모습 |
+| rifle | 20.5k | (2차) 배그 Kar98k, 중간 갈색 호두나무 결, 검게 그을린 총열·기관부, 오른쪽 둥근 노리쇠 손잡이, 링 두 개로 단 검은 8배율 조준경, 가죽 멜빵, 오른쪽 옆모습, 16:9 화면 가득. 이미지 nano-banana-2 (6), 3D meshy-t2.5 + 텍스처 meshy-7 4K (15). 굽기 --tex 2048, 노멀은 1024 로 줄임 |
+| grenade | 3.2k | M67 세열 수류탄, 올리브 몸통, 안전손잡이·핀 고리 |
+| medkit | 2.8k | 흰 플라스틱 구급상자, 앞면 빨간 십자, 손잡이 |
+
+모델 방향 (굽고 난 뒤): 소총은 총구 -X·조준경 위, 팔은 주먹 -X·소매 +X, 구급상자는 십자 +Z.
+크레딧: Meshy 97 (이미지 4×4 + 3D 4×15, 소총 다시 뽑기 6+15), Unity AI 18 (9×2). 1차 소총(meshy-t2, 텍스처가 어두움)은 버렸다.
+
+| 소리 | 엔진 이름 | 출처·프롬프트 (AI 소리는 뒤에 공통 "single dry close-up sound effect, no music, no reverb tail") |
+|---|---|---|
+| 사격 | `pubg/shot` | **배그 원본**: pubg.wiki.gg `Regular_Kar_Shot.ogg` 0.72s 부터 1.6초 (게임에서 뽑은 Kar98k 발사음) |
+| 노리쇠 | `pubg/bolt` | **배그 원본**: pubg.wiki.gg `M24-reload.ogg` 의 노리쇠 열기(1.25~1.75s)와 닫기(4.35~4.78s)를 이어 붙임 |
+| 재장전 | `pubg/reload` | **배그 원본**: 같은 `M24-reload.ogg` 의 열기·탄 넣기 3번·닫기를 이어 1.4초로 줄임 (원본 6.4초) |
+| 핀 뽑기 | `pubg/pin` | hand grenade safety pin pulled out with metallic ping and spoon lever click |
+| 폭발 | `pubg/explode` | frag grenade explosion, loud deep blast with debris |
+| 구급상자 | `pubg/heal` | opening a first aid kit and wrapping a bandage, plastic case clasps and fabric rustle |
+| 길리 | `pubg/cloak` | ghillie suit fabric and leaves rustling as soldier crouches |
+
+배그 원본 ogg 는 위키가 자동 다운로드를 막아 브라우저로 받아 `assets/sounds/pubg/raw/web/` 에 둔다 (커밋 안 함). 사격·노리쇠·재장전의 처음 AI 소리(shot1~3 등)는 버렸다. 핀·폭발·구급상자·길리는 원본을 못 구해 AI 소리 그대로. 변환: `python -E tools/pubg_sounds.py` (soundfile 필요).
+
+이펙트: 총구 불꽃은 빛나는 덩어리 + 총구 자리 불티(`spawnSparks`), 길리 은신은 HUD 에서 화면 아래·옆 가장자리 풀잎 120개가 흔들리고 옅은 녹색이 깔린다.
+
+1인칭 소총 배치는 배그 PC 1인칭 Kar98k 화면(IMFDB "PUBG: Battlegrounds" 문서의 1인칭·조준·재장전 사진)을 보고 맞췄다:
+총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래·오른쪽에 오고, 개머리는 화면 오른쪽 아래 끝으로 빠진다.
+왼손은 총열 아래 나무 덮개, 오른손은 개머리 목을 쥐고 노리쇠 때 오른쪽 위 손잡이로 올라가 당긴다. 재장전 때는 총을 오른쪽으로 크게 눕힌다.
+손은 총 기준 좌표(`onRifle`)에 붙어 반동·노리쇠·재장전을 따라간다. 2차 소총은 텍스처가 밝아져 색은 1.2배만 올린다. 조준경 축은 총 기준 x -0.0095, y 0.167, 접안렌즈 z 0.114 (조준 때 눈앞 0.22).
