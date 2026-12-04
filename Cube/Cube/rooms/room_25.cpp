@@ -2,37 +2,76 @@
 //   탑: 한 변 62m 속 빈 사각 기둥(벽 |x|,|z| = 30~31, 높이 172m). 안쪽 네 벽은 왁뿌타 대각 체크, 12m 마다 색이 바뀌고 네온 띠
 //   길: 벽을 따라 반시계 나선 13구간(한 구간 = 벽 한 면, 12m 오름). 구간 시작 모서리에 검은 별 체크포인트 판,
 //       그 사이 소품 발판 14개(칸마다 0.8m 오름). 구간마다 왁뿌타 탑 하나의 소품 (무지개 장난감, 버터, 키보드, 콜라 …)
+//       소품은 전부 왁뿌: 밟고 서 있으면 금이 가다 터지고 4초 뒤 다시 생김. 몇 구간은 발판이 움직임, 철골 구간은 좁은 H 빔
+//   결승: 키캡 JAMMOTTA → 버터 → 회오리 점프(가운데 축을 도는 발판 12개) → 결승 판·무지개 아치
 //   바닥: 탑 안이 전투장 (적은 |x|,|z| < 27). 네 벽 가운데 아래 문(폭 14, 높이 10)으로 밖과 이어짐
 //   포털: 탑 창 너머 떠 있는 고리 4곳 + 꼭대기 결승 판 위 + 바닥 가운데 (PORTALS)
 //   잼못타 규칙: 킬 브릭(빨강 네온)에 닿으면 마지막으로 밟은 별 판으로 돌아간다
-// 무늬 (room_25.frag): 1 바닥 체크 · 5 Meshy 별 타일 · 8 스터드 · 10 네온 · 11 킬 브릭 · 12 하늘 돔 · 13 왁스(버터·초코, 밟으면 금 가고 터짐)
-//                     14 탑 벽 대각 체크 · 15 키캡(글자) · 16 사탕 플라스틱 · 17 루빅 큐브 · 18 팝잇
+// 무늬 (room_25.frag): 1 바닥 체크 · 5 Meshy 별 타일 · 8 스터드 · 10 네온 · 11 킬 브릭 · 12 하늘 돔 · 13 왁스(버터·초코)
+//                     14 탑 벽 대각 체크 · 15 키캡(글자) · 16 사탕 플라스틱 · 17 루빅 큐브 · 18 팝잇. 13·15~18 은 shininess 0~1 = 금
 // 웹스윙 고리 자리 (아직 안 만듦, 탑 가운데 빈 곳에 구간마다 하나, 방 좌표):
 //   (16, 11, 0) (0, 23, 16) (-16, 35, 0) (0, 47, -16) (16, 59, 0) (0, 71, 16) (-16, 83, 0) (0, 95, -16) (16, 107, 0) (0, 119, 16)
 #include "blockout.h"
 
 static Material stud(glm::vec3 c) { return Material{ c, 0.2f, 24.0f, 0.0f, 8 }; }
 
-// ---------- 왁스 버터 ----------
-static const float WAX_TAG = 2000.0f;           // texScale = WAX_TAG + 번호 (update 가 boxes 에서 찾는다)
-static const float WAX_LIFE = 1.0f;             // 계속 서 있으면 이만큼 뒤에 터짐 (초)
+// ---------- 왁뿌 소품 묶음 ----------
+// 소품 하나(상자 여러 개)가 한 묶음: 밟고 서 있으면 다 같이 금이 번지다(재질 shininess = 금 0~1) 터져서 파편으로 사라지고, 몇 초 뒤 다시 생긴다.
+// 묶음은 움직일 수도 있다 (왕복·회오리). 위에 선 플레이어를 같이 옮긴다. 상자는 Box::owner = &groups[i] 로 찾는다
 static const float WAX_RESPAWN = 4.0f;
-struct Wax { float crack = 0.0f, brokenT = 0.0f; bool wasOn = false; };
-static std::vector<Wax> wax;
+static const int MAX_GROUPS = 1024;
+struct Group {
+    float crack = 0.0f, brokenT = 0.0f, life = 1.0f;   // life: 계속 서 있으면 이만큼(초) 뒤에 터짐
+    bool wasOn = false, breakable = true;
+    int motion = 0;                 // 0 가만히, 1 왕복 off = amp * sin(speed t + phase), 2 회오리 (방 가운데 세로축 둘레, 반지름 amp.x)
+    glm::vec3 amp{ 0.0f }, off{ 0.0f };
+    float speed = 0.0f, phase = 0.0f;
+};
+static Group groups[MAX_GROUPS];
+static int groupN = 0, groupStart = -1;
+static float roomT = 0.0f;
 
-// 버터 막대 하나 (가운데, 크기). 긴 축 쪽 윗면에 "4oz BUTTER" 가 찍힌다
-static void butter(glm::vec3 c, glm::vec3 s, glm::vec3 col, float crack0 = 0.0f) {
-    if (bo::inPortal(c) || bo::inSpawnHole(c, s)) return;
-    Box b{ c, s, Material{ col, 0.35f, 0.0f, 0.0f, 13, -1, WAX_TAG + (float)wax.size() }, true };
-    b.moving = true;            // 부서지고 다시 생기며 solid 가 바뀌니 충돌 격자에 넣지 않는다
-    localBoxes.push_back(b);
-    wax.push_back({ crack0 });
+static void beginProp(bool breakable = true, int motion = 0, glm::vec3 amp = glm::vec3(0.0f), float speed = 0.0f, float phase = 0.0f, float life = 1.0f) {
+    if (groupN >= MAX_GROUPS) { groupStart = -1; return; }
+    Group g;
+    g.breakable = breakable; g.motion = motion; g.amp = amp; g.speed = speed; g.phase = phase; g.life = life;
+    groups[groupN] = g;
+    groupStart = (int)localBoxes.size();
+}
+// beginProp 뒤에 생긴 상자를 묶는다 (킬 브릭은 빼고: 판정 상자가 따로 있어 움직이면 안 된다)
+static void endProp() {
+    if (groupStart < 0) return;
+    Group& g = groups[groupN];
+    for (int i = groupStart; i < (int)localBoxes.size(); ++i) {
+        Box& b = localBoxes[i];
+        if (b.mat.pattern == 11) continue;
+        b.owner = &g;
+        if (g.motion) b.moving = true;
+        if (g.breakable) b.mat.shininess = 0.0f;
+        if (!b.solid) b.mat.tex = -2;
+    }
+    ++groupN;
+    groupStart = -1;
+}
+static glm::vec3 groupOffset(const Group& g, float t) {
+    if (g.motion == 1) return g.amp * sinf(g.speed * t + g.phase);
+    if (g.motion == 2) {
+        float a = g.phase + g.speed * t;
+        return g.amp.x * glm::vec3(cosf(a) - cosf(g.phase), 0.0f, sinf(a) - sinf(g.phase));
+    }
+    return glm::vec3(0.0f);
+}
+
+// 버터 막대 하나 (가운데, 크기). 긴 축 쪽 윗면에 "4oz BUTTER" 가 찍힌다. 묶음은 부르는 쪽이 연다
+static void butter(glm::vec3 c, glm::vec3 s, glm::vec3 col) {
+    bo::box(c, s, Material{ col, 0.35f, 0.0f, 0.0f, 13 });
 }
 
 static void shatter(const Box& b) {
     std::mt19937 r((unsigned)(b.center.x * 131.0f + b.center.z * 71.0f + globalTime * 1000.0f));
     auto U = [&](float a, float z) { return std::uniform_real_distribution<float>(a, z)(r); };
-    for (int i = 0; i < 28; ++i) {
+    int n = (int)glm::clamp(b.size.x * b.size.y * b.size.z * 6.0f, 6.0f, 24.0f);
+    for (int i = 0; i < n; ++i) {
         Shard s;
         s.pos = b.center + glm::vec3(U(-0.5f, 0.5f), U(-0.3f, 0.5f), U(-0.5f, 0.5f)) * b.size;
         s.vel = glm::vec3(U(-2.5f, 2.5f), U(1.0f, 4.0f), U(-2.5f, 2.5f));
@@ -42,39 +81,68 @@ static void shatter(const Box& b) {
         s.size = U(0.12f, 0.34f);
         s.life = U(1.5f, 2.6f);
         s.glow = false;
-        s.color = b.mat.color * U(0.8f, 1.05f);
+        s.color = (b.mat.pattern == 17 ? glm::vec3(0.9f, 0.3f, 0.3f) : b.mat.color) * U(0.8f, 1.05f);
         shards.push_back(s);
     }
 }
 
 static void obbyUpdate();
 static void update(float dt) {
+    roomT += dt;
     obbyUpdate();
+    glm::mat4 M = roomToWorld();
+    glm::mat3 R3(M);
+    bool upright = glm::dot(R3 * glm::vec3(0, 1, 0), glm::vec3(0, 1, 0)) > 0.99f;
+    static glm::vec3 dW[MAX_GROUPS];
+    static bool on[MAX_GROUPS], blocked[MAX_GROUPS], breakNow[MAX_GROUPS], back[MAX_GROUPS];
+    for (int g = 0; g < groupN; ++g) {
+        glm::vec3 o = groupOffset(groups[g], roomT);
+        dW[g] = R3 * (o - groups[g].off);
+        groups[g].off = o;
+        on[g] = blocked[g] = breakNow[g] = back[g] = false;
+    }
+    // 1) 움직이기 전 자리로 밟았는지 보고, 옮기고, 위에 선 플레이어도 같이 옮긴다
+    bool carried = false;
+    const Group* g0 = groups;
     for (Box& b : boxes) {
-        if (b.mat.pattern != 13 || b.mat.texScale < WAX_TAG) continue;
-        int id = (int)(b.mat.texScale - WAX_TAG + 0.5f);
-        if (id < 0 || id >= (int)wax.size()) continue;
-        Wax& w = wax[id];
+        const Group* gp = (const Group*)b.owner;
+        if (gp < g0 || gp >= g0 + groupN) continue;
+        int g = (int)(gp - g0);
         glm::vec3 lo = b.bmin(), hi = b.bmax();
         bool over = player.pos.x > lo.x - PLAYER_R && player.pos.x < hi.x + PLAYER_R && player.pos.z > lo.z - PLAYER_R && player.pos.z < hi.z + PLAYER_R;
-        if (w.brokenT > 0.0f) {         // 부서진 동안: 시간이 다 되고 플레이어가 그 자리에 없으면 다시 생긴다
-            w.brokenT -= dt;
-            if (w.brokenT <= 0.0f && over && player.pos.y > lo.y - 2.0f && player.pos.y < hi.y + 0.5f) w.brokenT = 0.5f;
-            if (w.brokenT <= 0.0f) { b.solid = true; b.hidden = false; w.crack = 0.0f; }
-        } else {
-            bool on = !player.dead && player.onGround && over && fabsf(player.pos.y - hi.y) < 0.3f;
-            if (on && !w.wasOn) w.crack = std::min(1.0f, w.crack + 0.25f);   // 착지하면 바로 쩍
-            if (on) w.crack += dt / WAX_LIFE;
-            w.wasOn = on;
-            if (w.crack >= 1.0f) {
-                shatter(b);
-                b.solid = false;
-                b.hidden = true;
-                w.brokenT = WAX_RESPAWN;
-                w.wasOn = false;
-            }
+        bool standing = upright && !player.dead && over && fabsf(player.pos.y - hi.y) < (groups[g].motion ? 0.45f : 0.3f);
+        if (!b.hidden && standing && b.solid) {
+            if (player.onGround || groups[g].motion) on[g] = true;
+            if (!carried && groups[g].motion) { player.pos += dW[g]; carried = true; }
         }
-        b.mat.shininess = std::min(w.crack, 1.0f);
+        if (b.hidden && over && player.pos.y > lo.y - 2.0f && player.pos.y < hi.y + 0.5f) blocked[g] = true;
+        b.center += dW[g];
+    }
+    // 2) 묶음마다 금 · 터짐 · 다시 생김
+    for (int g = 0; g < groupN; ++g) {
+        Group& w = groups[g];
+        if (!w.breakable) continue;
+        if (w.brokenT > 0.0f) {
+            w.brokenT -= dt;
+            if (w.brokenT <= 0.0f && blocked[g]) w.brokenT = 0.5f;     // 그 자리에 사람이 있으면 조금 더 기다린다
+            if (w.brokenT <= 0.0f) { back[g] = true; w.crack = 0.0f; }
+        } else {
+            bool o = on[g] && player.onGround;
+            if (o && !w.wasOn) w.crack = std::min(1.0f, w.crack + 0.25f);   // 착지하면 바로 쩍
+            if (o) w.crack += dt / w.life;
+            w.wasOn = o;
+            if (w.crack >= 1.0f) { breakNow[g] = true; w.brokenT = WAX_RESPAWN; w.wasOn = false; }
+        }
+    }
+    // 3) 상자에 반영 (tex = -2 는 처음부터 안 단단한 장식)
+    for (Box& b : boxes) {
+        const Group* gp = (const Group*)b.owner;
+        if (gp < g0 || gp >= g0 + groupN) continue;
+        int g = (int)(gp - g0);
+        if (!groups[g].breakable) continue;
+        if (breakNow[g]) { shatter(b); b.solid = false; b.hidden = true; }
+        if (back[g]) { b.solid = b.mat.tex != -2; b.hidden = false; }
+        b.mat.shininess = std::min(groups[g].crack, 1.0f);
     }
 }
 
@@ -227,6 +295,20 @@ static void propStud(int j, glm::vec3 p, bool ax) {        // 잼못타: 작은 
         killBox(c, fp(ax, 1.4f, 2.6f, 0.3f));
     }
 }
+static void propTruss(int j, glm::vec3 p, bool ax) {       // 철골: 좁은 빨간 H 빔(윗날개 폭 0.7m), 몇 칸마다 세로 트러스 기둥, 사이 밑에 킬 브릭
+    const Material STEEL = bo::metal({ 0.78f, 0.22f, 0.16f }), GREY = bo::metal({ 0.45f, 0.46f, 0.5f });
+    float L = j % 3 == 2 ? 1.6f : 3.0f;
+    pbox(p, ax, L, 0.7f, 0.18f, STEEL);
+    pbox(p - glm::vec3(0, 0.18f, 0), ax, L, 0.16f, 0.6f, STEEL);
+    pbox(p - glm::vec3(0, 0.78f, 0), ax, L, 0.7f, 0.18f, STEEL);
+    if (j % 4 == 0) {           // 세로 트러스: 기둥 둘 + 가로대 (장식, 안 단단함)
+        glm::vec3 o = ax ? glm::vec3(0, 0, 1.6f) : glm::vec3(1.6f, 0, 0);
+        bo::box(p + o + glm::vec3(0, -4.0f, 0), glm::vec3(0.25f, 12.0f, 0.25f), GREY, false);
+        bo::box(p + o * 1.5f + glm::vec3(0, -4.0f, 0), glm::vec3(0.25f, 12.0f, 0.25f), GREY, false);
+        for (int i = 0; i < 6; ++i) bo::box(p + o * 1.25f + glm::vec3(0, -9.0f + i * 2.0f, 0), glm::vec3(0.9f, 0.15f, 0.9f), GREY, false);
+    }
+    if (j % 2 == 1) killBox(p + (ax ? glm::vec3(1.75f, -2.2f, 0) : glm::vec3(0, -2.2f, 1.75f)), fp(ax, 1.2f, 3.0f, 0.3f));
+}
 static void propHoney(int j, glm::vec3 p, bool ax) {
     const glm::vec3 AMB(1.0f, 0.68f, 0.12f);
     if (j % 3 == 1) pbox(p, ax, 2.3f, 2.3f, 1.1f, keycap(AMB, LETTERS[j % 13]));
@@ -284,7 +366,7 @@ static const TowerTheme TOWER[SECTIONS] = {
     { { 1.00f, 0.70f, 0.25f }, { 1.0f, 0.8f, 0.3f }, propHoney },          // 5  꿀 (주황)
     { { 0.72f, 0.62f, 0.95f }, { 0.8f, 0.7f, 1.0f }, propRainbowButter },  // 6  무지개 버터 (보라)
     { { 1.00f, 0.62f, 0.72f }, { 1.0f, 0.5f, 0.6f }, propStrawChoc },      // 7  딸기 초코 (분홍 + 갈색)
-    { { 0.28f, 0.30f, 0.45f }, { 0.5f, 0.8f, 1.0f }, propStud },           // 8  잼못타 2 (남색 + 하늘 네온)
+    { { 0.28f, 0.30f, 0.45f }, { 1.0f, 0.4f, 0.3f }, propTruss },          // 8  철골 (남색 + 주황 네온)
     { { 0.40f, 0.85f, 0.72f }, { 0.5f, 1.0f, 0.8f }, propMintChoc },       // 9  민트 초코 (민트)
     { { 0.38f, 0.20f, 0.55f }, { 0.9f, 1.0f, 0.2f }, propHalloween },      // 10 할로윈 (보라 + 네온 노랑)
     { { 0.20f, 0.55f, 0.32f }, { 1.0f, 0.3f, 0.3f }, propChristmas },      // 11 크리스마스 (초록 + 빨강)
@@ -292,13 +374,15 @@ static const TowerTheme TOWER[SECTIONS] = {
 };
 
 // 포털 6곳 (+x -x +y -y +z -z). 옆 넷은 구간 4·6·9·7 가운데 창 너머 3m 위, 위는 결승 판 위, 아래는 바닥 가운데
-static const glm::vec3 PORTALS[6] = { { 40.0f, 57.8f, 0.0f }, { -40.0f, 81.8f, 0.0f }, { 0.0f, 166.0f, 11.0f },
+static const glm::vec3 PORTALS[6] = { { 40.0f, 57.8f, 0.0f }, { -40.0f, 81.8f, 0.0f }, { 0.0f, 173.5f, 0.0f },
                                       { 0.0f, 0.0f, 0.0f }, { 0.0f, 117.8f, 40.0f }, { 0.0f, 93.8f, -40.0f } };
 static const int WINDOW_SECTION[4] = { 4, 6, 9, 7 };   // 면(0 +x 1 -x 2 +z 3 -z)마다 창이 난 구간
 
 static void build() {
     bo::shell({ 0.9f, 0.7f, 0.78f }, { 0.95f, 0.50f, 0.52f });   // 바닥은 셰이더가 체크 격자로 (무늬 1)
-    wax.clear();
+    groupN = 0;
+    groupStart = -1;
+    roomT = 0.0f;
     killZones.clear();
     checkpoints.clear();
     cpIdx = 0;
@@ -333,7 +417,19 @@ static void build() {
         checkpoints.push_back(s0 + glm::vec3(0, y, 0));
         for (int j = 0; j < STEPS; ++j) {
             glm::vec3 p = s0 + d * (2.0f * R * (j + 1) / (STEPS + 1)) + glm::vec3(0, y + RISE * (j + 1), 0);
+            // 움직이는 발판: 잼못타 1 은 위아래, 무지개 버터·철골은 옆으로 미끄러짐, 할로윈 막대사탕은 위아래
+            glm::vec3 across = ax ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
+            int motion = 0;
+            glm::vec3 amp(0.0f);
+            float sp = 0.0f;
+            if (k == 4 && j % 2 == 1) { motion = 1; amp = { 0.0f, 1.0f, 0.0f }; sp = 1.8f; }
+            if (k == 6 && j % 3 == 1) { motion = 1; amp = across * 1.6f; sp = 1.3f; }
+            if (k == 8 && j % 2 == 1) { motion = 1; amp = across * 1.8f; sp = 1.1f; }
+            if (k == 8 && j % 4 == 2) { motion = 1; amp = { 0.0f, 1.2f, 0.0f }; sp = 1.5f; }
+            if (k == 10 && j % 2 == 1) { motion = 1; amp = { 0.0f, 0.8f, 0.0f }; sp = 2.0f; }
+            beginProp(k != 8, motion, amp, sp, j * 1.3f);      // 철골은 안 부서짐 (대신 움직이고 좁다)
             t.prop(j, p, ax);
+            endProp();
         }
         bo::light(s0 + d * R + glm::vec3(0, y + 9.0f, 0) - glm::normalize(s0 + d * R) * 6.0f, t.neon * 1.4f, 22.0f);
     }
@@ -349,7 +445,8 @@ static void build() {
         wallRect(f, -5.0f, 5.0f, wy + 7.6f, wy + 8.0f, Material{ { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, 3.0f, 10 }, -0.05f, 1.1f, false);   // 창 위 네온
     }
 
-    // 결승: 마지막 모서리 판 → 키캡 "JAMMOTTA" → 버터 둘 → 가운데 결승 판 + 무지개 아치, 위에 +y 고리
+    // 결승: 마지막 모서리 판 → 키캡 "JAMMOTTA" → 버터 넷 → 회오리 점프 → 가운데 결승 판 + 무지개 아치, 위에 +y 고리
+    //   회오리: 방 가운데 세로축을 반지름 7m 로 도는 사탕 발판 12개가 한 바퀴 돌며 0.7m 씩 오른다 (위에 서면 같이 돈다)
     {
         glm::vec3 c = sideStart(SECTIONS & 3);      // (R, R)
         float y = landingTop(SECTIONS);
@@ -357,22 +454,37 @@ static void build() {
         addModel(tile, TRS(c + glm::vec3(0, y, 0), glm::vec3(1.2f, 0.5f, 1.2f)), modelMaterial({ 1.0f, 0.85f, 0.9f }), true);
         checkpoints.push_back(c + glm::vec3(0, y, 0));
         const int WORD[8] = { 9, 8, 10, 10, 11, 2, 2, 8 };
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 8; ++i) {
+            beginProp();
             bo::box({ R - 5.0f - i * 2.6f, y + 0.2f - 0.55f, R }, { 2.3f, 1.1f, 2.3f }, keycap(rainbow(i / 8.0f), WORD[i]));
-        butter({ 0.0f, y + 0.35f - 0.35f, R - 3.4f }, { 1.4f, 0.7f, 3.2f }, { 0.98f, 0.93f, 0.72f });
-        butter({ 0.0f, y + 0.6f - 0.35f, R - 7.2f }, { 1.4f, 0.7f, 3.2f }, { 0.97f, 0.96f, 0.92f });
-        float fy = y + 0.8f;
-        bo::box({ 0.0f, fy - 0.4f, 11.0f }, { 12.0f, 0.8f, 12.0f }, stud({ 1.0f, 0.9f, 0.95f }));
-        bo::box({ 0.0f, fy + 0.02f, 11.0f }, { 12.4f, 0.12f, 0.3f }, Material{ { 1, 1, 1 }, 0.0f, 1.0f, 3.0f, 10 }, false);
-        checkpoints.push_back({ 0.0f, fy, 11.0f });
-        for (int i = 0; i < 6; ++i) {           // 무지개 아치: 안으로 갈수록 작은 ㄷ 자 여섯 겹
-            Material m = candy(rainbow(i / 6.0f));
-            float hw = 5.5f - i * 0.5f, h = 8.0f - i * 0.5f;
-            bo::box({ -hw, fy + h * 0.5f, 11.0f }, { 0.5f, h, 0.8f }, m, false);
-            bo::box({ hw, fy + h * 0.5f, 11.0f }, { 0.5f, h, 0.8f }, m, false);
-            bo::box({ 0.0f, fy + h - 0.25f, 11.0f }, { hw * 2.0f + 0.5f, 0.5f, 0.8f }, m, false);
+            endProp();
         }
-        bo::light({ 0.0f, fy + 5.0f, 11.0f }, { 1.6f, 1.4f, 1.6f }, 18.0f);
+        for (int i = 0; i < 4; ++i) {
+            beginProp();
+            butter({ 0.0f, y + 0.15f * i, R - 3.4f - 3.8f * i }, { 1.4f, 0.7f, 3.2f }, i % 2 ? glm::vec3(0.97f, 0.96f, 0.92f) : glm::vec3(0.98f, 0.93f, 0.72f));
+            endProp();
+        }
+        const int TW = 12;
+        const float TR = 7.0f;
+        for (int i = 0; i < TW; ++i) {
+            float ph = PI * 0.5f + i * 2.0f * PI / TW;
+            beginProp(true, 2, { TR, 0.0f, 0.0f }, 0.5f, ph, 1.6f);
+            bo::box({ TR * cosf(ph), y + 0.8f + i * 0.7f - 0.25f, TR * sinf(ph) }, { 2.2f, 0.5f, 2.2f }, candy(rainbow(i / (float)TW), 1.0f));
+            endProp();
+        }
+        float fy = y + 0.8f + TW * 0.7f + 0.1f;
+        bo::box({ 0.0f, fy - 0.4f, 0.0f }, { 6.0f, 0.8f, 6.0f }, stud({ 1.0f, 0.9f, 0.95f }));
+        bo::box({ 0.0f, (y - 2.0f + fy - 0.8f) * 0.5f, 0.0f }, { 1.2f, fy - 0.8f - (y - 2.0f), 1.2f }, candy({ 0.95f, 0.2f, 0.3f }, 1.0f));   // 회오리 가운데 사탕 기둥
+        checkpoints.push_back({ 0.0f, fy, 0.0f });
+        for (int i = 0; i < 6; ++i) {           // 무지개 아치: 안으로 갈수록 작은 ㄷ 자 여섯 겹 (천장 포털 자리 검사를 피해 직접 넣는다)
+            Material m = candy(rainbow(i / 6.0f));
+            float hw = 2.8f - i * 0.3f, h = 4.0f - i * 0.3f;
+            localBoxes.push_back({ { -hw, fy + h * 0.5f, 0.0f }, { 0.3f, h, 0.4f }, m, false });
+            localBoxes.push_back({ { hw, fy + h * 0.5f, 0.0f }, { 0.3f, h, 0.4f }, m, false });
+            localBoxes.push_back({ { 0.0f, fy + h - 0.15f, 0.0f }, { hw * 2.0f + 0.3f, 0.3f, 0.4f }, m, false });
+        }
+        bo::light({ 0.0f, fy + 3.0f, 0.0f }, { 1.6f, 1.4f, 1.6f }, 18.0f);
+        bo::light({ 0.0f, y + 4.0f, 0.0f }, { 1.4f, 0.9f, 1.2f }, 16.0f);
     }
 
     // 탑 안 바닥 전투장 엄폐물 (바닥 가운데 |x|,|z| < 8 은 비움): 큰 루빅 큐브·키캡·버터 덩어리 (버터는 안 부서짐)

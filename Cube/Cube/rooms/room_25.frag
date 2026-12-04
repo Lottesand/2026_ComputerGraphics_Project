@@ -181,6 +181,7 @@ void main()
         ks = mix(0.7, 0.15, ink); shin = 90.0; jelly = 1.0 - ink;
     } else if (pattern == 8) {
         N = studNormal(N, ao);
+        shin = 24.0;                         // shininess 는 금 자리 (부서지는 스터드 판은 0~1)
     } else if (pattern == 1) {
         base = checkerFloor(objColor);
         ks = 0.15; shin = 30.0;
@@ -196,8 +197,6 @@ void main()
             ink = butterLabel(qq, Lx, Wx);
             base = mix(base, vec3(0.16, 0.30, 0.78), ink);
         }
-        float c = waxCrack(q / 0.45, fShin) + 0.6 * waxCrack(q / 0.17 + 5.0, fShin * fShin);
-        base = mix(base, base * vec3(0.5, 0.55, 0.7), clamp(c, 0.0, 1.0));       // 금: 어둡고 푸르스름
         ks = 0.35; shin = 40.0; jelly = 0.35 * (1.0 - ink);                      // 왁스: 가장자리가 살짝 비친다
     } else if (pattern == 14) {              // 탑 벽: 큰 대각 체크 (3m) + 가는 이음선
         vec2 q = faceCoord();
@@ -260,6 +259,14 @@ void main()
         ks = 0.5; shin = 60.0; jelly = 0.3;
     }
 
+    if (pattern == 8 || pattern == 13 || (pattern >= 15 && pattern <= 18)) {   // 왁뿌 금: shininess 0~1 (1 넘으면 부서지지 않는 소품)
+        float ck = fShin <= 1.0 ? fShin : 0.0;
+        vec2 q = faceCoord();
+        float c = waxCrack(q / 0.45, ck) + 0.6 * waxCrack(q / 0.17 + 5.0, ck * ck);
+        base = mix(base, base * vec3(0.5, 0.55, 0.7), clamp(c, 0.0, 1.0));       // 금: 어둡고 푸르스름
+    }
+
+    shin = max(shin, 1.0);                   // pow(0, 0) 은 NaN (블룸이 검은 네모로 번진다)
     vec3 L = normalize(sunDir);
     float NdotL = max(dot(N, L), 0.0);
     float sh = NdotL > 0.0 ? shadowFactor(normalize(wNormal), L) : 0.0;
