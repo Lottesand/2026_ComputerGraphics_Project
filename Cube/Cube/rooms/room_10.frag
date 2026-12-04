@@ -11,6 +11,7 @@ float fbm(vec2 p)
 }
 
 uniform float roomTime;
+uniform mat3 worldToRoom;   // 월드 방향 → 방 방향 (큐브가 돌아간 만큼 되돌림)
 
 const vec3 CANDLE = vec3(1.0, 0.66, 0.34);
 const vec3 NIGHT = vec3(0.106, 0.137, 0.25);     // #1B2340
@@ -23,7 +24,7 @@ float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758
 vec3 skyDome(vec3 d)
 {
     float up = clamp(d.y, 0.0, 1.0);
-    vec3 col = mix(vec3(0.20, 0.22, 0.40), vec3(0.035, 0.05, 0.13), pow(up, 0.6));    // 수평선 쪽이 밝은 남색 → 꼭대기는 짙은 밤
+    vec3 col = mix(vec3(0.15, 0.17, 0.33), vec3(0.035, 0.05, 0.13), pow(up, 0.6));    // 수평선 쪽이 밝은 남색 → 꼭대기는 짙은 밤
     // 별: 방향을 3D 격자로 나눠 칸마다 하나 (어느 면에서 봐도 같은 하늘)
     for (int l = 0; l < 2; ++l) {
         float N = l == 0 ? 70.0 : 140.0;
@@ -54,7 +55,7 @@ vec3 skyDome(vec3 d)
     // 구름: 하늘 평면에 투영한 fbm 이 천천히 흐른다. 달빛을 받은 가장자리가 밝다
     vec2 cq = d.xz / max(d.y + 0.25, 0.1) * 1.6 + vec2(roomTime * 0.01, roomTime * 0.004);
     float cl = fbm(cq + vec2(3.0, 7.0));
-    float cover = smoothstep(0.48, 0.78, cl);
+    float cover = smoothstep(0.48, 0.78, cl) * smoothstep(-0.12, 0.06, d.y);   // 수평선 아래로 내려다볼 때 구름이 늘어지지 않게
     vec3 cloudCol = mix(vec3(0.13, 0.14, 0.25), vec3(0.42, 0.45, 0.62), smoothstep(0.55, 0.9, cl) * (0.5 + 0.5 * max(dot(d, md), 0.0)));
     col = mix(col, cloudCol, cover * 0.85);
     return col;
@@ -111,16 +112,39 @@ vec3 clockFace(vec2 uv)
     // 뒤에서 비치는 청록 유리 (가운데가 밝고 얼룩진 유리)
     vec3 glass = mix(vec3(0.30, 0.62, 0.66), vec3(0.07, 0.20, 0.27), smoothstep(0.0, 1.0, r));
     glass *= 0.75 + 0.4 * fbm(uv * 4.0 + 2.0);
+    glass *= 0.9 + 0.2 * hash(vec2(floor(ang / (PI2 / 12.0)), floor(r * 4.0)));      // 유리 칸마다 두께가 달라 밝기가 조금씩 다르다
+    // 유리 뒤 톱니바퀴 그림자 (영화처럼 안에서 보면 기계가 비친다): 흐릿하게, 이웃끼리 반대로 돈다
+    for (int g = 0; g < 4; ++g) {
+        vec2 gc = g == 0 ? vec2(-0.32, 0.28) : (g == 1 ? vec2(0.36, 0.22) : (g == 2 ? vec2(0.05, -0.36) : vec2(-0.30, -0.42)));
+        float gr = g == 0 ? 0.3 : (g == 1 ? 0.24 : (g == 2 ? 0.34 : 0.18));
+        float teeth = g == 1 ? 14.0 : (g == 3 ? 10.0 : 18.0);
+        vec2 q = uv - gc;
+        float a = atan(q.y, q.x) + roomTime * (g % 2 == 0 ? 0.25 : -0.31) * (0.3 / gr);
+        float rq = length(q);
+        float rim = gr + 0.035 * step(0.0, cos(a * teeth));
+        float body = 1.0 - smoothstep(rim - 0.02, rim + 0.02, rq);
+        float hole = smoothstep(gr * 0.55, gr * 0.62, rq) + (1.0 - smoothstep(0.03, 0.05, abs(mod(a, PI2 / 5.0) - PI2 / 10.0) * rq)) * step(rq, gr * 0.6);
+        body *= clamp(hole, 0.0, 1.0) + (1.0 - smoothstep(0.05, 0.07, rq));
+        glass *= 1.0 - 0.45 * clamp(body, 0.0, 1.0);
+    }
     vec3 col = glass;
     vec3 iron = vec3(0.07, 0.09, 0.11), bronze = vec3(0.62, 0.44, 0.22);
+    float bevel = 0.75 + 0.5 * dot(normalize(uv + 1e-4), vec2(-0.55, 0.83));   // 테의 볼록한 면: 왼쪽 위가 밝다
     // 칸살: 안쪽 원 사이를 12 갈래 쇠 살이 나눈다
     float sec = PI2 / 12.0;
     float da = abs(mod(ang + sec * 0.5, sec) - sec * 0.5) * r;
     col = mix(col, iron, (1.0 - smoothstep(0.012, 0.018, da)) * step(0.3, r) * step(r, 0.7));
     // 쇠 테 여러 겹 (일부는 청동)
     float rings = max(max(ringLine(r, 0.3, 0.012), ringLine(r, 0.52, 0.008)), max(ringLine(r, 0.7, 0.014), ringLine(r, 0.985, 0.02)));
-    col = mix(col, iron, rings);
-    col = mix(col, bronze * (0.8 + 0.4 * noise(uv * 40.0)), max(ringLine(r, 0.86, 0.012), ringLine(r, 0.955, 0.006)));
+    col = mix(col, iron * bevel * 1.6, rings);
+    col = mix(col, bronze * bevel * (0.8 + 0.4 * noise(uv * 40.0)), max(ringLine(r, 0.86, 0.012), ringLine(r, 0.955, 0.006)));
+    // 바깥 청동 테 + 리벳 (10도마다)
+    if (r > 0.965) {
+        col = bronze * 0.7 * bevel * (0.85 + 0.3 * noise(uv * 50.0));
+        float sr = PI2 / 36.0;
+        float dr = length(vec2((mod(ang + sr * 0.5, sr) - sr * 0.5) * r, r - 0.983));
+        col = mix(col, bronze * 1.5, 1.0 - smoothstep(0.006, 0.009, dr));
+    }
     // 바깥 띠 (0.86~0.95): 짙은 쇠 바탕에 청동 로마 숫자
     if (r > 0.872 && r < 0.948) {
         col = mix(iron * 1.4, col, 0.25);
@@ -225,7 +249,7 @@ void main()
     float fog = 1.0 - exp(-0.0045 * dist);
     vec3 fogC = mix(vec3(0.07, 0.05, 0.045), vec3(0.04, 0.05, 0.1), smoothstep(30.0, 150.0, mix(viewPos.y, wPos.y, 0.5)));
 
-    if (pattern == 18) { outColor.rgb = skyDome(normalize(wPos - viewPos)); return; }   // 보는 눈에서 본 방향: 진짜 하늘처럼 달이 늘 둥글다
+    if (pattern == 18) { vec3 v = wPos - viewPos, d = worldToRoom * v; outColor.rgb = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)); return; }   // 보는 눈에서 본 방향: 진짜 하늘처럼 달이 늘 둥글다
     if (pattern == 22 || pattern == 23) {
         vec2 uv = oPos.xy / objScale.xy * 2.0;
         if (pattern == 22) uv.x = -uv.x;                  // +z 벽: 방 안에서 보면 x 가 거꾸로

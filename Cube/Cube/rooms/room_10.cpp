@@ -275,6 +275,10 @@ static void enchantedCeiling() {
     // +z 벽 위 시계탑 천문시계 (지름 44, 『아즈카반의 죄수』 시계탑 참고): 판 하나에 room_10.frag 무늬 22 가 그린다.
     // 판 뒤·둘레에 황동 톱니바퀴가 돌고, 앞에는 청동 진자가 흔들린다 (draw). 판·톱니·진자 모두 줄을 걸 수 있다
     bo::box(rot({ 0, CLOCK_Y, -H + 1.6f }, 2), { 44.0f, 44.0f, 0.6f }, CLOCK);
+    // 시계를 품은 돌 시계탑 벽면: 뾰족 박공, 양옆 기둥, 아래 돌림띠 (하늘 띠 앞에 서서 시계가 허공에 뜬 것처럼 안 보이게)
+    lancet(2, 0, 128.0f, 58.0f, 51.0f, STONE);
+    for (float u : { -31.0f, 31.0f }) wallPanel(2, u, 153.5f, 4.0f, 51.0f, 1.0f, 2.0f, STONE);
+    wallPanel(2, 0, 129.5f, 66.0f, 3.0f, 1.5f, 3.0f, STONE);
     for (const glm::vec4& g : GEARS) {
         Box b{ rot({ g.x, g.y, -H + g.w }, 2), { g.z, g.z, 1.2f }, GOLD, true };
         b.hidden = true;
@@ -331,7 +335,11 @@ static void draw() {
     if (!shadowPass) {
         GLint cur = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
-        if ((GLuint)cur == sceneProg) glUniform1f(::U(sceneProg, "roomTime"), t10);   // room_10.frag: 촛불 흔들림
+        if ((GLuint)cur == sceneProg) {
+            glUniform1f(::U(sceneProg, "roomTime"), t10);   // room_10.frag: 촛불 흔들림
+            glm::mat3 inv = glm::transpose(worldOrient);     // room_10.frag: 큐브가 돌아도 하늘 "위" 는 방 천장 쪽
+            glUniformMatrix3fv(::U(sceneProg, "worldToRoom"), 1, GL_FALSE, &inv[0][0]);
+        }
     }
     glm::mat4 W = roomToWorld();
     for (const Swing& s : swings) {
@@ -341,11 +349,13 @@ static void draw() {
             drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), stepPos(s, i, a)) * R * glm::scale(glm::mat4(1.0f), { SW_RUN, SW_T, 2.6f }), FLAG);
     }
     const Material cm = modelMaterial();
+    Material gm = modelMaterial({ 1.8f, 1.4f, 0.85f });   // 톱니바퀴: 밤에도 황동으로 보이게 밝히고 살짝 빛나게
+    gm.emissive = 0.12f;
     // 시계탑 톱니바퀴: 이웃끼리 반대로 돈다 (작을수록 빨리)
     for (int i = 0; i < (int)(sizeof(GEARS) / sizeof(GEARS[0])); ++i) {
         const glm::vec4& g = GEARS[i];
         float spin = (i % 2 ? -1.0f : 1.0f) * t10 * 2.2f / g.z;
-        if (mGear) drawModel(mGear, W * glm::translate(glm::mat4(1.0f), rot({ g.x, g.y, -H + g.w }, 2)) * glm::rotate(glm::mat4(1.0f), spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(g.z)), cm);
+        if (mGear) drawModel(mGear, W * glm::translate(glm::mat4(1.0f), rot({ g.x, g.y, -H + g.w }, 2)) * glm::rotate(glm::mat4(1.0f), spin, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1.0f), glm::vec3(g.z)), gm);
     }
     if (mPend)
         drawModel(mPend, W * glm::translate(glm::mat4(1.0f), PEND_PIVOT) * glm::rotate(glm::mat4(1.0f), pendAngle(), glm::vec3(0, 0, 1)) *
