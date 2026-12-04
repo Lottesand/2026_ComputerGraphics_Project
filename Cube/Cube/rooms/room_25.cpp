@@ -92,7 +92,7 @@ static void shatter(const Box& b) {
 
 static void obbyUpdate();
 #define SFX "../rooms/25/sfx/"   // 소리는 방 폴더에 (assets/sounds/ 기준 경로)
-// 발밑 상자 재질로 착지·걸음 소리 (방 안 모든 바닥: 소품·스터드 판·벽 돌기·바닥). 부서진 왁스 소품은 더 크게 바삭
+// 발밑이 왁뿌 소품이면 그 재질로 착지·걸음 소리 (스터드 판·벽 돌기·바닥 같은 일반 바닥은 조용). 부서진 왁스 소품은 더 크게 바삭
 static void groundSound(float dt) {
     static bool wasGround = false;
     static float stepT = 0.0f;
@@ -107,7 +107,9 @@ static void groundSound(float dt) {
             if (fabsf(player.pos.y - hi.y) < 0.3f && hi.y > best) { best = hi.y; under = &b; }
         }
     }
-    int kind = under ? sndOf(under->mat.pattern) : 4;
+    int pat = under ? under->mat.pattern : 0;
+    if (pat != 13 && pat != 15 && pat != 16 && pat != 17 && pat != 18) { wasGround = g; return; }   // 왁뿌 소품(왁스·키캡·사탕·루빅·팝잇)만 소리, 일반 바닥은 조용
+    int kind = sndOf(pat);
     bool cracked = under && under->mat.shininess >= 0.99f && under->mat.shininess <= 1.0f;
     auto play = [&](const char* what, float vol) {
         playSound(std::string(SFX) + SND_NAMES[kind] + "_" + what + std::to_string(1 + rand() % (what[0] == 'l' ? 6 : 8)), vol, frand(0.85f, 1.18f));
