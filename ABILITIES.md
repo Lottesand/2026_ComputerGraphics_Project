@@ -636,6 +636,10 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 | `finger` | 우시 손가락 "띵" | Tiny crisp magical finger flick ting, a small high bell-like ping with a sparkle. | 0.6 |
 | `roll` | 구르기 | Heavy furry body tumbling roll across a wooden floor, soft rumbling thuds and a fabric swoosh. | 1.0 |
 
-- **용 기운**: 모델 없이 `ability_9.cpp` 의 발광 셰이더(`GLOW_VS/FS`)로 `drawEffects`(반투명 패스)에서 그린다. 공 메쉬를 늘인 획을
-  더하기 섞기로 두 겹(넓고 옅은 겉빛 + 가는 흰 속빛), 정면일수록 진하게. 몸통은 머리→꼬리로 흐르는 밝기 물결.
-  주의: `drawWorld` 에서 자기 셰이더로 그리면 화면에 안 남는다 → 가산 이펙트는 `drawEffects` 에.
+- **황금 용 (Q)** `assets/characters/po/dragon` (9.6k 삼각형): Unity AI `gpt-image-2-6-flare` 2048×768 (6 크레딧)
+  "Side view of a long Chinese imperial dragon (lung), body stretched out completely STRAIGHT and horizontal like a long snake, head on the right ... made of polished gold, stylized 3D render, plain white background ..."
+  → `model3d-tripo3-1` 이미지→3D (39 크레딧) → `python -E tools/bake_model.py raw/dragon/dragon.glb --name dragon --out Cube/Cube/assets/characters/po` (노멀맵은 512 로 줄임).
+  몸을 곧게 편 모델(+X 머리)을 `ability_9.cpp` 의 `DRAGON_VS` 가 x 를 나선 경로 매개변수로 바꿔 과녁을 감아 오르게 구부린다 (경로 48점을 CPU 에서 계산).
+  금 텍스처 + 반사광 + 가장자리 빛 + 머리→꼬리로 흐르는 기운 띠, 머리부터 나타나 꼬리부터 금가루로 흩어진다. 과녁이 가까우면 똬리를 줄인다.
+  둘레 고리는 발광 셰이더(`GLOW_VS/FS`, `drawEffects` 반투명 패스). 주의: `drawWorld` 에서 자기 셰이더로 그리면 화면에 안 남는다 → 이펙트는 `drawEffects` 에.
+- Unity AI 이 능력 누적: 소리 36 + 용 45 = 81 크레딧.

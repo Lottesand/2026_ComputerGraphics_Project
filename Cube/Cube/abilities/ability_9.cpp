@@ -468,7 +468,7 @@ struct GlowScope {
 };
 
 // 획 하나: strength 는 1 근처 (0 이면 안 보임). 겉빛 2.6 배 굵기 + 속빛
-void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength, float halo = 1.0f, float white = 0.8f) {
+void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength) {
     const glm::vec3 delta = b - a;
     const float length = glm::length(delta);
     if (length < 0.001f || strength <= 0.0f) return;
@@ -479,129 +479,152 @@ void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength, flo
         const float t = thickness * (layer == 0 ? 2.6f : 1.0f);
         const glm::mat4 model = base * glm::scale(glm::mat4(1), {t, t, length + t});
         glUniformMatrix4fv(glow.model, 1, GL_FALSE, &model[0][0]);
-        glUniform2f(glow.p, strength * (layer == 0 ? 0.05f * halo : 0.32f), layer == 0 ? 0.0f : white);
+        glUniform2f(glow.p, strength * (layer == 0 ? 0.05f : 0.32f), layer == 0 ? 0.0f : 0.8f);
         glDrawArrays(GL_TRIANGLES, 0, ballMesh().count);
     }
 }
 
-// 황금 용: 과녁 둘레를 감아 오르는 긴 몸. 획(energyStroke)만으로 몸통·등가시·배 비늘 줄·네 다리와 발톱·
-// 벌린 턱·눈·뿔·갈기·수염·꼬리 불꽃을 그린다. t 0 = 머리, 1 = 꼬리
-void drawDragon(float progress, float fire) {
-    // 획이 촘촘해 겉빛이 겹치면 하얗게 뭉개진다: 용은 겉빛을 줄이고 속빛 위주로
-    const auto stroke = [](glm::vec3 a, glm::vec3 b, float thickness, float strength) {
-        energyStroke(a, b, thickness, strength * 1.6f, 0.6f, 0.2f);
-    };
-    // 용은 미리 곱한 알파로 덮어 그린다 (더하기면 겹친 곳이 하얗게 포화돼 윤곽이 사라진다). 끝에 더하기로 되돌린다
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    const float angle = progress * 4.8f;
-    const glm::vec3 rise(0, 1, 0);
-    const auto coil = [&](float t) {
-        const float a = angle - t * 6.2f;
-        const float radius = 0.8f + 1.1f * sinf(t * PI) + 0.1f * sinf(t * 19.0f + globalTime * 6.0f);
-        // 과녁 몸 높이에서 감아 돌며 머리가 위로 솟는다 (너무 높으면 가까이선 화면 밖)
-        return waveCenter + glm::vec3(cosf(a) * radius, -0.7f + progress * 0.9f + (1.0f - t) * 1.9f + 0.15f * sinf(t * 13.0f),
+// 황금 용 (Unity AI 로 만든 몸을 곧게 편 동양 용 모델, assets/characters/po/dragon. ABILITIES.md "능력 9 포").
+// 모델은 +X 머리, +Y 등, 몸 축 길이 1. 정점 셰이더가 x 를 나선 경로의 매개변수로 바꿔 과녁을 감아 오르게 구부린다:
+// 경로 점 DRAGON_PATH 개 (위치 P, 머리 쪽 T, 등 U) 를 CPU 에서 계산해 넘기고, 정점은 P + 옆·등 방향으로 단면만큼 띄운다
+constexpr int DRAGON_PATH = 48;
+const char* const DRAGON_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 10) in vec2 aUV;
+uniform mat4 uVP;
+uniform vec3 uP[48], uT[48], uU[48];
+uniform float uCross;
+out vec3 vN, vW;
+out vec2 vUV;
+out float vS;
+void main() {
+    float s = clamp(0.5 - aPos.x, 0.0, 1.0) * 47.0;          // 0 머리 → 47 꼬리
+    int i = min(int(s), 46);
+    float f = s - float(i);
+    vec3 P = mix(uP[i], uP[i + 1], f);
+    vec3 T = normalize(mix(uT[i], uT[i + 1], f));
+    vec3 U = normalize(mix(uU[i], uU[i + 1], f));
+    vec3 S = cross(T, U);
+    // 머리 쪽 끝(경로 밖으로 나간 x)은 머리 방향으로 곧게 잇는다
+    float over = max(aPos.x - 0.5, 0.0) + min(0.5 + aPos.x, 0.0);
+    vec3 w = P + T * over * uCross + (U * aPos.y + S * aPos.z) * uCross;
+    vW = w;
+    vN = normalize(T * aNormal.x + U * aNormal.y + S * aNormal.z);
+    vUV = aUV;
+    vS = s / 47.0;
+    gl_Position = uVP * vec4(w, 1.0);
+}
+)";
+const char* const DRAGON_FS = R"(#version 330 core
+in vec3 vN, vW;
+in vec2 vUV;
+in float vS;
+layout(location = 0) out vec4 frag;
+uniform sampler2D uTex;
+uniform vec3 uEye;
+uniform float uTime, uReveal, uFade, uPass;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+    // 머리부터 나타나고(uReveal), 끝날 때 꼬리부터 금가루처럼 흩어진다 (uFade)
+    float grain = hash(floor(vUV * 256.0));
+    if (vS > uReveal || vS * 0.7 + grain * 0.3 > uFade) discard;
+    vec3 n = normalize(vN), v = normalize(uEye - vW);
+    float facing = abs(dot(n, v));
+    float rim = pow(1.0 - facing, 2.5);
+    float flow = pow(0.5 + 0.5 * sin(vS * 55.0 - uTime * 14.0), 6.0);   // 머리 → 꼬리로 흐르는 기운 띠
+    if (uPass > 0.5) {
+        // 겉빛: 조금 부풀린 껍질, 가장자리만 금빛으로 번진다 (더하기)
+        float a = rim * (0.55 + 0.45 * flow);
+        frag = vec4(vec3(1.0, 0.62, 0.16) * a * 0.5, 0.0);
+        return;
+    }
+    vec3 gold = texture(uTex, vUV).rgb;
+    gold = pow(gold, vec3(2.2)) * vec3(1.15, 0.95, 0.6);
+    vec3 l = normalize(vec3(0.3, 1.0, 0.2));
+    float spec = pow(max(dot(reflect(-l, n), v), 0.0), 24.0);
+    vec3 col = gold * (0.25 + 0.8 * max(dot(n, l), 0.0)) + gold * 0.35         // 스스로 조금 빛나는 금
+             + vec3(1.0, 0.85, 0.5) * spec * 0.8
+             + vec3(1.0, 0.6, 0.2) * rim * 0.6
+             + vec3(1.0, 0.8, 0.4) * flow * 0.25;
+    frag = vec4(col, 1.0);
+}
+)";
+struct DragonGl { GLuint prog = 0; GLint vp, p, t, u, cross, tex, eye, time, reveal, fade, pass; bool tried = false; } dragonGl;
+
+const Model* dragonModel() {
+    static const Model* model = loadModel("assets/characters/po/", "dragon", true);
+    return model;
+}
+
+bool dragonReady() {
+    if (dragonGl.tried) return dragonGl.prog != 0 && dragonModel();
+    dragonGl.tried = true;
+    dragonGl.prog = linkProgram(DRAGON_VS, DRAGON_FS, "po_dragon");
+    if (!dragonGl.prog) return false;
+    const auto u = [](const char* name) { return glGetUniformLocation(dragonGl.prog, name); };
+    dragonGl.vp = u("uVP"); dragonGl.p = u("uP"); dragonGl.t = u("uT"); dragonGl.u = u("uU");
+    dragonGl.cross = u("uCross"); dragonGl.tex = u("uTex"); dragonGl.eye = u("uEye"); dragonGl.time = u("uTime");
+    dragonGl.reveal = u("uReveal"); dragonGl.fade = u("uFade"); dragonGl.pass = u("uPass");
+    return dragonModel() != nullptr;
+}
+
+// 반투명 패스 안에서 부른다 (GlowScope 가 블렌딩·깊이 상태를 끝에 되돌린다)
+void drawDragon(float progress) {
+    if (!dragonReady()) return;
+    const Model* m = dragonModel();
+    const float angle = progress * 4.2f;
+    // 과녁이 가까우면 똬리를 줄인다 (안 그러면 용이 플레이어까지 감아 화면을 덮는다)
+    const float room = glm::clamp((glm::distance(eyePosition(), waveCenter) - 0.6f) / 2.6f, 0.4f, 1.0f);
+    const auto coil = [&](float t) {   // t 0 머리 → 1 꼬리
+        const float a = angle - t * 6.6f;
+        const float radius = room * (1.1f + 1.3f * sinf(t * PI)) + 0.12f * sinf(t * 17.0f + globalTime * 5.0f);
+        return waveCenter + glm::vec3(cosf(a) * radius, -0.6f + progress * 0.9f + room * (1.0f - t) * 2.2f + 0.18f * sinf(t * 11.0f + globalTime * 3.0f),
             sinf(a) * radius);
     };
-    // 몸 굵기: 목은 가늘고 앞몸통에서 가장 굵고 꼬리로 갈수록 가늘다
-    const auto girth = [](float t) { return 0.05f + 0.30f * glm::smoothstep(0.0f, 0.12f, t) * (1.0f - glm::smoothstep(0.25f, 1.0f, t) * 0.85f); };
-    // 몸 위 한 점의 틀: T 앞(머리 쪽), U 등, S 옆
-    struct Frame { glm::vec3 p, T, U, S; };
-    const auto frame = [&](float t) {
-        Frame f;
-        f.p = coil(t);
-        f.T = glm::normalize(coil(std::max(t - 0.01f, 0.0f)) - coil(std::max(t - 0.01f, 0.0f) + 0.01f));
-        f.S = glm::normalize(glm::cross(f.T, rise));
-        f.U = glm::cross(f.S, f.T);
-        return f;
+    glm::vec3 P[DRAGON_PATH], T[DRAGON_PATH], U[DRAGON_PATH];
+    float length = 0.0f;
+    for (int i = 0; i < DRAGON_PATH; ++i) {
+        const float t = (float)i / (DRAGON_PATH - 1);
+        P[i] = coil(t);
+        T[i] = glm::normalize(coil(t - 0.01f) - coil(t + 0.01f));
+        const glm::vec3 side = glm::normalize(glm::cross(T[i], glm::vec3(0, 1, 0)));
+        U[i] = glm::cross(side, T[i]);
+        if (i) length += glm::distance(P[i], P[i - 1]);
+    }
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    glUseProgram(dragonGl.prog);
+    glUniformMatrix4fv(dragonGl.vp, 1, GL_FALSE, &sceneVP[0][0]);
+    glUniform3fv(dragonGl.p, DRAGON_PATH, &P[0].x);
+    glUniform3fv(dragonGl.t, DRAGON_PATH, &T[0].x);
+    glUniform3fv(dragonGl.u, DRAGON_PATH, &U[0].x);
+    glUniform1f(dragonGl.cross, length * 0.75f);   // 단면은 길이에 비례 (모델 비율보다 조금 가늘게: 머리·갈기가 커서)
+    const glm::vec3 eye = eyePosition();
+    glUniform3f(dragonGl.eye, eye.x, eye.y, eye.z);
+    glUniform1f(dragonGl.time, globalTime);
+    glUniform1f(dragonGl.reveal, glm::smoothstep(0.0f, 0.3f, progress) * 1.05f);
+    glUniform1f(dragonGl.fade, 1.0f - glm::smoothstep(0.7f, 1.0f, progress));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m->tex[0]);
+    glUniform1i(dragonGl.tex, 0);
+    glBindVertexArray(m->mesh.vao);
+    const auto draw = [&] {
+        if (m->mesh.ebo) glDrawElements(GL_TRIANGLES, m->mesh.count, GL_UNSIGNED_INT, nullptr);
+        else glDrawArrays(GL_TRIANGLES, 0, m->mesh.count);
     };
-    constexpr int segments = 54;
-    for (int i = 0; i < segments; ++i) {
-        const float t = (float)i / segments, t1 = (float)(i + 1) / segments;
-        const Frame a = frame(t), b = frame(t1);
-        const float r = girth(t);
-        // 비늘처럼 머리에서 꼬리로 흐르는 밝기 물결
-        const float wave = 0.65f + 0.35f * sinf(t * 40.0f - globalTime * 16.0f);
-        stroke(a.p, b.p, r, fire * wave);
-        // 배 비늘 줄 (몸 아래로 가는 밝은 선) 과 마디마다 가로 비늘
-        stroke(a.p - a.U * r * 0.42f, b.p - b.U * girth(t1) * 0.42f, r * 0.22f, fire * 1.3f);
-        if (i % 2 == 0 && t > 0.06f)
-            stroke(a.p - a.U * r * 0.4f - a.S * r * 0.35f, a.p - a.U * r * 0.4f + a.S * r * 0.35f, 0.025f, fire * 1.2f);
-        // 등가시: 뒤로 젖힌 지느러미 가시, 꼬리로 갈수록 작다
-        if (i % 2 == 1 && t > 0.08f && t < 0.93f) {
-            const glm::vec3 root = a.p + a.U * r * 0.8f;
-            stroke(root, root + a.U * (0.08f + 0.3f * r) - a.T * 0.14f, 0.035f + 0.08f * r, fire);
-        }
-    }
-    // 다리 넷: 어깨 → 무릎(옆·아래) → 발, 발가락 셋에 갈고리 발톱
-    for (const float t : {0.16f, 0.58f}) {
-        const Frame f = frame(t);
-        const float r = girth(t);
-        for (const float sign : {-1.0f, 1.0f}) {
-            const float stride = sinf(globalTime * 9.0f + t * 10.0f + sign);
-            const glm::vec3 hip = f.p + f.S * sign * r * 0.7f;
-            const glm::vec3 knee = hip + f.S * sign * (0.22f + r) - f.U * 0.12f + f.T * 0.12f * stride;
-            const glm::vec3 foot = knee - f.U * (0.18f + r * 0.6f) + f.T * (0.16f - 0.08f * stride);
-            stroke(hip, knee, 0.09f + r * 0.3f, fire);
-            stroke(knee, foot, 0.07f + r * 0.2f, fire);
-            for (int toe = -1; toe <= 1; ++toe) {
-                const glm::vec3 tip = foot + f.T * 0.12f + f.S * sign * 0.06f * (float)toe - f.U * 0.04f;
-                stroke(foot, tip, 0.035f, fire);
-                stroke(tip, tip - f.U * 0.06f - f.T * 0.02f, 0.022f, fire * 1.5f);
-            }
-        }
-    }
-    // 머리: 앞을 보고, 턱을 벌린다
-    const Frame h = frame(0.0f);
-    const float hs = 1.35f;   // 머리를 몸보다 크게 (멀리서도 용으로 읽히게)
-    const glm::vec3 fwd = h.T * hs, up = h.U * hs, side = h.S * hs, head = h.p;
-    const float jaw = 0.25f + 0.12f * sinf(globalTime * 11.0f);
-    stroke(head - fwd * 0.22f, head + fwd * 0.20f, 0.44f, fire);                          // 머리통
-    stroke(head + fwd * 0.12f + up * 0.06f, head + fwd * 0.62f + up * 0.02f, 0.22f, fire);  // 윗주둥이
-    stroke(head + fwd * 0.52f + up * 0.06f, head + fwd * 0.66f + up * 0.12f, 0.12f, fire);   // 콧등 끝
-    stroke(head + fwd * 0.08f - up * 0.10f,
-        head + fwd * 0.52f - up * (0.12f + jaw * 0.55f), 0.13f, fire);                             // 아래턱
-    for (float k = 0.2f; k < 0.55f; k += 0.11f) {                                                  // 이빨
-        const glm::vec3 top = head + fwd * (0.12f + k) - up * 0.04f;
-        stroke(top, top - up * 0.07f, 0.025f, fire * 1.6f);
-    }
-    stroke(head + fwd * 0.3f - up * (0.28f + jaw * 0.3f), head - fwd * 0.05f - up * 0.48f, 0.05f, fire);   // 턱수염
-    for (float sign : {-1.0f, 1.0f}) {
-        const glm::vec3 cheek = head + side * sign * 0.16f;
-        // 눈: 작고 가장 밝게 (흰 속빛)
-        const glm::vec3 eye = head + fwd * 0.16f + up * 0.13f + side * sign * 0.13f;
-        stroke(eye - fwd * 0.03f, eye + fwd * 0.03f, 0.06f, fire * 3.0f);
-        stroke(eye - fwd * 0.04f + up * 0.05f, eye + fwd * 0.07f + up * 0.03f, 0.025f, fire * 1.6f);   // 눈썹
-        // 뿔: 뒤로 휘는 사슴뿔, 가지 하나
-        const glm::vec3 base = head - fwd * 0.10f + up * 0.17f + side * sign * 0.12f;
-        const glm::vec3 mid = base - fwd * 0.26f + up * 0.30f + side * sign * 0.05f;
-        const glm::vec3 tip = mid - fwd * 0.28f + up * 0.10f;
-        stroke(base, mid, 0.075f, fire);
-        stroke(mid, tip, 0.05f, fire);
-        stroke(mid, mid + up * 0.16f + fwd * 0.04f, 0.035f, fire);
-        // 수염: 코끝에서 길게 물결치며 뒤로
-        glm::vec3 w = head + fwd * 0.6f + side * sign * 0.07f;
-        for (int seg = 0; seg < 5; ++seg) {
-            const glm::vec3 next = w - fwd * 0.22f + side * sign * 0.17f + up * 0.12f * sinf(globalTime * 7.0f + seg * 1.3f + sign);
-            stroke(w, next, 0.04f - seg * 0.006f, fire);
-            w = next;
-        }
-        // 뺨 갈기
-        stroke(cheek, cheek - fwd * 0.30f + side * sign * 0.22f - up * 0.06f, 0.06f, fire * 0.9f);
-    }
-    // 갈기: 목 뒤로 흩날리는 불꽃 가닥
-    for (int m = 0; m < 6; ++m) {
-        const Frame f = frame(0.02f + m * 0.018f);
-        const float flick = sinf(globalTime * 12.0f + m * 1.7f);
-        const glm::vec3 root = f.p + f.U * girth(0.02f + m * 0.018f) * 0.7f;
-        stroke(root, root - f.T * 0.32f + f.U * (0.18f + 0.06f * flick) + f.S * 0.10f * flick, 0.06f, fire * 0.9f);
-    }
-    // 꼬리 끝 불꽃 술
-    const Frame tail = frame(1.0f);
-    for (int k = -1; k <= 1; ++k) {
-        const float flick = sinf(globalTime * 14.0f + k * 2.0f);
-        stroke(tail.p, tail.p - tail.T * 0.38f + tail.S * 0.16f * (float)k + tail.U * (0.10f * flick), 0.07f, fire * 1.1f);
-    }
+    // 1) 단단한 금 몸 (깊이 씀, 섞지 않음)  2) 가장자리 금빛 겉빛 (더하기)
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glUniform1f(dragonGl.pass, 0.0f);
+    draw();
+    glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
+    glDepthMask(GL_FALSE);
+    glUniform1f(dragonGl.pass, 1.0f);
+    draw();
+    glBindVertexArray(ballMesh().vao);
+    glUseProgram(previous);
 }
 
 void drawWorld() {
@@ -644,7 +667,7 @@ void drawEffects() {
             energyStroke(from, to, width, fire * 0.55f);
         }
     }
-    drawDragon(progress, fire);
+    drawDragon(progress);
 }
 
 
