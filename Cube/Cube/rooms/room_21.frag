@@ -8,7 +8,9 @@
 //   - 공기: 바닥에 깔리는 청록 안개 + 덮개 틈으로 내리꽂는 빛줄기, 땅·줄기에 햇빛 얼룩
 //   모든 색은 화면 색으로 고르고 마지막에 toLinear (FLAT 은 끝에 pow(1/2.2))
 
+in vec3 fVColor;                 // 무늬 12 (줄기 관): 줄기 축 기준 좌표
 uniform mat4 roomInv;            // r21::draw() 가 넣는다: inverse(roomToWorld()). 방이 큐브 안에서 돌아가 있어도 방 좌표로 칠한다
+const float PIX = 0.0028;         // 1m 앞 픽셀 하나의 크기 (m). 시야 90도·세로 720 기준
 vec3 toLinear(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 roomPos(vec3 w) { return (roomInv * vec4(w, 1.0)).xyz; }
 vec3 roomDir(vec3 w) { return normalize(mat3(roomInv) * w); }
@@ -143,23 +145,36 @@ vec3 bump(vec3 N, float h)
     return normalize(abs(det) * N - g);
 }
 
-// 거목 껍질 (무늬 11): 줄기 축을 도는 각도로 골을 세운다. 둘레당 골 수가 정수라 이음매가 없다
-vec3 barkColor(inout vec3 N, float y)
+// 거목 껍질: lp = 줄기 축 기준 좌표 (x, z 둘레, y 높이 m). 둘레당 골 수가 정수라 이음매가 없다
+//   굵은 골(26) → 가는 골(71) → 섬유 결(240) → 가로 잔금·이끼 점. 가는 무늬는 화면에서 한 픽셀보다 촘촘해지면 흐려 깜빡이지 않게
+vec3 barkColor(inout vec3 N, vec3 lp)
 {
-    float th = atan(oPos.z, oPos.x);
+    float r = max(length(lp.xz), 0.1);
+    float th = atan(lp.z, lp.x);
+    float y = lp.y;
+    float dth = length(viewPos - wPos) * PIX / r;                                     // 픽셀 하나가 덮는 각 (거리로 셈: fwidth 보다 훨씬 싸다)
     vec2 cs = vec2(cos(th), sin(th)) * 6.0;                                            // 둘레를 도는 이음매 없는 좌표
-    float warp = noise(cs * 0.35 + vec2(y * 0.012, 0.0)) * 7.0 + noise(cs + vec2(0.0, y * 0.05)) * 1.6;
-    float s1 = 0.5 + 0.5 * sin(th * 26.0 + warp + 0.5 * sin(y * 0.07));                // 굵은 골 (둘레에 26 줄)
-    float s2 = 0.5 + 0.5 * sin(th * 71.0 + warp * 2.1);                                // 가는 골
-    float wid = 0.78 + 0.16 * noise(cs * 2.0 + vec2(y * 0.04, 1.0));                 // 골 폭이 들쭉날쭉
-    float crev = smoothstep(wid, 0.99, s1) + smoothstep(0.88, 1.0, s2) * 0.4 * noise(cs * 3.0 + vec2(0.0, y * 0.1));
+    float warp = noise(cs * 0.35 + vec2(y * 0.035, 0.0)) * 9.0 + noise(cs * 1.2 + vec2(0.0, y * 0.11)) * 2.5;   // 높이 따라 골이 굽이치고 꼬인다
+    float s1 = 0.5 + 0.5 * sin(th * 26.0 + warp + 0.8 * sin(y * 0.07 + th * 3.0));
+    float s2 = 0.5 + 0.5 * sin(th * 71.0 + warp * 2.1 + noise(vec2(th * 12.0, y * 0.2)) * 2.0);
+    float f2 = 1.0 - smoothstep(0.5, 1.2, dth * 71.0);
+    float s3 = 0.5 + 0.5 * sin(th * 240.0 + warp * 3.3 + noise(vec2(th * 40.0, y * 0.4)) * 3.0);
+    float f3 = 1.0 - smoothstep(0.5, 1.2, dth * 240.0);
+    float wid = 0.78 + 0.16 * noise(cs * 2.0 + vec2(y * 0.04, 1.0));
+    float crev = smoothstep(wid, 0.99, s1) + smoothstep(0.88, 1.0, s2) * 0.45 * noise(cs * 3.0 + vec2(0.0, y * 0.1)) * f2;
     crev = min(crev, 1.0);
-    float ridge = 1.0 - s1;                                                            // 골 사이 둥근 등
-    N = bump(N, (ridge * 0.3 - crev * 0.7) * 0.6);
+    float ridge = 1.0 - s1;
+    float crack = smoothstep(0.78, 0.86, noise(vec2(th * 90.0, y * 1.2))) * (1.0 - crev) * f3;   // 등 위 가로 잔금
+    float fiber = (s3 - 0.5) * f3;
+    N = bump(N, (ridge * 0.3 - crev * 0.7 + fiber * 0.12 - crack * 0.1) * 0.6);
 
     vec3 body = vec3(0.40, 0.36, 0.22), dark = vec3(0.09, 0.08, 0.05), top = vec3(0.58, 0.53, 0.32);
     vec3 c = mix(body, top, ridge * ridge * 0.7);
-    c = mix(c, vec3(0.30, 0.38, 0.17), smoothstep(0.55, 0.8, noise(cs * 0.6 + vec2(0.0, y * 0.03) + 3.0)) * 0.6);   // 이끼
+    c *= 1.0 + fiber * 0.22;
+    c = mix(c, vec3(0.30, 0.38, 0.17), smoothstep(0.55, 0.8, noise(cs * 0.6 + vec2(0.0, y * 0.03) + 3.0)) * 0.6);   // 이끼 띠
+    float spot = smoothstep(0.72, 0.8, noise(vec2(th * 30.0, y * 0.9) + 11.0)) * f2;  // 지의류 점
+    c = mix(c, vec3(0.62, 0.64, 0.48), spot * 0.5 * (1.0 - crev));
+    c = mix(c, dark * 1.4, crack * 0.6);
     return mix(c, dark, crev);
 }
 
@@ -199,7 +214,12 @@ vec3 groundColor(vec2 xz)
 {
     float n = noise(xz * 0.07) * 0.6 + noise(xz * 0.3) * 0.4;
     vec3 c = mix(vec3(0.20, 0.17, 0.10), vec3(0.24, 0.31, 0.14), smoothstep(0.35, 0.65, n));
-    return c * (0.9 + 0.2 * noise(xz * 2.5));
+    float f = 1.0 - smoothstep(0.15, 0.4, length(viewPos - wPos) * PIX * 4.0);         // 가까울 때만 잔무늬
+    float litter = smoothstep(0.62, 0.7, noise(xz * 3.1));                             // 마른 잎·잔가지
+    float blade = noise(vec2(xz.x * 14.0, xz.y * 3.0)) * noise(vec2(xz.y * 14.0, xz.x * 3.0));   // 풀잎 결
+    c = mix(c, vec3(0.36, 0.28, 0.14), litter * 0.5 * f);
+    c *= 0.85 + 0.3 * mix(0.5, blade * 2.0, f);
+    return c * (0.9 + 0.2 * noise(xz * 0.9));
 }
 
 void paint()
@@ -211,12 +231,13 @@ void paint()
     vec3 sun = roomDir(sunDir);
     vec3 base;
     vec2 q = abs(rn.y) > 0.5 ? rp.xz : (abs(rn.x) > 0.5 ? rp.zy : rp.xy);
-    if (pattern == 11) {
-        base = barkColor(N, rp.y);
+    if (pattern == 11 || pattern == 12) {
+        vec3 lp = pattern == 12 ? fVColor : vec3(oPos.x, rp.y, oPos.z);
+        base = barkColor(N, lp);
         q = vec2(atan(oPos.z, oPos.x) * 8.0, oPos.y);
     } else if (pattern == 5) {
         N = modelNormalAt(N);
-        base = textureLod(modelColor, fUV, 1.5).rgb * objColor;     // 조금 뭉개 붓칠처럼
+        base = texture(modelColor, fUV).rgb * objColor;
         base = saturateCol(base * vec3(0.95, 1.0, 0.82), 0.9);
     } else if (texLayer >= 0) {
         vec3 an = abs(oNormal);
@@ -227,7 +248,7 @@ void paint()
     } else {
         base = objColor;
     }
-    if (pattern != 5 && pattern != 11 && rn.y > 0.5 && rp.y < 0.3 && objScale.x > 60.0) base = groundColor(rp.xz);
+    if (pattern < 11 && pattern != 5 && rn.y > 0.5 && rp.y < 0.3 && objScale.x > 60.0) base = groundColor(rp.xz);
 
     // 붓결: 긴 붓 자국 얼룩
     float stroke = noise(vec2(dot(q, vec2(0.8, 0.6)) * 0.3, dot(q, vec2(-0.6, 0.8)) * 2.2));

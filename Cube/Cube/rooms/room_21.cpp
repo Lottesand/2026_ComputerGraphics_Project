@@ -15,8 +15,7 @@ static bool onRoad(float x, float z, float pad) { return fabsf(x - roadX(z)) < r
 
 // Meshy 모델 (assets/rooms/21, bake 때 가장 긴 축 = 1, 바닥 y = 0). 없으면 상자 장식으로 대신한다
 static const std::string DIR = "assets/rooms/21/";
-static Model *mStump, *mLauncher, *mWagon, *mLog, *mTrunk, *mBranch;
-const float TRUNK_R = 0.144f;   // 줄기 토막 모델 반지름 (높이 1 기준, 잰 중간값)
+static Model *mStump, *mLauncher, *mWagon, *mLog, *mBranch;
 // 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
 const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
 static float stumpTop(float r) { return 0.36f * SY * r; }
@@ -129,8 +128,38 @@ struct Mats {
 
 // 줄기 한 그루: 높이 띠마다 12각 판 껍질 + 안쪽 숨은 상자 5개 (십자 둘 + 정사각).
 // 밑동 모델이 있으면 그 위 첫 띠(윗면 → 40m)는 판을 기울여 아래가 가는 원뿔대로 잇는다
+// 줄기: 거목마다 밑동 속(판뿌리가 넓은 높이)에서 꼭대기까지 한 통으로 이어진 관 (이음매·굵기 단차 없음).
+// 모든 거목을 메쉬 하나에 모아 한 번에 그린다. 정점 색 자리에 줄기 축 기준 좌표(x, 높이, z)를 넣어 셰이더(무늬 12)가 껍질 골을 그린다
+static std::vector<float> trunkVerts;
+static Mesh trunkMesh;
+static const Material TRUNKMAT{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 12 };
+static void tube(const Tree& t, float hs) {
+    const int SEG = 40;
+    float y0 = hs > 0.0f ? hs * 0.25f : 0.0f, ph1 = rf(0, 6.28f), ph2 = rf(0, 6.28f);
+    std::vector<float> ys;
+    for (float y = y0; y < bo::TOP; y += 2.5f) ys.push_back(y);
+    ys.push_back(bo::TOP);
+    auto P = [&](float y, float a) {
+        float R = hs > 0.0f && y < hs ? STUMP_R[2] * SXZ * t.r : trunkR(t.r, y);
+        R *= 1.0f + 0.05f * sinf(3 * a + ph1 + y * 0.01f) + 0.03f * sinf(7 * a + ph2 - y * 0.02f);   // 둥근 기둥이 아니라 울퉁불퉁
+        return glm::vec3(cosf(a) * R, y, sinf(a) * R);
+    };
+    for (size_t i = 0; i + 1 < ys.size(); ++i)
+        for (int k = 0; k < SEG; ++k) {
+            float a0 = k * 2 * PI / SEG, a1 = (k + 1) * 2 * PI / SEG;
+            glm::vec3 q[4] = { P(ys[i], a0), P(ys[i], a1), P(ys[i + 1], a1), P(ys[i + 1], a0) };
+            auto vert = [&](glm::vec3 lp, float a, float y) {
+                glm::vec3 du = P(y, a + 0.01f) - P(y, a - 0.01f), dv = P(y + 0.5f, a) - P(y - 0.5f, a);
+                glm::vec3 n = glm::normalize(glm::cross(dv, du));
+                glm::vec3 w = lp + glm::vec3(t.x, 0.0f, t.z);
+                trunkVerts.insert(trunkVerts.end(), { w.x, w.y, w.z, n.x, n.y, n.z, lp.x, lp.y, lp.z });
+            };
+            float A[4] = { a0, a1, a1, a0 }, Y[4] = { ys[i], ys[i], ys[i + 1], ys[i + 1] };
+            for (int j : { 0, 2, 1, 0, 3, 2 }) vert(q[j], A[j], Y[j]);
+        }
+}
+
 static void trunk(const Tree& t, const Mats& M) {
-    const int N = 12;
     std::vector<float> bands = { 0, 4, 7, 11, 17, 40, 70, 100, 130, 160, bo::TOP };
     float hs = 0.0f;
     if (mStump) {
@@ -138,24 +167,11 @@ static void trunk(const Tree& t, const Mats& M) {
         put(mStump, { t.x, 0.0f, t.z }, 0.0f, { SXZ * t.r, SY * t.r, SXZ * t.r }, false, glm::vec3(1.0f), true);
         bands = { 0, hs * 0.4f, hs * 0.8f, hs, 40, 85, 130, bo::TOP };   // 토막 모델 넷 (삼각형 예산)
     }
-    float twist = rf(0, 6.28f);
+    tube(t, hs);
     for (int b = 0; b + 1 < (int)bands.size(); ++b) {
         float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, h = y1 - y0 + 0.05f;
         bool inStump = hs > 0.0f && b < 3;
-        float Rb = trunkR(t.r, y0 + 0.01f), Rt = trunkR(t.r, y1 - 0.01f), R = (Rb + Rt) * 0.5f;
-        float tilt = atan2f(Rt - Rb, h), slant = sqrtf(h * h + (Rt - Rb) * (Rt - Rb));
-        float th = std::min(2.0f, R * 0.35f), fw = 2.0f * R * tanf(PI / N) + 0.05f;
-        if (mTrunk && !inStump) {   // 줄기 토막 모델: 띠마다 하나. 껍질 골은 셰이더가 그려 이음매에서 이어지도록 돌리지 않는다. 이음매는 0.6m 겹친다
-            float sr = R / TRUNK_R, yb = b == 3 && hs > 0.0f ? hs * 0.25f : y0 - 0.3f;   // 밑동 위 첫 토막은 판뿌리가 넓은 높이에서 시작: 단면(나이테)이 밑동 속에 묻히고 줄기가 뿌리 사이에서 솟는다
-            put(mTrunk, { t.x, yb, t.z }, 0.0f, { sr, y1 + 0.3f - yb, sr }, false, glm::vec3(1.0f), true);
-        }
-        for (int k = 0; k < N && !inStump && !mTrunk; ++k) {
-            float a = twist + k * 2.0f * PI / N;
-            // 북쪽(-z, 해 반대) 낮은 면은 이끼, 나머지는 껍질 결 (밝고 어두운 줄)
-            bool mossy = y1 <= 40 && sinf(a) < -0.35f;
-            const Material& m = mossy ? M.moss : (k % 3 == 0 ? M.barkL : k % 3 == 1 ? M.bark : M.barkD);
-            D({ t.x + cosf(a) * (R - th * 0.5f), ym, t.z + sinf(a) * (R - th * 0.5f) }, { th, slant, fw }, a, -tilt, m);
-        }
+        float Rb = trunkR(t.r, y0 + 0.01f), Rt = trunkR(t.r, y1 - 0.01f);
         float Rc = std::min(Rb, Rt) * (inStump ? 0.9f : 1.0f);   // 충돌은 가는 쪽에 맞춘다
         hid({ t.x, ym, t.z }, { 1.9f * Rc, h, 0.62f * Rc });
         hid({ t.x, ym, t.z }, { 0.62f * Rc, h, 1.9f * Rc });
@@ -281,15 +297,16 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
 
 static void build() {
     rng.seed(2124u);
-    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "trunkseg", "branch" });
+    preloadModels(DIR, { "stump", "launcher", "wagon", "log", "branch" });
     cards.clear();
-    mTrunk = loadModel(DIR, "trunkseg");
+    trunkVerts.clear();
+    if (trunkMesh.vao) { glDeleteVertexArrays(1, &trunkMesh.vao); glDeleteBuffers(1, &trunkMesh.vbo); trunkMesh = Mesh{}; }
     mBranch = loadModel(DIR, "branch");
     mStump = loadModel(DIR, "stump");
     mLauncher = loadModel(DIR, "launcher");
     mWagon = loadModel(DIR, "wagon");
     mLog = loadModel(DIR, "log");
-    for (Model* m : { mStump, mLauncher, mLog, mTrunk, mBranch }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
+    for (Model* m : { mStump, mLauncher, mLog, mBranch }) if (m) registerInstanced(&m->mesh, m->tex);   // 여러 번 놓는 모델은 한 번에 그린다
     bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.20f, 0.23f, 0.13f });   // 숲 바닥: 그늘진 풀흙
 
     Mats M;
@@ -456,6 +473,8 @@ static void build() {
 
 // 잎 판은 그림자 패스에서 빼고 그린다 (그림자 셰이더는 잎 모양을 오려낼 수 없어 네모 그림자가 된다)
 static void draw() {
+    if (!trunkMesh.vao && !trunkVerts.empty()) trunkMesh = uploadMesh(trunkVerts);
+    if (trunkMesh.vao) drawMesh(trunkMesh, roomToWorld(), TRUNKMAT);   // 줄기는 그림자도 드리운다
     if (shadowPass) return;
     if (!skyMesh.vao) {
         std::vector<float> v;
