@@ -73,3 +73,16 @@ void useRoomProgram(int cell) {
     sceneProg = p;
     loadSceneLocs();
 }
+
+// 합성 패스에서: 방 후처리 셰이더가 있으면 (처음 한 번 컴파일해 두고) 그것, 없거나 컴파일에 실패하면 기본 합성 셰이더
+GLuint postProgramFor(int cell) {
+    const RoomDef* d = findRoom(cell);
+    if (!d || !d->post) return compositeProg;
+    auto it = progCache.find(d->post);
+    if (it == progCache.end()) {
+        GLuint np = makeProgram("post_vertex.glsl", d->post);
+        if (!np) std::cerr << "[room] " << d->post << " 컴파일 실패 → 기본 합성 셰이더로 그립니다\n";
+        it = progCache.emplace(d->post, np).first;
+    }
+    return it->second ? it->second : compositeProg;
+}
