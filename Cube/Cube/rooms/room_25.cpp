@@ -86,6 +86,7 @@ static void shatter(const Box& b) {
 }
 
 static void obbyUpdate();
+#define SFX "../rooms/25/sfx/"   // 소리는 방 폴더에 (assets/sounds/ 기준 경로)
 static void update(float dt) {
     roomT += dt;
     obbyUpdate();
@@ -127,20 +128,25 @@ static void update(float dt) {
             if (w.brokenT <= 0.0f) { back[g] = true; w.crack = 0.0f; }
         } else {
             bool o = on[g] && player.onGround;
-            if (o && !w.wasOn) w.crack = std::min(1.0f, w.crack + 0.25f);   // 착지하면 바로 쩍
+            float before = w.crack;
+            if (o && !w.wasOn) { w.crack = std::min(1.0f, w.crack + 0.25f); playSound(SFX "crack", 0.8f, frand(0.9f, 1.15f)); }   // 착지하면 바로 쩍
             if (o) w.crack += dt / w.life;
             w.wasOn = o;
-            if (w.crack >= 1.0f) { breakNow[g] = true; w.brokenT = WAX_RESPAWN; w.wasOn = false; }
+            for (float th : { 0.5f, 0.8f })   // 금이 커질 때 바스락
+                if (before < th && w.crack >= th && w.crack < 1.0f) playSound(SFX "crackle", 0.6f, frand(0.9f, 1.2f));
+            if (w.crack >= 1.0f) { breakNow[g] = true; w.brokenT = WAX_RESPAWN; w.wasOn = false; playSound(SFX "break", 1.0f, frand(0.9f, 1.1f)); }
         }
     }
     // 3) 상자에 반영 (tex = -2 는 처음부터 안 단단한 장식)
+    static bool popped[MAX_GROUPS];
+    for (int g = 0; g < groupN; ++g) popped[g] = false;
     for (Box& b : boxes) {
         const Group* gp = (const Group*)b.owner;
         if (gp < g0 || gp >= g0 + groupN) continue;
         int g = (int)(gp - g0);
         if (!groups[g].breakable) continue;
         if (breakNow[g]) { shatter(b); b.solid = false; b.hidden = true; }
-        if (back[g]) { b.solid = b.mat.tex != -2; b.hidden = false; }
+        if (back[g]) { b.solid = b.mat.tex != -2; b.hidden = false; if (!popped[g]) playSoundAt(SFX "pop", b.center, 0.5f, frand(0.9f, 1.2f), 40.0f); popped[g] = true; }
         b.mat.shininess = std::min(groups[g].crack, 1.0f);
     }
 }
