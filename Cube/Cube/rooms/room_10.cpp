@@ -9,7 +9,7 @@
 namespace r10 {
 
 const float H = bo::H;
-static Material DOME, STONE, FLAG, OAK, GOLD, CLOTH, CREAM, FLAME, WINDOW, ROSE, EMBER, CANVAS;
+static Material DOME, IRON, STONE, FLAG, OAK, GOLD, CLOTH, CREAM, FLAME, WINDOW, ROSE, EMBER, CANVAS;
 static Material BANNER[4], SAND[4], CLOCK;
 static std::mt19937 rng(10);
 static float U(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
@@ -87,7 +87,7 @@ static const glm::vec4 GEARS[] = {
     { -17, 131, 12, 0.8f }, { 18, 129, 10, 0.8f }, { -18, 108, 9, 0.8f }, { 17, 109, 12, 0.8f },
     { -25, 121, 7, 0.7f }, { 25, 119, 8, 0.7f },
 };
-static Mesh domeMesh;
+static Mesh domeMesh, ribMesh;
 static void pushV(std::vector<float>& v, glm::vec3 p, glm::vec3 n) { v.insert(v.end(), { p.x, p.y, p.z, n.x, n.y, n.z, 1, 1, 1 }); }
 static void buildDomeMeshes() {
     if (domeMesh.vao) return;
@@ -108,6 +108,47 @@ static void buildDomeMeshes() {
                 for (int k = 0; k < 6; ++k) pushV(d, q[side ? r[k] : o[k]], side ? n : -n);
         }
     domeMesh = uploadMesh(d);
+
+    // 쇠 뼈대 (방 좌표 m): 굵은 자오선 16 갈래 + 위도 고리 4 + 밑동 청동 테. 유리 안쪽으로 튀어나온 ㄷ자 띠
+    std::vector<float> rb;
+    auto S = [&](float el, float az) { float r = domeShape(el, az) * H; return glm::vec3(r * sinf(az), DOME_Y + DOME_H * sinf(el), r * cosf(az)); };
+    auto inward = [&](float el, float az) {     // 유리 면의 안쪽 법선 (수치 미분)
+        glm::vec3 a = S(el + 0.002f, az) - S(el - 0.002f, az), b = S(el, az + 0.002f) - S(el, az - 0.002f);
+        glm::vec3 n = glm::normalize(glm::cross(a, b));
+        return glm::dot(n, S(el, az) - glm::vec3(0, DOME_Y, 0)) > 0.0f ? -n : n;
+    };
+    // 띠 한 조각: 유리 위 두 점 (p0 p1 가 한 끝, q0 q1 이 다른 끝), 안쪽으로 dep 만큼
+    auto strip = [&](glm::vec3 p0, glm::vec3 p1, glm::vec3 q0, glm::vec3 q1, glm::vec3 n0, glm::vec3 n1, float dep) {
+        glm::vec3 P0 = p0 + n0 * dep, P1 = p1 + n0 * dep, Q0 = q0 + n1 * dep, Q1 = q1 + n1 * dep;
+        auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 e) {
+            glm::vec3 n = glm::normalize(glm::cross(b - a, e - a));
+            int o[6] = { 0, 1, 2, 0, 2, 3 }, r[6] = { 0, 2, 1, 0, 3, 2 };
+            glm::vec3 v[4] = { a, b, c, e };
+            for (int k = 0; k < 6; ++k) pushV(rb, v[o[k]], n);
+            for (int k = 0; k < 6; ++k) pushV(rb, v[r[k]], -n);
+        };
+        quad(P0, P1, Q1, Q0);          // 안쪽 면
+        quad(p0, P0, Q0, q0);          // 옆면 둘
+        quad(p1, P1, Q1, q1);
+    };
+    const int RE = 48;
+    for (int m = 0; m < 16; ++m) {
+        float az = 6.2831853f * m / 16.0f;
+        for (int e = 0; e < RE; ++e) {
+            float a = 1.5707963f * e / RE, b = 1.5707963f * (e + 1) / RE;
+            float wa = 0.45f / std::max(domeShape(a, az) * H, 2.0f), wb = 0.45f / std::max(domeShape(b, az) * H, 2.0f);   // 폭 0.9m
+            strip(S(a, az - wa), S(a, az + wa), S(b, az - wb), S(b, az + wb), inward(a, az), inward(b, az), 0.9f);
+        }
+    }
+    const float RINGS[5] = { 0.0f, 0.32f, 0.64f, 0.96f, 1.28f };
+    for (int k = 0; k < 5; ++k) {
+        float el = RINGS[k], w = k == 0 ? 0.06f : 0.012f, dep = k == 0 ? 1.6f : 0.7f;
+        for (int a = 0; a < 128; ++a) {
+            float z0 = 6.2831853f * a / 128, z1 = 6.2831853f * (a + 1) / 128;
+            strip(S(el, z0), S(el + w, z0), S(el, z1), S(el + w, z1), inward(el + w * 0.5f, z0), inward(el + w * 0.5f, z1), dep);
+        }
+    }
+    ribMesh = uploadMesh(rb);
 }
 
 // Meshy 모델 (tools/hogwarts_meshy_gen.py → bake_model.py). bake 때 가장 긴 축 = 1, 바닥 y = 0, 앞이 +z
@@ -289,15 +330,31 @@ static void staircaseTower() {
 }
 
 static void enchantedCeiling() {
-    // 돔은 draw 에서 메쉬로 그린다 (buildDomeMeshes). 돔 뒤쪽(돔 ~ 천장)은 6m 칸마다 숨은 기둥 상자로 채워 못 지나가게, 줄은 걸린다
-    const float C = 6.0f;
-    for (float x = -H + C * 0.5f; x < H; x += C)
-        for (float z = -H + C * 0.5f; z < H; z += C) {
-            float y = domeSurfaceY(x, z);
-            Box b{ { x, (y + bo::TOP) * 0.5f, z }, { C, bo::TOP - y, C }, STONE, true };
-            b.hidden = true;
-            localBoxes.push_back(b);
+    // 돔은 draw 에서 메쉬로 그린다 (buildDomeMeshes). 돔 뒤쪽(돔 ~ 천장)은 2.5m 칸마다 숨은 기둥 상자로 채워 못 지나가게, 줄은 걸린다.
+    // 칸 바닥 = 칸 네 모서리 중 가장 낮은 유리 높이 (유리 뒤로 틈이 안 생기게). x 줄에서 높이가 0.3m 안으로 같은 칸끼리는 합친다
+    const float C = 2.5f;
+    const int NC = (int)ceilf(2.0f * H / C);
+    for (int iz = 0; iz < NC; ++iz) {
+        float z0 = -H + iz * C, z1 = std::min(H, z0 + C);
+        int start = 0;
+        float runY = 0.0f;
+        for (int ix = 0; ix <= NC; ++ix) {
+            float y = 0.0f;
+            if (ix < NC) {
+                float x0 = -H + ix * C, x1 = std::min(H, x0 + C);
+                y = std::min(std::min(domeSurfaceY(x0, z0), domeSurfaceY(x1, z0)), std::min(domeSurfaceY(x0, z1), domeSurfaceY(x1, z1)));
+            }
+            if (ix > start && (ix == NC || fabsf(y - runY) > 0.3f)) {
+                float x0 = -H + start * C, x1 = std::min(H, -H + ix * C);
+                Box b{ { (x0 + x1) * 0.5f, (runY + bo::TOP) * 0.5f, (z0 + z1) * 0.5f }, { x1 - x0, bo::TOP - runY, z1 - z0 }, STONE, true };
+                b.hidden = true;
+                localBoxes.push_back(b);
+                start = ix;
+            }
+            if (ix == start) runY = y;
+            else runY = std::min(runY, y);
         }
+    }
     for (int k = 0; k < 4; ++k) bo::light(rot({ 0, 155, -50 }, k), { 0.42f, 0.5f, 0.85f }, 70.0f);   // 달빛 남색
     // 시계: 판 하나에 room_10.frag 무늬 22 (청록 유리·로마 숫자·작은 문자판), 둘레에 황동 톱니바퀴 (draw). 판·톱니에 줄을 걸 수 있다
     bo::box(rot({ 0, CLOCK_Y, -H + 1.6f }, 2), { CLOCK_D, CLOCK_D, 0.6f }, CLOCK);
@@ -370,6 +427,7 @@ static void draw() {
     // 돔 (그림자는 안 드리움: 드리우면 달빛이 다 막힌다)
     if (!shadowPass) {
         drawMesh(domeMesh, W * glm::translate(glm::mat4(1.0f), glm::vec3(0, DOME_Y, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(H, DOME_H, H)), DOME);
+        drawMesh(ribMesh, W, IRON);
     }
     // 시계 톱니바퀴: 이웃끼리 반대로 돈다 (작을수록 빨리)
     for (int i = 0; i < (int)(sizeof(GEARS) / sizeof(GEARS[0])); ++i) {
@@ -404,6 +462,7 @@ void build() {
     FLAG.pattern = 21;                   // room_10.frag: 요크석 판석
     DOME = bo::glow({ 0.106f, 0.137f, 0.25f }, 0.7f);
     DOME.pattern = 24;                   // room_10.frag: 유리 돔
+    IRON = bo::metal({ 0.16f, 0.15f, 0.15f });
     CLOCK = bo::glow({ 0.95f, 0.9f, 0.78f }, 1.0f);
     CLOCK.pattern = 22;                  // room_10.frag: 시계판
     buildDomeMeshes();

@@ -246,20 +246,39 @@ void main()
     float fog = 1.0 - exp(-0.0045 * dist);
     vec3 fogC = mix(vec3(0.07, 0.05, 0.045), vec3(0.04, 0.05, 0.1), smoothstep(30.0, 150.0, mix(viewPos.y, wPos.y, 0.5)));
 
-    if (pattern == 24) {       // 유리 돔: 쇠살(자오선 32 + 위도 고리) 사이 유리 너머로 밤하늘, 밑동은 청동 테
-        vec3 u = oPos / objScale;                                  // 단위 반구 위 점
+    if (pattern == 24) {       // 유리 돔: 가는 납살 사이 유리 너머 밤하늘. 밑 두 줄은 기숙사 색 스테인드글라스, 꼭대기는 장미창, 판마다 유리 두께가 달라 밝기가 다르다
+        vec3 u = oPos / objScale;                                  // 단위 돔 위 점
         float el = asin(clamp(u.y, 0.0, 1.0)), az = atan(u.x, u.z);
         vec3 v = wPos - viewPos, d = worldToRoom * v;
-        vec3 c = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)) * 0.85 + vec3(0.02, 0.03, 0.05);
-        float s32 = 6.2831853 / 32.0;
-        float mer = abs(mod(az + s32 * 0.5, s32) - s32 * 0.5) * cos(el);
-        float par = abs(fract(el / 0.16) - 0.5) * 0.16;
-        float bar = max(1.0 - smoothstep(0.004, 0.007, mer), 1.0 - smoothstep(0.004, 0.007, par));
+        vec3 c = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)) * 0.8 + vec3(0.015, 0.03, 0.05);
+        float s32 = 6.2831853 / 32.0, eh = 0.08;
+        vec2 cell = vec2(floor(az / s32), floor(el / eh));
+        vec2 f = vec2(fract(az / s32), fract(el / eh));
+        float ph = hash(cell);
+        c *= 0.88 + 0.24 * ph;                                     // 판마다 유리 두께
+        c += vec3(0.05, 0.07, 0.1) * pow(1.0 - min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 2.0, 6.0);   // 판 가장자리 굴절 빛
+        if (el < 0.16) {                                           // 밑 두 줄: 기숙사 넷의 색 (방위마다 한 기숙사)
+            int q = int(mod(floor((az + 3.14159265) / 1.5707963 + 0.5), 4.0));
+            vec3 hc = q == 0 ? vec3(0.62, 0.1, 0.12) : (q == 1 ? vec3(0.1, 0.42, 0.2) : (q == 2 ? vec3(0.14, 0.24, 0.62) : vec3(0.75, 0.58, 0.14)));
+            vec2 dq = vec2(f.x * 4.0 + f.y * 2.0, f.x * 4.0 - f.y * 2.0);
+            vec2 df = abs(fract(dq) - 0.5);
+            float lead = smoothstep(0.42, 0.47, max(df.x, df.y));
+            vec3 sg = mix(hc, vec3(0.75, 0.6, 0.25), step(0.82, hash(floor(dq) + cell))) * (0.55 + 0.5 * hash(floor(dq) - cell));
+            c = mix(sg * (0.7 + 0.3 * sin(roomTime * 0.7 + ph * 6.0) * 0.2), vec3(0.03), lead);
+        }
+        float crown = 1.36;
+        if (el > crown) {                                          // 꼭대기 장미창
+            vec2 ruv = normalize(vec2(u.x, u.z) + 1e-5) * (1.5707963 - el) / (1.5707963 - crown);
+            c = mix(roseWindow(ruv) * 0.9, c, smoothstep(0.92, 1.0, length(ruv)));
+        }
+        // 가는 납살: 자오선 32 + 위도 고리
+        float bar = max(1.0 - smoothstep(0.0, 0.012, min(f.x, 1.0 - f.x) * s32 * cos(el)), 1.0 - smoothstep(0.0, 0.012, min(f.y, 1.0 - f.y) * eh));
+        bar *= step(el, crown);
         float fres = pow(1.0 - abs(dot(normalize(-v), normalize(wNormal))), 3.0);
         c += vec3(0.08, 0.1, 0.16) * fres;
-        c = mix(c, vec3(0.05, 0.055, 0.07) + vec3(0.1, 0.08, 0.06) * fres, bar);
-        c = mix(c, vec3(0.45, 0.32, 0.16) * (0.8 + 0.3 * noise(vec2(az * 40.0, el * 40.0))), 1.0 - smoothstep(0.035, 0.045, el));   // 밑동 청동 테
-        outColor.rgb = c;
+        c += vec3(0.22, 0.13, 0.05) * (1.0 - smoothstep(0.0, 0.6, el)) * 0.35;   // 아래 촛불이 유리에 비친 따뜻한 빛
+        c = mix(c, vec3(0.04, 0.045, 0.06) + vec3(0.1, 0.08, 0.06) * fres, bar);
+        outColor.rgb = mix(c, fogC, fog * 0.25);
         return;
     }
     if (pattern == 22) {       // 시계판: 뒤에서 비치는 청록 유리
