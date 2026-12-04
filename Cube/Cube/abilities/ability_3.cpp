@@ -2,6 +2,7 @@
 #include "../cube.h"
 #include <cstring>
 #include <iterator>
+#include <array>
 
 namespace {
 
@@ -36,6 +37,25 @@ constexpr float CLIMB_STEP = 0.17f;      // 손 짚는 소리 간격 (벽 타기
 const Material glow{ glm::vec3(0.3f, 1.0f, 0.35f), 0.15f, 16.0f, 1.1f, PAT_PLAIN };
 // 모델의 발광 부위 (_e 마스크가 색 텍스처): 마스크 × 초록 + 초록 발광
 const Material glowSkin{ glm::vec3(0.35f, 1.0f, 0.45f), 0.1f, 8.0f, 1.0f, PAT_MODEL };
+// ---- 효과 값 (원작 효과 정의에서 메쉬·시점만 가져오고, 움직임·색·밝기는 우리 디자인: ABILITIES.md "원작 이펙트") ----
+// 용검 베기 호: 원작 베기 효과(396/397)의 호 메쉬 2B80/2B9E 를 화면 앞에 눕혀 칼이 지나가는 순간 따라 그린다
+constexpr float SWING_FX_DELAY = 0.36f;   // 베기 클립에서 칼이 실제로 지나가기 시작하는 시각 (1259/125C 의 0.07초 + 앞 조각 0.30초)
+constexpr float SWING_FX_SWEEP = 0.20f;   // 호를 한쪽 끝에서 다른 끝까지 그리는 시간 (클립에서 칼끝이 화면을 가로지르는 0.26초 안쪽)
+constexpr float SWING_FX_FADE = 0.22f;    // 다 그린 뒤 앞으로 퍼지며 사라지는 시간
+constexpr float SWING_FX_RADIUS = 1.35f;  // 호 반지름 (미터, 눈 둘레)
+constexpr float SWING_FX_GROW = 0.7f;     // 사라지는 동안 반지름이 이만큼 (비율) 커지며 앞으로 날아간다
+constexpr float SWING_FX_DROP = 0.22f;    // 호 중심을 눈보다 이만큼 아래에
+constexpr float SWING_FX_TILT = 0.28f;    // 호를 비스듬히 (라디안, 베는 쪽이 아래로)
+constexpr float SWING_FX_LEAN = 0.35f;    // 호 평면을 수평에서 카메라 쪽으로 세운 각 (라디안)
+// 질풍참: 시작에 빠른 호 + 화면 가장자리를 스치는 속도선, 지나온 자리에 남는 초록 띠
+constexpr float DASH_FX_SWEEP = 0.10f, DASH_FX_FADE = 0.16f, DASH_FX_TILT = 0.55f;
+constexpr float DASH_TRAIL_TIME = 0.5f;   // 지나온 자리의 띠가 사라지는 시간
+constexpr float DASH_TRAIL_WIDTH = 0.35f; // 띠 반폭 (미터)
+constexpr int DASH_STREAKS = 10;          // 속도선 개수
+// 튕겨내기: 칼 앞의 초록 원판 (원작 튕겨내기 효과 2862 는 1×1 판 F5B 두 장을 4초 띄운다)
+constexpr float DEFLECT_FX_SIZE = 0.42f;  // 원판 반지름 (미터)
+const glm::vec3 DEFLECT_FX_AT(0.02f, -0.12f, -0.78f);    // 원판 가운데 (카메라 공간)
+constexpr float PARRY_FX_TIME = 0.25f;    // 막을 때 번쩍임
 const glm::vec3 VIEW_OFFSET(0.0f, 0.02f, 0.0f);         // 1인칭 손 전체를 옮겨 맞출 때 (조금 올림)
 const glm::vec3 throwAnchor(-0.12f, -0.15f, -0.46f);    // 손에 든 수리검 가운데 (idle 클립, bake_genji.py 가 찍어 준다)
 const glm::vec3 deflectContact(-0.11f, -0.26f, -0.58f); // 가로로 든 와키자시 가운데 (deflect 클립)
@@ -117,6 +137,20 @@ float dashLeft = 0.0f, dashSlashTime = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
 bool climbing = false;
 float climbLeft = CLIMB_TIME, climbStep = 0.0f;
+
+struct SlashFx {                        // 화면 앞 호 하나 (age < 0 이면 아직 시작 전)
+    float age = 1e9f, sweep = 0.2f, fade = 0.2f, tilt = 0.0f;
+    bool mirror = false, live = false;
+};
+std::array<SlashFx, 4> slashFx;
+int slashNext = 0;
+glm::vec3 trailA{}, trailB{};
+float trailAge = 1e9f, parryFx = 0.0f;
+
+void addSlash(float delay, float sweep, float fade, float tilt, bool mirror) {
+    slashFx[slashNext] = { -delay, sweep, fade, tilt, mirror, true };
+    slashNext = (slashNext + 1) % (int)slashFx.size();
+}
 
 glm::vec3 flatForward() {
     return { sinf(player.yaw), 0.0f, -cosf(player.yaw) };
@@ -227,6 +261,7 @@ bool reflect(glm::vec3 incoming, Bullet* bullet) {
     if (!bullet) {                       // 근접·폭발: 되쏠 것이 없으니 막기만 한다
         parryTime = PARRY_ANIMATION;
         playSound("genji/deflect_hit");
+        parryFx = PARRY_FX_TIME;
         return true;
     }
     const glm::vec3 forward = forwardDir();
@@ -237,6 +272,7 @@ bool reflect(glm::vec3 incoming, Bullet* bullet) {
     bullet->life = 3.0f;
     spawnSparks(bullet->pos, glow.color, 8, 3.0f);
     playSound("genji/deflect_hit");     // 원작 튕겨내기 맞음 클립(24A2 등)에 붙은 쇳소리
+    parryFx = PARRY_FX_TIME;
     return true;
 }
 
@@ -251,6 +287,9 @@ void startDash() {
     // dash = 0.12초에 정점인 칼 울림 "슉" (돌진 0.25초 안에 끝남), dash_slash = 0.04초·0.34초 베는 소리 (도착 직후 두 번째 베기)
     playSound("genji/dash");
     playSound("genji/dash_slash", 0.8f);
+    addSlash(0.0f, DASH_FX_SWEEP, DASH_FX_FADE, DASH_FX_TILT, true);
+    trailA = trailB = player.pos + glm::vec3(0.0f, PLAYER_H * 0.55f, 0.0f);
+    trailAge = 0.0f;
     grap.active = false;
     player.vel = glm::vec3(0.0f);
 }
@@ -304,6 +343,8 @@ void updateDash(float dt) {
         }
         spawnSparks(start + height, glow.color, 3, 1.5f);
         player.pos = end;
+        trailB = end + glm::vec3(0.0f, PLAYER_H * 0.55f, 0.0f);
+        trailAge = 0.0f;
         if (end.y > start.y) player.onGround = false;
     }
     dashLeft = blocked ? 0.0f : dashLeft - distance;
@@ -348,6 +389,9 @@ void reset() {
     burstLeft = 0;
     burstWait = bladeTime = deflectTime = parryTime = dashLeft = 0.0f;
     dashSlashTime = 0.0f;
+    for (auto& fx : slashFx) fx.live = false;
+    trailAge = 1e9f;
+    parryFx = 0.0f;
     stopDeflectLoop();
     jumpWasDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     wasGrounded = player.onGround;
@@ -422,6 +466,12 @@ void tick(float dt) {
     deflectTime = std::max(0.0f, deflectTime - dt);
     if (deflectTime <= 0.0f) stopDeflectLoop();
     parryTime = std::max(0.0f, parryTime - dt);
+    parryFx = std::max(0.0f, parryFx - dt);
+    trailAge += dt;
+    for (auto& fx : slashFx) {
+        fx.age += dt;
+        if (fx.age > fx.sweep + fx.fade) fx.live = false;
+    }
     if (throwRise > 0.0f) {
         throwRise -= dt;
         throwKick = std::min(1.0f, throwKick + dt / THROW_RISE);
@@ -610,6 +660,8 @@ void playClip(Clip clip, float fade) {
 void playSwing() {
     playClip(nextSwingB ? CLIP_SWING_B : CLIP_SWING_A);
     playSound(nextSwingB ? "genji/swing_b" : "genji/swing_a");   // 원작 베기 클립 1257/125A 에 붙은 소리
+    // 칼이 화면을 지나는 순간에 맞춰 호를 그린다. A(1257→1259) 는 왼쪽에서 오른쪽, B(125A→125C) 는 오른쪽에서 왼쪽
+    addSlash(SWING_FX_DELAY, SWING_FX_SWEEP, SWING_FX_FADE, nextSwingB ? -SWING_FX_TILT : SWING_FX_TILT, !nextSwingB);
     nextSwingB = !nextSwingB;
 }
 
@@ -723,6 +775,224 @@ void drawPiece(const Model& look, const glm::mat4& model, bool lit) {
     drawModel(&look, model, lit ? glowSkin : modelMaterial());
 }
 
+// ---- 효과 그리기: 자기 셰이더 하나 (모드 0 베기 호, 1 띠, 2 원판), 더하기 섞기 ----
+const char* const FX_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUV;
+uniform mat4 uMVP;
+out vec2 vUV;
+void main() { vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }
+)";
+const char* const FX_FS = R"(#version 330 core
+in vec2 vUV;
+out vec4 frag;
+uniform int uMode;
+uniform vec3 uColor;
+uniform vec4 uP;
+uniform float uTime;
+void main() {
+    vec3 col;
+    float a;
+    if (uMode == 0) {
+        // 베기 호: u 호를 따라 (베는 방향), v 안쪽 0 → 바깥 1. uP.x 머리, uP.y 꼬리, uP.z 세기
+        float u = vUV.x, v = vUV.y;
+        float band = smoothstep(uP.y, uP.y + 0.15, u) * (1.0 - smoothstep(uP.x - 0.03, uP.x, u));
+        float head = exp(-abs(uP.x - u) * 8.0);
+        float edge = smoothstep(0.0, 0.6, v) * (1.0 - smoothstep(0.9, 1.0, v));
+        float flow = 0.6 + 0.4 * sin(u * 55.0 - uTime * 28.0 + v * 10.0);
+        a = band * edge * flow * uP.z * (0.5 + 1.1 * head);
+        col = mix(uColor, vec3(1.0), clamp(head * smoothstep(0.55, 0.95, v), 0.0, 1.0) * 0.85);
+    } else if (uMode == 1) {
+        // 띠: u 0 꼬리 → 1 머리, v -1..1 폭. uP.x 세기
+        float side = 1.0 - abs(vUV.y);
+        a = side * side * smoothstep(0.0, 0.4, vUV.x) * uP.x * (0.75 + 0.25 * sin(vUV.x * 38.0 - uTime * 30.0));
+        col = mix(uColor, vec3(1.0), side * side * side * 0.6);
+    } else {
+        // 막기 원판: uv -1..1. uP.x 세기, uP.y 번쩍임
+        float r = length(vUV), ang = atan(vUV.y, vUV.x);
+        float ring = exp(-pow((r - 0.8) * 8.0, 2.0));
+        float sweep = 0.5 + 0.5 * sin(ang * 5.0 + uTime * 8.0);
+        float fill = (1.0 - smoothstep(0.0, 0.85, r)) * 0.10;
+        float flash = uP.y * exp(-r * r * 2.5);
+        a = (ring * (0.3 + 0.7 * sweep) + fill) * uP.x + flash;
+        col = mix(uColor, vec3(1.0), clamp(ring * sweep * 0.4 + flash, 0.0, 1.0));
+    }
+    frag = vec4(col * a, a);
+}
+)";
+
+struct FxMesh { GLuint vao = 0; GLsizei count = 0; };
+struct Fx {
+    bool tried = false;
+    GLuint prog = 0;
+    GLint mvp = -1, mode = -1, color = -1, p = -1, time = -1;
+    FxMesh slash[2], quad, ribbon;
+} fx;
+
+FxMesh uploadFx(const std::vector<float>& v, const std::vector<uint32_t>& idx) {
+    FxMesh m;
+    GLuint vbo = 0, ebo = 0;
+    glGenVertexArrays(1, &m.vao);
+    glGenBuffers(1, &vbo);
+    glGenBuffers(1, &ebo);
+    glBindVertexArray(m.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
+    const GLsizei stride = 8 * sizeof(float);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(2);
+    glBindVertexArray(0);
+    m.count = (GLsizei)idx.size();
+    return m;
+}
+
+bool fxReady() {
+    if (fx.tried) return fx.prog != 0;
+    fx.tried = true;
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, FX_VS, "genji_fx.vert");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, FX_FS, "genji_fx.frag");
+    if (!vs || !fs) return false;
+    fx.prog = glCreateProgram();
+    glAttachShader(fx.prog, vs);
+    glAttachShader(fx.prog, fs);
+    glLinkProgram(fx.prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(fx.prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        std::cerr << "[genji] 효과 셰이더 링크 실패\n";
+        glDeleteProgram(fx.prog);
+        fx.prog = 0;
+        return false;
+    }
+    fx.mvp = glGetUniformLocation(fx.prog, "uMVP");
+    fx.mode = glGetUniformLocation(fx.prog, "uMode");
+    fx.color = glGetUniformLocation(fx.prog, "uColor");
+    fx.p = glGetUniformLocation(fx.prog, "uP");
+    fx.time = glGetUniformLocation(fx.prog, "uTime");
+    for (int side = 0; side < 2; ++side) {
+        std::vector<float> v;
+        std::vector<uint32_t> idx;
+        if (readGeometry(side ? "slash_b.mesh" : "slash_a.mesh", "CUBM", v, idx, nullptr)) fx.slash[side] = uploadFx(v, idx);
+    }
+    fx.quad = uploadFx({ -1, -1, 0, 0, 0, 1, -1, -1,   1, -1, 0, 0, 0, 1, 1, -1,
+                          1,  1, 0, 0, 0, 1, 1,  1,  -1,  1, 0, 0, 0, 1, -1, 1 }, { 0, 1, 2, 0, 2, 3 });
+    std::vector<float> v;                // 띠: x 0→1 (u), y -1..1 (v), 16 마디
+    std::vector<uint32_t> idx;
+    for (int i = 0; i <= 16; ++i) {
+        const float x = i / 16.0f;
+        for (int side = -1; side <= 1; side += 2) v.insert(v.end(), { x, (float)side, 0, 0, 0, 1, x, (float)side });
+        if (i < 16) idx.insert(idx.end(), { (uint32_t)(2 * i), (uint32_t)(2 * i + 2), (uint32_t)(2 * i + 3),
+                                            (uint32_t)(2 * i), (uint32_t)(2 * i + 3), (uint32_t)(2 * i + 1) });
+    }
+    fx.ribbon = uploadFx(v, idx);
+    return true;
+}
+
+void drawFx(const FxMesh& m, const glm::mat4& model, int mode, glm::vec4 p) {
+    if (!m.vao) return;
+    glUniformMatrix4fv(fx.mvp, 1, GL_FALSE, glm::value_ptr(sceneVP * model));
+    glUniform1i(fx.mode, mode);
+    glUniform4f(fx.p, p.x, p.y, p.z, p.w);
+    glBindVertexArray(m.vao);
+    glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_INT, nullptr);
+}
+
+// 효과를 그리는 동안만 셰이더·섞기·깊이 쓰기·법선 버퍼를 바꾸고 되돌린다
+struct FxScope {
+    GLint program = 0;
+    GLboolean blend = GL_FALSE, cull = GL_FALSE, depthWrite = GL_TRUE;
+    GLint src = GL_ONE, dst = GL_ZERO;
+    FxScope() {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        blend = glIsEnabled(GL_BLEND);
+        cull = glIsEnabled(GL_CULL_FACE);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+        glUseProgram(fx.prog);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glUniform3f(fx.color, glow.color.r, glow.color.g, glow.color.b);
+        glUniform1f(fx.time, globalTime);
+    }
+    ~FxScope() {
+        glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(depthWrite);
+        if (cull) glEnable(GL_CULL_FACE);
+        glBlendFunc(src, dst);
+        if (!blend) glDisable(GL_BLEND);
+        glBindVertexArray(0);
+        glUseProgram(program);
+    }
+};
+
+// 화면 앞 효과 (손 그리는 패스 안에서, 카메라 공간): 베기 호, 질풍참 속도선, 튕겨내기 원판
+void drawViewFx(const glm::mat4& invView) {
+    const bool deflectFx = deflectTime > 0.0f || parryFx > 0.0f;
+    const bool any = deflectFx || dashLeft > 0.0f ||
+                     std::any_of(slashFx.begin(), slashFx.end(), [](const SlashFx& f) { return f.live && f.age >= 0.0f; });
+    if (!any || shadowPass || !fxReady()) return;
+    FxScope scope;
+    for (const auto& f : slashFx) {
+        if (!f.live || f.age < 0.0f) continue;
+        const float drawn = glm::clamp(f.age / f.sweep, 0.0f, 1.0f);              // 머리가 호를 따라간 정도
+        const float gone = glm::clamp((f.age - f.sweep) / f.fade, 0.0f, 1.0f);    // 사라진 정도
+        const float head = drawn * 1.05f;
+        const float tail = std::max(drawn - 0.85f, 0.0f) + gone * 1.1f;
+        const float radius = SWING_FX_RADIUS * (1.0f + SWING_FX_GROW * glm::smoothstep(0.0f, 1.0f, gone));
+        glm::mat4 m = glm::translate(invView, glm::vec3(0.0f, -SWING_FX_DROP, 0.0f));
+        m = glm::rotate(m, f.tilt, glm::vec3(0, 0, 1));
+        m = glm::rotate(m, -(PI * 0.5f - SWING_FX_LEAN), glm::vec3(1, 0, 0));   // 호 평면 +y(가운데) → 앞(-z), 조금 세운다
+        m = glm::scale(m, glm::vec3(f.mirror ? -radius : radius, radius, radius));
+        drawFx(fx.slash[f.mirror ? 0 : 1], m, 0, glm::vec4(head, tail, 1.0f - gone * 0.6f, 0.0f));
+    }
+    if (dashLeft > 0.0f) {
+        // 속도선: 눈 둘레 고리에 고르게 놓은 띠가 앞에서 뒤로 스쳐 간다 (자리는 매번 같게, 길이 방향 = 시선)
+        const float run = 1.0f - dashLeft / DASH_RANGE;
+        for (int i = 0; i < DASH_STREAKS; ++i) {
+            const float ang = (i + 0.5f) * 2.0f * PI / DASH_STREAKS + 0.3f * sinf(i * 7.1f);
+            const float ring = 0.55f + 0.25f * fabsf(sinf(i * 3.7f));
+            const float z = -2.6f + fmodf(run * 3.0f + i * 0.37f, 1.0f) * 2.0f;
+            glm::mat4 m = glm::translate(invView, glm::vec3(cosf(ang) * ring, sinf(ang) * ring * 0.7f, z));
+            m = glm::rotate(m, PI * 0.5f, glm::vec3(0, 1, 0));                  // 띠 x(길이) → 시선 방향
+            m = glm::rotate(m, ang, glm::vec3(1, 0, 0));                        // 띠 폭이 고리를 따라 눕게
+            m = glm::scale(m, glm::vec3(1.4f, 0.012f, 1.0f));
+            drawFx(fx.ribbon, m, 1, glm::vec4(0.55f, 0, 0, 0));
+        }
+    }
+    if (deflectFx) {
+        const float in = deflectTime > 0.0f ? glm::smoothstep(DEFLECT_TIME, DEFLECT_TIME - 0.15f, deflectTime) *
+                                               glm::smoothstep(0.0f, 0.15f, deflectTime) : 0.0f;
+        const float flash = parryFx / PARRY_FX_TIME;
+        glm::mat4 m = glm::translate(invView, DEFLECT_FX_AT);
+        m = glm::scale(m, glm::vec3(DEFLECT_FX_SIZE * (1.0f + 0.25f * flash)));
+        drawFx(fx.quad, m, 2, glm::vec4(0.8f * in, 1.6f * flash * flash, 0, 0));
+    }
+}
+
+// 세상에 남는 효과 (반투명 패스): 질풍참이 지나온 자리의 초록 띠, 카메라를 마주 보게 길이 축 둘레로 돌린다
+void drawEffects() {
+    if (trailAge > DASH_TRAIL_TIME || glm::distance(trailA, trailB) < 0.3f || !fxReady()) return;
+    FxScope scope;
+    const glm::vec3 along = trailB - trailA;
+    const glm::vec3 mid = (trailA + trailB) * 0.5f;
+    glm::vec3 side = glm::cross(glm::normalize(along), eyePosition() - mid);
+    if (glm::length(side) < 1e-4f) return;
+    side = glm::normalize(side) * DASH_TRAIL_WIDTH;
+    const glm::vec3 normal = glm::normalize(glm::cross(along, side));
+    const glm::mat4 m(glm::vec4(along, 0.0f), glm::vec4(side, 0.0f), glm::vec4(normal, 0.0f), glm::vec4(trailA, 1.0f));
+    drawFx(fx.ribbon, m, 1, glm::vec4(1.0f - trailAge / DASH_TRAIL_TIME, 0, 0, 0));
+}
+
 void drawWorld() {
     const GenjiAssets& a = assets();
     const glm::vec3 eye = eyePosition();
@@ -793,6 +1063,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
             drawMesh(ribbon, trail, glow);
         }
     }
+    drawViewFx(invView);
 }
 
 void drawHud(Batch2D& batch, int width, int height) {
@@ -833,6 +1104,7 @@ AbilityDef definition() {
     ability.enterRoom = reset;
     ability.reset = reset;
     ability.drawWorld = drawWorld;
+    ability.drawEffects = drawEffects;
     ability.drawHand = drawHand;
     ability.drawHud = drawHud;
     return ability;
