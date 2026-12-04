@@ -468,7 +468,7 @@ struct GlowScope {
 };
 
 // 획 하나: strength 는 1 근처 (0 이면 안 보임). 겉빛 2.6 배 굵기 + 속빛
-void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength) {
+void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength, float halo = 1.0f, float white = 0.8f) {
     const glm::vec3 delta = b - a;
     const float length = glm::length(delta);
     if (length < 0.001f || strength <= 0.0f) return;
@@ -479,44 +479,129 @@ void energyStroke(glm::vec3 a, glm::vec3 b, float thickness, float strength) {
         const float t = thickness * (layer == 0 ? 2.6f : 1.0f);
         const glm::mat4 model = base * glm::scale(glm::mat4(1), {t, t, length + t});
         glUniformMatrix4fv(glow.model, 1, GL_FALSE, &model[0][0]);
-        glUniform2f(glow.p, strength * (layer == 0 ? 0.05f : 0.32f), layer == 0 ? 0.0f : 0.8f);
+        glUniform2f(glow.p, strength * (layer == 0 ? 0.05f * halo : 0.32f), layer == 0 ? 0.0f : white);
         glDrawArrays(GL_TRIANGLES, 0, ballMesh().count);
     }
 }
 
+// 황금 용: 과녁 둘레를 감아 오르는 긴 몸. 획(energyStroke)만으로 몸통·등가시·배 비늘 줄·네 다리와 발톱·
+// 벌린 턱·눈·뿔·갈기·수염·꼬리 불꽃을 그린다. t 0 = 머리, 1 = 꼬리
 void drawDragon(float progress, float fire) {
+    // 획이 촘촘해 겉빛이 겹치면 하얗게 뭉개진다: 용은 겉빛을 줄이고 속빛 위주로
+    const auto stroke = [](glm::vec3 a, glm::vec3 b, float thickness, float strength) {
+        energyStroke(a, b, thickness, strength * 1.6f, 0.6f, 0.2f);
+    };
+    // 용은 미리 곱한 알파로 덮어 그린다 (더하기면 겹친 곳이 하얗게 포화돼 윤곽이 사라진다). 끝에 더하기로 되돌린다
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     const float angle = progress * 4.8f;
     const glm::vec3 rise(0, 1, 0);
     const auto coil = [&](float t) {
-        const float a = angle - t * 5.3f;
-        const float radius = 0.75f + 1.35f * sinf(t * PI);
-        return waveCenter + glm::vec3(cosf(a) * radius, 0.2f + progress * 2.2f + (1.0f - t) * 2.6f,
+        const float a = angle - t * 6.2f;
+        const float radius = 0.8f + 1.1f * sinf(t * PI) + 0.1f * sinf(t * 19.0f + globalTime * 6.0f);
+        // 과녁 몸 높이에서 감아 돌며 머리가 위로 솟는다 (너무 높으면 가까이선 화면 밖)
+        return waveCenter + glm::vec3(cosf(a) * radius, -0.7f + progress * 0.9f + (1.0f - t) * 1.9f + 0.15f * sinf(t * 13.0f),
             sinf(a) * radius);
     };
-    constexpr int segments = 26;
+    // 몸 굵기: 목은 가늘고 앞몸통에서 가장 굵고 꼬리로 갈수록 가늘다
+    const auto girth = [](float t) { return 0.05f + 0.30f * glm::smoothstep(0.0f, 0.12f, t) * (1.0f - glm::smoothstep(0.25f, 1.0f, t) * 0.85f); };
+    // 몸 위 한 점의 틀: T 앞(머리 쪽), U 등, S 옆
+    struct Frame { glm::vec3 p, T, U, S; };
+    const auto frame = [&](float t) {
+        Frame f;
+        f.p = coil(t);
+        f.T = glm::normalize(coil(std::max(t - 0.01f, 0.0f)) - coil(std::max(t - 0.01f, 0.0f) + 0.01f));
+        f.S = glm::normalize(glm::cross(f.T, rise));
+        f.U = glm::cross(f.S, f.T);
+        return f;
+    };
+    constexpr int segments = 54;
     for (int i = 0; i < segments; ++i) {
-        const float t = static_cast<float>(i) / segments;
-        const glm::vec3 from = coil(t), to = coil(static_cast<float>(i + 1) / segments);
+        const float t = (float)i / segments, t1 = (float)(i + 1) / segments;
+        const Frame a = frame(t), b = frame(t1);
+        const float r = girth(t);
         // 비늘처럼 머리에서 꼬리로 흐르는 밝기 물결
-        energyStroke(from, to, 0.31f * (1.0f - t) + 0.055f, fire * (0.7f + 0.3f * sinf(t * 22.0f - globalTime * 16.0f)));
-        if (i % 3 == 0) energyStroke(from, from + rise * (0.34f * (1.0f - t)), 0.085f, fire);
+        const float wave = 0.65f + 0.35f * sinf(t * 40.0f - globalTime * 16.0f);
+        stroke(a.p, b.p, r, fire * wave);
+        // 배 비늘 줄 (몸 아래로 가는 밝은 선) 과 마디마다 가로 비늘
+        stroke(a.p - a.U * r * 0.42f, b.p - b.U * girth(t1) * 0.42f, r * 0.22f, fire * 1.3f);
+        if (i % 2 == 0 && t > 0.06f)
+            stroke(a.p - a.U * r * 0.4f - a.S * r * 0.35f, a.p - a.U * r * 0.4f + a.S * r * 0.35f, 0.025f, fire * 1.2f);
+        // 등가시: 뒤로 젖힌 지느러미 가시, 꼬리로 갈수록 작다
+        if (i % 2 == 1 && t > 0.08f && t < 0.93f) {
+            const glm::vec3 root = a.p + a.U * r * 0.8f;
+            stroke(root, root + a.U * (0.08f + 0.3f * r) - a.T * 0.14f, 0.035f + 0.08f * r, fire);
+        }
     }
-    const glm::vec3 head = coil(0.0f);
-    const glm::vec3 f = glm::normalize(glm::vec3(-sinf(angle), 0.12f, cosf(angle)));
-    const glm::vec3 side = glm::normalize(glm::cross(f, rise));
-    energyStroke(head - f * 0.27f, head + f * 0.34f, 0.51f, fire);
-    energyStroke(head + f * 0.14f, head + f * 0.66f - rise * 0.09f, 0.27f, fire);
-    energyStroke(head - rise * 0.17f, head + f * 0.60f - rise * 0.26f, 0.115f, fire);
+    // 다리 넷: 어깨 → 무릎(옆·아래) → 발, 발가락 셋에 갈고리 발톱
+    for (const float t : {0.16f, 0.58f}) {
+        const Frame f = frame(t);
+        const float r = girth(t);
+        for (const float sign : {-1.0f, 1.0f}) {
+            const float stride = sinf(globalTime * 9.0f + t * 10.0f + sign);
+            const glm::vec3 hip = f.p + f.S * sign * r * 0.7f;
+            const glm::vec3 knee = hip + f.S * sign * (0.22f + r) - f.U * 0.12f + f.T * 0.12f * stride;
+            const glm::vec3 foot = knee - f.U * (0.18f + r * 0.6f) + f.T * (0.16f - 0.08f * stride);
+            stroke(hip, knee, 0.09f + r * 0.3f, fire);
+            stroke(knee, foot, 0.07f + r * 0.2f, fire);
+            for (int toe = -1; toe <= 1; ++toe) {
+                const glm::vec3 tip = foot + f.T * 0.12f + f.S * sign * 0.06f * (float)toe - f.U * 0.04f;
+                stroke(foot, tip, 0.035f, fire);
+                stroke(tip, tip - f.U * 0.06f - f.T * 0.02f, 0.022f, fire * 1.5f);
+            }
+        }
+    }
+    // 머리: 앞을 보고, 턱을 벌린다
+    const Frame h = frame(0.0f);
+    const float hs = 1.35f;   // 머리를 몸보다 크게 (멀리서도 용으로 읽히게)
+    const glm::vec3 fwd = h.T * hs, up = h.U * hs, side = h.S * hs, head = h.p;
+    const float jaw = 0.25f + 0.12f * sinf(globalTime * 11.0f);
+    stroke(head - fwd * 0.22f, head + fwd * 0.20f, 0.44f, fire);                          // 머리통
+    stroke(head + fwd * 0.12f + up * 0.06f, head + fwd * 0.62f + up * 0.02f, 0.22f, fire);  // 윗주둥이
+    stroke(head + fwd * 0.52f + up * 0.06f, head + fwd * 0.66f + up * 0.12f, 0.12f, fire);   // 콧등 끝
+    stroke(head + fwd * 0.08f - up * 0.10f,
+        head + fwd * 0.52f - up * (0.12f + jaw * 0.55f), 0.13f, fire);                             // 아래턱
+    for (float k = 0.2f; k < 0.55f; k += 0.11f) {                                                  // 이빨
+        const glm::vec3 top = head + fwd * (0.12f + k) - up * 0.04f;
+        stroke(top, top - up * 0.07f, 0.025f, fire * 1.6f);
+    }
+    stroke(head + fwd * 0.3f - up * (0.28f + jaw * 0.3f), head - fwd * 0.05f - up * 0.48f, 0.05f, fire);   // 턱수염
     for (float sign : {-1.0f, 1.0f}) {
-        const glm::vec3 cheek = head + sign * side * 0.18f;
-        const glm::vec3 horn = cheek - f * 0.28f + rise * 0.52f;
-        energyStroke(cheek, horn, 0.12f, fire);
-        energyStroke(horn, horn - f * 0.30f + rise * 0.19f, 0.075f, fire);
-        const glm::vec3 whisker = cheek + f * 0.58f;
-        const glm::vec3 bend = whisker + sign * side * 0.45f - rise * 0.16f;
-        energyStroke(whisker, bend, 0.075f, fire);
-        energyStroke(bend, bend + sign * side * 0.37f - f * 0.23f + rise * 0.10f, 0.05f, fire);
+        const glm::vec3 cheek = head + side * sign * 0.16f;
+        // 눈: 작고 가장 밝게 (흰 속빛)
+        const glm::vec3 eye = head + fwd * 0.16f + up * 0.13f + side * sign * 0.13f;
+        stroke(eye - fwd * 0.03f, eye + fwd * 0.03f, 0.06f, fire * 3.0f);
+        stroke(eye - fwd * 0.04f + up * 0.05f, eye + fwd * 0.07f + up * 0.03f, 0.025f, fire * 1.6f);   // 눈썹
+        // 뿔: 뒤로 휘는 사슴뿔, 가지 하나
+        const glm::vec3 base = head - fwd * 0.10f + up * 0.17f + side * sign * 0.12f;
+        const glm::vec3 mid = base - fwd * 0.26f + up * 0.30f + side * sign * 0.05f;
+        const glm::vec3 tip = mid - fwd * 0.28f + up * 0.10f;
+        stroke(base, mid, 0.075f, fire);
+        stroke(mid, tip, 0.05f, fire);
+        stroke(mid, mid + up * 0.16f + fwd * 0.04f, 0.035f, fire);
+        // 수염: 코끝에서 길게 물결치며 뒤로
+        glm::vec3 w = head + fwd * 0.6f + side * sign * 0.07f;
+        for (int seg = 0; seg < 5; ++seg) {
+            const glm::vec3 next = w - fwd * 0.22f + side * sign * 0.17f + up * 0.12f * sinf(globalTime * 7.0f + seg * 1.3f + sign);
+            stroke(w, next, 0.04f - seg * 0.006f, fire);
+            w = next;
+        }
+        // 뺨 갈기
+        stroke(cheek, cheek - fwd * 0.30f + side * sign * 0.22f - up * 0.06f, 0.06f, fire * 0.9f);
     }
+    // 갈기: 목 뒤로 흩날리는 불꽃 가닥
+    for (int m = 0; m < 6; ++m) {
+        const Frame f = frame(0.02f + m * 0.018f);
+        const float flick = sinf(globalTime * 12.0f + m * 1.7f);
+        const glm::vec3 root = f.p + f.U * girth(0.02f + m * 0.018f) * 0.7f;
+        stroke(root, root - f.T * 0.32f + f.U * (0.18f + 0.06f * flick) + f.S * 0.10f * flick, 0.06f, fire * 0.9f);
+    }
+    // 꼬리 끝 불꽃 술
+    const Frame tail = frame(1.0f);
+    for (int k = -1; k <= 1; ++k) {
+        const float flick = sinf(globalTime * 14.0f + k * 2.0f);
+        stroke(tail.p, tail.p - tail.T * 0.38f + tail.S * 0.16f * (float)k + tail.U * (0.10f * flick), 0.07f, fire * 1.1f);
+    }
+    glBlendFunc(GL_ONE, GL_ONE);
 }
 
 void drawWorld() {
@@ -556,7 +641,7 @@ void drawEffects() {
         const float width = (ring == 0 ? 0.21f : 0.14f) * (1.0f - progress * 0.7f);
         for (int i = 0; i < segments; ++i) {
             const glm::vec3 from = point(i), to = point(i + 1);
-            energyStroke(from, to, width, fire);
+            energyStroke(from, to, width, fire * 0.55f);
         }
     }
     drawDragon(progress, fire);
