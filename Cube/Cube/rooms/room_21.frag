@@ -182,51 +182,77 @@ float capsule(vec2 p, vec2 a, vec2 b, float r)
     vec2 pa = p - a, ba = b - a;
     return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
 }
-// p: 발 = (0, 0), 머리 꼭대기 = 1. W: 몸 너비 (1 보통, 1.5 뚱뚱), raise: 오른팔 들기, longArm: 팔 길이 (1 = 무릎까지 늘어진 짐승형), lean: 숙임
-float titanSd(vec2 p, float W, float raise, float longArm, float lean)
+// 굵기가 a 에서 ra, b 에서 rb 로 변하는 막대 (팔다리: 허벅지 굵고 종아리 가늘게)
+float limb(vec2 p, vec2 a, vec2 b, float ra, float rb)
 {
-    p.x -= lean * p.y * p.y;                                              // 위로 갈수록 숙인다 (구부정한 거인)
-    vec2 q = vec2(p.x / W, p.y);                                          // 몸통은 너비만큼 넓힌다
-    float head = 0.075 * mix(1.0, 1.25, step(1.3, W));                    // 뚱뚱한 거인은 머리도 크다
-    float d = length((p - vec2(0.0, 1.0 - head)) * vec2(1.0, 0.85)) - head;   // 머리
-    d = min(d, capsule(p, vec2(0.0, 0.78), vec2(0.0, 0.86), 0.04));     // 목
-    float b = capsule(q, vec2(-0.13, 0.73), vec2(0.13, 0.73), 0.05);    // 어깨
-    b = min(b, capsule(q, vec2(0.0, 0.70), vec2(0.0, 0.47), 0.115));    // 몸통
-    b = min(b, capsule(q, vec2(-0.06, 0.46), vec2(0.06, 0.46), 0.08));  // 골반 (배)
-    d = min(d, b * min(W, 1.0));
-    float sx = 0.16 * W;
-    d = min(d, capsule(p, vec2(-0.07 * W, 0.42), vec2(-0.09 * W, 0.0), 0.055 * sqrt(W)));   // 다리
-    d = min(d, capsule(p, vec2(0.07 * W, 0.42), vec2(0.10 * W, 0.0), 0.055 * sqrt(W)));
-    float hy = mix(0.27, 0.06, longArm), aw = 0.042 * sqrt(W);
-    d = min(d, capsule(p, vec2(-sx, 0.72), vec2(-sx - 0.05, 0.48), aw));                // 왼팔
-    d = min(d, capsule(p, vec2(-sx - 0.05, 0.48), vec2(-sx - 0.02, hy), aw * 0.9));
-    vec2 el = mix(vec2(sx + 0.05, 0.48), vec2(sx + 0.15, 0.86), raise), hd = mix(vec2(sx + 0.03, hy), vec2(sx + 0.22, 1.02), raise);
-    d = min(d, capsule(p, vec2(sx, 0.72), el, aw));                                      // 오른팔 (들면 위로 뻗는다)
-    d = min(d, capsule(p, el, hd, aw * 0.9));
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h) - mix(ra, rb, h);
+}
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+// 거인 한 명 (2D 거리). p: 발 = (0, 0), 머리 꼭대기 = 1
+//   W 몸 너비 (1 보통, 1.5 뚱뚱), st 걸음 (-1~1: 앞으로 내민 다리·반대로 흔드는 팔), raise 한 팔 들기, beast 긴 팔 짐승형, lean 숙임
+float titanSd(vec2 p, float W, float st, float raise, float beast, float lean)
+{
+    p.x -= lean * p.y * p.y;                                                         // 위로 갈수록 숙인다
+    float hr = mix(0.062, 0.075, step(1.3, W));                                      // 머리 (뚱뚱하면 크게)
+    float d = length((p - vec2(0.012, 1.0 - hr * 1.15)) / vec2(hr * 0.92, hr * 1.15)) - 1.0;
+    d *= hr;
+    d = smin(d, limb(p, vec2(0.0, 0.79), vec2(0.008, 0.87), 0.034, 0.03), 0.015);     // 목
+    // 몸통: 넓은 가슴 → 잘록한 허리 → 골반. 뚱뚱하면 배가 나온다
+    float t = limb(p, vec2(0.0, 0.735), vec2(0.0, 0.64), 0.125 * W, 0.10 * W);
+    t = smin(t, limb(p, vec2(-0.12 * W, 0.755), vec2(0.12 * W, 0.755), 0.045, 0.045), 0.04);   // 어깨
+    t = smin(t, limb(p, vec2(0.0, 0.64), vec2(0.0, 0.52), 0.10 * W, 0.082 * W), 0.03);
+    t = smin(t, limb(p, vec2(-0.045 * W, 0.49), vec2(0.045 * W, 0.49), 0.072 * W, 0.072 * W), 0.03);
+    if (W > 1.3) t = smin(t, length(p - vec2(0.03, 0.56)) - 0.15, 0.04);
+    d = smin(d, t, 0.02);
+    // 다리 둘: 엉덩이 → 무릎 → 발목 (+발). 걸음 st 만큼 한쪽은 앞, 한쪽은 뒤
+    for (int s = 0; s < 2; ++s) {
+        float sg = s == 0 ? -1.0 : 1.0, sw = st * sg;
+        vec2 hip = vec2(sg * 0.055 * W, 0.47), knee = vec2(sg * 0.06 * W + sw * 0.07, 0.25), ank = vec2(sg * 0.065 * W + sw * 0.13, 0.03);
+        knee.x += sw > 0.0 ? 0.03 * sw : 0.0;                                          // 앞다리 무릎이 살짝 굽는다
+        d = smin(d, limb(p, hip, knee, 0.068 * sqrt(W), 0.042 * sqrt(W)), 0.02);
+        d = smin(d, limb(p, knee, ank, 0.042 * sqrt(W), 0.026), 0.015);
+        d = min(d, limb(p, ank, ank + vec2(0.05, -0.02), 0.024, 0.018));               // 발
+    }
+    // 팔 둘: 어깨 → 팔꿈치 → 손목 (+손). 다리와 반대로 흔든다. 짐승형은 무릎 아래까지
+    float reach = mix(1.0, 1.75, beast);
+    for (int s = 0; s < 2; ++s) {
+        float sg = s == 0 ? -1.0 : 1.0, sw = -st * sg;
+        vec2 sh = vec2(sg * 0.15 * W, 0.74);
+        vec2 el = sh + vec2(sg * 0.035 + sw * 0.05, -0.2 * reach);
+        vec2 wr = el + vec2(sg * 0.01 + sw * 0.07, -0.18 * reach);
+        if (s == 1 && raise > 0.5) { el = sh + vec2(0.1, 0.13); wr = el + vec2(0.07, 0.16); }   // 한 팔을 쳐든다
+        d = smin(d, limb(p, sh, el, 0.044 * sqrt(W), 0.033 * sqrt(W)), 0.02);
+        d = smin(d, limb(p, el, wr, 0.033 * sqrt(W), 0.024), 0.01);
+        d = min(d, length((p - (wr + normalize(wr - el) * 0.035)) / vec2(0.028, 0.04)) * 0.028 - 0.028);   // 손
+    }
     return d;
 }
-// 방향 d 의 거인 덮임 (0~1). 숲 너머 지평선 둔덕 위에 선 거인 무리 (원작 장면처럼 크기·몸집 제각각) 사방에 스물여섯
-float titans(vec3 d)
+// 방향 d 의 거인: x = 덮임 (0~1), y = 테두리 (뒤 하늘빛이 비치는 가장자리). 숲 너머 지평선 둔덕 위에 선 무리 스물여섯
+vec2 titans(vec3 d)
 {
     float az = atan(d.z, d.x), el = asin(clamp(d.y, -1.0, 1.0));
-    float m = 0.0;
+    float m = 0.0, rim = 0.0;
     for (int i = 0; i < 26; ++i) {
         float fi = float(i);
         vec2 h = hash2(vec2(fi, 3.7)), h2 = hash2(vec2(fi, 9.1));
-        float x0 = (fi + 0.5 + (h.x - 0.5) * 0.7) / 26.0 * 6.28318;             // 고르게 흩되 조금씩 어긋나게
-        bool beast = i == 7 || i == 20;                                           // 긴 팔 짐승형 (무리에서 가장 크다)
-        float H = beast ? 0.26 : mix(0.09, 0.19, h.y);                            // 키 (rad)
+        float x0 = (fi + 0.5 + (h.x - 0.5) * 0.7) / 26.0 * 6.28318;
+        float beast = (i == 7 || i == 20) ? 1.0 : 0.0;                                  // 긴 팔 짐승형 (무리에서 가장 크다)
+        float H = beast > 0.5 ? 0.27 : mix(0.09, 0.19, h.y);
         float dx = mod(az - x0 + 3.14159, 6.28318) - 3.14159;
         if (abs(dx) > H * 0.6) continue;
-        float W = beast ? 0.9 : (h2.x < 0.2 ? 1.5 : mix(0.85, 1.15, h2.y));
-        float raise = !beast && fract(h2.y * 7.0) < 0.2 ? 1.0 : 0.0;
-        float lean = beast ? 0.18 : (h2.y - 0.5) * 0.3;
-        float ground = -0.012 + 0.01 * sin(x0 * 3.0);                             // 지평선 둔덕
+        float W = beast > 0.5 ? 0.85 : (h2.x < 0.2 ? 1.5 : mix(0.85, 1.12, h2.y));
+        float raise = beast < 0.5 && fract(h2.y * 7.0) < 0.15 ? 1.0 : 0.0;
+        float lean = beast > 0.5 ? 0.2 : (h2.y - 0.5) * 0.25;
+        float st = (fract(h2.x * 13.0) - 0.5) * 1.6;
+        float ground = -0.012 + 0.01 * sin(x0 * 3.0);                                   // 지평선 둔덕
         vec2 p = vec2(dx * (h.x < 0.5 ? 1.0 : -1.0), el - ground) / H;
-        float sd = titanSd(p, W, raise, beast ? 1.0 : 0.0, lean) * H;
-        m = max(m, 1.0 - smoothstep(-0.0012, 0.0018, sd));
+        float sd = titanSd(p, W, st, raise, beast, lean) * H;
+        float c = 1.0 - smoothstep(-0.0012, 0.0018, sd);
+        if (c > m) { m = c; rim = smoothstep(-0.006 * H / 0.15, 0.0, sd); }
     }
-    return m;
+    return vec2(m, rim);
 }
 
 const vec3 TITANCOL = vec3(0.09, 0.08, 0.075);   // 짙은 그림자: 안개(atmosphere)를 지나면 회청록 실루엣이 된다
@@ -235,10 +261,10 @@ vec3 backdrop(vec3 d)
     if (d.y < -0.02) return mix(vec3(0.14, 0.16, 0.10), vec3(0.08, 0.10, 0.07), smoothstep(-0.02, -0.3, d.y));
     float az = atan(d.z, d.x) / 6.2832 + 0.5;
     vec3 c = mix(HAZE * 1.05, vec3(0.16, 0.24, 0.20), smoothstep(0.0, 0.4, d.y));
-    float tm = titans(d);
+    vec2 tm = titans(d);
     // 먼 거목 기둥 세 겹: 멀수록 안개색에 가깝고 가늘다
     for (int k = 0; k < 3; ++k) {
-        if (k == 2) c = mix(c, TITANCOL, tm);   // 거인은 먼 기둥 두 겹 앞, 가장 가까운 기둥 뒤
+        if (k == 2) c = mix(c, mix(TITANCOL, HAZE * 0.75, tm.y * 0.6), tm.x);   // 거인은 먼 기둥 두 겹 앞, 가장 가까운 기둥 뒤
         float K = float(18 + k * 11);
         float a = az * K;
         float cell = mod(floor(a), K);
@@ -298,6 +324,8 @@ void paint()
         base = pattern == 12 ? barkColor(fVColor.x, fVColor.y, fVColor.z)
                              : barkColor(atan(oPos.z, oPos.x), rp.y - max(length(oPos.xz) - R0s, 0.0), R0s);
         q = vec2(atan(oPos.z, oPos.x) * 8.0, oPos.y);
+    } else if (pattern == 15) {
+        base = groundColor(rp.xz);                                                    // 둔덕 메쉬 = 땅
     } else if (pattern == 13 || pattern == 14) {
         // 널판(13): 면마다 긴 쪽으로 나뭇결이 가게 2.4m 한 장. 상자(14): 면 하나 = 상자 그림 한 장
         vec3 an = abs(oNormal);

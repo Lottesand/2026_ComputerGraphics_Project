@@ -89,6 +89,57 @@ const int BRIDGE[3][2] = { { 1, 11 }, { 1, 22 }, { 11, 13 } };   // 36m 밧줄 �
 static bool isLine(int i) { return i == 1 || i == 11 || i == 13 || i == 22; }
 static bool isStair(int i) { return i == 13 || i == 1; }
 
+// ---- 땅 고저차: 완만한 둔덕 (길·거목 밑동·가운데 도착 자리는 평평하게 둔다) ----
+// 둔덕 기울기는 0.17 이하: 2.5m 칸 충돌 상자 높이 차가 오를 수 있는 턱(STEP_H 0.6) 안에 든다
+static std::vector<glm::vec4> mounds;   // x, z, 반지름, 높이
+static float groundH(float x, float z) {
+    float h = 0.0f;
+    for (const glm::vec4& m : mounds) {
+        float dx = x - m.x, dz = z - m.y;
+        h += m.w * expf(-(dx * dx + dz * dz) / (m.z * m.z));
+    }
+    h += 0.5f * std::max(0.0f, sinf(x * 0.09f + 1.3f) * sinf(z * 0.07f + 0.4f));   // 잔물결
+    float k = glm::smoothstep(roadHW(z) + 1.0f, roadHW(z) + 8.0f, fabsf(x - roadX(z)));   // 길은 평평
+    for (const Tree& t : TREES) k *= glm::smoothstep(1.5f * t.r, 1.5f * t.r + 7.0f, glm::length(glm::vec2(x - t.x, z - t.z)));   // 판뿌리 끝까지만 평평 (그 밖은 둔덕이 뿌리를 덮는다)
+    k *= glm::smoothstep(10.0f, 18.0f, std::max(fabsf(x), fabsf(z)));                  // 가운데 도착 자리
+    k *= glm::smoothstep(89.5f, 84.0f, std::max(fabsf(x), fabsf(z)));                  // 벽에 닿을 땐 0
+    return h * k;
+}
+static std::vector<float> terrVerts;
+static Mesh terrMesh;
+static const Material TERRMAT{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 15 };   // room_21.frag 무늬 15 = 땅 칠
+static void terrain() {
+    std::mt19937 g(4141u);   // 방 배치 rng 와 따로 (다른 배치가 안 바뀌게)
+    auto R = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(g); };
+    mounds.clear();
+    for (int i = 0; i < 24; ++i) {
+        float h = R(1.5f, 4.0f);
+        mounds.push_back({ R(-85, 85), R(-85, 85), std::max(R(12, 26), 6.0f * h), h });
+    }
+    // 보이는 둔덕: 1.5m 격자, 땅보다 높은 칸만
+    terrVerts.clear();
+    const float S = 1.5f, E = 0.02f;
+    auto V = [&](float x, float z) {
+        float h = groundH(x, z);
+        glm::vec3 n = glm::normalize(glm::vec3(groundH(x - 0.5f, z) - groundH(x + 0.5f, z), 1.0f, groundH(x, z - 0.5f) - groundH(x, z + 0.5f)));
+        pushVert(terrVerts, { x, h + E, z }, n);
+    };
+    for (float x = -89.5f; x < 89.4f; x += S)
+        for (float z = -89.5f; z < 89.4f; z += S) {
+            float x1 = std::min(x + S, 89.5f), z1 = std::min(z + S, 89.5f);
+            if (std::max({ groundH(x, z), groundH(x1, z), groundH(x, z1), groundH(x1, z1) }) < 0.02f) continue;
+            V(x, z); V(x, z1); V(x1, z1);
+            V(x, z); V(x1, z1); V(x1, z);
+        }
+    // 충돌: 2.5m 칸마다 숨은 상자 (윗면 = 칸 가운데 높이)
+    const float C = 2.5f;
+    for (float x = -90.0f + C * 0.5f; x < 90.0f; x += C)
+        for (float z = -90.0f + C * 0.5f; z < 90.0f; z += C) {
+            float h = groundH(x, z);
+            if (h > 0.25f) hid({ x, h * 0.5f, z }, { C, h, C });
+        }
+}
+
 // 무늬 11 = 거목 껍질: room_21.frag 가 모델 텍스처 대신 깊은 세로 골을 그린다 (진격거 배경 그림의 거목 껍질)
 static const Material BARK{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 11 };
 // 무늬 9 = 방 밖 숲 배경 (카메라를 감싸는 뒤집힌 공)
@@ -377,6 +428,7 @@ static void build() {
     cards.clear();
     trunkVerts.clear();
     if (trunkMesh.vao) { glDeleteVertexArrays(1, &trunkMesh.vao); glDeleteBuffers(1, &trunkMesh.vbo); trunkMesh = Mesh{}; }
+    if (terrMesh.vao) { glDeleteVertexArrays(1, &terrMesh.vao); glDeleteBuffers(1, &terrMesh.vbo); terrMesh = Mesh{}; }
     mBranch = loadModel(DIR, "branch");
     mStump = loadModel(DIR, "stump");
     mLauncher = loadModel(DIR, "launcher");
@@ -473,7 +525,8 @@ static void build() {
     for (const auto& br : BRIDGE) ropeBridge(TREES[br[0]], TREES[br[1]], 36.0f, M);
     for (int s : STAIR) spiralStairs(TREES[s], stairA[s], M);
 
-    // ---------- 땅: 쓰러진 통나무, 바위, 고사리 ----------
+    // ---------- 땅: 둔덕, 쓰러진 통나무, 바위, 고사리 ----------
+    terrain();
     auto clearOf = [&](glm::vec2 p, float pad) {
         if (onRoad(p.x, p.y, pad)) return false;
         for (const Tree& t : TREES)
@@ -485,8 +538,9 @@ static void build() {
         float a = rf(0, 3.1416f), len = rf(18, 30), dm = rf(3.0f, 4.0f);
         glm::vec2 d(cosf(a), sinf(a)), e0 = c - d * (len * 0.5f), e1 = c + d * (len * 0.5f);
         if (std::max({ fabsf(e0.x), fabsf(e0.y), fabsf(e1.x), fabsf(e1.y) }) > 84 || !clearOf(c, dm) || !clearOf(e0, dm * 0.5f) || !clearOf(e1, dm * 0.5f)) continue;
-        glm::vec3 p0(e0.x, dm * 0.45f, e0.y), p1(e1.x, dm * 0.45f, e1.y);
-        if (mLog) put(mLog, { c.x, 0.0f, c.y }, a + (rng() % 2 ? PI : 0.0f), { len, dm / 0.33f, dm / 0.33f });   // 모델 굵기 0.31~0.38 (길이 1)
+        float gy = std::min({ groundH(c.x, c.y), groundH(e0.x, e0.y), groundH(e1.x, e1.y) });   // 둔덕에 묻히게 가장 낮은 땅에
+        glm::vec3 p0(e0.x, gy + dm * 0.45f, e0.y), p1(e1.x, gy + dm * 0.45f, e1.y);
+        if (mLog) put(mLog, { c.x, gy, c.y }, a + (rng() % 2 ? PI : 0.0f), { len, dm / 0.33f, dm / 0.33f });   // 모델 굵기 0.31~0.38 (길이 1)
         else {
             for (int k = 0; k < 3; ++k) rod(p0, p1, dm * 0.9f, dm * 0.9f, k == 1 ? M.barkL : M.bark, k * 0.5236f);   // 축 둘레로 30° 씩 돌린 세 상자 = 둥근 통나무
             rod(p0 + glm::vec3(0, dm * 0.5f, 0), p1 + glm::vec3(0, dm * 0.5f, 0), dm * 0.5f, 0.3f, M.moss);
@@ -503,9 +557,10 @@ static void build() {
         if (inTree) continue;
         float yaw = rf(0, 6.28f), tall = 1.0f + rf(-0.2f, 0.2f);
         // 이끼 바위 모델 (크기 1 × 0.58 × 0.82, 바닥 y = 0): 살짝 묻어 놓는다. 없으면 상자
-        if (mRock) put(mRock, { c.x, -0.08f * s, c.y }, yaw, { s * 1.3f, s * 1.3f * tall, s * 1.3f });
+        float gy = groundH(c.x, c.y);
+        if (mRock) put(mRock, { c.x, gy - 0.08f * s, c.y }, yaw, { s * 1.3f, s * 1.3f * tall, s * 1.3f });
         else D({ c.x, s * 0.35f, c.y }, { s * 1.3f, s * 0.75f, s }, yaw, tall - 1.0f, M.rock);
-        hid({ c.x, s * 0.3f, c.y }, { s * 0.8f, s * 0.6f, s * 0.7f });
+        hid({ c.x, gy + s * 0.3f, c.y }, { s * 0.8f, s * 0.6f, s * 0.7f });
         ++made;
     }
     for (int i = 0; i < 70; ++i) {   // 고사리 덤불 (충돌 없음)
@@ -513,7 +568,7 @@ static void build() {
         if (onRoad(c.x, c.y, 0.5f)) continue;
         float s = rf(1.2f, 3.0f), a = rf(0, 6.28f);
         (void)a;
-        clump({ c.x, s * 0.4f, c.y }, { s * 0.6f, s * 0.3f, s * 0.6f }, 5, s * 1.4f);   // 바닥 덤불도 잎 판 뭉치
+        clump({ c.x, groundH(c.x, c.y) + s * 0.4f, c.y }, { s * 0.6f, s * 0.3f, s * 0.6f }, 5, s * 1.4f);   // 바닥 덤불도 잎 판 뭉치
     }
 
     // ---------- 함정 길목: 부서진 보급 마차, 짐수레 바퀴, 상자 더미 (빈 땅을 절반 넘게 남긴다) ----------
@@ -559,7 +614,9 @@ static void draw() {
         }
     }
     if (!trunkMesh.vao && !trunkVerts.empty()) trunkMesh = uploadMesh(trunkVerts);
-    if (trunkMesh.vao) drawMesh(trunkMesh, roomToWorld(), TRUNKMAT);   // 줄기는 그림자도 드리운다
+    if (trunkMesh.vao) drawMesh(trunkMesh, roomToWorld(), TRUNKMAT);
+    if (!terrMesh.vao && !terrVerts.empty()) terrMesh = uploadMesh(terrVerts);
+    if (terrMesh.vao) drawMesh(terrMesh, roomToWorld(), TERRMAT);   // 줄기는 그림자도 드리운다
     if (shadowPass) return;
     if (!skyMesh.vao) {
         std::vector<float> v;
