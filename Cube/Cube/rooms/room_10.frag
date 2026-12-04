@@ -1,7 +1,7 @@
 #version 330 core
 #include "scene_lib.glsl"
 // 10번 방: 호그와트 밤. 바깥 해 대신 약한 달빛(그림자는 해 그림자 지도), 아래는 촛불·벽난로의 주황, 위로 갈수록 남색.
-// 무늬: 18 마법 천장(밤하늘·구름·별) · 19 스테인드글라스 창(달빛) · 외벽 큰 상자(objScale > 150)는 사암 벽돌·요크석 판석
+// 무늬: 20 촛불 불꽃(흔들림) · 18 마법 천장(밤하늘·구름·별) · 19 스테인드글라스 창(달빛) · 외벽 큰 상자(objScale > 150)는 사암 벽돌·요크석 판석
 
 float fbm(vec2 p)
 {
@@ -9,6 +9,8 @@ float fbm(vec2 p)
     for (int i = 0; i < 4; ++i) { s += a * noise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; }
     return s;
 }
+
+uniform float roomTime;
 
 const vec3 CANDLE = vec3(1.0, 0.66, 0.34);
 const vec3 NIGHT = vec3(0.106, 0.137, 0.25);     // #1B2340
@@ -93,9 +95,15 @@ void main()
         float att = fall * fall / (1.0 + 0.012 * d * d);
         float nl = max(dot(N, Lp), 0.0);
         float sp = nl > 0.0 ? pow(max(dot(V, reflect(-Lp, N)), 0.0), fShin) * Ks : 0.0;
-        col += (base * nl + sp) * lightCol[i] * att * 2.2;
+        float flick = lightCol[i].r > lightCol[i].b * 1.5 ? 0.86 + 0.14 * sin(roomTime * 9.0 + float(i) * 2.1) * sin(roomTime * 5.3 + float(i)) : 1.0;
+        col += (base * nl + sp) * lightCol[i] * att * 2.2 * flick;
     }
-    col += objColor * emissive;
+    float e = emissive;
+    if (pattern == 20) {        // 불꽃마다 다른 박자로 흔들린다 (상자 가운데 = wPos - oPos)
+        float h = hash(floor((wPos - oPos).xz * 4.0));
+        e *= 0.7 + 0.45 * noise(vec2(roomTime * (5.0 + 4.0 * h), h * 50.0));
+    }
+    col += objColor * e;
     col = mix(col, fogC, fog);
     outColor.rgb = col;
 }

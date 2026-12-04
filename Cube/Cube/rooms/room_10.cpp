@@ -123,6 +123,25 @@ static void greatHall() {
     bo::light({ 0, 10.0f, -74 }, { 1.0f, 0.7f, 0.4f }, 34.0f);
 }
 
+// 움직이는 계단: 계단참 가운데를 축으로, 위 회랑에 닿는 방향 a0 ↔ 90도 돌아 허공으로 뻗는 방향 a1.
+// 14초 머물고 5초 동안 돈다. 상자는 축 정렬만 되므로 충돌은 칸마다 2.6m 네모(moving), 모양은 draw 에서 돌린 상자로 그린다
+struct Swing { glm::vec3 pivot; float a0, a1, phase; };
+static std::vector<Swing> swings;
+const int SW_N = 38;                                         // 19m 를 0.5m 씩
+const float SW_START = 5.0f, SW_RUN = 25.7f / SW_N, SW_T = 0.8f, TAG = 2000.0f;
+static float t10 = 0.0f;
+static float swingAngle(const Swing& s) {
+    float u = fmodf(t10 + s.phase, 38.0f);
+    if (u < 14.0f) return s.a0;
+    if ((u -= 14.0f) < 5.0f) return glm::mix(s.a0, s.a1, glm::smoothstep(0.0f, 1.0f, u / 5.0f));
+    if ((u -= 5.0f) < 14.0f) return s.a1;
+    return glm::mix(s.a1, s.a0, glm::smoothstep(0.0f, 1.0f, (u - 14.0f) / 5.0f));
+}
+static glm::vec3 stepPos(const Swing& s, int i, float a) {   // 칸 i 가운데 (방 좌표)
+    float r = SW_START + SW_RUN * (i + 0.5f);
+    return s.pivot + glm::vec3(cosf(a) * r, 0.5f * (i + 1) - SW_T * 0.5f, sinf(a) * r);
+}
+
 static void staircaseTower() {
     // 네 벽 돌 회랑 3층 (윗면 y, 깊이). 회랑 바닥 + 안쪽 끝 기둥 난간 + 아래 받침 기둥
     const float LV[3] = { 62.0f, 100.0f, 138.0f }, DEP[3] = { 18.0f, 14.0f, 12.0f };
@@ -167,8 +186,15 @@ static void staircaseTower() {
         bo::box(L - glm::vec3(0, 0.6f, 0), { 10.0f, 1.2f, 10.0f }, FLAG);
         bo::box(L - glm::vec3(0, 3.0f, 0), { 4.0f, 3.6f, 4.0f }, STONE);          // 계단참 아래 받침 덩어리
         flightAB(rot({ -45, 62, -(H - 18.0f) }, k), rot({ -45, 81, -50 }, k), 2.6f, FLAG);
-        flightAB(rot({ -50, 81, -45 }, k), rot({ -(H - 14.0f), 100, -45 }, k), 2.6f, FLAG);
+        swings.push_back({ L, PI + k * PI * 0.5f, PI * 0.5f + k * PI * 0.5f, k * 9.5f });   // 나가는 계단은 움직인다 (아래)
     }
+    for (int f = 0; f < (int)swings.size(); ++f)
+        for (int i = 0; i < SW_N; ++i) {
+            Box b{ stepPos(swings[f], i, swingAngle(swings[f])), { 2.6f, SW_T, 2.6f }, FLAG, true };
+            b.hidden = b.moving = true;
+            b.mat.texScale = TAG + (float)(f * 64 + i);
+            localBoxes.push_back(b);
+        }
     // 위 둘: y 100 회랑 → 계단참(119) → y 138 회랑
     for (int k : { 0, 2 }) {
         glm::vec3 L = rot({ -30, 119, 0 }, k);
@@ -217,7 +243,48 @@ static void enchantedCeiling() {
     bo::light(rot({ 0, 158, -H + 10 }, 2), { 0.9f, 0.85f, 0.7f }, 30.0f);
 }
 
+static void update(float dt) {
+    t10 += dt;
+    // 계단 칸 충돌 상자를 옮기고, 그 위에 선 플레이어와 거기 걸린 줄 끝도 같이 옮긴다 (방 3 과 같은 방식)
+    bool carried = false, hookMoved = false;
+    for (Box& b : boxes) {
+        if (!b.moving) continue;
+        int id = (int)(b.mat.texScale - TAG + 0.5f), f = id / 64, i = id % 64;
+        if (id < 0 || f >= (int)swings.size()) continue;
+        glm::vec3 lo = b.bmin(), hi = b.bmax();
+        glm::vec3 d = ROOM_C + worldOrient * (stepPos(swings[f], i, swingAngle(swings[f])) - ROOM_C) - b.center;
+        if (glm::dot(d, d) < 1e-10f) continue;
+        b.center += d;
+        if (!carried && !player.dead && fabsf(player.pos.y - hi.y) < 0.4f &&
+            player.pos.x > lo.x - PLAYER_R && player.pos.x < hi.x + PLAYER_R && player.pos.z > lo.z - PLAYER_R && player.pos.z < hi.z + PLAYER_R) {
+            player.pos += d;
+            carried = true;
+        }
+        if (!hookMoved && grap.active && !grap.onTrain && !grap.portal &&
+            glm::all(glm::greaterThan(grap.anchor, lo - 0.6f)) && glm::all(glm::lessThan(grap.anchor, hi + 0.6f))) {
+            grap.anchor += d;
+            hookMoved = true;
+        }
+    }
+}
+
+static void draw() {
+    if (!shadowPass) {
+        GLint cur = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+        if ((GLuint)cur == sceneProg) glUniform1f(::U(sceneProg, "roomTime"), t10);   // room_10.frag: 촛불 흔들림
+    }
+    glm::mat4 W = roomToWorld();
+    for (const Swing& s : swings) {
+        float a = swingAngle(s);
+        glm::mat4 R = glm::rotate(glm::mat4(1.0f), -a, glm::vec3(0, 1, 0));
+        for (int i = 0; i < SW_N; ++i)
+            drawMesh(cubeMesh, W * glm::translate(glm::mat4(1.0f), stepPos(s, i, a)) * R * glm::scale(glm::mat4(1.0f), { SW_RUN, SW_T, 2.6f }), FLAG);
+    }
+}
+
 void build() {
+    swings.clear();
     STONE = bo::mat({ 0.54f, 0.49f, 0.42f }, TEX_CONCRETE, 8.0f);
     FLAG = bo::mat({ 0.66f, 0.61f, 0.52f }, TEX_TILE, 6.0f);
     OAK = bo::mat({ 0.23f, 0.165f, 0.12f }, TEX_PANEL, 4.0f, 0.25f, 24.0f);
@@ -225,6 +292,7 @@ void build() {
     CLOTH = bo::mat({ 0.86f, 0.82f, 0.72f }, -1);
     CREAM = bo::glow({ 0.95f, 0.9f, 0.78f }, 0.6f);
     FLAME = bo::glow({ 1.0f, 0.7f, 0.3f }, 4.0f);
+    FLAME.pattern = 20;                   // room_10.frag: 흔들리는 불꽃
     WINDOW = bo::glow({ 0.42f, 0.5f, 0.7f }, 0.9f);
     ROSE = bo::glow({ 0.55f, 0.38f, 0.62f }, 1.2f);
     SKY = bo::glow({ 0.106f, 0.137f, 0.25f }, 0.7f);
@@ -249,4 +317,4 @@ void build() {
 
 }  // namespace r10
 
-REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", "rooms/room_10.frag", r10::build, nullptr, nullptr, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", "rooms/room_10.frag", r10::build, r10::update, r10::draw, STYLE_REAL });
