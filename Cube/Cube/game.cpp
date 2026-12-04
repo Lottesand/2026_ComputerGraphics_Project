@@ -26,6 +26,15 @@ void spawnSparks(glm::vec3 p, glm::vec3 color, int n, float speed) {
         sparks.push_back({ p, glm::vec3(frand(-1, 1), frand(0, 1.5f), frand(-1, 1)) * speed, color, frand(0.2f, 0.5f) });
 }
 
+// k: 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병 8 파랑 자폭 드론. 색: 근거리 파랑(rusher), 원거리 빨강
+static void setEnemyKind(Enemy& e, int k) {
+    e.rusher = k == 1 || k == 5 || k == 7 || k == 8;
+    e.drone = k == 6 || k == 8;
+    e.kind = k == 3 ? EK_THROWER : k == 4 ? EK_SNIPER : k == 5 ? EK_SHIELD : k == 7 ? EK_BOMBER : EK_BASIC;
+    e.var = (uint8_t)std::min(2.0f, frand(0.0f, 3.0f));
+    e.hp = 1.0f;
+}
+
 void spawnWave() {
     ++wave;
     waveBannerT = 2.5f;
@@ -47,19 +56,23 @@ void spawnWave() {
         return false;
     };
     const float R = 23.0f * ROOM_FILL - 3.0f;     // 큰 방에서도 예전 전투 범위 안에 나온다
+    // 섞는 순서 (debugSpawnEnemy 번호, 8 = 파랑 자폭 드론): 사수·돌격병이 둘씩, 나머지 하나씩
+    static const int MIX[] = { 2, 1, 6, 3, 1, 5, 2, 8, 4, 7 };
     for (int i = 0; i < count; ++i) {
-        int kind = i % 4;               // 0 원거리 사람형, 1 근접 사람형, 2 빨강 원거리 드론, 3 파랑 자폭 드론
-        bool drone = kind >= 2;
+        const int k = MIX[i % std::size(MIX)];
+        bool drone = k == 6 || k == 8;
         glm::vec3 spot(0.0f);
         bool found = false;
         // 사람형: 지금 중력 기준으로 위를 향한 면에만 (방이 돌면 건물 옆면·지붕이 바닥이 된다). 아래로 광선을 쏴서 맞는 윗면
-        for (int attempt = 0; attempt < 60 && !found && !drone; ++attempt) {
-            glm::vec3 p(frand(-R, R), player.pos.y + 12.0f, frand(-R, R));
+        // 저격수는 후보 중 가장 높은 자리를 고른다
+        for (int attempt = 0; attempt < 60 && (!found || k == 4) && !drone; ++attempt) {
+            glm::vec3 p(frand(-R, R), player.pos.y + 12.0f + (k == 4 ? 30.0f : 0.0f), frand(-R, R));
             float g = groundHeightAt(p, 0.7f);
             if (g < VOID_Y * 0.5f || g < player.pos.y - 30.0f) continue;
             p.y = g;
+            if ((found && p.y <= spot.y) || glm::length(p - player.pos) <= 12.0f || !clearAbove(p, 0.7f, 2.2f)) continue;
             spot = p;
-            found = glm::length(p - player.pos) > 12.0f && clearAbove(p, 0.7f, 2.2f);
+            found = true;
         }
         if (!found) drone = true;       // 디딜 곳이 없으면(하늘 쪽) 드론으로 바꿔 낸다
         // 드론: 플레이어 둘레 공중, 구조물 안이 아닌 곳
@@ -77,9 +90,8 @@ void spawnWave() {
         e.spawnT = -frand(0.0f, 1.2f);     // 한꺼번에 솟지 않고 조금씩 엇갈려 올라온다
         e.strafe = frand(0, 1) < 0.5f ? -1.0f : 1.0f;
         e.alive = true;
-        e.rusher = kind % 2 == 1;  // 파랑: 근접 사람형, 자폭 드론 / 빨강: 원거리
-        e.drone = drone;
-        e.hp = 1.0f;
+        setEnemyKind(e, k);
+        if (drone && !e.drone) { e.drone = true; e.kind = EK_BASIC; }   // 사람형 자리가 없어 드론으로
         enemies.push_back(e);
     }
 }
@@ -460,62 +472,240 @@ static float enemyTimeAt(glm::vec3 pos) {
     return ability && ability->enemyTimeAt ? ability->enemyTimeAt(pos) : 1.0f;
 }
 
+// ===================================================================
+// 적 동작: 관절 각도(Pose)를 상태에서 곡선으로 뽑아 15조각 행렬로 만든다. 상태(atkT, shootCd, kick, hitT, 속도)만 보고
+// 매번 새로 계산하므로 따로 저장하는 애니메이션 상태가 없다
+// ===================================================================
+namespace {
+struct Pose {
+    float bob = 0, lean = 0, side = 0, twist = 0, chestP = 0, headP = 0;
+    float shP[2]{}, shR[2]{}, elb[2]{}, hip[2]{}, hipR[2]{}, knee[2]{};
+    float prop = 0;     // 방패를 앞으로 미는 거리
+};
+float ease(float t) { t = glm::clamp(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
+// 1 → 0 으로 줄어드는 값에 용수철: 처음 꽉 찼다가 반대로 조금 넘어갔다(오버슈트) 돌아온다
+float spring(float x) { x = glm::clamp(x, 0.0f, 1.0f); return x * cosf((1.0f - x) * PI * 1.5f); }
+float lerpTo(float a, float b, float w) { return a + (b - a) * w; }
+}
+
+static Pose enemyPose(const Enemy& e) {
+    Pose P;
+    const float t = globalTime + e.strafe * 1.7f;
+    // 이동: 속도로 걷기 ↔ 달리기를 섞는다. 달리기는 앞으로 크게 기울고 팔을 크게 흔든다
+    const float sp = glm::length(glm::vec2(e.vel.x, e.vel.z));
+    const float walk = glm::clamp(sp / 1.5f, 0.0f, 1.0f), run = glm::clamp((sp - 2.5f) / 3.0f, 0.0f, 1.0f);
+    const float ph = e.walkT * 7.0f;
+    const float legA = (0.42f + 0.55f * run) * walk;
+    P.lean = 0.1f * walk + 0.38f * run;
+    P.bob = (fabsf(sinf(ph)) - 0.6f) * (0.05f + 0.07f * run) * walk - 0.03f * run;
+    P.twist = sinf(ph) * (0.18f + 0.15f * run) * walk;
+    P.headP = -P.lean * 0.7f;
+    P.chestP = sinf(t * 2.1f) * 0.03f * (1.0f - walk);     // 서 있을 때 숨쉬기
+    for (int i = 0; i < 2; ++i) {
+        float q = ph + i * PI;
+        P.hip[i] = -sinf(q) * legA - P.lean * 0.8f;
+        P.knee[i] = 0.12f + (0.45f + 1.15f * run) * walk * std::max(0.0f, cosf(q));
+        P.shP[i] = sinf(q) * (0.45f + 0.85f * run) * walk + 0.05f;
+        P.shR[i] = 0.1f + 0.04f * sinf(t * 2.1f);
+        P.elb[i] = -0.2f - (0.25f + 1.2f * run) * walk;
+    }
+    const float aimPitch = [&] {      // 원거리형이 겨누는 높이 (플레이어 가슴)
+        glm::vec3 d = player.pos + glm::vec3(0, 1.3f, 0) - (e.pos + glm::vec3(0, 1.5f, 0));
+        return atan2f(d.y, std::max(0.5f, glm::length(glm::vec2(d.x, d.z))));
+    }();
+    const float k = spring(e.kick);
+
+    if (e.kind == EK_BOMBER) {
+        // 팔을 뒤로 젖히고 몸을 확 숙여 달린다. 불이 붙으면(퓨즈) 웅크리고 팔을 벌려 떤다
+        for (int i = 0; i < 2; ++i) { P.shP[i] = 1.25f + 0.25f * sinf(ph * 2.0f + i); P.shR[i] = 0.35f; P.elb[i] = -0.25f; }
+        P.lean += 0.25f * walk;
+        if (e.atkT > 0.0f) {
+            float f = ease(1.0f - e.atkT / BOMBER_FUSE), sh = sinf(globalTime * 70.0f) * 0.06f;
+            for (int i = 0; i < 2; ++i) { P.shP[i] = lerpTo(P.shP[i], -0.6f, f); P.shR[i] = lerpTo(P.shR[i], 1.5f, f); P.elb[i] = lerpTo(P.elb[i], -0.9f, f); P.knee[i] = lerpTo(P.knee[i], 1.2f, f); P.hip[i] = lerpTo(P.hip[i], -0.9f, f); }
+            P.lean = lerpTo(P.lean, 0.35f, f) + sh;
+            P.side += sh;
+            P.bob -= 0.22f * f;
+            P.headP = lerpTo(P.headP, -0.6f, f);
+        }
+    } else if (e.rusher && e.kind == EK_SHIELD) {
+        // 방패를 왼팔로 앞에 들고 다가온다. 밀치기: 몸을 뒤로 당겼다가(예비) 양팔로 확 민다
+        P.shP[0] = -1.15f; P.shR[0] = -0.25f; P.elb[0] = -1.25f;
+        P.shP[1] = lerpTo(P.shP[1], -0.5f, 0.5f); P.elb[1] = -0.9f;
+        P.lean = P.lean * 0.6f + 0.12f;
+        float wind = e.atkT > 0.0f ? ease(1.0f - e.atkT / 0.45f) : 0.0f;
+        float u = 1.0f - e.atkCd, push = e.atkT <= 0.0f && e.atkCd > 0.0f ? spring(1.0f - u / 0.6f) * ease(u / 0.06f) : 0.0f;
+        P.lean += -0.35f * wind + 0.6f * push;
+        P.prop = -0.12f * wind + 0.5f * push;
+        for (int i = 0; i < 2; ++i) {
+            P.elb[i] = lerpTo(P.elb[i], -1.9f, wind);
+            P.shP[i] = lerpTo(P.shP[i], -1.5f, push);
+            P.elb[i] = lerpTo(P.elb[i], -0.15f, push);
+        }
+        P.hip[0] -= 0.55f * push + 0.2f * wind; P.knee[1] += 0.5f * wind; P.knee[0] += 0.4f * push;
+    } else if (e.rusher) {
+        // 돌격병: 머리 위로 크게 치켜든 뒤(예비) 앞으로 내리찍고, 지나쳤다가(오버슈트) 돌아온다
+        float u = 1.0f - e.atkCd;
+        float strike = e.atkT <= 0.0f && e.atkCd > 0.0f ? spring(1.0f - u / 0.55f) * ease(u / 0.07f) : 0.0f;
+        float wind = e.atkT > 0.0f ? ease(1.0f - e.atkT / 0.4f) : (e.atkCd > 0.0f ? 1.0f - ease(u / 0.07f) : 0.0f);
+        P.shP[1] = lerpTo(P.shP[1], -2.9f, wind); P.elb[1] = lerpTo(P.elb[1], -1.7f, wind);
+        P.shP[0] = lerpTo(P.shP[0], -1.0f, wind); P.elb[0] = lerpTo(P.elb[0], -0.4f, wind);
+        P.twist += 0.45f * wind; P.lean -= 0.25f * wind; P.headP -= 0.2f * wind;
+        P.shP[1] = lerpTo(P.shP[1], -0.35f, strike); P.elb[1] = lerpTo(P.elb[1], -0.1f, strike);
+        P.shP[0] = lerpTo(P.shP[0], 0.7f, strike);
+        P.twist -= 0.55f * strike; P.lean += 0.5f * strike;
+        P.hip[0] -= 0.6f * strike; P.knee[0] += 0.4f * strike; P.knee[1] += 0.35f * strike; P.bob -= 0.12f * strike;
+    } else if (e.kind == EK_THROWER) {
+        // 투척병: 팔을 등 뒤로 크게 젖히고(예비, 던지기 0.6초 전부터) 앞으로 채찍처럼 뿌린다
+        float wind = e.shootCd < 0.6f ? ease(1.0f - e.shootCd / 0.6f) : 0.0f;
+        P.shP[1] = lerpTo(P.shP[1], 2.5f, wind); P.elb[1] = lerpTo(P.elb[1], -1.6f, wind); P.shR[1] += 0.3f * wind;
+        P.shP[0] = lerpTo(P.shP[0], -1.4f + aimPitch * -0.5f, wind); P.elb[0] = lerpTo(P.elb[0], -0.15f, wind);
+        P.twist += 0.65f * wind; P.lean -= 0.28f * wind;
+        P.hip[0] -= 0.45f * wind; P.knee[1] += 0.45f * wind;
+        P.shP[1] = lerpTo(P.shP[1], -1.7f, k); P.elb[1] = lerpTo(P.elb[1], -0.1f, k);
+        P.twist -= 0.7f * k; P.lean += 0.45f * k; P.hip[0] -= 0.4f * k; P.knee[0] += 0.4f * k;
+    } else if (e.kind == EK_SNIPER) {
+        // 저격수: 웅크려 앉아 긴 총을 어깨에 대고 겨눈다. 쏘면 크게 튕긴다
+        float a = ease(std::max(e.aimT, e.atkT > 0.0f ? 1.0f : 0.0f));
+        P.shP[1] = lerpTo(P.shP[1], -1.45f - aimPitch, a); P.elb[1] = lerpTo(P.elb[1], -0.35f, a); P.shR[1] = lerpTo(P.shR[1], -0.25f, a);
+        P.shP[0] = lerpTo(P.shP[0], -1.35f - aimPitch, a); P.elb[0] = lerpTo(P.elb[0], -0.25f, a); P.shR[0] = lerpTo(P.shR[0], -0.6f, a);
+        P.twist += 0.35f * a; P.headP = lerpTo(P.headP, 0.2f - aimPitch, a);
+        for (int i = 0; i < 2; ++i) { P.hip[i] = lerpTo(P.hip[i], -0.45f - 0.4f * i, a); P.knee[i] = lerpTo(P.knee[i], 0.9f + 0.6f * i, a); }
+        P.bob -= 0.22f * a;
+        P.shP[1] -= 0.7f * k; P.shP[0] -= 0.6f * k; P.lean -= 0.35f * k; P.headP -= 0.3f * k;
+    } else {
+        // 사수: 권총을 한 팔로 쭉 뻗어 겨누고 다른 손으로 받친다. 쏘면 팔이 위로 튀었다 내려온다
+        float a = ease(e.aimT);
+        P.shP[1] = lerpTo(P.shP[1], -1.5f - aimPitch, a); P.elb[1] = lerpTo(P.elb[1], -0.05f, a); P.shR[1] = lerpTo(P.shR[1], -0.12f, a);
+        P.shP[0] = lerpTo(P.shP[0], -1.1f - aimPitch, a * 0.7f); P.elb[0] = lerpTo(P.elb[0], -1.0f, a * 0.7f); P.shR[0] = lerpTo(P.shR[0], -0.5f, a * 0.7f);
+        P.twist += 0.3f * a; P.headP -= aimPitch * a * 0.6f;
+        P.shP[1] -= 0.75f * k; P.elb[1] -= 0.35f * k; P.lean -= 0.15f * k; P.headP -= 0.15f * k;
+    }
+    // 맞고 살아남으면 맞은 방향으로 젖혀졌다 용수철처럼 돌아온다
+    if (e.hitT > 0.0f) {
+        float h = spring(e.hitT);
+        glm::vec3 f(sinf(e.yaw), 0, cosf(e.yaw)), r(cosf(e.yaw), 0, -sinf(e.yaw));
+        float dz = glm::dot(e.hitDir, f), dx = glm::dot(e.hitDir, r);
+        P.lean += dz * 0.7f * h; P.side -= dx * 0.5f * h; P.headP += dz * 0.6f * h; P.twist += dx * 0.4f * h;
+        for (int i = 0; i < 2; ++i) { P.shR[i] += 0.7f * h; P.shP[i] -= 0.5f * h; P.knee[i] += 0.3f * h; }
+    }
+    // 공중에 뜨거나 떨어질 때(밀려서 떨어지기, 띄워짐): 팔다리를 허우적대며 뒤로 넘어간다
+    float air = glm::clamp((fabsf(e.vy) - 1.0f) / 6.0f, 0.0f, 1.0f);
+    if (air > 0.0f) {
+        float w = sinf(globalTime * 13.0f + e.strafe);
+        P.lean = lerpTo(P.lean, -0.45f, air);
+        for (int i = 0; i < 2; ++i) {
+            float s = i == 0 ? 1.0f : -1.0f;
+            P.shP[i] = lerpTo(P.shP[i], -2.2f + 0.6f * w * s, air); P.shR[i] = lerpTo(P.shR[i], 1.2f, air); P.elb[i] = lerpTo(P.elb[i], -0.8f, air);
+            P.hip[i] = lerpTo(P.hip[i], -0.8f + 0.5f * w * s, air); P.knee[i] = lerpTo(P.knee[i], 1.1f, air);
+        }
+    }
+    // 솟아오르는 중: 웅크린 채 나와서 일어선다
+    float crouch = 1.0f - ease(e.spawnT);
+    if (crouch > 0.0f) {
+        P.lean = lerpTo(P.lean, 0.7f, crouch); P.bob -= 0.45f * crouch; P.headP = lerpTo(P.headP, 0.5f, crouch);
+        for (int i = 0; i < 2; ++i) { P.hip[i] = lerpTo(P.hip[i], -1.5f, crouch); P.knee[i] = lerpTo(P.knee[i], 2.0f, crouch); P.shP[i] = lerpTo(P.shP[i], -0.4f, crouch); }
+    }
+    return P;
+}
+
 EnemyRig enemyRig(const Enemy& e) {
     EnemyRig r;
     float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
     r.root = glm::translate(glm::mat4(1.0f), e.pos + glm::vec3(0, (rise - 1.0f) * 2.0f, 0));
     r.root = glm::rotate(r.root, e.yaw, glm::vec3(0, 1, 0));
     r.root = glm::scale(r.root, glm::vec3(enemyScale(e)));
-    float swing = sinf(e.walkT * 7.0f) * 0.55f;
+    const Pose P = enemyPose(e);
+    const glm::vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
+    glm::mat4 pel = glm::rotate(glm::rotate(glm::translate(r.root, glm::vec3(0, 1.08f + P.bob, 0)), P.lean, X), P.side, Z);
+    glm::mat4 chest = glm::rotate(glm::rotate(pel, P.twist, Y), P.chestP, X);
+    r.part[EP_PELVIS] = pel;
+    r.part[EP_CHEST] = chest;
+    r.part[EP_HEAD] = glm::rotate(glm::translate(chest, glm::vec3(0, 0.58f, 0)), P.headP, X);
     for (int i = 0; i < 2; ++i) {
         float s = i == 0 ? -1.0f : 1.0f;
-        r.legs[i] = glm::rotate(glm::translate(r.root, glm::vec3(0.15f * s, 0.9f, 0)), swing * s, glm::vec3(1, 0, 0));
+        glm::mat4 ua = glm::rotate(glm::rotate(glm::translate(chest, glm::vec3(0.2f * s, 0.43f, 0)), P.shP[i], X), P.shR[i] * s, Z);
+        glm::mat4 fa = glm::rotate(glm::translate(ua, glm::vec3(0, -0.36f, 0)), P.elb[i], X);
+        r.part[EP_UARM + i] = ua;
+        r.part[EP_FARM + i] = fa;
+        r.part[EP_HAND + i] = glm::rotate(glm::translate(fa, glm::vec3(0, -0.33f, 0)), -0.15f, X);
+        glm::mat4 th = glm::rotate(glm::rotate(glm::translate(pel, glm::vec3(0.1f * s, -0.1f, 0)), P.hip[i], X), (0.04f + P.hipR[i]) * s, Z);
+        glm::mat4 sh = glm::rotate(glm::translate(th, glm::vec3(0, -0.47f, 0)), P.knee[i], X);
+        r.part[EP_THIGH + i] = th;
+        r.part[EP_SHIN + i] = sh;
+        r.part[EP_FOOT + i] = glm::rotate(glm::translate(sh, glm::vec3(0, -0.46f, 0)), -(P.hip[i] + P.knee[i] + P.lean) * 0.6f, X);
     }
-    r.arms[0] = glm::rotate(glm::translate(r.root, glm::vec3(-0.37f, 1.55f, 0)), -swing * 0.7f, glm::vec3(1, 0, 0));
-    float aim = -PI * 0.5f * glm::clamp(e.aimT, 0.3f, 1.0f);
-    // 근접형: 달릴 때는 양팔을 앞뒤로 흔들고, 내려치기 준비 중에는 양팔을 머리 위로 든다
-    float armR = !e.rusher ? aim : (e.atkT > 0.0f ? -PI * 0.95f : swing * 0.7f);
-    if (e.rusher && e.atkT > 0.0f) r.arms[0] = glm::rotate(glm::translate(r.root, glm::vec3(-0.37f, 1.55f, 0)), -PI * 0.95f, glm::vec3(1, 0, 0));
-    r.arms[1] = glm::rotate(glm::translate(r.root, glm::vec3(0.37f, 1.55f, 0)), armR, glm::vec3(1, 0, 0));
-    r.torso = glm::translate(r.root, glm::vec3(0, 1.25f, 0));
-    r.head = glm::translate(r.root, glm::vec3(0, 1.82f, 0));
+    // 손에 든 것: 방패는 가슴 앞, 나머지는 오른손 (손의 -Y = 손가락 끝 방향)
+    r.prop = e.kind == EK_SHIELD ? glm::translate(chest, glm::vec3(-0.04f, 0.2f, 0.3f + P.prop))
+                                 : glm::translate(r.part[EP_HAND + 1], glm::vec3(0, -0.07f, 0.0f));
     return r;
 }
 
 glm::vec3 enemyMuzzle(const Enemy& e) {
     EnemyRig r = enemyRig(e);
-    return glm::vec3(r.arms[1] * glm::vec4(0, -0.92f, 0.04f, 1));
+    return glm::vec3(r.prop * glm::vec4(0, e.kind == EK_SNIPER ? -0.95f : -0.22f, 0.04f, 1));
 }
 
+// 죽으면 15조각이 각각 그 자리에서 쪼개져 날아간다: 조각마다 파편 몇 개를 그 조각의 상자 안에 뿌리고 맞은 방향 + 몸 바깥으로
 void killEnemy(Enemy& e, glm::vec3 hitDir) {
     e.alive = false;
     ++kills;
     onEnemyKilledItems(e.pos);
     if (stats.killsPerHeal > 0 && kills % stats.killsPerHeal == 0) player.hp = std::min(stats.maxHp, player.hp + 1);
-    EnemyRig r = enemyRig(e);
-    for (int i = 0; i < 46; ++i) {
-        glm::vec3 local = e.drone ? glm::vec3(frand(-0.4f, 0.4f), DRONE_Y + 2.0f * (1.0f - glm::clamp(e.spawnT, 0.0f, 1.0f)) + frand(-0.35f, 0.35f), frand(-0.4f, 0.4f))
-                                  : glm::vec3(frand(-0.28f, 0.28f), frand(0.1f, 1.95f), frand(-0.17f, 0.17f));
+    const glm::vec3 skin = e.rusher ? M_RUSHER.color : M_ENEMY.color, glow = e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color;
+    const float blast = e.kind == EK_BOMBER && e.atkT > 0.0f ? 2.2f : 1.0f;     // 자폭은 더 세게 흩어진다
+    auto push = [&](glm::vec3 p, glm::vec3 out, float size, bool isGlow) {
         Shard s;
-        s.pos = glm::vec3(r.root * glm::vec4(local, 1));
-        s.vel = hitDir * frand(2.0f, 7.0f) + glm::vec3(frand(-2, 2), frand(0.5f, 4.5f), frand(-2, 2));
+        s.pos = p;
+        s.vel = (hitDir * frand(2.0f, 7.0f) + out * frand(1.0f, 3.5f) + glm::vec3(frand(-1.5f, 1.5f), frand(0.5f, 4.0f), frand(-1.5f, 1.5f))) * blast;
         s.axis = glm::normalize(glm::vec3(frand(-1, 1), frand(-1, 1), frand(-1, 1)) + glm::vec3(0.001f));
         s.angle = frand(0, 6.28f);
         s.angVel = frand(3, 14);
-        s.size = frand(0.08f, 0.24f);
+        s.size = size;
         s.life = frand(6, 9);
-        s.glow = i < 5;
-        s.color = s.glow ? (e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color)
-                         : (e.rusher ? M_RUSHER.color : M_ENEMY.color) * (frand(0, 1) < 0.5f ? 1.0f : 0.45f);
+        s.glow = isGlow;
+        s.color = isGlow ? glow : skin * (frand(0, 1) < 0.5f ? 1.0f : 0.45f);
         shards.push_back(s);
+    };
+    if (e.drone) {
+        glm::vec3 c = e.pos + glm::vec3(0, DRONE_Y + 2.0f * (1.0f - glm::clamp(e.spawnT, 0.0f, 1.0f)), 0);
+        for (int i = 0; i < 40; ++i) {
+            glm::vec3 o(frand(-0.4f, 0.4f), frand(-0.35f, 0.35f), frand(-0.4f, 0.4f));
+            push(c + o, glm::normalize(o + glm::vec3(0.001f)), frand(0.08f, 0.24f), i < 5);
+        }
+    } else {
+        EnemyRig r = enemyRig(e);
+        const glm::vec3 center = glm::vec3(r.part[EP_CHEST][3]);
+        for (int p = 0; p < EP_COUNT; ++p) {
+            const glm::vec3 h = ENEMY_PART_H[p];
+            const int n = p <= EP_HEAD ? 6 : 3;     // 몸통·머리는 크니까 더 많이
+            for (int i = 0; i < n; ++i) {
+                glm::vec3 local = ENEMY_PART_C[p] + glm::vec3(frand(-1, 1), frand(-1, 1), frand(-1, 1)) * h;
+                glm::vec3 w = glm::vec3(r.part[p] * glm::vec4(local, 1));
+                glm::vec3 out = w - center;
+                push(w, glm::length(out) > 0.01f ? glm::normalize(out) : glm::vec3(0, 1, 0),
+                     std::max(h.x, h.z) * frand(1.2f, 2.2f), p == EP_HEAD && i == 0);
+            }
+        }
     }
-    if (shards.size() > 700) shards.erase(shards.begin(), shards.begin() + (shards.size() - 700));
+    if (shards.size() > 900) shards.erase(shards.begin(), shards.begin() + (shards.size() - 900));
+}
+
+bool shieldBlocks(const Enemy& e, glm::vec3 hitDir) {
+    // 공격이 방패병의 정면(앞 120도)으로 들어오면 막힌다. 옆·뒤에서는 맞는다
+    return e.kind == EK_SHIELD && e.alive && glm::dot(glm::normalize(glm::vec3(hitDir.x, 0, hitDir.z) + glm::vec3(0.0001f)),
+                                                      glm::vec3(sinf(e.yaw), 0, cosf(e.yaw))) < -0.5f;
 }
 
 void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
     if (!e.alive) return;
+    if (shieldBlocks(e, hitDir)) {
+        e.hitT = 0.5f; e.hitDir = hitDir;
+        spawnSparks(glm::vec3(enemyRig(e).prop[3]), glm::vec3(0.7f, 0.85f, 1.0f), 6, 3.0f);
+        return;
+    }
     e.hp -= dmg;
     if (e.hp <= 0.0f) killEnemy(e, hitDir);
+    else { e.hitT = 1.0f; e.hitDir = hitDir; }
 }
 
 bool godMode = false;
@@ -873,6 +1063,8 @@ void updateEnemies(float dt) {
         if (!e.alive) continue;
         const float worldDt = dt;
         const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
+        e.kick = std::max(0.0f, e.kick - dt * 2.2f);
+        e.hitT = std::max(0.0f, e.hitT - dt * 2.5f);
         if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
         if (e.frozenUntil > globalTime) continue;
         if (e.drone) {
@@ -913,12 +1105,16 @@ void updateEnemies(float dt) {
         glm::vec3 dir = dist > 0.01f ? toP / dist : glm::vec3(0, 0, 1);
         e.yaw = atan2f(dir.x, dir.z);
 
+        // 원거리형 걸음: 사수는 쏘기 직전에 멈춰 서고, 투척병은 더 멀리서, 저격수는 높은 자리에서 움직이지 않는다
+        const float nearD = e.kind == EK_THROWER ? 8.0f : 6.0f, farD = e.kind == EK_THROWER ? 15.0f : 11.0f;
+        const bool planted = e.kind == EK_SNIPER || (e.kind == EK_BASIC && e.shootCd < 0.9f && e.aimT > 0.5f) ||
+                             (e.kind == EK_THROWER && e.shootCd < 0.6f);
         glm::vec3 move(0.0f);
-        if (dist > 11.0f) move = dir;
-        else if (dist < 6.0f) move = -dir;
+        if (dist > farD) move = dir;
+        else if (dist < nearD) move = -dir;
         else move = glm::vec3(-dir.z, 0, dir.x) * e.strafe * 0.7f;
         if (frand(0, 1) < dt * 0.4f) e.strafe = -e.strafe;
-        if (glm::length(move) > 0.01f && !player.dead && !e.rusher) {
+        if (glm::length(move) > 0.01f && !player.dead && !e.rusher && !planted) {
             e.pos += glm::normalize(move) * 2.3f * dt;
             e.walkT += dt;
         }
@@ -928,29 +1124,45 @@ void updateEnemies(float dt) {
         }
 
         if (e.rusher) {
-            // 근접형: 곧장 달려와서, 가까우면 팔을 들고(0.4초 준비) 내려친다. 그 사이 피하면 빗나간다
+            // 근접형: 곧장 달려와서, 가까우면 예비 동작(돌격병 0.4초 치켜들기, 방패병 0.45초 당기기) 뒤 친다. 그 사이 피하면 빗나간다
+            // 자폭병: 붙으면 빛나며 BOMBER_FUSE 뒤 터진다 (그 사이 쏘면 그냥 부서진다)
+            const bool shield = e.kind == EK_SHIELD, bomber = e.kind == EK_BOMBER;
+            const float speed = shield ? 3.2f : bomber ? 6.6f : 5.2f, reach = shield ? 1.9f : bomber ? 2.2f : 1.5f;
             float vdist = fabsf(target.y - e.pos.y);
             if (e.atkT > 0.0f) {
                 e.atkT -= dt;
+                if (bomber) e.pos += dir * std::min(dist * 0.5f, 2.0f) * dt;
+                if (e.atkT <= 0.0f && bomber) {
+                    glm::vec3 c = e.pos + glm::vec3(0, 1.2f, 0);
+                    const glm::vec3 head = decoy ? target + glm::vec3(0, targetHeight * 0.65f, 0) : eyePosition();
+                    if (decoy && glm::distance(head, c) < BOMBER_BLAST_R) decoy->hit();
+                    if (!player.dead && glm::distance(eyePosition(), c) < BOMBER_BLAST_R && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
+                    spawnSparks(c, M_RUSHER_VISOR.color, 30, 10.0f);
+                    spawnSparks(c, glm::vec3(1.0f, 0.75f, 0.35f), 16, 6.0f);
+                    e.atkT = 0.001f;        // killEnemy 가 자폭으로 알고 더 세게 흩뿌린다
+                    killEnemy(e, -dir);
+                    continue;
+                }
                 if (e.atkT <= 0.0f) {
                     e.atkT = 0.0f;
                     e.atkCd = 1.0f;
-                    if (!player.dead && dist < 2.0f && vdist < 1.6f) {
+                    if (!player.dead && dist < reach + 0.5f && vdist < 1.6f) {
                         if (decoy) {
                             const glm::vec3 height(0, 1.0f, 0);
                             if (!segmentBlocked(e.pos + height, target + height)) decoy->hit();
                         } else if (!abilityBlocksHit(dir, nullptr)) {
                             hurtPlayer();
+                            if (shield) player.vel += dir * 11.0f + glm::vec3(0, 4.0f, 0);    // 방패로 밀쳐 날린다
                         }
                     }
                     spawnSparks(e.pos + dir * 0.8f + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.5f, 0.1f), 8, 3.0f);
                 }
             } else if (!player.dead) {
                 e.atkCd -= dt;
-                if (dist < 1.5f && vdist < 1.6f && e.atkCd <= 0.0f) e.atkT = 0.4f;
+                if (dist < reach && vdist < 1.6f && e.atkCd <= 0.0f) e.atkT = bomber ? BOMBER_FUSE : shield ? 0.45f : 0.4f;
                 else if (dist > 1.1f) {
-                    e.pos += dir * 5.2f * dt;
-                    e.walkT += dt * 1.6f;
+                    e.pos += dir * speed * dt;
+                    e.walkT += dt * speed / 3.25f;
                 }
             }
             for (int i : nearBoxes(e.pos - glm::vec3(1, 0, 1), e.pos + glm::vec3(1, ENEMY_H, 1))) {
@@ -961,16 +1173,40 @@ void updateEnemies(float dt) {
         }
 
         glm::vec3 muzzle = enemyMuzzle(e);
+        const glm::vec3 aimAt = target + glm::vec3(0, decoy ? targetHeight * 0.65f : 1.25f, 0);
         bool see = !segmentBlocked(muzzle, target + glm::vec3(0, decoy ? targetHeight * 0.70f : 1.45f, 0));
         e.aimT = glm::clamp(e.aimT + (see ? dt * 2.0f : -dt), 0.0f, 1.0f);
+        if (e.kind == EK_SNIPER) {
+            // 레이저 조준선을 SNIPE_CHARGE 초 비춘 뒤 정확히 한 발. 시야가 끊기면 충전이 빠진다
+            e.atkT = see && !player.dead ? e.atkT + dt : e.atkT > 0.0f ? std::max(0.0f, e.atkT - dt * 2.0f) : std::min(0.0f, e.atkT + dt);
+            if (e.atkT >= SNIPE_CHARGE && enemyBullets < ENEMY_BULLET_CAP) {
+                ++enemyBullets;
+                bullets.push_back({ muzzle, glm::normalize(aimAt - muzzle) * 48.0f, false, true, 3.0f });
+                e.atkT = -1.5f;     // 다음 조준까지 쉰다
+                e.kick = 1.0f;
+                spawnSparks(muzzle, glm::vec3(1.0f, 0.2f, 0.1f), 10, 3.0f);
+            }
+            continue;
+        }
         e.shootCd -= dt;
         if (e.shootCd <= 0.0f && see && !player.dead && e.aimT > 0.8f && enemyBullets < ENEMY_BULLET_CAP) {
             ++enemyBullets;
-            glm::vec3 aim = target + glm::vec3(0, decoy ? targetHeight * 0.65f : 1.25f, 0) +
-                glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f));
-            bullets.push_back({ muzzle, glm::normalize(aim - muzzle) * 15.0f, false, true, 6.0f });
-            e.shootCd = frand(2.5f, 5.0f);
-            spawnSparks(muzzle, glm::vec3(1.0f, 0.55f, 0.15f), 4, 1.5f);
+            if (e.kind == EK_THROWER) {
+                // 포물선: 거리에 맞춰 날아가는 시간을 정하고, 그 시간에 떨어질 만큼 위로 더 던진다
+                const float g = 14.0f;
+                glm::vec3 d = aimAt - muzzle;
+                float T = glm::clamp(glm::length(glm::vec2(d.x, d.z)) / 13.0f, 0.35f, 1.6f);
+                Bullet b{ muzzle, d / T + glm::vec3(0, 0.5f * g * T, 0), false, true, 5.0f };
+                b.grav = g;
+                b.look = 1 + e.var;
+                bullets.push_back(b);
+                e.shootCd = frand(2.4f, 3.8f);
+            } else {
+                bullets.push_back({ muzzle, glm::normalize(aimAt + glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f)) - muzzle) * 15.0f, false, true, 6.0f });
+                e.shootCd = frand(2.5f, 5.0f);
+                spawnSparks(muzzle, glm::vec3(1.0f, 0.25f, 0.15f), 4, 1.5f);
+            }
+            e.kick = 1.0f;
         }
     }
 
@@ -997,6 +1233,7 @@ void updateBullets(float dt) {
         if (!b.alive) continue;
         const float bulletDt = b.fromPlayer ? dt : dt * enemyTimeAt(b.pos);
         b.life -= bulletDt;
+        b.vel.y -= b.grav * bulletDt;
         glm::vec3 p0 = b.pos, p1 = b.pos + b.vel * bulletDt;
 
         float tWall;
@@ -1020,6 +1257,12 @@ void updateBullets(float dt) {
                 glm::vec3 end = p0 + (p1 - p0) * tHitT;
                 const float scale = enemyScale(e);
                 if (segHitsCylinder(p0, end, e.pos, ENEMY_R * scale, ENEMY_H * scale)) {
+                    if (shieldBlocks(e, dir)) {     // 방패 정면: 튕겨 나간다
+                        b.alive = false;
+                        e.hitT = 0.5f; e.hitDir = dir;
+                        spawnSparks(glm::vec3(enemyRig(e).prop[3]), glm::vec3(0.7f, 0.85f, 1.0f), 6, 3.0f);
+                        break;
+                    }
                     killEnemy(e, dir);
                     if (b.pierce > 0) --b.pierce;   // 관통: 이 적을 지나 계속 날아간다
                     else b.alive = false;
@@ -1051,6 +1294,11 @@ void updateBullets(float dt) {
         }
         if (b.alive && wall) {
             b.alive = false;
+            if (b.look == 3) {      // 수류탄: 닿은 자리에서 터진다
+                glm::vec3 c = p0 + (p1 - p0) * tWall;
+                spawnSparks(c, glm::vec3(1.0f, 0.3f, 0.1f), 24, 8.0f);
+                if (!player.dead && glm::distance(player.pos + glm::vec3(0, 1.0f, 0), c) < 2.6f && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
+            }
             spawnSparks(p0 + (p1 - p0) * tWall - dir * 0.05f, b.fromPlayer ? glm::vec3(0.7f, 0.95f, 1.0f) : glm::vec3(1.0f, 0.5f, 0.15f), 6, 3.0f);
         }
         b.pos = p1;
@@ -1142,4 +1390,22 @@ void update(float realDt) {
     }
     Grapple probe;
     grappleAimOK = !grap.active && !player.dead && !abilityOwns(AK_RMB) && (castGrapple(eyePosition(), forwardDir(), probe) || portalAim());
+}
+
+// 디버그: 앞 7m 에 종류 k 의 적을 하나 바로 세운다 (Ctrl+1~7)
+void debugSpawnEnemy(int k) {
+    glm::vec3 f = forwardDir();
+    f.y = 0.0f;
+    f = glm::length(f) > 0.01f ? glm::normalize(f) : glm::vec3(0, 0, -1);
+    Enemy e{};
+    setEnemyKind(e, k);
+    e.pos = player.pos + f * 7.0f;
+    if (e.drone) e.pos.y += 2.5f;
+    else if (float g = groundHeightAt(e.pos + glm::vec3(0, 3.0f, 0), 0.7f); g > VOID_Y * 0.5f) e.pos.y = g;
+    e.yaw = atan2f(-f.x, -f.z);
+    e.shootCd = 2.0f;
+    e.spawnT = 0.6f;
+    e.strafe = frand(0, 1) < 0.5f ? -1.0f : 1.0f;
+    e.alive = true;
+    enemies.push_back(e);
 }

@@ -37,6 +37,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
         else if (const AbilityDef* ability = curAbility(); ability && ability->reload) ability->reload();
         else useArrow();
     }
+    else if (key >= GLFW_KEY_1 && key <= GLFW_KEY_7 && (mods & GLFW_MOD_CONTROL)) debugSpawnEnemy(key - GLFW_KEY_0);   // 디버그: 적 7종을 앞에 하나씩
     else if (key == GLFW_KEY_2 && (mods & GLFW_MOD_SHIFT)) debugGiveArrow();     // 디버그: 욘두 화살 +1
     else if (key == GLFW_KEY_3 && (mods & GLFW_MOD_SHIFT)) useTrainModel = !useTrainModel;     // 디버그: 열차 모델 ↔ 상자 열차
     else if (key == GLFW_KEY_4 && (mods & GLFW_MOD_SHIFT)) godMode = !godMode;               // 디버그: 무적 켜기/끄기

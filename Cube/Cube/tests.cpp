@@ -8,7 +8,7 @@ void benchSetup(const BenchScene& s) {
     if (s.cell == 24) turnSlice(1, 1, 1);   // 윗층을 돌려 24번 방의 방향을 바꿔 둔다
     travelTo(s.cell, glm::vec3(0.0f));
     roomCleared[s.cell] = !s.enemies;
-    if (s.enemies) { spawnWave(); spawnWave(); waveTimer = 1e9f; }
+    if (s.enemies) { for (int k = 0; k < s.waves; ++k) spawnWave(); waveTimer = 1e9f; }
     std::mt19937 r(1234);
     std::uniform_real_distribution<float> u(-ROOM_HALF + 1.0f, ROOM_HALF - 1.0f), sz(0.5f, 2.0f);
     for (int i = 0; i < s.extraBoxes; ++i) {
@@ -127,8 +127,8 @@ bool benchStep(float frameMs) {
         int w, h;
         glfwGetFramebufferSize(gWindow, &w, &h);
         char line[256];
-        snprintf(line, sizeof(line), "%-22s %4dx%-4d avg %6.2f ms (%5.0f fps)  1%%low %6.2f ms (%5.0f fps)  draws %6lld  tris %8lld  lights %2lld  boxes %5d",
-                 s.name, w, h, avg, 1000.0f / avg, p99, 1000.0f / p99, dcSum / n, triSum / n, lightSum / n, (int)boxes.size());
+        snprintf(line, sizeof(line), "%-22s %4dx%-4d avg %6.2f ms (%5.0f fps)  1%%low %6.2f ms (%5.0f fps)  draws %6lld  tris %8lld  lights %2lld  boxes %5d  enemies %3d",
+                 s.name, w, h, avg, 1000.0f / avg, p99, 1000.0f / p99, dcSum / n, triSum / n, lightSum / n, (int)boxes.size(), (int)enemies.size());
         std::cout << "[bench] " << line << "\n";
         report.push_back(line);
         ms.clear();
@@ -689,6 +689,54 @@ void shotScript(int frame, int w, int h) {
         for (auto& e : enemies) killEnemy(e, glm::vec3(0, 0, 1));
         enemies.clear();
     }
+    // 적 7종을 앞에 나란히 세우고 동작 하나씩(치켜들기·겨누기·던지기 직전·레이저·방패·드론·불붙은 자폭병) 찍는다
+    static glm::vec3 lineupC(0.0f);
+    if (phase == 1 && frame == t0 + 151) {
+        bullets.clear();
+        player.hurtT = 0.0f;
+        glm::vec3 f = player.pos - ROOM_C;      // 방 가운데(증강 물체)를 등지고
+        f.y = 0.0f;
+        f = glm::length(f) > 0.1f ? glm::normalize(f) : glm::vec3(0, 0, 1);
+        aimAt(player.pos + f * 5.0f + glm::vec3(0, 1.4f, 0));
+        glm::vec3 rt = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
+        for (int k = 1; k <= 7; ++k) {
+            debugSpawnEnemy(k);
+            Enemy& e = enemies.back();
+            e.pos = player.pos + f * 5.0f + rt * ((k - 4) * 1.05f);
+            if (float g = groundHeightAt(e.pos + glm::vec3(0, 3.0f, 0), 0.7f); g > VOID_Y * 0.5f) e.pos.y = g;
+            if (e.drone) e.pos.y += 1.2f;
+            e.spawnT = 1.0f;
+            e.aimT = 1.0f;
+            e.shootCd = 1e9f;
+            if (k == 1) e.atkT = 0.12f;
+            if (k == 3) e.shootCd = 0.2f;
+            if (k == 4) e.atkT = 1.9f;
+            if (k == 7) e.atkT = 0.3f;
+        }
+    }
+    if (phase == 1 && frame == t0 + 154) {
+        saveScreenshot(w, h, "shot_enemies.ppm");
+        int n = 0;
+        for (const auto& e : enemies) n += e.alive;
+        std::cout << "[test] enemy lineup " << n << (n == 7 ? "" : " FAIL") << "\n";
+        // 옆(비스듬히 60도)에서 한 장 더: 몸을 숙이고 젖힌 자세가 보이게
+        for (auto& e : enemies) e.frozenUntil = globalTime + 1.0f;     // 옆으로 돌아가도 카메라 쪽으로 돌아서지 않게
+        {   // 사수 권총 팔이 플레이어 쪽을 향하는지 (어깨 → 손 방향)
+            EnemyRig r = enemyRig(enemies[1]);
+            glm::vec3 arm = glm::normalize(glm::vec3(r.part[EP_HAND + 1][3] - r.part[EP_UARM + 1][3]));
+            glm::vec3 to = player.pos - enemies[1].pos;
+            to.y = 0.0f;
+            float d = glm::dot(arm, glm::normalize(to));
+            std::cout << "[test] gunner arm toward player " << d << (d > 0.8f ? "" : " FAIL") << "\n";
+        }
+        lineupC = enemies[3].pos;
+        glm::vec3 off = glm::vec3(glm::rotate(glm::mat4(1.0f), 1.05f, glm::vec3(0, 1, 0)) * glm::vec4(player.pos - lineupC, 0.0f));
+        player.pos = lineupC + off;
+        player.vel = glm::vec3(0.0f);
+        aimAt(lineupC + glm::vec3(0, 1.0f, 0));
+    }
+    if (phase == 1 && frame == t0 + 157) saveScreenshot(w, h, "shot_enemies_side.ppm");
+    if (phase == 1 && frame == t0 + 158) { enemies.clear(); bullets.clear(); }
     if (phase == 1 && frame == t0 + 160) {
         std::cout << "[test] cleared " << roomCleared[currentCell] << " portals:";
         for (const auto& D : FACE_DIRS) std::cout << " (" << pv(D) << ")->" << portalTarget(D);
