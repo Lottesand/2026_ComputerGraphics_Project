@@ -46,7 +46,7 @@ constexpr float TRAIL_GLOW = 1.2f;        // 밝기
 // 질풍참이 지나온 자리에 남는 초록 띠 (세상 공간, 돌아보면 보인다)
 constexpr float DASH_TRAIL_TIME = 0.5f;   // 사라지는 시간
 constexpr float DASH_TRAIL_WIDTH = 0.3f;  // 띠 반폭 (미터)
-const glm::vec3 VIEW_OFFSET(0.0f, 0.02f, -0.03f);       // 1인칭 손 전체를 옮겨 맞출 때 (2cm 올리고 3cm 앞으로)
+const glm::vec3 VIEW_OFFSET(0.0f, 0.02f, -0.05f);       // 1인칭 손 전체를 옮겨 맞출 때 (2cm 올리고 5cm 앞으로)
 const glm::vec3 throwAnchor(-0.12f, -0.15f, -0.46f);    // 손에 든 수리검 가운데 (idle 클립, bake_genji.py 가 찍어 준다)
 const glm::vec3 deflectContact(-0.11f, -0.26f, -0.58f); // 가로로 든 와키자시 가운데 (deflect 클립)
 

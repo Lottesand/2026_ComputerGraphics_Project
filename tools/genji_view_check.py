@@ -106,7 +106,7 @@ def bone_names():
 
 def main():
     a = [float(x) for x in sys.argv[1:]]
-    sx, sy, ox, oy, oz = a[:5] if len(a) >= 5 else (1.15, 1.15, 0.0, 0.02, -0.03)
+    sx, sy, ox, oy, oz = a[:5] if len(a) >= 5 else (1.15, 1.15, 0.0, 0.02, -0.05)
     fov = a[5] if len(a) >= 6 else 75.0
     P, J, W, idx = read_skin(DIR / "skin_arms.bin")
     if (DIR / "skin_arms_glow.bin").exists():         # 발광 부위는 따로 구워져 있다: 합쳐야 그 이음매가 구멍으로 안 잡힌다
