@@ -442,3 +442,6 @@ rom/
 out/
 
 settings.ini
+
+# Meshy 참고 이미지·생성 원본 (능력 5·8, ABILITIES.md "남은 능력 에셋 계획")
+raw/

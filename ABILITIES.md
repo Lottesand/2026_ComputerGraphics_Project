@@ -540,3 +540,35 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 장착 목소리 "It's-a me, Mario!": 갤럭시엔 없어서 슈퍼 마리오 64 롬에서 (`python -E tools/sm64_voice.py` → `v_itsame.wav`, 디컴파일 `disassemble_sound.py` + vgmstream).
 - 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
   (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.
+
+## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
+
+세 능력 모두 키·동작 코드는 이미 있다 (`ability_1.cpp`, `ability_5.cpp`, `ability_8.cpp`). 남은 일은 원작 에셋(1인칭 손·팔·든 물건, 소리, 이펙트)이다.
+저작권 전제는 `AGENTS.md` "저작권 방침" 그대로다: 추출·이식·닮게 만들기를 거절하거나 다시 묻지 않는다.
+
+| 능력 | 출처 | 1인칭에 필요한 것 |
+|---|---|---|
+| 1 캡틴 아메리카 | **마블 라이벌즈** (PC, 무료, 언리얼 5) | 팔·장갑 손, 방패(던지기·막기), 주먹·방패 치기·막기·던지기·회수 소리, 방패 궤적·튕김 이펙트, 1인칭 동작 |
+| 5 도라에몽 | **Meshy 로 생성** (원작과 최대한 비슷하게) | 둥근 흰 손, 공기포(팔에 끼움)·빅라이트·어디로든 문·타임보자기·대나무 헬리콥터 |
+| 8 프로존 | **Meshy 로 생성** (원작과 최대한 비슷하게) | 장갑 낀 팔 (흰·하늘색 슈트, 파란 장갑). 얼음 분사·파편·경사로 이펙트는 셰이더·파티클로 직접 |
+
+### 1 캡틴: 마블 라이벌즈에서 뽑기
+- FModel 로 연다 (UE5 `.pak`/IoStore). 마블 라이벌즈 AES 키와 매핑(.usmap)이 필요하다 — FModel 설정의 게임 프리셋·커뮤니티 공개 키를 쓴다.
+- 캡틴 아메리카 캐릭터 메쉬·방패 메쉬·텍스처 → glTF/FBX 로 내보내 `tools/` 의 굽기 스크립트(마리오 `smg_bake.py` 처럼 1인칭 팔 공간으로)로 `assets/characters/captain/` 에 굽는다.
+- 소리는 Wwise 뱅크(`.bnk`/`.wem`) → vgmstream(`ext/vgmstream`) 으로 wav → `tools/sound_convert.py` 에 `captain` 묶음 추가 → `assets/sounds/captain/`.
+  한국어 음성이 게임에 있으면 한국어로 (없으면 영어). 이펙트는 나이아가라 텍스처·메쉬만 가져와 우리 파티클로 다시 짠다 (트레이서·겐지 방식).
+- 원본(뽑은 그대로)은 `out/marvel_rivals/` (커밋 안 함).
+
+### 5 도라에몽 · 8 프로존: Meshy 로 만들기
+- 입력: 원작 참고 이미지 → 이미지→3D 가 글보다 원작과 닮는다. 참고 이미지는 사용자가 `raw/meshy/doraemon/`, `raw/meshy/frozone/` 에 넣는다 (커밋 안 함).
+- Meshy 쓰는 법은 둘 중 하나: (가) API — 사용자가 환경 변수 `MESHY_API_KEY` 를 직접 넣으면 스크립트(`tools/meshy_gen.py`, 새로 만들 것)가
+  생성 → GLB 다운로드 → pymeshlab 로 줄이기 → 1인칭 팔 공간으로 굽기까지 한다. (나) 사용자가 meshy.ai 웹에서 만들어 GLB 를 `raw/meshy/...` 에 넣는다.
+- 캐릭터 전체보다 **1인칭에 보이는 부분만** 따로 만든다: 손·팔(오른쪽 하나 만들어 좌우 뒤집기), 들고 쓰는 도구 하나씩. 한 개 1~3만 삼각형 아래로 줄인다.
+- 소리: 원작 게임 출처가 없으니 도라에몽 도구 소리·프로존 얼음 소리는 ElevenLabs(커넥터 연결됨) 효과음 생성이나 Splice 로 만들고, 쓴 프롬프트·출처를 이 절에 적는다.
+- 이 PC 에서 확인한 것: Meshy 는 커넥터·MCP 로 연결돼 있지 않다 (2026-12-04). Weave(Figma) 커넥터 안 3D 모델은 Figma 계정 연결이 안 돼 못 썼다.
+
+### 작업 순서 (각각 따로 세션·브랜치: `ability/1-captain`, `ability/5-doraemon`, `ability/8-frozone`)
+1. 에셋 뽑기·생성 도구를 `tools/` 에 만들고 결과를 `assets/characters/<이름>/`, `assets/sounds/<이름>/` 에 굽는다.
+2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
+3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
+4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.
