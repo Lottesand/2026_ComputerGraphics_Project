@@ -85,7 +85,6 @@ SOUNDS = [
     ("genji",  "swing_b",    GFX + "00000000125A/Sounds/000000005DA6.02C/*.ogg", dict(max=0.9, n=4)),   # 용검 베기 오른쪽 클립
     ("genji",  "dash",       G3P + "00000000350F/Sounds/000000002D36.02C/0000002AA6D5.03F.ogg", dict(max=0.35)),   # 3인칭 질풍참 클립: 11kHz 칼 울림 "슉", 0.12초 정점 (돌진 0.25초)
     ("genji",  "dash_slash", G3P + "00000000350F/Sounds/000000002D37.02C/0000002AA6D8.03F.ogg", dict(max=0.55)),   # 같은 클립: 베는 소리 0.04초·0.34초 (도착 직후 두 번째 베기)
-    ("genji",  "deflect_loop", GEF + "000000000511.00D/Sounds/000000001B3B.02C/*.ogg", dict(max=2.0)),   # 튕겨내기 유지 "쓰이이잉": 2.00초 고른 울림 (-22dB 평탄), 튕겨내기 2초 동안 반복
     ("genji",  "deflect",    G3P + "0000000035CC/Sounds/000000002D98.02C/*.ogg", dict(max=0.8, n=3)),   # 튕겨내기 시작: 와키자시 꺼내는 쇳소리 (3kHz)
     ("genji",  "jump",       GFX + "0000000033F4/Sounds/0000000016D2.02C/*.ogg", dict(max=0.6, n=4, gain=0.8)),   # 2단 점프 클립
     ("genji",  "jump_voice", GVO + "Jumping/*.ogg", dict(VO, n=3)),                                      # (신음)

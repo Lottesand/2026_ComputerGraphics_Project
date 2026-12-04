@@ -121,7 +121,6 @@ std::vector<Shuriken> shuriken;
 glm::vec3 burstDir{}, dashDir{}, dashOrigin{};
 int burstLeft = 0;
 float burstWait = 0.0f, bladeTime = 0.0f, deflectTime = 0.0f;
-int deflectLoop = 0;                    // 튕겨내기 유지 소리 번호 (loopSound, 0 = 꺼짐)
 float parryTime = 0.0f;
 float dashLeft = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
@@ -227,14 +226,6 @@ void startDeflect() {
     burstLeft = 0;
     playClip(CLIP_DEFLECT_IN);
     playSound("genji/deflect");         // 와키자시를 꺼내 드는 소리 (3인칭 튕겨내기 계열 클립의 2D98)
-    // 칼을 세운 동안 도는 "쓰이이잉": 원작 Effects 0511 의 2.00초 고른 울림 (튕겨내기 시간과 같은 길이). 끝나면 tick 이 멈춘다
-    if (deflectLoop) stopSound(deflectLoop);
-    deflectLoop = loopSound("genji/deflect_loop", 0.6f);
-}
-
-void stopDeflectLoop() {
-    if (deflectLoop) stopSound(deflectLoop);
-    deflectLoop = 0;
 }
 
 bool reflect(glm::vec3 incoming, Bullet* bullet) {
@@ -368,7 +359,6 @@ void reset() {
     bladeTrail.clear();
     bladeTrailPart = -1;
     trailAge = 1e9f;
-    stopDeflectLoop();
     jumpWasDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     wasGrounded = player.onGround;
     airJumpAvailable = false;
@@ -440,7 +430,6 @@ void tick(float dt) {
     }
     bladeTime = std::max(0.0f, bladeTime - dt);
     deflectTime = std::max(0.0f, deflectTime - dt);
-    if (deflectTime <= 0.0f) stopDeflectLoop();
     parryTime = std::max(0.0f, parryTime - dt);
     trailAge += dt;
     if (throwRise > 0.0f) {
@@ -1076,7 +1065,7 @@ AbilityDef definition() {
         lastHurtT = player.hurtT;
         for (const char* name : { "genji/ult", "genji/draw", "genji/dash", "genji/sheathe", "genji/throw",
                                  "genji/swing_a", "genji/swing_b", "genji/deflect_hit", "genji/deflect",
-                                 "genji/deflect_loop", "genji/dash_slash", "genji/jump", "genji/jump_voice", "genji/climb" }) preloadSound(name);
+                                 "genji/dash_slash", "genji/jump", "genji/jump_voice", "genji/climb" }) preloadSound(name);
         say("genji/equip", 1.4f);       // 겐지가 함께한다.
     };
     ability.unequip = reset;

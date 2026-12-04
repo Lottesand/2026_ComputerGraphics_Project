@@ -89,7 +89,24 @@ def write_mesh(path, P, N, UV, idx):
 CUT_EXTEND = 0.02      # 1인칭 팔이 위팔에서 잘린 끝을 이만큼(미터)만 늘리고 낮은 뚜껑으로 막는다 (구멍이 안 보이게, 길게 늘리면 관이 화면에 보인다)
 CUT_CAP_LAYERS = 4      # 뚜껑의 고리 수
 CUT_CAP_HEIGHT = 0.35   # 뚜껑 높이 (단면 반지름 비율, 1 = 반구)
+WAKI_BLADE_SCALE = 1.4  # 와키자시 칼날(코등이 뒤)만 이 배수로 늘린다: 원본 그대로는 튕겨내기 때 칼이 짧아 보인다 (피드백)
+WAKI_GUARD = 0.4        # 손잡이 끝에서 칼 길이의 이 비율까지가 손잡이·코등이 (늘리지 않음)
 CUT_BONES = ("ArmTwist_1_", "Clavicle_")
+
+
+def lengthen_blade(P):
+    """칼 메쉬를 가장 긴 축(PCA)으로 보고, 정점이 몰린 쪽(손잡이)에서 WAKI_GUARD 뒤의 칼날만 WAKI_BLADE_SCALE 배 늘린다"""
+    c = P.mean(0)
+    ax = np.linalg.svd(P - c, full_matrices=False)[2][0]
+    s = (P - c) @ ax
+    lo, hi = s.min(), s.max()
+    third = (hi - lo) / 3
+    if (s < lo + third).sum() < (s > hi - third).sum():         # 손잡이(정점이 많은 쪽)가 낮은 쪽이 되게
+        ax, s, lo, hi = -ax, -s, -hi, -lo
+    s0 = lo + (hi - lo) * WAKI_GUARD
+    grow = np.maximum(s - s0, 0.0) * (WAKI_BLADE_SCALE - 1.0)
+    print(f"  waki   칼날 {hi - s0:.3f} → {(hi - s0) * WAKI_BLADE_SCALE:.3f} (x{WAKI_BLADE_SCALE})")
+    return P + grow[:, None] * ax
 
 
 def extend_cuts(P, N, UV, J, W, idx, bone_names):
@@ -249,6 +266,8 @@ def main():
         idx = glb.acc(prim["indices"]).ravel().astype(np.int64)
         if name == "arms" and CUT_EXTEND > 0:
             P, N, UV, J, W, idx = extend_cuts(P, N, UV, J, W, idx, [g["nodes"][j].get("name", "") for j, _ in palette])
+        if name == "waki" and WAKI_BLADE_SCALE != 1.0:
+            P = lengthen_blade(P)
         solid, lit = glow_split(masks[name], UV, idx)
         total += write_skin(OUT / f"skin_{name}.bin", P, N, UV, J, W, solid)
         if len(lit):
