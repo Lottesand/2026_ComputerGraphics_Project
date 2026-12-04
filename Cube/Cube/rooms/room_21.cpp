@@ -89,12 +89,18 @@ const int BRIDGE[3][2] = { { 1, 11 }, { 1, 22 }, { 11, 13 } };   // 36m 밧줄 �
 static bool isLine(int i) { return i == 1 || i == 11 || i == 13 || i == 22; }
 static bool isStair(int i) { return i == 13 || i == 1; }
 
+// 무늬 11 = 거목 껍질: room_21.frag 가 모델 텍스처 대신 깊은 세로 골을 그린다 (진격거 배경 그림의 거목 껍질)
+static const Material BARK{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 11 };
+// 무늬 9 = 방 밖 숲 배경 (카메라를 감싸는 뒤집힌 공)
+static const Material BACKDROP{ glm::vec3(0.0f), 0.0f, 1.0f, 0.0f, 9 };
+static Mesh skyMesh;
+
 // 모델을 p 에 놓는다: 수평 방향 ang (모델 +x 가 이쪽), 축별 크기 s
-static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = false, glm::vec3 tint = glm::vec3(1.0f)) {
+static void put(Model* m, glm::vec3 p, float ang, glm::vec3 s, bool collide = false, glm::vec3 tint = glm::vec3(1.0f), bool bark = false) {
     float e = std::max(s.x, s.z);
     if (!m || hitsPortal(p + glm::vec3(0, s.y * 0.5f, 0), { e, s.y, e })) return;   // 포털 자리는 비운다
     addModel(m, glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), s),
-             modelMaterial(tint), collide);
+             bark ? BARK : modelMaterial(tint), collide);
 }
 
 // 잎 판: 얇은 상자에 room_21.frag(무늬 8)가 잎을 그리고 잎 바깥은 오려낸다. 그림자 패스는 오려내기를 못 해 draw 에서 따로 그린다
@@ -129,7 +135,7 @@ static void trunk(const Tree& t, const Mats& M) {
     float hs = 0.0f;
     if (mStump) {
         hs = stumpTop(t.r);
-        put(mStump, { t.x, 0.0f, t.z }, rf(0, 6.28f), { SXZ * t.r, SY * t.r, SXZ * t.r });
+        put(mStump, { t.x, 0.0f, t.z }, 0.0f, { SXZ * t.r, SY * t.r, SXZ * t.r }, false, glm::vec3(1.0f), true);
         bands = { 0, hs * 0.4f, hs * 0.8f, hs, 40, 85, 130, bo::TOP };   // 토막 모델 넷 (삼각형 예산)
     }
     float twist = rf(0, 6.28f);
@@ -139,9 +145,9 @@ static void trunk(const Tree& t, const Mats& M) {
         float Rb = trunkR(t.r, y0 + 0.01f), Rt = trunkR(t.r, y1 - 0.01f), R = (Rb + Rt) * 0.5f;
         float tilt = atan2f(Rt - Rb, h), slant = sqrtf(h * h + (Rt - Rb) * (Rt - Rb));
         float th = std::min(2.0f, R * 0.35f), fw = 2.0f * R * tanf(PI / N) + 0.05f;
-        if (mTrunk && !inStump) {   // 줄기 토막 모델: 띠마다 하나, 방향을 돌려 무늬가 안 겹치게. 이음매는 0.6m 겹친다
+        if (mTrunk && !inStump) {   // 줄기 토막 모델: 띠마다 하나. 껍질 골은 셰이더가 그려 이음매에서 이어지도록 돌리지 않는다. 이음매는 0.6m 겹친다
             float sr = R / TRUNK_R, yb = b == 3 && hs > 0.0f ? hs * 0.25f : y0 - 0.3f;   // 밑동 위 첫 토막은 판뿌리가 넓은 높이에서 시작: 단면(나이테)이 밑동 속에 묻히고 줄기가 뿌리 사이에서 솟는다
-            put(mTrunk, { t.x, yb, t.z }, rf(0, 6.28f), { sr, y1 + 0.3f - yb, sr });
+            put(mTrunk, { t.x, yb, t.z }, 0.0f, { sr, y1 + 0.3f - yb, sr }, false, glm::vec3(1.0f), true);
         }
         for (int k = 0; k < N && !inStump && !mTrunk; ++k) {
             float a = twist + k * 2.0f * PI / N;
@@ -451,14 +457,27 @@ static void build() {
 // 잎 판은 그림자 패스에서 빼고 그린다 (그림자 셰이더는 잎 모양을 오려낼 수 없어 네모 그림자가 된다)
 static void draw() {
     if (shadowPass) return;
+    if (!skyMesh.vao) {
+        std::vector<float> v;
+        auto P = [](float th, float ph) { return glm::vec3(sinf(th) * cosf(ph), cosf(th), sinf(th) * sinf(ph)); };
+        for (int i = 0; i < 8; ++i)
+            for (int j = 0; j < 16; ++j) {
+                float t0 = PI * i / 8, t1 = PI * (i + 1) / 8, p0 = 2 * PI * j / 16, p1 = 2 * PI * (j + 1) / 16;
+                glm::vec3 a = P(t0, p0), b = P(t1, p0), c = P(t1, p1), d = P(t0, p1);
+                pushVert(v, a, a); pushVert(v, c, c); pushVert(v, b, b);
+                pushVert(v, a, a); pushVert(v, d, d); pushVert(v, c, c);
+            }
+        skyMesh = uploadMesh(v);
+    }
     glm::mat4 W = roomToWorld();
     GLint cur = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
     if ((GLuint)cur == sceneProg)   // room_21.frag 안개·빛줄기가 방 좌표로 높이를 잰다
         glUniformMatrix4fv(U(sceneProg, "roomInv"), 1, GL_FALSE, glm::value_ptr(glm::inverse(W)));
+    drawMesh(skyMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), BACKDROP);
     for (const Card& c : cards) drawMesh(cubeMesh, W * c.m, c.mat);
 }
 
 }  // namespace r21
 
-REGISTER_ROOM(RoomDef{ 21, "TITAN", "rooms/room_21.frag", r21::build, nullptr, r21::draw, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 21, "TITAN", "rooms/room_21.frag", r21::build, nullptr, r21::draw, STYLE_FLAT });   // 애니 배경 그림 칠은 room_21.frag 가 다 한다 (방 20 처럼 엔진 후처리 없이)
