@@ -249,7 +249,22 @@ void main()
     float fog = 1.0 - exp(-0.0045 * dist);
     vec3 fogC = mix(vec3(0.07, 0.05, 0.045), vec3(0.04, 0.05, 0.1), smoothstep(30.0, 150.0, mix(viewPos.y, wPos.y, 0.5)));
 
-    if (pattern == 18) { vec3 v = wPos - viewPos, d = worldToRoom * v; outColor.rgb = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)); return; }   // 보는 눈에서 본 방향: 진짜 하늘처럼 달이 늘 둥글다
+    if (pattern == 18) {       // 마법 천장 = 쇠틀 유리 돔: 유리 너머로 하늘이 보이고, 틀이 있어 방이 돌아가도 막힌 천장으로 읽힌다
+        vec3 v = wPos - viewPos, d = worldToRoom * v;
+        vec3 c = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)) * 0.85;
+        vec3 an = abs(oNormal);
+        vec2 q = an.y > 0.5 ? oPos.xz : (an.x > 0.5 ? oPos.zy : oPos.xy);
+        vec2 hs = (an.y > 0.5 ? objScale.xz : (an.x > 0.5 ? objScale.zy : objScale.xy)) * 0.5;
+        vec2 g = abs(fract(q / 3.75) - 0.5) * 3.75;                          // 가는 살: 3.75m 칸
+        vec2 e = hs - abs(q);                                                 // 판 가장자리: 굵은 쇠 테
+        float bar = 1.0 - smoothstep(0.07, 0.12, min(g.x, g.y));
+        float rib = 1.0 - smoothstep(0.35, 0.45, min(e.x, e.y));
+        float fres = pow(1.0 - abs(dot(normalize(-v), normalize(wNormal))), 3.0);
+        c += vec3(0.10, 0.13, 0.2) * fres + vec3(0.03, 0.04, 0.06);            // 유리 반사 (비스듬히 볼수록 밝게)
+        vec3 iron = vec3(0.06, 0.065, 0.08) + vec3(0.12, 0.1, 0.08) * fres;
+        outColor.rgb = mix(c, iron, max(bar, rib));
+        return;
+    }   // 보는 눈에서 본 방향: 진짜 하늘처럼 달이 늘 둥글다
     if (pattern == 22 || pattern == 23) {
         vec2 uv = oPos.xy / objScale.xy * 2.0;
         if (pattern == 22) uv.x = -uv.x;                  // +z 벽: 방 안에서 보면 x 가 거꾸로
