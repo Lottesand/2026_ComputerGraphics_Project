@@ -514,7 +514,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         // 빗자루: 자루 앞 끝이 화면 아래 가운데, 솔은 몸 뒤. 왼손이 자루를 쥔다
         const glm::vec3 rear(0.0f, -0.60f, 0.0f), front(0.0f, -0.30f, -4.2f);
         drawModel(part("broom"), view * glm::translate(glm::mat4(1), front) * orientTo(glm::normalize(rear - front))
-            * glm::scale(glm::mat4(1), glm::vec3(2.0f, 2.0f, 6.4f)), robe);   // 자루를 화면 앞 지평선 가까이까지 길게
+            * glm::scale(glm::mat4(1), glm::vec3(2.0f, 2.0f, 6.4f)), modelMaterial(glm::vec3(2.4f, 2.1f, 1.8f)));   // 자루를 앞으로 길게, 원본 마호가니가 어두워 밝힘
         drawModel(part("arm_r"), view * armPose(glm::mix(rear, front, 0.27f), glm::normalize(front - rear) + glm::vec3(0.55f, 0.1f, 0.25f), HAND_ROLL, -1.0f), robe);
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
