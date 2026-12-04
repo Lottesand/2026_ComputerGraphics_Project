@@ -1,7 +1,7 @@
-// 21번 칸: 진격의 거인 거목숲 — 입체기동(줄 타기) 전용 방
-// 거목 20그루(굵기 6~14m)가 바닥에서 천장까지. 줄기마다 가지가 여러 높이로 뻗고, 조사병단 나무 발판(24·42·66·90·114·138m)이 둘러 있다.
-// 바닥: 뿌리(엄폐), 쓰러진 통나무, 바위, 보급 상자. 중간: 발판 사이 밧줄 다리, 가운데 양옆 계단 망루 2개(0→24, 0→42) 로 걸어 오름.
-// 위: 잎 덮개(천장 가까이), 늘어진 덩굴, 높은 발판. 어디서든 줄 걸 데가 25m 안에 있다.
+// 21번 칸: 진격의 거인 거목숲 (배치는 assets/rooms/21/LAYOUT.md, layout.svg)
+// 불규칙한 거목 30그루 사이로 굽은 흙 숲길 하나가 지나고, 방 가운데에서 길이 폭 29m 로 넓어진다 (함정 길목 = 싸움터).
+// 길목 길가 거목 4그루(1, 11, 13, 22)에 조사병단 18·36m 발판, 와이어 발사대, 36m 밧줄 다리, 나선 계단(13, 1).
+// 줄기·가지·발판은 둥글게 보이게 회전 장식(localDecor)으로 그리고, 충돌·와이어는 안쪽에 숨은 상자로 받는다.
 #include "blockout.h"
 
 namespace r21 {
@@ -9,7 +9,14 @@ namespace r21 {
 static std::mt19937 rng;
 static float rf(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
 
-// 벽 4면·천장 가운데 포털 자리와 겹치는 상자인지 (큰 상자는 가운데만 보면 포털을 덮을 수 있어서)
+static float roadX(float z) { return 9.0f * sinf(z / 38.0f + 0.4f); }                   // 숲길 가운데 x
+static float roadHW(float z) { return 5.5f + 9.0f * expf(-(z / 22.0f) * (z / 22.0f)); }  // 숲길 반폭 (가운데 14.5)
+static bool onRoad(float x, float z, float pad) { return fabsf(x - roadX(z)) < roadHW(z) + pad; }
+
+// 줄기 반지름: 위로 30% 가늘어지고, 밑동은 판뿌리로 1.6배까지 넓어진다
+static float trunkR(float r, float h) { return std::min(1.6f * r, r * (1.0f - 0.3f * h / bo::TOP) + r * 1.4f * expf(-h / 5.0f)); }
+
+// 벽 4면·천장 가운데 포털 자리와 겹치는지 (상자 범위로)
 static bool hitsPortal(glm::vec3 c, glm::vec3 s) {
     glm::vec3 lo = c - s * 0.5f, hi = c + s * 0.5f;
     const float H = bo::H, m = 1.0f;
@@ -18,229 +25,340 @@ static bool hitsPortal(glm::vec3 c, glm::vec3 s) {
            over({ -7 - m, H - 7 - m, H - 14 }, { 7 + m, H + 7 + m, H + 1 }) || over({ -7 - m, H - 7 - m, -H - 1 }, { 7 + m, H + 7 + m, -H + 14 }) ||
            over({ -10, bo::TOP - 16, -10 }, { 10, bo::TOP + 1, 10 });
 }
-static void B(glm::vec3 c, glm::vec3 s, const Material& m, bool solid = true) {
-    if (!hitsPortal(c, s)) bo::box(c, s, m, solid);
+// 숨은 충돌 상자 (와이어도 여기 걸린다)
+static void hid(glm::vec3 c, glm::vec3 s) {
+    if (hitsPortal(c, s) || bo::inSpawnHole(c, s)) return;
+    Box b{ c, s, bo::mat({ 0, 0, 0 }), true };
+    b.hidden = true;
+    localBoxes.push_back(b);
 }
-
-// 지그재그 계단탑: (x, z) 에서 x 방향으로 오가며 y0 → y0 + 6*flights. 줄마다 6m (0.5m × 12칸), 끝마다 계단참
-static void stairTower(float x, float z, float y0, int flights, const Material& st, const Material& post) {
-    float y = y0;
-    for (int k = 0; k < flights; ++k) {
-        float dir = (k % 2 == 0) ? 1.0f : -1.0f;
-        float sx = x - dir * 4.8f;
-        bo::stairs({ sx, y, z + (k % 2 == 0 ? -1.6f : 1.6f) }, { dir, 0, 0 }, 12, 0.5f, 0.8f, 3.0f, st);
-        y += 6.0f;
-        bo::slab(x + dir * 6.4f, z, y, 3.2f, 6.4f, st, 0.6f);
+// 회전 장식 상자: 가운데 c, 크기 s (x = 길이 방향), 수평 방향 ang (xz 평면 각, x 축에서 z 쪽으로), 기울기 pitch (위로 +)
+static void D(glm::vec3 c, glm::vec3 s, float ang, float pitch, const Material& m, float roll = 0.0f) {
+    float e = std::max({ s.x, s.y, s.z });
+    if (hitsPortal(c, glm::vec3(e))) return;
+    glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) *
+                  glm::rotate(glm::mat4(1.0f), pitch, glm::vec3(0, 0, 1)) *
+                  glm::rotate(glm::mat4(1.0f), roll, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), s);
+    localDecor.push_back({ M, m });
+}
+// a → b 막대 (장식). 굵기 w × t
+static void rod(glm::vec3 a, glm::vec3 b, float w, float t, const Material& m, float roll = 0.0f) {
+    glm::vec3 d = b - a;
+    float L = glm::length(d), hz = glm::length(glm::vec2(d.x, d.z));
+    if (L < 0.01f) return;
+    D((a + b) * 0.5f, { L, t, w }, atan2f(d.z, d.x), atan2f(d.y, hz), m, roll);
+}
+// a → b 사이를 걸을 수 있게 숨은 상자를 줄줄이 (윗면 = 선 높이)
+static void hidChain(glm::vec3 a, glm::vec3 b, float w, float t, float stepLen = 0.9f) {
+    int n = std::max(1, (int)ceilf(glm::length(b - a) / stepLen));
+    for (int i = 0; i <= n; ++i) {
+        glm::vec3 p = a + (b - a) * (float(i) / n);
+        hid(p - glm::vec3(0, t * 0.5f, 0), { w, t, w });
     }
-    for (int sx = -1; sx <= 1; sx += 2)
-        for (int sz = -1; sz <= 1; sz += 2) bo::column(x + sx * 8.2f, z + sz * 3.4f, y0, y + 3.0f, 0.6f, post);
-    bo::slab(x, z, y + 3.6f, 18.0f, 8.0f, post, 0.6f);   // 망루 지붕
 }
 
-const int NL = 6;
-const float LEVELS[NL] = { 24, 42, 66, 90, 114, 138 };
-struct Trunk { float x, z, w; bool lv[NL]; bool on; };
+// 거목 표 (LAYOUT.md 2절과 같다: x, z, 줄기 반지름). 씨앗 2124 로 뽑은 자리
+struct Tree { float x, z, r; };
+const Tree TREES[30] = {
+    { 63.8f, -57.9f, 5.0f }, { 27.7f, 22.1f, 5.7f }, { -54.7f, -58.0f, 7.8f }, { -64.7f, 2.5f, 7.7f }, { -65.3f, 46.4f, 7.9f },
+    { -41.0f, 64.4f, 6.1f }, { 27.9f, -48.4f, 6.3f }, { 55.0f, -6.4f, 6.7f }, { 77.6f, -18.6f, 5.8f }, { -55.7f, -29.7f, 5.6f },
+    { 46.0f, 44.3f, 7.3f }, { -10.3f, 30.5f, 5.4f }, { 32.3f, 66.5f, 7.6f }, { -26.8f, -3.7f, 7.0f }, { 22.0f, -77.0f, 6.2f },
+    { -24.7f, -34.3f, 6.5f }, { 77.7f, 54.3f, 5.1f }, { 72.1f, 19.8f, 6.8f }, { 46.8f, -34.7f, 5.1f }, { -42.0f, 23.4f, 6.8f },
+    { -16.4f, 76.8f, 5.1f }, { -34.6f, -74.8f, 7.2f }, { 27.4f, -12.3f, 5.1f }, { -75.7f, -41.6f, 6.5f }, { 58.9f, 74.3f, 8.0f },
+    { -76.9f, 73.4f, 5.9f }, { -77.3f, -77.6f, 6.3f }, { 45.5f, -76.5f, 5.8f }, { -8.8f, 53.6f, 5.2f }, { 75.6f, -78.4f, 5.0f },
+};
+const int STAIR[2] = { 13, 1 };                           // 나선 계단 (길 서쪽, 동쪽)
+const int BRIDGE[3][2] = { { 1, 11 }, { 1, 22 }, { 11, 13 } };   // 36m 밧줄 다리
+static bool isLine(int i) { return i == 1 || i == 11 || i == 13 || i == 22; }
+static bool isStair(int i) { return i == 13 || i == 1; }
+
+struct Mats {
+    Material bark, barkL, barkD, moss, leaves, leavesL, planks, planksD, rope, rock, crate, iron, road, roadD, fern, lamp;
+};
+
+// 줄기 한 그루: 높이 띠마다 12각 판 껍질 + 안쪽 숨은 상자 5개 (십자 둘 + 정사각)
+static void trunk(const Tree& t, const Mats& M) {
+    const float bands[] = { 0, 4, 7, 11, 17, 40, 70, 100, 130, 160, bo::TOP };
+    const int N = 12;
+    float twist = rf(0, 6.28f);
+    for (int b = 0; b + 1 < (int)(sizeof(bands) / sizeof(bands[0])); ++b) {
+        float y0 = bands[b], y1 = bands[b + 1], ym = (y0 + y1) * 0.5f, R = trunkR(t.r, ym), h = y1 - y0 + 0.05f;
+        float th = std::min(2.0f, R * 0.35f), fw = 2.0f * R * tanf(PI / N) + 0.05f;
+        for (int k = 0; k < N; ++k) {
+            float a = twist + k * 2.0f * PI / N;
+            // 북쪽(-z, 해 반대) 낮은 면은 이끼, 나머지는 껍질 결 (밝고 어두운 줄)
+            bool mossy = y1 <= 40 && sinf(a) < -0.35f;
+            const Material& m = mossy ? M.moss : (k % 3 == 0 ? M.barkL : k % 3 == 1 ? M.bark : M.barkD);
+            D({ t.x + cosf(a) * (R - th * 0.5f), ym, t.z + sinf(a) * (R - th * 0.5f) }, { th, h, fw }, a, 0.0f, m);
+        }
+        hid({ t.x, ym, t.z }, { 1.9f * R, h, 0.62f * R });
+        hid({ t.x, ym, t.z }, { 0.62f * R, h, 1.9f * R });
+        hid({ t.x, ym, t.z }, { 1.7f * R, h, 1.06f * R });
+        hid({ t.x, ym, t.z }, { 1.06f * R, h, 1.7f * R });
+        hid({ t.x, ym, t.z }, { 1.414f * R, h, 1.414f * R });
+    }
+}
+
+// 판뿌리 갈래 3~4: 밑동에서 6~12m 땅으로 비스듬히. 길·계단 들머리는 피한다
+static void roots(int i, const Tree& t, float stairA, const Mats& M) {
+    int n = 3 + (int)(rng() % 2);
+    float a0 = rf(0, 6.28f);
+    for (int k = 0; k < n; ++k) {
+        float a = a0 + k * 6.2832f / n + rf(-0.3f, 0.3f);
+        if (isStair(i) && fabsf(remainderf(a - stairA, 6.2832f)) < 1.3f) continue;
+        float R = 1.6f * t.r, len = rf(6, 12), hb = rf(3.0f, 4.5f);
+        glm::vec3 d(cosf(a), 0, sinf(a));
+        glm::vec3 p0 = glm::vec3(t.x, hb, t.z) + d * (R - 1.0f), p1 = glm::vec3(t.x, 0.5f, t.z) + d * (R + len);
+        if (onRoad(p1.x, p1.z, 0.5f)) continue;
+        float w = rf(1.6f, 2.6f);
+        rod(p0, p1, w, hb * 0.9f, M.bark);
+        rod(p0 + glm::vec3(0, hb * 0.45f, 0), p1 + glm::vec3(0, 0.3f, 0), w * 0.5f, 0.5f, M.moss);
+        for (int s = 1; s <= 4; ++s) {   // 충돌: 계단처럼 낮아지는 상자
+            glm::vec3 p = glm::mix(p0, p1, (s - 0.5f) / 4.0f);
+            hid({ p.x, p.y * 0.5f, p.z }, { w * 0.8f, p.y, w * 0.8f });
+        }
+    }
+}
+
+// 가지 하나: 줄기 겉에서 수평으로 뻗고 끝은 위로 꺾인다. 끝에 잎 뭉치
+static void branch(const Tree& t, float h, float ang, float ln, float th, const Mats& M) {
+    glm::vec3 d(cosf(ang), 0, sinf(ang));
+    float R = trunkR(t.r, h);
+    glm::vec3 p0 = glm::vec3(t.x, h, t.z) + d * (R * 0.85f), p1 = glm::vec3(t.x, h, t.z) + d * (R + ln * 0.72f);
+    glm::vec3 p2 = p1 + d * (ln * 0.28f) + glm::vec3(0, ln * 0.12f, 0);
+    rod(p0, p1, th, th, M.bark);
+    rod(p0 + glm::vec3(0, th * 0.5f, 0), p1 + glm::vec3(0, th * 0.5f, 0), th * 0.6f, 0.25f, M.moss);
+    rod(p1, p2, th * 0.7f, th * 0.7f, M.barkL);
+    hidChain(p0 + glm::vec3(0, th * 0.45f, 0), p1 + glm::vec3(0, th * 0.45f, 0), th * 0.8f, th * 0.8f, th * 0.7f);
+    hidChain(p1, p2, th * 0.55f, th * 0.55f, th * 0.5f);
+    int nl = 2 + (int)(rng() % 2);
+    for (int k = 0; k < nl; ++k) {
+        glm::vec3 c = p2 + glm::vec3(rf(-4, 4), rf(0.5f, 4.0f), rf(-4, 4));
+        float s = rf(5, 8);
+        c.x = glm::clamp(c.x, -87.0f + s * 0.5f, 87.0f - s * 0.5f);
+        c.z = glm::clamp(c.z, -87.0f + s * 0.5f, 87.0f - s * 0.5f);
+        D(c, { s, s * 0.55f, s }, rf(0, 6.28f), 0.0f, k % 2 ? M.leaves : M.leavesL);
+    }
+}
+
+// 줄기를 두른 고리 발판 (폭 2.2m): 판 + 버팀대 + 숨은 상자 고리
+static void ringDeck(const Tree& t, float y, const Mats& M) {
+    float R = trunkR(t.r, y), W = 2.2f, rm = R + W * 0.5f;
+    int n = std::max(16, (int)ceilf(2.0f * PI * (R + W) / 1.6f));
+    for (int k = 0; k < n; ++k) {
+        float a = k * 2.0f * PI / n;
+        glm::vec3 d(cosf(a), 0, sinf(a));
+        float chord = 2.0f * (R + W) * tanf(PI / n) + 0.05f;
+        D(glm::vec3(t.x, y - 0.25f, t.z) + d * rm, { W, 0.5f, chord }, a, 0.0f, k % 2 ? M.planks : M.planksD);
+        hid(glm::vec3(t.x, y - 0.3f, t.z) + d * rm, { 1.9f, 0.6f, 1.9f });
+        if (k % 4 == 0) {   // 버팀대 (줄기 → 발판 바깥 아래)
+            rod(glm::vec3(t.x, y - 3.2f, t.z) + d * (trunkR(t.r, y - 3.2f) - 0.2f), glm::vec3(t.x, y - 0.5f, t.z) + d * (R + W - 0.3f), 0.35f, 0.35f, M.planksD);
+            D(glm::vec3(t.x, y + 0.55f, t.z) + d * (R + W - 0.1f), { 0.25f, 1.1f, 0.25f }, a, 0.0f, M.planksD);   // 난간 기둥
+        }
+    }
+}
+
+// 와이어 발사대 (포획 작전 장치): 받침 + 길목을 겨눈 포신
+static void launcher(glm::vec3 base, float aim, const Mats& M) {
+    bo::box(base + glm::vec3(0, 0.4f, 0), { 1.4f, 0.8f, 1.4f }, M.iron);
+    glm::vec3 d(cosf(aim), 0, sinf(aim));
+    rod(base + glm::vec3(0, 1.0f, 0), base + d * 3.0f + glm::vec3(0, 1.9f, 0), 0.55f, 0.55f, M.iron);
+    D(base + glm::vec3(0, 1.2f, 0), { 0.9f, 0.9f, 1.6f }, aim, 0.0f, M.iron);
+}
+
+// 36m 밧줄 다리: 두 고리 발판 바깥끝 사이. 가운데 2.5m 처짐
+static void ropeBridge(const Tree& A, const Tree& B, float y, const Mats& M) {
+    glm::vec2 a(A.x, A.z), b(B.x, B.z), d = glm::normalize(b - a), side(-d.y, d.x);
+    glm::vec2 s = a + d * (trunkR(A.r, y) + 1.6f), e = b - d * (trunkR(B.r, y) + 1.6f);
+    float L = glm::length(e - s);
+    int n = std::max(8, (int)ceilf(L / 0.9f));
+    auto P = [&](float u, float off, float up) {
+        glm::vec2 q = glm::mix(s, e, u) + side * off;
+        return glm::vec3(q.x, y - 2.5f * 4.0f * u * (1.0f - u) + up, q.y);
+    };
+    for (int i = 0; i < n; ++i) {
+        float u0 = float(i) / n, u1 = float(i + 1) / n;
+        rod(P(u0, 0, -0.15f), P(u1, 0, -0.15f), 2.0f, 0.3f, i % 2 ? M.planks : M.planksD);
+        for (float o : { -1.0f, 1.0f }) {
+            rod(P(u0, o, 1.1f), P(u1, o, 1.1f), 0.12f, 0.12f, M.rope);
+            if (i % 3 == 0) rod(P(u0, o, 0), P(u0, o, 1.1f), 0.1f, 0.1f, M.rope);
+        }
+    }
+    for (int i = 0; i <= n; ++i) hid(P(float(i) / n, 0, -0.25f), { 1.5f, 0.5f, 1.5f });
+}
+
+// 줄기 바깥을 도는 나선 계단 0 → 18 → 36m. 칸 높이 0.5m, 발판 고리 바깥 끝에 닿는다
+static void spiralStairs(const Tree& t, float a0, const Mats& M) {
+    float a = a0;
+    for (int i = 0; i < 72; ++i) {
+        float y = 0.5f * (i + 1), rs = trunkR(t.r, y) + 2.2f + 1.2f;
+        glm::vec3 d(cosf(a), 0, sinf(a));
+        glm::vec3 c = glm::vec3(t.x, y - 0.25f, t.z) + d * rs;
+        D(c, { 2.4f, 0.5f, 1.5f }, a, 0.0f, i % 2 ? M.planks : M.planksD);
+        hid(c, { 1.9f, 0.5f, 1.9f });
+        if (i % 4 == 0) rod(c - glm::vec3(0, 0.25f, 0), glm::vec3(t.x, y - 2.5f, t.z) + d * (trunkR(t.r, y - 2.5f) - 0.2f), 0.25f, 0.25f, M.planksD);
+        a -= 1.2f / rs;   // 시계 방향으로 한 칸 (1.2m)
+    }
+}
 
 static void build() {
-    rng.seed(21021u);
-    bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.28f, 0.23f, 0.16f });
+    rng.seed(2124u);
+    bo::shell({ 0.22f, 0.30f, 0.20f }, { 0.20f, 0.23f, 0.13f });   // 숲 바닥: 그늘진 풀흙
 
-    Material bark = bo::mat({ 0.34f, 0.25f, 0.18f }, TEX_CONCRETE, 8.0f);
-    Material barkL = bo::mat({ 0.42f, 0.32f, 0.22f }, TEX_CONCRETE, 8.0f);
-    Material moss = bo::mat({ 0.30f, 0.40f, 0.18f }, TEX_CONCRETE, 6.0f);
-    Material leaves = bo::mat({ 0.20f, 0.38f, 0.16f }, TEX_CONCRETE, 10.0f, 0.05f, 4.0f);
-    Material leavesL = bo::mat({ 0.28f, 0.46f, 0.20f }, TEX_CONCRETE, 10.0f, 0.05f, 4.0f);
-    Material planks = bo::mat({ 0.62f, 0.48f, 0.32f }, TEX_PANEL, 3.0f);
-    Material planksD = bo::mat({ 0.45f, 0.34f, 0.22f }, TEX_PANEL, 3.0f);
-    Material rope = bo::mat({ 0.70f, 0.60f, 0.42f }, -1);
-    Material rock = bo::mat({ 0.45f, 0.45f, 0.42f }, TEX_CONCRETE, 5.0f);
-    Material crate = bo::mat({ 0.55f, 0.42f, 0.28f }, TEX_CRATE, 1.5f);
-    Material lamp = bo::glow({ 1.0f, 0.75f, 0.40f }, 2.5f);
+    Mats M;
+    M.bark = bo::mat({ 0.33f, 0.22f, 0.16f }, TEX_CONCRETE, 7.0f);     // #54392a
+    M.barkL = bo::mat({ 0.48f, 0.34f, 0.23f }, TEX_CONCRETE, 7.0f);    // #9e704e 쪽으로
+    M.barkD = bo::mat({ 0.25f, 0.17f, 0.12f }, TEX_CONCRETE, 7.0f);
+    M.moss = bo::mat({ 0.36f, 0.42f, 0.23f }, TEX_CONCRETE, 5.0f);     // #5c6c3a
+    M.leaves = bo::mat({ 0.18f, 0.28f, 0.15f }, TEX_CONCRETE, 9.0f, 0.05f, 4.0f);    // #2e4826
+    M.leavesL = bo::mat({ 0.44f, 0.57f, 0.25f }, TEX_CONCRETE, 9.0f, 0.05f, 4.0f);   // #709240
+    M.planks = bo::mat({ 0.66f, 0.52f, 0.34f }, TEX_PANEL, 3.0f);      // #a88456
+    M.planksD = bo::mat({ 0.47f, 0.36f, 0.23f }, TEX_PANEL, 3.0f);
+    M.rope = bo::mat({ 0.72f, 0.62f, 0.44f }, -1);
+    M.rock = bo::mat({ 0.43f, 0.43f, 0.39f }, TEX_CONCRETE, 5.0f);
+    M.crate = bo::mat({ 0.55f, 0.42f, 0.28f }, TEX_CRATE, 1.5f);
+    M.iron = bo::metal({ 0.24f, 0.24f, 0.25f });                         // #3c3c3e
+    M.road = bo::mat({ 0.48f, 0.40f, 0.27f }, TEX_CONCRETE, 6.0f, 0.05f, 4.0f);   // #c8b48a 근처 (그늘이라 조금 어둡게)
+    M.roadD = bo::mat({ 0.33f, 0.27f, 0.18f }, TEX_CONCRETE, 6.0f, 0.05f, 4.0f);  // #8d7652 바퀴 자국
+    M.fern = bo::mat({ 0.24f, 0.36f, 0.17f }, -1, 4.0f, 0.05f, 4.0f);
+    M.lamp = bo::glow({ 1.0f, 0.75f, 0.40f }, 2.5f);
 
-    // ---------- 거목 배치: 5×5 격자에서 가운데와 (0,±24),(±24,0) 를 뺀 20 자리 ----------
-    const float G[5] = { -62, -24, 0, 24, 62 };
-    Trunk T[5][5];
-    for (int i = 0; i < 5; ++i)
-        for (int j = 0; j < 5; ++j) {
-            Trunk& t = T[i][j];
-            t.on = !((i == 2 && j != 0 && j != 4) || (j == 2 && i != 0 && i != 4));
-            bool mid = (i == 2 || j == 2);
-            t.x = G[i] + (mid ? 0.0f : rf(-3, 3));
-            t.z = G[j] + (mid ? 0.0f : rf(-3, 3));
-            t.w = mid ? rf(6, 8) : rf(8, 14);
-            for (int l = 0; l < NL; ++l) t.lv[l] = l < 2 || rf(0, 1) < 0.7f;
+    // ---------- 흙 숲길: z 를 따라 4m 마디, 바퀴 자국 두 줄 ----------
+    for (float z = -88.0f; z < 88.0f; z += 4.0f) {
+        float zm = z + 2.0f, x0 = roadX(z), x1 = roadX(z + 4.0f), ang = atan2f(4.0f, x1 - x0);
+        float hw = roadHW(zm);
+        D({ roadX(zm), 0.03f, zm }, { 4.3f, 0.06f, 2.0f * hw }, ang, 0.0f, M.road);
+        for (float o : { -1.6f, 1.6f }) D({ roadX(zm) + o, 0.05f, zm }, { 4.3f, 0.06f, 0.6f }, ang, 0.0f, M.roadD);
+        for (float o : { -1.0f, 1.0f }) D({ roadX(zm) + o * (hw + 0.6f), 0.04f, zm }, { 4.3f, 0.08f, 1.4f }, ang, 0.0f, M.moss);   // 길섶 풀
+    }
+
+    // ---------- 거목 ----------
+    float stairA[30] = {};
+    for (int i = 0; i < 30; ++i) {
+        const Tree& t = TREES[i];
+        stairA[i] = atan2f(0.0f, roadX(t.z) - t.x);   // 계단 들머리는 길 쪽
+        trunk(t, M);
+        roots(i, t, stairA[i], M);
+        // 가지 5~7개 (40~150m). 길목 거목은 둘을 길 쪽으로 40~70m 에
+        int nb = 5 + (int)(rng() % 3);
+        for (int b = 0; b < nb; ++b) {
+            float h = rf(40, 150), ang = rf(0, 6.2832f);
+            if (isLine(i) && b < 2) { ang = atan2f(0.0f, roadX(t.z) - t.x) + rf(-0.5f, 0.5f); h = rf(40, 70); }
+            float ln = rf(16, 28), th = rf(1.6f, 2.8f);
+            while (ln > 4 && std::max(fabsf(t.x + cosf(ang) * (t.r + ln)), fabsf(t.z + sinf(ang) * (t.r + ln))) > 86.0f) ln -= 2;
+            if (ln > 4) branch(t, h, ang, ln, th, M);
         }
+        // 잎 덮개 125~179m: 4~7 덩어리, 사이 틈으로 하늘
+        int nc = 4 + (int)(rng() % 4);
+        for (int c = 0; c < nc; ++c) {
+            glm::vec3 s = { rf(14, 24), rf(6, 11), rf(14, 24) };
+            glm::vec3 cc = { t.x + rf(-14, 14), rf(130, 172), t.z + rf(-14, 14) };
+            cc.x = glm::clamp(cc.x, -88.0f + s.x * 0.5f, 88.0f - s.x * 0.5f);
+            cc.z = glm::clamp(cc.z, -88.0f + s.z * 0.5f, 88.0f - s.z * 0.5f);
+            cc.y = std::min(cc.y, bo::TOP - s.y * 0.5f - 0.5f);
+            float yaw = rf(0, 6.28f);
+            D(cc, s, yaw, 0.0f, c % 2 ? M.leaves : M.leavesL);
+            D(cc + glm::vec3(0, s.y * 0.3f, 0), s * glm::vec3(0.75f, 0.7f, 0.75f), yaw + 0.785f, 0.0f, c % 2 ? M.leavesL : M.leaves);
+            hid(cc, s * glm::vec3(0.68f, 0.8f, 0.68f));
+        }
+        // 덩굴 둘 (덮개에서 아래로)
+        for (int v = 0; v < 2; ++v) {
+            float a = rf(0, 6.28f), rr = trunkR(t.r, 120) + rf(2, 10), len = rf(25, 55);
+            glm::vec3 top(t.x + cosf(a) * rr, 132.0f, t.z + sinf(a) * rr);
+            if (fabsf(top.x) < 87 && fabsf(top.z) < 87) D(top - glm::vec3(0, len * 0.5f, 0), { 0.35f, len, 0.35f }, 0.0f, 0.0f, M.moss);
+        }
+    }
 
-    // 계단 망루 자리 (뿌리·통나무가 막지 않게)
-    const float s1z = T[1][1].z, s2z = T[1][3].z;
-    auto inTower = [&](glm::vec3 c, glm::vec3 s) {
-        for (float tz : { s1z, s2z })
-            if (fabsf(c.x) - s.x * 0.5f < 10.0f && fabsf(c.z - tz) - s.z * 0.5f < 5.0f) return true;
-        return false;
-    };
-
+    // ---------- 조사병단 발판 ----------
     int lanterns = 0;
-    for (int i = 0; i < 5; ++i)
-        for (int j = 0; j < 5; ++j) {
-            const Trunk& t = T[i][j];
-            if (!t.on) continue;
-            // 밑동 + 줄기 (구간마다 굵기·중심 조금씩 달리)
-            B({ t.x, 2.0f, t.z }, { t.w + 5, 4, t.w + 5 }, barkL);
-            B({ t.x, 6.5f, t.z }, { t.w + 2.5f, 5, t.w + 2.5f }, bark);
-            float y = 9.0f;
-            for (int k = 0; k < 4; ++k) {
-                float y1 = k == 3 ? bo::TOP : y + rf(35, 50), ww = t.w - k * 0.5f;
-                B({ t.x + rf(-0.5f, 0.5f), (y + y1) * 0.5f, t.z + rf(-0.5f, 0.5f) }, { ww, y1 - y, ww }, k % 2 ? bark : barkL);
-                y = y1;
-            }
-            B({ t.x, 22.0f, t.z }, { t.w + 0.6f, 6, t.w * 0.4f }, moss);   // 이끼 띠
-            // 뿌리 3방향 (2토막: 굵은 뿌리 + 끝)
-            int skipRoot = (int)(rng() % 4);
-            for (int d = 0; d < 4; ++d) {
-                if (d == skipRoot) continue;
-                glm::vec3 dir = d == 0 ? glm::vec3(1, 0, 0) : d == 1 ? glm::vec3(-1, 0, 0) : d == 2 ? glm::vec3(0, 0, 1) : glm::vec3(0, 0, -1);
-                glm::vec3 side = glm::vec3(fabsf(dir.z), 0, fabsf(dir.x));
-                float len = rf(6, 12), h = rf(1.6f, 3.0f), wd = rf(2.0f, 3.5f), off = rf(-t.w * 0.3f, t.w * 0.3f);
-                glm::vec3 c0 = glm::vec3(t.x, 0, t.z) + dir * (t.w * 0.5f + 2.5f + len * 0.5f) + side * off;
-                glm::vec3 s0 = glm::abs(dir) * len + side * wd + glm::vec3(0, h, 0);
-                glm::vec3 c1 = c0 + dir * (len * 0.5f + 2.5f);
-                glm::vec3 s1 = glm::abs(dir) * 5.0f + side * (wd * 0.6f) + glm::vec3(0, h * 0.5f, 0);
-                if (!inTower(c0 + glm::vec3(0, h * 0.5f, 0), s0)) B(c0 + glm::vec3(0, h * 0.5f, 0), s0, bark);
-                if (!inTower(c1 + glm::vec3(0, h * 0.25f, 0), s1)) B(c1 + glm::vec3(0, h * 0.25f, 0), s1, barkL);
-            }
-            // 가지: 여러 높이로 4방향 아무 데나 (끝이 벽에 닿지 않게)
-            int nb = (int)rf(5, 8);
-            for (int b = 0; b < nb; ++b) {
-                int d = (int)(rng() % 4);
-                glm::vec3 dir = d == 0 ? glm::vec3(1, 0, 0) : d == 1 ? glm::vec3(-1, 0, 0) : d == 2 ? glm::vec3(0, 0, 1) : glm::vec3(0, 0, -1);
-                float along = glm::dot(glm::vec3(t.x, 0, t.z), dir) + t.w * 0.5f;
-                float len = std::min(rf(10, 22), 84.0f - along);
-                if (len < 4.0f) continue;
-                float by = rf(14, 160), th = rf(2.0f, 3.0f);
-                glm::vec3 c = glm::vec3(t.x, by, t.z) + dir * (t.w * 0.5f + len * 0.5f);
-                glm::vec3 s = glm::abs(dir) * len + glm::vec3(fabsf(dir.z), 0, fabsf(dir.x)) * (th + 0.8f) + glm::vec3(0, th, 0);
-                B(c, s, bark);
-                B(c + dir * (len * 0.5f - 1.5f) + glm::vec3(0, th * 0.5f + 2.0f, 0), { 2.0f, 4.0f, 2.0f }, barkL);       // 위로 꺾인 끝
-                B(c + dir * (len * 0.5f - 1.5f) + glm::vec3(0, th * 0.5f + 5.0f, 0), { 6.0f, 2.5f, 6.0f }, leavesL);   // 잎 뭉치
-            }
-            // 조사병단 발판: 줄기를 두른 판 + 아래 버팀대 + 몇 곳엔 등불·상자
-            for (int l = 0; l < NL; ++l) {
-                if (!t.lv[l]) continue;
-                float top = LEVELS[l], pw = t.w + 9.0f;
-                bo::slab(t.x, t.z, top, pw, pw, planks, 0.6f);
-                for (int sx = -1; sx <= 1; sx += 2)
-                    bo::box({ t.x + sx * (pw * 0.5f - 0.6f), top - 2.1f, t.z + sx * (pw * 0.5f - 0.6f) }, { 0.4f, 3.0f, 0.4f }, planksD);
-                if (rng() % 3 == 0) bo::box({ t.x + pw * 0.5f - 1.5f, top + 0.6f, t.z - pw * 0.5f + 1.5f }, { 1.2f, 1.2f, 1.2f }, crate);
-                if (l < 2 && lanterns < 12 && rng() % 2 == 0) {
-                    bo::box({ t.x - pw * 0.5f + 1.0f, top + 0.5f, t.z + pw * 0.5f - 1.0f }, { 0.6f, 1.0f, 0.6f }, lamp);
-                    bo::light({ t.x - pw * 0.5f + 1.0f, top + 2.0f, t.z + pw * 0.5f - 1.0f }, { 1.1f, 0.8f, 0.45f }, 20.0f);
-                    ++lanterns;
-                }
-            }
-            // 잎 덮개 (천장 아래 140~172m)
-            int nc = (int)rf(4, 7);
-            for (int c = 0; c < nc; ++c) {
-                glm::vec3 cc = { t.x + rf(-14, 14), rf(146, 168), t.z + rf(-14, 14) };
-                glm::vec3 cs = { rf(14, 26), rf(5, 10), rf(14, 26) };
-                cc.x = glm::clamp(cc.x, -88.0f + cs.x * 0.5f, 88.0f - cs.x * 0.5f);
-                cc.z = glm::clamp(cc.z, -88.0f + cs.z * 0.5f, 88.0f - cs.z * 0.5f);
-                cc.y = std::min(cc.y, bo::TOP - cs.y * 0.5f - 0.5f);
-                B(cc, cs, c % 2 ? leaves : leavesL);
-            }
-            // 늘어진 덩굴 (덮개에서 아래로)
-            for (int v = 0; v < 2; ++v) {
-                float vx = t.x + rf(-12, 12), vz = t.z + rf(-12, 12), len = rf(20, 50);
-                B({ vx, 146.0f - len * 0.5f, vz }, { 0.4f, len, 0.4f }, moss);
+    for (int i = 0; i < 30; ++i) {
+        const Tree& t = TREES[i];
+        bool deep = !isLine(i) && i % 3 == 0;
+        if (!isLine(i) && !deep) continue;
+        const float lv[2][2] = { { 30.0f, 60.0f }, { 18.0f, 36.0f } };
+        for (float y : lv[isLine(i)]) {
+            ringDeck(t, y, M);
+            float R = trunkR(t.r, y), aRoad = atan2f(0.0f, roadX(t.z) - t.x), aBack = aRoad + PI;
+            glm::vec3 back = glm::vec3(t.x, y, t.z) + glm::vec3(cosf(aBack), 0, sinf(aBack)) * (R + 1.1f);
+            // 보급 상자·신호탄 상자 (길 반대쪽)
+            bo::box(back + glm::vec3(0, 0.55f, 0), glm::vec3(1.1f), M.crate);
+            if (isLine(i)) bo::box(back + glm::vec3(cosf(aBack + 1.57f) * 1.3f, 0.4f, sinf(aBack + 1.57f) * 1.3f), { 0.9f, 0.8f, 0.9f }, M.crate);
+            if (isLine(i) && y == 18.0f)
+                for (float da : { -0.35f, 0.0f, 0.35f })
+                    launcher(glm::vec3(t.x, y, t.z) + glm::vec3(cosf(aRoad + da), 0, sinf(aRoad + da)) * (R + 1.1f), aRoad + da, M);
+            if ((deep || y == 36.0f) && lanterns < 14) {   // 등불
+                float al = aBack + 1.0f;
+                glm::vec3 p = glm::vec3(t.x, y, t.z) + glm::vec3(cosf(al), 0, sinf(al)) * (R + 1.9f);
+                bo::box(p + glm::vec3(0, 1.4f, 0), { 0.5f, 0.7f, 0.5f }, M.lamp, false);
+                bo::light(p + glm::vec3(0, 2.0f, 0), { 1.1f, 0.8f, 0.45f }, 18.0f);
+                ++lanterns;
             }
         }
+    }
+    for (const auto& br : BRIDGE) ropeBridge(TREES[br[0]], TREES[br[1]], 36.0f, M);
+    for (int s : STAIR) spiralStairs(TREES[s], stairA[s], M);
 
-    // ---------- 밧줄 다리: 이웃 거목 사이 (같은 높이 발판끼리) ----------
-    auto rowBridge = [&](const Trunk& a, const Trunk& b, bool alongX, int minLevel) {
-        int made = 0;
-        for (int tries = 0; tries < 6 && made < 2; ++tries) {
-            int l = minLevel + (int)(rng() % (NL - minLevel));
-            if (!a.lv[l] || !b.lv[l]) continue;
-            float y = LEVELS[l];
-            if (alongX) {
-                float z = (a.z + b.z) * 0.5f;
-                bo::bridge({ a.x + (a.w + 9) * 0.5f - 1.0f, y, z }, { b.x - (b.w + 9) * 0.5f + 1.0f, y, z }, 2.2f, planks, 1.1f, &rope);
-            } else {
-                float x = (a.x + b.x) * 0.5f;
-                bo::bridge({ x, y, a.z + (a.w + 9) * 0.5f - 1.0f }, { x, y, b.z - (b.w + 9) * 0.5f + 1.0f }, 2.2f, planks, 1.1f, &rope);
-            }
-            ++made;
-        }
+    // ---------- 땅: 쓰러진 통나무, 바위, 고사리 ----------
+    auto clearOf = [&](glm::vec2 p, float pad) {
+        if (onRoad(p.x, p.y, pad)) return false;
+        for (const Tree& t : TREES)
+            if (glm::length(p - glm::vec2(t.x, t.z)) < 1.6f * t.r + 12.0f + pad) return false;   // 판뿌리 갈래까지 피함
+        return true;
     };
-    for (int j = 0; j < 5; ++j) {
-        int prev = -1;
-        for (int i = 0; i < 5; ++i) {
-            if (!T[i][j].on) continue;
-            if (prev >= 0 && G[i] - G[prev] < 50) rowBridge(T[prev][j], T[i][j], true, (j == 1 || j == 3) && prev == 1 ? 2 : 0);
-            prev = i;
-        }
+    for (int i = 0, made = 0; i < 400 && made < 7; ++i) {
+        glm::vec2 c(rf(-80, 80), rf(-80, 80));
+        float a = rf(0, 3.1416f), len = rf(18, 30), dm = rf(3.0f, 4.0f);
+        glm::vec2 d(cosf(a), sinf(a)), e0 = c - d * (len * 0.5f), e1 = c + d * (len * 0.5f);
+        if (std::max({ fabsf(e0.x), fabsf(e0.y), fabsf(e1.x), fabsf(e1.y) }) > 84 || !clearOf(c, dm) || !clearOf(e0, dm * 0.5f) || !clearOf(e1, dm * 0.5f)) continue;
+        glm::vec3 p0(e0.x, dm * 0.45f, e0.y), p1(e1.x, dm * 0.45f, e1.y);
+        for (int k = 0; k < 3; ++k) rod(p0, p1, dm * 0.9f, dm * 0.9f, k == 1 ? M.barkL : M.bark, k * 0.5236f);   // 축 둘레로 30° 씩 돌린 세 상자 = 둥근 통나무
+        rod(p0 + glm::vec3(0, dm * 0.5f, 0), p1 + glm::vec3(0, dm * 0.5f, 0), dm * 0.5f, 0.3f, M.moss);
+        hidChain(p0 + glm::vec3(0, dm * 0.4f, 0), p1 + glm::vec3(0, dm * 0.4f, 0), dm * 0.75f, dm * 0.85f, 1.5f);
+        ++made;
     }
-    for (int i = 0; i < 5; ++i) {
-        int prev = -1;
-        for (int j = 0; j < 5; ++j) {
-            if (!T[i][j].on) continue;
-            if (prev >= 0 && G[j] - G[prev] < 50) rowBridge(T[i][prev], T[i][j], false, 0);
-            prev = j;
-        }
+    for (int i = 0, made = 0; i < 300 && made < 22; ++i) {
+        glm::vec2 c(rf(-84, 84), rf(-84, 84));
+        float s = rf(1.2f, 4.0f);
+        if (onRoad(c.x, c.y, 1.0f) || bo::inSpawnHole({ c.x, 0, c.y }, glm::vec3(s))) continue;
+        bool inTree = false;
+        for (const Tree& t : TREES) inTree |= glm::length(c - glm::vec2(t.x, t.z)) < 1.6f * t.r + s;
+        if (inTree) continue;
+        D({ c.x, s * 0.35f, c.y }, { s * 1.3f, s * 0.75f, s }, rf(0, 6.28f), rf(-0.2f, 0.2f), M.rock);
+        hid({ c.x, s * 0.3f, c.y }, { s * 0.8f, s * 0.6f, s * 0.7f });
+        ++made;
+    }
+    for (int i = 0; i < 70; ++i) {   // 고사리 덤불 (충돌 없음)
+        glm::vec2 c(rf(-86, 86), rf(-86, 86));
+        if (onRoad(c.x, c.y, 0.5f)) continue;
+        float s = rf(1.2f, 3.0f), a = rf(0, 6.28f);
+        D({ c.x, 0.35f, c.y }, { s, 0.7f, s * 0.6f }, a, 0.0f, M.fern);
+        D({ c.x, 0.45f, c.y }, { s * 0.8f, 0.9f, s * 0.5f }, a + 1.2f, 0.0f, M.leaves);
     }
 
-    // ---------- 걸어 오르는 길: 계단 망루 2개 ----------
-    // S1 (0, s1z): 0 → 24, 마지막 참 -x (x -8) → 거목 T[1][1] 24m 발판
-    stairTower(0, s1z, 0.0f, 4, planks, planksD);
-    bo::bridge({ -7.5f, 24, s1z }, { T[1][1].x + (T[1][1].w + 9) * 0.5f - 1.0f, 24, s1z }, 2.5f, planks, 1.1f, &rope);
-    // S2 (0, s2z): 0 → 42. 24m 참 (-x) → T[1][3], 42m 참 (+x) → T[3][3]
-    stairTower(0, s2z, 0.0f, 7, planks, planksD);
-    bo::bridge({ -7.5f, 24, s2z }, { T[1][3].x + (T[1][3].w + 9) * 0.5f - 1.0f, 24, s2z }, 2.5f, planks, 1.1f, &rope);
-    bo::bridge({ 7.5f, 42, s2z }, { T[3][3].x - (T[3][3].w + 9) * 0.5f + 1.0f, 42, s2z }, 2.5f, planks, 1.1f, &rope);
-
-    // ---------- 바닥: 쓰러진 통나무, 바위, 보급 상자, 고사리 ----------
-    for (int i = 0; i < 9; ++i) {
-        float x = rf(-80, 80), z = rf(-80, 80), len = rf(18, 30), d = rf(2.5f, 4.0f);
-        bool ax = rng() % 2 == 0;
-        glm::vec3 s = ax ? glm::vec3(len, d, d) : glm::vec3(d, d, len);
-        glm::vec3 c = { x, d * 0.5f, z };
-        if ((fabsf(x) < 30 && fabsf(z) < 30) || inTower(c, s)) continue;
-        c.x = glm::clamp(c.x, -88.0f + s.x * 0.5f, 88.0f - s.x * 0.5f);
-        c.z = glm::clamp(c.z, -88.0f + s.z * 0.5f, 88.0f - s.z * 0.5f);
-        B(c, s, barkL);
-        B(c + glm::vec3(0, d * 0.5f + 0.3f, 0), ax ? glm::vec3(len * 0.6f, 0.6f, d * 0.6f) : glm::vec3(d * 0.6f, 0.6f, len * 0.6f), moss);
-    }
-    for (int i = 0; i < 22; ++i) {
-        float x = rf(-84, 84), z = rf(-84, 84), s = rf(1.0f, 4.0f);
-        glm::vec3 c = { x, s * 0.4f, z }, sz = { s * 1.3f, s * 0.8f, s };
-        if ((fabsf(x) < 10 && fabsf(z) < 10) || inTower(c, sz)) continue;
-        B(c, sz, rock);
-    }
-    for (int i = 0; i < 40; ++i) {
-        float x = rf(-86, 86), z = rf(-86, 86);
-        if (fabsf(x) < 27 && fabsf(z) < 27) continue;
-        bo::box({ x, 0.5f, z }, { rf(1.0f, 2.5f), 1.0f, rf(1.0f, 2.5f) }, leavesL, false);
-    }
-    // 싸움터 안: 보급 상자 더미와 나무 방책 (가운데는 비움)
-    const glm::vec2 cover[] = { { -16, -6 }, { 15, 8 }, { -12, 12 }, { 18, -12 }, { 2, -14 }, { -4, 15 } };
-    for (int i = 0; i < 6; ++i) {
-        glm::vec2 p = cover[i];
-        if (i % 2 == 0) {
-            bo::box({ p.x, 0.6f, p.y }, glm::vec3(1.2f), crate);
-            bo::box({ p.x + 1.3f, 0.6f, p.y + 0.2f }, glm::vec3(1.2f), crate);
-            bo::box({ p.x + 0.6f, 1.8f, p.y + 0.1f }, glm::vec3(1.2f), crate);
-        } else {
-            bo::box({ p.x, 1.0f, p.y }, (i % 4 == 1) ? glm::vec3(5, 2, 0.5f) : glm::vec3(0.5f, 2, 5), planksD);
+    // ---------- 함정 길목: 부서진 보급 마차, 짐수레 바퀴, 상자 더미 (빈 땅을 절반 넘게 남긴다) ----------
+    {
+        glm::vec3 w(roadX(16.0f) - 3.0f, 0, 16.0f);   // 마차: 앞바퀴 하나가 빠져 기울었다
+        D(w + glm::vec3(0, 1.5f, 0), { 6.0f, 1.4f, 2.8f }, 1.45f, 0.12f, M.planksD);
+        D(w + glm::vec3(0, 2.6f, 0), { 5.4f, 0.9f, 2.5f }, 1.45f, 0.12f, M.planks);
+        for (float o : { -1.5f, 1.5f }) D(w + glm::vec3(o, 0.9f, -1.8f), { 1.8f, 1.8f, 0.25f }, 1.45f + 1.57f, 0.0f, M.planksD);
+        D(w + glm::vec3(1.7f, 0.15f, 3.5f), { 1.8f, 0.25f, 1.8f }, 0.4f, 0.0f, M.planksD);   // 빠진 바퀴
+        hid(w + glm::vec3(0, 1.4f, 0), { 2.4f, 2.8f, 5.4f });
+        glm::vec3 wl(roadX(-17.0f) + 6.0f, 0.0f, -17.0f);   // 쓰러진 짐수레 바퀴
+        D(wl + glm::vec3(0, 0.15f, 0), { 2.0f, 0.25f, 2.0f }, 0.3f, 0.0f, M.planksD);
+        const glm::vec2 piles[] = { { -6.0f, -14.0f }, { 14.0f, 4.0f }, { 2.0f, 21.0f } };
+        for (glm::vec2 p : piles) {
+            bo::box({ p.x, 0.6f, p.y }, glm::vec3(1.2f), M.crate);
+            bo::box({ p.x + 1.3f, 0.6f, p.y + 0.2f }, glm::vec3(1.2f), M.crate);
+            bo::box({ p.x + 0.6f, 1.8f, p.y + 0.1f }, glm::vec3(1.2f), M.crate);
         }
     }
 
-    // ---------- 빛 ----------
-    for (const glm::vec3& p : { glm::vec3(-40, 150, -40), glm::vec3(40, 150, 40), glm::vec3(40, 150, -40), glm::vec3(-40, 150, 40) })
-        bo::light(p, { 0.9f, 1.0f, 0.75f }, 60.0f);   // 잎 사이로 드는 햇빛
-    for (const glm::vec3& p : { glm::vec3(0, 10, 0), glm::vec3(-50, 8, 0), glm::vec3(50, 8, 0), glm::vec3(0, 8, -50), glm::vec3(0, 8, 50),
-                                glm::vec3(0, 90, 0), glm::vec3(-45, 80, -45), glm::vec3(45, 80, 45) })
-        bo::light(p, { 0.75f, 0.85f, 0.6f }, 40.0f);
-    bo::light({ 0, 27, s1z }, { 1.1f, 0.8f, 0.45f }, 18.0f);
-    bo::light({ 0, 45, s2z }, { 1.1f, 0.8f, 0.45f }, 18.0f);
+    // ---------- 빛: 잎 사이 햇빛(+x+z 위쪽) + 땅 근처 녹색 산란광 ----------
+    for (const glm::vec3& p : { glm::vec3(40, 150, 40), glm::vec3(-30, 150, 30), glm::vec3(30, 150, -30), glm::vec3(-40, 150, -40) })
+        bo::light(p, { 0.95f, 1.0f, 0.78f }, 60.0f);
+    for (const glm::vec3& p : { glm::vec3(4, 12, 0), glm::vec3(-50, 10, 0), glm::vec3(50, 10, 0), glm::vec3(0, 10, -55), glm::vec3(0, 10, 55),
+                                glm::vec3(0, 80, 0), glm::vec3(-45, 70, -45), glm::vec3(45, 70, 45) })
+        bo::light(p, { 0.72f, 0.84f, 0.58f }, 40.0f);
 }
 
 }  // namespace r21
