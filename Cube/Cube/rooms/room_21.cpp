@@ -123,8 +123,8 @@ static void trunk(const Tree& t, const Mats& M) {
         float tilt = atan2f(Rt - Rb, h), slant = sqrtf(h * h + (Rt - Rb) * (Rt - Rb));
         float th = std::min(2.0f, R * 0.35f), fw = 2.0f * R * tanf(PI / N) + 0.05f;
         if (mTrunk && !inStump) {   // 줄기 토막 모델: 띠마다 하나, 방향을 돌려 무늬가 안 겹치게. 이음매는 0.6m 겹친다
-            float sr = R / TRUNK_R;
-            put(mTrunk, { t.x, y0 - 0.3f, t.z }, rf(0, 6.28f), { sr, h + 0.6f, sr });
+            float sr = R / TRUNK_R, yb = b == 3 && hs > 0.0f ? hs * 0.25f : y0 - 0.3f;   // 밑동 위 첫 토막은 판뿌리가 넓은 높이에서 시작: 단면(나이테)이 밑동 속에 묻히고 줄기가 뿌리 사이에서 솟는다
+            put(mTrunk, { t.x, yb, t.z }, rf(0, 6.28f), { sr, y1 + 0.3f - yb, sr });
         }
         for (int k = 0; k < N && !inStump && !mTrunk; ++k) {
             float a = twist + k * 2.0f * PI / N;
