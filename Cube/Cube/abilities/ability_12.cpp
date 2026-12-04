@@ -28,6 +28,7 @@ struct HuntLane { glm::vec3 start{}, end{}; };
 struct Companion {
     glm::vec3 feet{}, facing{};
     float attackWait = 0, attackPose = 0, gait = 0;
+    int swings = 0;
 };
 std::array<HuntLane, 3> lanes{};
 std::array<Companion, 2> companions{};
@@ -92,6 +93,7 @@ void hunt() {
         lanes[i] = {from, clippedEnd(from, origin + forward * 12.0f + side * right * 0.65f)};
     }
     spawnSparks(origin, pink.color, 12, 3.0f);
+    playSound("chiikawa/call", 0.8f);
 }
 
 void huntHit() {
@@ -154,6 +156,8 @@ void fightNearby(Companion& ally, float dt, const Material& color) {
     if (ally.attackWait > 0) return;
     ally.attackWait = 0.82f;
     ally.attackPose = 0.32f;
+    playSoundAt("chiikawa/ally_hit", enemyCenter(*target), 0.7f);
+    if (ally.swings++ % 2 == 0) playSoundAt(&color == &blue ? "chiikawa/hachi" : "chiikawa/ura", origin, 0.8f);   // 목소리는 두 번에 한 번
     spawnSparks(enemyCenter(*target), color.color, 8, 2.6f);
     damageEnemy(*target, 0.58f, ally.facing);
 }
@@ -163,8 +167,11 @@ void tickHunt(float dt) {
     const float prev = huntAge;
     huntAge += dt;
     for (int i = 0; i < (int)ArrivalDelay.size(); ++i) {
-        if (prev < ArrivalDelay[i] && huntAge >= ArrivalDelay[i])
+        if (prev < ArrivalDelay[i] && huntAge >= ArrivalDelay[i]) {
             spawnSparks(lanes[i * 2].start, i == 0 ? blue.color : amber.color, 12, 2.0f);
+            playSoundAt("chiikawa/arrive", lanes[i * 2].start, 0.8f);
+            playSoundAt(i == 0 ? "chiikawa/hachi" : "chiikawa/yaha", lanes[i * 2].start, 0.8f);
+        }
     }
     if (huntAge < HuntLead) return;
     if (prev < HuntLead) {
@@ -172,6 +179,7 @@ void tickHunt(float dt) {
         startAssist();
     }
     if (huntAge >= HuntLead + AssistDuration) {
+        for (const Companion& ally : companions) playSoundAt("chiikawa/arrive", ally.feet, 0.6f, 1.25f);
         huntAge = -1;
         return;
     }
