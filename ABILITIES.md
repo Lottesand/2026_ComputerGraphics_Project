@@ -598,6 +598,19 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   한국어 음성이 게임에 있으면 한국어로 (없으면 영어). 이펙트는 나이아가라 텍스처·메쉬만 가져와 우리 파티클로 다시 짠다 (트레이서·겐지 방식).
 - 원본(뽑은 그대로)은 `out/marvel_rivals/` (커밋 안 함).
 
+#### 진행 (2026-12-05, 브랜치 `ability/1-captain-1205`) — 완료
+- **도구:** FModel 대신 `tools/mr_extract/` (CUE4Parse 1.2.2 콘솔, net10.0). `ext/` 에 Oodle DLL·`marvel_rivals.usmap` 이 있어야 한다 (커밋 안 함).
+  - AES 키 `0x0C263D8C22DCB085894899C3A3796383E9BF9DE0CBFB08C9BF2DEF2E84F29D74` (컨테이너 83 중 82 열림).
+  - 매핑: SpaceDepot/rivals-depot 의 `5.3.2-4159728+++depot_marvel+S11.0_release-Marvel.usmap` (패치 1.1.4159728 와 맞음. 시즌 1 usmap 은 안 맞는다).
+  - `dotnet tools/mr_extract/bin/Release/net10.0/mr_extract.dll list|raw|mesh|tex|json <...>` — 목록·원본·glTF·png·속성 덤프.
+- **모델:** `tools/captain_bake.py` — 캡틴(1022001) 몸 메쉬에서 팔 뼈 무게로 팔·장갑 손만 잘라 손가락을 절차적으로 굽혀(주먹/쥔 손) `arm_r_fist`·`arm_r_grip`·`arm_l_fist` + 텍스처 아틀라스 `arm_tex`,
+  방패 `shield`(VibraniumShield D/N/ORM), 이펙트 `fx_trail.png`(T_Trail_6_701_M)·`fx_hit.png`(T_Flash_17_202_FP_D 2×2) → `assets/characters/captain/` (약 2.6 MB).
+- **소리:** `tools/captain_sounds.py` — Wwise 이벤트 이름(FNV-1)으로 겹(레이어)을 섞어 wav → `sound_convert.py captain` → `assets/sounds/captain/` 21개 (약 1.04 MB).
+  근접·맞음·방패 들기/내리기·막기·던지기·맞힘·회수·튕기기·슬라이드 + 대사(장착·E·Q).
+- **한국어 음성은 게임에 없다** (영어·일본어·중국어) → 영어 대사. 대사는 이름으로만 골랐고 내용은 듣고 확인하지 않았다.
+- **코드:** `ability_1.cpp` — 1인칭 팔·방패를 구운 모델로(손목 기준 `capArm`), 던진 방패도 모델, 궤적 리본·맞힘 섬광은 원작 텍스처로 우리 셰이더(`drawEffects`).
+- **못 한 것:** 원작은 3인칭이라 1인칭 동작 클립이 없다 → 손가락·팔 자세는 절차적. 달리기 소리는 공용 이동 코드라 연결 안 함. 궤적 리본은 뷰샷에서 잘 안 보인다(섬광은 보임).
+
 ### 5 도라에몽 · 8 프로존: Meshy 로 만들기
 - 입력: 원작 참고 이미지 → 이미지→3D 가 글보다 원작과 닮는다. 참고 이미지는 사용자가 `raw/meshy/doraemon/`, `raw/meshy/frozone/` 에 넣는다 (커밋 안 함).
 - Meshy 쓰는 법은 둘 중 하나: (가) API — 사용자가 환경 변수 `MESHY_API_KEY` 를 직접 넣으면 스크립트(`tools/meshy_gen.py`, 새로 만들 것)가
