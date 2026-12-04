@@ -1,13 +1,249 @@
-// 10번 칸: 호그와트 (빈 방, 대연회장·움직이는 계단 예정). 성수동을 밀고 새 테마를 준비하는 중. 자료조사·배치도는 assets/rooms/10/LAYOUT.md, concept.svg
-//   지금은 외벽 6면만 있고 포털은 벽 가운데 (portals = nullptr). 블록아웃은 후보를 고른 뒤에
-#include "../cube.h"
+// 10번 칸: 호그와트 본관 블록아웃 (후보 C). 자료조사·배치도는 assets/rooms/10/LAYOUT.md, concept.svg
+// - 1층 대연회장 (y 0~62): 긴 탁자 4줄(엄폐물, 가운데 z -8~8 끊김), -z 쪽 교직원석 단 + 부엉이 연설대 + 모래시계 4개,
+//   -z 벽 장미창·깃발, ±x 벽 뾰족 아치 창 5개 + 벽난로 4개, +z 벽 참나무 정문, y 62 나무 트러스, 떠 있는 촛불.
+// - 2층 (y 62~140): 네 벽 돌 회랑 3층(y 62/100/138), 초상화, 벽 포털 앞 착지대(y 83), 떠 있는 계단참 6개를 잇는 계단.
+//   계단은 지금 고정. 계단참을 축으로 도는 건 나중에 update 로.
+// - 3층 (y 140~179): 천장과 벽 윗부분을 밤하늘 판(달·별·구름), +z 벽 위 큰 시계판.
+#include "blockout.h"
 
 namespace r10 {
 
+const float H = bo::H;
+static Material STONE, FLAG, OAK, GOLD, CLOTH, CREAM, FLAME, WINDOW, ROSE, SKY, STAR, MOON, CLOUD, EMBER, CANVAS;
+static Material BANNER[4], SAND[4];
+static std::mt19937 rng(10);
+static float U(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
+
+// (x, z) 를 y 축으로 k 번 90도 돌린다 ((x,z) → (-z,x)). 네 벽에 같은 배치를 돌려 놓을 때
+static glm::vec3 rot(glm::vec3 p, int k) {
+    for (int i = 0; i < (k & 3); ++i) p = { -p.z, p.y, p.x };
+    return p;
+}
+// 낮은 점 a 에서 높은 점 b 로 (같은 x 또는 z 축 위) 돌계단. 한 칸 0.5m 이하
+static void flightAB(glm::vec3 a, glm::vec3 b, float width, const Material& m) {
+    if (a.y > b.y) std::swap(a, b);
+    glm::vec3 d = b - a;
+    glm::vec3 dir = fabsf(d.x) > fabsf(d.z) ? glm::vec3(d.x > 0 ? 1.0f : -1.0f, 0, 0) : glm::vec3(0, 0, d.z > 0 ? 1.0f : -1.0f);
+    int n = std::max(1, (int)ceilf(d.y / 0.5f - 0.001f));
+    bo::stairs(a, dir, n, d.y / n, (fabsf(d.x) + fabsf(d.z)) / n, width, m);
+}
+// 벽에 붙인 판 (벽 k: 0 -z, 1 +x, 2 +z, 3 -x 를 rot 로). u 벽을 따라, y 높이, 크기 w×h, 벽에서 off 만큼 띄움
+static void wallPanel(int k, float u, float y, float w, float h, float off, float thick, const Material& m) {
+    glm::vec3 c = rot({ u, y, -H + off }, k);
+    glm::vec3 s = (k & 1) ? glm::vec3(thick, h, w) : glm::vec3(w, h, thick);
+    bo::box(c, s, m, false);
+}
+// 뾰족 아치 창: 몸통 + 위로 좁아지는 4단
+static void lancet(int k, float u, float y0, float w, float h, const Material& m) {
+    wallPanel(k, u, y0 + h * 0.4f, w, h * 0.8f, 0.25f, 0.3f, m);
+    for (int i = 0; i < 4; ++i) wallPanel(k, u, y0 + h * (0.8f + 0.05f * (i + 0.5f)), w * (1.0f - 0.22f * (i + 1)), h * 0.05f, 0.25f, 0.3f, m);
+}
+// 벽에 붙인 원판 (장미창·시계판): 가로줄을 쌓아 원 모양
+static void wallDisc(int k, float u, float y, float r, float off, const Material& m) {
+    const int N = 12;
+    for (int i = 0; i < N; ++i) {
+        float t = (i + 0.5f) / N * 2.0f - 1.0f;
+        wallPanel(k, u, y + t * r, 2.0f * r * sqrtf(1.0f - t * t), 2.0f * r / N, off, 0.3f, m);
+    }
+}
+
+static void greatHall() {
+    // 긴 탁자 4줄 (윗판 + 다리 덩어리) + 양옆 벤치. 가운데 z -8~8 은 비운다
+    for (float x : { -36.0f, -12.0f, 12.0f, 36.0f })
+        for (auto zz : { glm::vec2(-50, -8), glm::vec2(8, 62) }) {
+            float zc = (zz.x + zz.y) * 0.5f, L = zz.y - zz.x;
+            bo::box({ x, 1.15f, zc }, { 4.0f, 0.3f, L }, OAK);
+            bo::box({ x, 0.5f, zc }, { 2.6f, 1.0f, L - 2.0f }, OAK);
+            for (float sx : { -3.2f, 3.2f }) bo::box({ x + sx, 0.35f, zc }, { 1.0f, 0.7f, L }, OAK);
+            bo::box({ x, 1.31f, zc }, { 3.0f, 0.02f, L - 1.0f }, CLOTH, false);   // 식탁보 띠
+        }
+    // 교직원석 단 (z -80~-68, 높이 2.5) + 앞 계단 + 긴 탁자 + 금 부엉이 연설대
+    bo::span({ -64, 0, -86 }, { 64, 2.5f, -68 }, FLAG);
+    bo::stairs({ 0, 0, -64 }, { 0, 0, -1 }, 5, 0.5f, 0.8f, 40.0f, FLAG);
+    bo::box({ 0, 3.15f, -76 }, { 70.0f, 0.3f, 3.0f }, OAK);
+    bo::box({ 0, 2.9f, -76 }, { 66.0f, 0.8f, 2.0f }, OAK);
+    bo::column(0, -66.5f, 2.5f, 5.0f, 1.2f, GOLD);
+    bo::box({ 0, 5.6f, -66.5f }, { 2.4f, 1.2f, 1.6f }, GOLD);                     // 부엉이 날개 판
+    // 모래시계 4개 (단 뒤 벽 앞, 높이 14): 금 받침·뚜껑 + 보석 빛 유리
+    for (int i = 0; i < 4; ++i) {
+        float x = -45.0f + 30.0f * i;
+        bo::box({ x, 3.0f, -84 }, { 6.0f, 1.0f, 3.0f }, GOLD);
+        bo::box({ x, 15.5f, -84 }, { 6.0f, 1.0f, 3.0f }, GOLD);
+        bo::box({ x, 6.5f, -84 }, { 4.0f, 6.0f, 2.2f }, SAND[i], false);
+        bo::box({ x, 12.0f, -84 }, { 4.0f, 5.0f, 2.2f }, SAND[i], false);
+        bo::box({ x, 9.25f, -84 }, { 1.0f, 0.5f, 1.0f }, GOLD, false);
+        for (float sx : { -2.7f, 2.7f }) bo::box({ x + sx, 9.25f, -84 }, { 0.5f, 12.5f, 0.5f }, GOLD);
+        bo::light({ x, 9.0f, -80 }, glm::vec3(SAND[i].color) * 0.6f, 14.0f);
+    }
+    // -z 벽: 장미창 (지름 30) + 아치 창 4개 + 기숙사 깃발 4장 (길이 36)
+    wallDisc(0, 0, 38.0f, 15.0f, 0.3f, ROSE);
+    wallDisc(0, 0, 38.0f, 16.5f, 0.15f, STONE);
+    for (float u : { -68.0f, -37.0f, 37.0f, 68.0f }) lancet(0, u, 10.0f, 9.0f, 40.0f, WINDOW);
+    for (int i = 0; i < 4; ++i) {
+        float u = (i < 2 ? -1.0f : 1.0f) * (i % 2 ? 22.0f : 52.0f);
+        wallPanel(0, u, 40.0f, 7.0f, 36.0f, 0.6f, 0.2f, BANNER[i]);
+        wallPanel(0, u, 58.4f, 8.0f, 0.8f, 0.7f, 0.8f, GOLD);
+    }
+    // ±x 벽: 아치 창 5개, 사이에 벽난로 4개 (돌 틀 + 불빛)
+    for (int k : { 1, 3 }) {
+        for (float u : { -60.0f, -30.0f, 0.0f, 30.0f, 60.0f }) lancet(k, u, 8.0f, 12.0f, 44.0f, WINDOW);
+        for (float u : { -45.0f, -15.0f, 15.0f, 45.0f }) {
+            glm::vec3 c = rot({ u, 0, -H + 1.6f }, k);
+            glm::vec3 s = (k & 1) ? glm::vec3(3.2f, 1, 12.0f) : glm::vec3(12.0f, 1, 3.2f);
+            bo::box(c + glm::vec3(0, 11.0f, 0), s * glm::vec3(1, 2.0f, 1), STONE);         // 선반
+            for (float side : { -5.0f, 5.0f }) bo::box(rot({ u + side, 5.0f, -H + 1.6f }, k), (k & 1) ? glm::vec3(3.2f, 10, 2) : glm::vec3(2, 10, 3.2f), STONE);
+            wallPanel(k, u, 3.5f, 8.0f, 7.0f, 0.2f, 0.3f, EMBER);
+            bo::light(rot({ u, 4.0f, -H + 6.0f }, k), { 1.0f, 0.5f, 0.18f }, 28.0f);
+        }
+    }
+    // +z 벽: 참나무 정문 (폭 12, 높이 10) + 돌 아치 틀
+    wallPanel(2, 0, 5.0f, 12.0f, 10.0f, 0.4f, 0.6f, OAK);
+    wallPanel(2, 0, 11.0f, 16.0f, 2.0f, 0.5f, 1.0f, STONE);
+    for (float u : { -7.0f, 7.0f }) wallPanel(2, u, 5.0f, 2.0f, 10.0f, 0.5f, 1.0f, STONE);
+    // 지붕: y 62 해머빔 트러스 (가로 보 + 벽 쪽 받침 3단). 가운데는 열려 있다
+    for (float z : { -60.0f, -36.0f, -12.0f, 12.0f, 36.0f, 60.0f }) {
+        bo::box({ 0, 60.5f, z }, { 143.4f, 2.0f, 1.6f }, OAK);
+        for (float sx : { -1.0f, 1.0f }) {
+            bo::box({ sx * 70.0f, 55.0f, z }, { 1.6f, 10.0f, 1.6f }, OAK);
+            for (int i = 0; i < 3; ++i) bo::box({ sx * (66.0f - i * 3.0f), 58.6f - i * 1.4f + 1.4f, z }, { 3.0f, 1.2f, 1.4f }, OAK, false);
+        }
+    }
+    for (float x : { -40.0f, 40.0f }) bo::box({ x, 62.4f, 0 }, { 1.4f, 1.2f, 143.4f }, OAK);
+    // 떠 있는 촛불 (y 9~58): 크림색 초 + 불꽃. 점광원은 무리마다 하나
+    for (int i = 0; i < 180; ++i) {
+        glm::vec3 p(U(-66, 66), U(9, 58), U(-66, 70));
+        if (fabsf(p.x) < 9 && fabsf(p.z) < 9) continue;
+        bo::box(p, { 0.35f, 1.6f, 0.35f }, CREAM, false);
+        bo::box(p + glm::vec3(0, 1.05f, 0), { 0.22f, 0.5f, 0.22f }, FLAME, false);
+    }
+    for (int i = 0; i < 12; ++i) {
+        float a = i * 2.0f * PI / 12.0f, r = (i % 2) ? 48.0f : 26.0f;
+        bo::light({ cosf(a) * r, 34.0f, sinf(a) * r }, { 1.0f, 0.72f, 0.38f }, 40.0f);
+    }
+}
+
+static void staircaseTower() {
+    // 네 벽 돌 회랑 3층 (윗면 y, 깊이). 회랑 바닥 + 안쪽 끝 기둥 난간 + 아래 받침 기둥
+    const float LV[3] = { 62.0f, 100.0f, 138.0f }, DEP[3] = { 18.0f, 14.0f, 12.0f };
+    for (int l = 0; l < 3; ++l) {
+        float in = H - DEP[l];
+        for (int k = 0; k < 4; ++k) {
+            // 벽 k 의 회랑: 모서리끼리 겹치지 않게 짝수 벽은 안쪽 폭만
+            float half = (k & 1) ? H : in;
+            glm::vec3 c = rot({ 0, LV[l] - 0.6f, -H + DEP[l] * 0.5f }, k);
+            glm::vec3 s = (k & 1) ? glm::vec3(DEP[l], 1.2f, 2 * half) : glm::vec3(2 * half, 1.2f, DEP[l]);
+            bo::box(c, s, FLAG);
+            for (float u = -half + 3.0f; u < half - 2.0f; u += 6.0f) {
+                bo::box(rot({ u, LV[l] + 0.6f, -in + 0.3f }, k), { 0.6f, 1.2f, 0.6f }, STONE);
+                if (l > 0 && fmodf(u + half - 3.0f, 24.0f) < 1.0f)   // 아래층에서 올라오는 돌 기둥
+                    bo::box(rot({ u, (LV[l - 1] + LV[l]) * 0.5f - 0.6f, -in + 1.0f }, k), { 2.0f, LV[l] - LV[l - 1] - 1.2f, 2.0f }, STONE);
+            }
+            glm::vec3 rc = rot({ 0, LV[l] + 1.3f, -in + 0.3f }, k);
+            bo::box(rc, (k & 1) ? glm::vec3(0.3f, 0.2f, 2 * half) : glm::vec3(2 * half, 0.2f, 0.3f), GOLD, false);
+        }
+    }
+    // 초상화: y 62·100 회랑 벽에 금박 액자 (크기 제각각)
+    for (int l = 0; l < 2; ++l)
+        for (int k = 0; k < 4; ++k)
+            for (float u = -84.0f; u < 84.0f;) {
+                float w = U(4.0f, 9.0f), h = U(5.0f, 12.0f), y = LV[l] + U(4.0f, 30.0f - h);
+                float uc = u + w * 0.5f;
+                if (!(fabsf(uc) < 12.0f && fabsf(y + h * 0.5f - 89.7f) < 12.0f)) {   // 벽 포털 둘레는 비움
+                    wallPanel(k, uc, y + h * 0.5f, w + 1.0f, h + 1.0f, 0.2f, 0.3f, GOLD);
+                    wallPanel(k, uc, y + h * 0.5f, w, h, 0.4f, 0.1f, CANVAS);
+                }
+                u += w + U(1.5f, 4.0f);
+            }
+    // 벽 포털 착지대 (y 83, 14×14) + 아래 회랑(y 62)까지 벽 따라 내려가는 계단
+    for (int k = 0; k < 4; ++k) {
+        bo::box(rot({ 0, 82.5f, -H + 7.0f }, k), { 14.0f, 1.0f, 14.0f }, FLAG);
+        flightAB(rot({ 49.0f, 62.0f, -H + 7.0f }, k), rot({ 7.0f, 83.0f, -H + 7.0f }, k), 2.6f, FLAG);
+        bo::light(rot({ 0, 92.0f, -H + 12.0f }, k), { 1.0f, 0.6f, 0.25f }, 22.0f);   // 착지대 횃불
+    }
+    // 떠 있는 계단참 + 움직이는 계단 (바람개비): 아래 넷은 y 62 회랑 → 계단참(81) → 다음 벽 y 100 회랑
+    for (int k = 0; k < 4; ++k) {
+        glm::vec3 L = rot({ -45, 81, -45 }, k);
+        bo::box(L - glm::vec3(0, 0.6f, 0), { 10.0f, 1.2f, 10.0f }, FLAG);
+        bo::box(L - glm::vec3(0, 3.0f, 0), { 4.0f, 3.6f, 4.0f }, STONE);          // 계단참 아래 받침 덩어리
+        flightAB(rot({ -45, 62, -(H - 18.0f) }, k), rot({ -45, 81, -50 }, k), 2.6f, FLAG);
+        flightAB(rot({ -50, 81, -45 }, k), rot({ -(H - 14.0f), 100, -45 }, k), 2.6f, FLAG);
+    }
+    // 위 둘: y 100 회랑 → 계단참(119) → y 138 회랑
+    for (int k : { 0, 2 }) {
+        glm::vec3 L = rot({ -30, 119, 0 }, k);
+        bo::box(L - glm::vec3(0, 0.6f, 0), { 10.0f, 1.2f, 10.0f }, FLAG);
+        bo::box(L - glm::vec3(0, 3.0f, 0), { 4.0f, 3.6f, 4.0f }, STONE);
+        flightAB(rot({ -(H - 14.0f), 100, 0 }, k), rot({ -35, 119, 0 }, k), 2.6f, FLAG);
+        flightAB(rot({ -30, 119, -5 }, k), rot({ -30, 138, -(H - 12.0f) }, k), 2.6f, FLAG);
+        bo::light(L + glm::vec3(0, 4, 0), { 1.0f, 0.62f, 0.3f }, 26.0f);
+    }
+}
+
+static void enchantedCeiling() {
+    // 천장 판: 밤하늘 타일 (가운데 천장 포털 둘레는 비움, 구름 사이 빛 고리는 나중에 셰이더로)
+    const float T = 15.0f;
+    for (float x = -H + T * 0.5f; x < H; x += T)
+        for (float z = -H + T * 0.5f; z < H; z += T) {
+            if (fabsf(x) < 10.0f && fabsf(z) < 10.0f) continue;
+            bo::box({ x, bo::TOP - 0.4f, z }, { T, 0.2f, T }, SKY, false);
+        }
+    // 벽 윗부분 (y 140~179) 도 밤하늘. 벽마다 띠 하나
+    for (int k = 0; k < 4; ++k) wallPanel(k, 0, 159.5f, 2 * H - 1.0f, 39.0f, 0.15f, 0.2f, SKY);
+    // 달, 별, 구름
+    bo::box({ 38, bo::TOP - 0.8f, -42 }, { 14.0f, 0.2f, 14.0f }, MOON, false);
+    bo::box({ 38, bo::TOP - 0.7f, -42 }, { 18.0f, 0.1f, 10.0f }, MOON, false);
+    for (int i = 0; i < 260; ++i) {
+        glm::vec3 p(U(-88, 88), bo::TOP - 0.7f, U(-88, 88));
+        if (fabsf(p.x) < 12 && fabsf(p.z) < 12) continue;
+        float s = U(0.25f, 0.7f);
+        bo::box(p, { s, 0.1f, s }, STAR, false);
+    }
+    for (int i = 0; i < 14; ++i) {
+        glm::vec3 p(U(-75, 75), U(160, 172), U(-75, 75));
+        if (fabsf(p.x) < 18 && fabsf(p.z) < 18) continue;
+        bo::box(p, { U(14, 30), U(1.5f, 3.0f), U(8, 16) }, CLOUD, false);
+    }
+    for (int k = 0; k < 4; ++k) bo::light(rot({ 0, 155, -50 }, k), { 0.42f, 0.5f, 0.85f }, 70.0f);   // 달빛 남색
+    // +z 벽 위 시계판 (지름 32): 돌 테두리 + 빛나는 판 + 시침·분침 + 숫자 자리 12칸
+    wallDisc(2, 0, 158.0f, 17.5f, 0.4f, STONE);
+    wallDisc(2, 0, 158.0f, 15.5f, 0.7f, CREAM);
+    for (int i = 0; i < 12; ++i) {
+        float a = i * PI / 6.0f;
+        wallPanel(2, sinf(a) * 13.0f, 158.0f + cosf(a) * 13.0f, 1.6f, 1.6f, 1.0f, 0.3f, OAK);
+    }
+    wallPanel(2, 0, 163.0f, 1.2f, 10.0f, 1.2f, 0.3f, OAK);
+    wallPanel(2, 4.0f, 158.0f, 8.0f, 1.2f, 1.2f, 0.3f, OAK);
+    bo::light(rot({ 0, 158, -H + 10 }, 2), { 0.9f, 0.85f, 0.7f }, 30.0f);
+}
+
 void build() {
-    addRoomShell(glm::vec3(0.42f, 0.36f, 0.30f), glm::vec3(0.30f, 0.24f, 0.18f));   // 성벽 돌빛 벽, 짙은 나무 바닥
+    STONE = bo::mat({ 0.54f, 0.49f, 0.42f }, TEX_CONCRETE, 8.0f);
+    FLAG = bo::mat({ 0.66f, 0.61f, 0.52f }, TEX_TILE, 6.0f);
+    OAK = bo::mat({ 0.23f, 0.165f, 0.12f }, TEX_PANEL, 4.0f, 0.25f, 24.0f);
+    GOLD = bo::metal({ 0.69f, 0.55f, 0.24f });
+    CLOTH = bo::mat({ 0.86f, 0.82f, 0.72f }, -1);
+    CREAM = bo::glow({ 0.95f, 0.9f, 0.78f }, 0.6f);
+    FLAME = bo::glow({ 1.0f, 0.7f, 0.3f }, 4.0f);
+    WINDOW = bo::glow({ 0.42f, 0.5f, 0.7f }, 0.9f);
+    ROSE = bo::glow({ 0.55f, 0.38f, 0.62f }, 1.2f);
+    SKY = bo::glow({ 0.106f, 0.137f, 0.25f }, 0.7f);
+    STAR = bo::glow({ 1.0f, 0.97f, 0.85f }, 3.0f);
+    MOON = bo::glow({ 0.92f, 0.9f, 0.8f }, 2.5f);
+    CLOUD = bo::glow({ 0.29f, 0.31f, 0.47f }, 0.5f);
+    EMBER = bo::glow({ 1.0f, 0.42f, 0.12f }, 2.5f);
+    CANVAS = bo::mat({ 0.25f, 0.2f, 0.16f }, -1);
+    const glm::vec3 house[4] = { { 0.55f, 0.08f, 0.1f }, { 0.08f, 0.35f, 0.18f }, { 0.1f, 0.18f, 0.5f }, { 0.85f, 0.65f, 0.12f } };
+    for (int i = 0; i < 4; ++i) {
+        BANNER[i] = bo::mat(house[i], -1);
+        SAND[i] = bo::glow(house[i] * 1.4f, 1.5f);
+    }
+    rng.seed(10);
+    addRoomShell(STONE.color, FLAG.color);   // 닫힌 방: 사암 벽, 요크석 바닥
+    greatHall();
+    staircaseTower();
+    enchantedCeiling();
 }
 
 }  // namespace r10
 
-REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", nullptr, r10::build });
+REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", nullptr, r10::build, nullptr, nullptr, STYLE_REAL });
