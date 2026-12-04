@@ -611,3 +611,37 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
 3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
 4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.
+
+## 능력 11 배틀그라운드: Meshy·Unity AI 로 만든 1인칭 에셋 (2026-12-05)
+
+게임 쪽은 Kar98k(볼트액션 5발)라서 소총은 M416 대신 **Kar98k + 8배율 조준경**으로 만들었다.
+
+```
+참고 이미지   Meshy text-to-image nano-banana-2-1 (장당 4)      → assets/characters/pubg/raw/img_*/  (커밋 안 함)
+3D           Meshy image-to-3d smart-topology meshy-t2 + texture meshy-n1 (개당 15) → raw/<이름>.glb
+굽기          python -E tools/bake_model.py <glb> --out Cube/Cube/assets/characters/pubg --tex 512 --size 1 1 1
+소리          Unity AI ElevenLabs Sound Effects V3 (wav_mono, 개당 2) → assets/sounds/pubg/raw/ → python -E tools/pubg_sounds.py
+코드          abilities/ability_11.cpp (drawArm: 오른팔 모델을 x 로 뒤집어 왼팔, drawGrenade, 구급상자·총은 drawModel)
+```
+
+| 모델 | 삼각형 | 이미지 프롬프트 (요약) |
+|---|---|---|
+| arm | 6.4k | 군인 오른 팔뚝, 올리브 야전 상의 소매, 검은 반장갑, 주먹 쥔 손, 옆모습 |
+| rifle | 9.8k | Kar98k, 짙은 호두나무 개머리, 검게 그을린 총열, 검은 8배율 조준경, 옆모습 |
+| grenade | 3.2k | M67 세열 수류탄, 올리브 몸통, 안전손잡이·핀 고리 |
+| medkit | 2.8k | 흰 플라스틱 구급상자, 앞면 빨간 십자, 손잡이 |
+
+모델 방향 (굽고 난 뒤): 소총은 총구 -X·조준경 위, 팔은 주먹 -X·소매 +X, 구급상자는 십자 +Z.
+크레딧: Meshy 76 (이미지 4×4 + 3D 4×15), Unity AI 18 (9×2).
+
+| 소리 | 엔진 이름 | 프롬프트 (뒤에 공통 "single dry close-up sound effect, no music, no reverb tail") |
+|---|---|---|
+| 사격 변형 3 | `pubg/shot` (shot1~3) | Kar98k bolt-action rifle single gunshot … / powerful bolt-action sniper rifle firing one shot … / single high-caliber rifle shot outdoors … |
+| 노리쇠 | `pubg/bolt` | rifle bolt action cycling: bolt lifted, pulled back, pushed forward and locked |
+| 재장전 | `pubg/reload` | loading rifle with stripper clip: bolt opens, five cartridges pressed into magazine, bolt closes |
+| 핀 뽑기 | `pubg/pin` | hand grenade safety pin pulled out with metallic ping and spoon lever click |
+| 폭발 | `pubg/explode` | frag grenade explosion, loud deep blast with debris |
+| 구급상자 | `pubg/heal` | opening a first aid kit and wrapping a bandage, plastic case clasps and fabric rustle |
+| 길리 | `pubg/cloak` | ghillie suit fabric and leaves rustling as soldier crouches |
+
+이펙트: 총구 불꽃은 빛나는 덩어리 + 총구 자리 불티(`spawnSparks`), 길리 은신은 HUD 에서 화면 아래·옆 가장자리 풀잎 120개가 흔들리고 옅은 녹색이 깔린다.
