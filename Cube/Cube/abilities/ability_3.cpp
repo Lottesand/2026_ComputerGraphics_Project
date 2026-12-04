@@ -111,6 +111,7 @@ std::vector<Shuriken> shuriken;
 glm::vec3 burstDir{}, dashDir{}, dashOrigin{};
 int burstLeft = 0;
 float burstWait = 0.0f, bladeTime = 0.0f, deflectTime = 0.0f;
+int deflectLoop = 0;                    // 튕겨내기 유지 소리 번호 (loopSound, 0 = 꺼짐)
 float parryTime = 0.0f;
 float dashLeft = 0.0f, dashSlashTime = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
@@ -211,6 +212,14 @@ void startDeflect() {
     burstLeft = 0;
     playClip(CLIP_DEFLECT_IN);
     playSound("genji/deflect");         // 와키자시를 꺼내 드는 소리 (3인칭 튕겨내기 계열 클립의 2D98)
+    // 칼을 세운 동안 도는 "쓰이이잉": 원작 Effects 0511 의 2.00초 고른 울림 (튕겨내기 시간과 같은 길이). 끝나면 tick 이 멈춘다
+    if (deflectLoop) stopSound(deflectLoop);
+    deflectLoop = loopSound("genji/deflect_loop", 0.6f);
+}
+
+void stopDeflectLoop() {
+    if (deflectLoop) stopSound(deflectLoop);
+    deflectLoop = 0;
 }
 
 bool reflect(glm::vec3 incoming, Bullet* bullet) {
@@ -238,7 +247,10 @@ void startDash() {
     dashLeft = DASH_RANGE;
     dashSlashTime = DASH_SLASH_ANIMATION;
     playClip(bladeTime > 0.0f ? CLIP_DASH_BLADE : CLIP_DASH);
-    playSound("genji/dash");            // 칼을 휘두르며 돌진: 3인칭 질풍참 클립(350F)의 칼 울림 휘익
+    // 원작 3인칭 질풍참 클립(350F)에 붙은 두 소리를 돌진 시작에 같이 튼다:
+    // dash = 0.12초에 정점인 칼 울림 "슉" (돌진 0.25초 안에 끝남), dash_slash = 0.04초·0.34초 베는 소리 (도착 직후 두 번째 베기)
+    playSound("genji/dash");
+    playSound("genji/dash_slash", 0.8f);
     grap.active = false;
     player.vel = glm::vec3(0.0f);
 }
@@ -336,6 +348,7 @@ void reset() {
     burstLeft = 0;
     burstWait = bladeTime = deflectTime = parryTime = dashLeft = 0.0f;
     dashSlashTime = 0.0f;
+    stopDeflectLoop();
     jumpWasDown = gWindow && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     wasGrounded = player.onGround;
     airJumpAvailable = false;
@@ -361,7 +374,7 @@ void updateDoubleJump() {
     } else if (jumpDown && !jumpWasDown && airJumpAvailable && dashLeft <= 0.0f && !climbing) {
         player.vel.y = stats.jump;
         airJumpAvailable = false;
-        // 원작 2단 점프 클립(33F4: 두 손이 함께 올라갔다 내려옴)과 거기 붙은 소리 16D2. 용검·튕겨내기 중에는 손을 그대로 둔다
+        // 원작 2단 점프 클립(3B75: 대기 자세에서 손이 확 내려갔다 0.9초에 돌아옴)과 점프 소리 16D2. 용검·튕겨내기 중에는 손을 그대로 둔다
         if (bladeTime <= 0.0f && deflectTime <= 0.0f) playClip(CLIP_JUMP2);
         playSound("genji/jump");
         say("genji/jump_voice", 0.6f, 0.3f);     // (신음) HeroVoice/Jumping
@@ -407,6 +420,7 @@ void tick(float dt) {
     }
     bladeTime = std::max(0.0f, bladeTime - dt);
     deflectTime = std::max(0.0f, deflectTime - dt);
+    if (deflectTime <= 0.0f) stopDeflectLoop();
     parryTime = std::max(0.0f, parryTime - dt);
     if (throwRise > 0.0f) {
         throwRise -= dt;
@@ -812,7 +826,7 @@ AbilityDef definition() {
         lastHurtT = player.hurtT;
         for (const char* name : { "genji/ult", "genji/draw", "genji/dash", "genji/sheathe", "genji/throw",
                                  "genji/swing_a", "genji/swing_b", "genji/deflect_hit", "genji/deflect",
-                                 "genji/jump", "genji/jump_voice", "genji/climb" }) preloadSound(name);
+                                 "genji/deflect_loop", "genji/dash_slash", "genji/jump", "genji/jump_voice", "genji/climb" }) preloadSound(name);
         say("genji/equip", 1.4f);       // 겐지가 함께한다.
     };
     ability.unequip = reset;
