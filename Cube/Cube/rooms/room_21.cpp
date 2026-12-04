@@ -353,6 +353,34 @@ static void roots(int i, const Tree& t, float stairA, const Mats& M) {
     }
 }
 
+// 가지 모델을 잰 값 (branch.mesh): 길이 방향 24칸마다 모델 x, 가운데 y·z, 반지름 (잔가지 빼고 92%)
+const float BRANCH_PROF[24][4] = {
+    { -0.479f, 0.121f, -0.008f, 0.116f },
+    { -0.438f, 0.119f, -0.002f, 0.117f },
+    { -0.396f, 0.122f, 0.052f, 0.165f },
+    { -0.354f, 0.117f, -0.093f, 0.169f },
+    { -0.313f, 0.150f, -0.020f, 0.121f },
+    { -0.271f, 0.112f, -0.000f, 0.109f },
+    { -0.229f, 0.034f, 0.010f, 0.121f },
+    { -0.187f, 0.060f, -0.002f, 0.097f },
+    { -0.146f, 0.115f, -0.068f, 0.121f },
+    { -0.104f, 0.103f, -0.053f, 0.103f },
+    { -0.062f, 0.066f, 0.028f, 0.113f },
+    { -0.021f, 0.073f, 0.024f, 0.109f },
+    { 0.021f, 0.112f, -0.024f, 0.063f },
+    { 0.062f, 0.139f, -0.013f, 0.066f },
+    { 0.104f, 0.157f, -0.022f, 0.055f },
+    { 0.146f, 0.167f, -0.010f, 0.054f },
+    { 0.187f, 0.164f, -0.002f, 0.072f },
+    { 0.229f, 0.170f, 0.016f, 0.098f },
+    { 0.271f, 0.129f, 0.049f, 0.173f },
+    { 0.312f, 0.294f, -0.024f, 0.244f },
+    { 0.354f, 0.217f, 0.080f, 0.183f },
+    { 0.396f, 0.317f, -0.042f, 0.227f },
+    { 0.437f, 0.280f, -0.032f, 0.230f },
+    { 0.479f, 0.209f, 0.094f, 0.179f },
+};
+
 // 가지 하나: 줄기 겉에서 수평으로 뻗고 끝은 위로 꺾인다. 끝에 잎 뭉치
 static void branch(const Tree& t, float h, float ang, float ln, float th, const Mats& M) {
     glm::vec3 d(cosf(ang), 0, sinf(ang));
@@ -360,18 +388,26 @@ static void branch(const Tree& t, float h, float ang, float ln, float th, const 
     glm::vec3 p0 = glm::vec3(t.x, h, t.z) + d * (R * 0.85f), p1 = glm::vec3(t.x, h, t.z) + d * (R + ln * 0.72f);
     glm::vec3 p2 = p1 + d * (ln * 0.28f) + glm::vec3(0, ln * 0.12f, 0);
     if (mBranch) {   // 가지 모델: 잘린 끝(-x, 굵기 0.17, 가운데 y 0.11)을 줄기 속 p0 에, 끝이 위로 휜다. 축 둘레로 조금씩 비튼다
-        float L = glm::length(p2 - p0) + R * 0.15f, sc = th / 0.17f;
-        addModel(mBranch, glm::translate(glm::mat4(1.0f), p0) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) *
-                              glm::rotate(glm::mat4(1.0f), rf(-0.5f, 0.5f), glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), { L, sc, sc }) *
-                              glm::translate(glm::mat4(1.0f), { 0.5f, -0.11f, 0.02f }),
-                 modelMaterial(), false);
+        float L = glm::length(p2 - p0) + R * 0.15f, sc = th / 0.17f, twist = rf(-0.5f, 0.5f);
+        glm::mat4 Mb = glm::translate(glm::mat4(1.0f), p0) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) *
+                       glm::rotate(glm::mat4(1.0f), twist, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), { L, sc, sc }) *
+                       glm::translate(glm::mat4(1.0f), { 0.5f, -0.11f, 0.02f });
+        addModel(mBranch, Mb, modelMaterial(), false);
+        // 충돌: 잰 모양 칸마다 가지 굵기 상자 (끝의 갈라진 잔가지는 가는 가운데만)
+        for (const auto& b : BRANCH_PROF) {
+            glm::vec3 c = glm::vec3(Mb * glm::vec4(b[0], b[1], b[2], 1.0f));
+            float r = std::min(b[3], b[0] > 0.25f ? 0.09f : 1.0f) * sc;
+            hid(c, glm::vec3(1.8f * r));
+        }
     } else {
         rod(p0, p1, th, th, M.bark);
         rod(p0 + glm::vec3(0, th * 0.5f, 0), p1 + glm::vec3(0, th * 0.5f, 0), th * 0.6f, 0.25f, M.moss);
         rod(p1, p2, th * 0.7f, th * 0.7f, M.barkL);
     }
-    hidChain(p0 + glm::vec3(0, th * 0.45f, 0), p1 + glm::vec3(0, th * 0.45f, 0), th * 0.8f, th * 0.8f, th * 0.7f);
-    hidChain(p1, p2, th * 0.55f, th * 0.55f, th * 0.5f);
+    if (!mBranch) {
+        hidChain(p0 + glm::vec3(0, th * 0.45f, 0), p1 + glm::vec3(0, th * 0.45f, 0), th * 0.8f, th * 0.8f, th * 0.7f);
+        hidChain(p1, p2, th * 0.55f, th * 0.55f, th * 0.5f);
+    }
     // 잎: 가지 끝에 큰 뭉치, 가지 중간에 작은 뭉치
     float s = rf(5.0f, 7.0f);
     glm::vec3 c = p2 + glm::vec3(0, s * 0.35f, 0);
