@@ -102,7 +102,8 @@ def bake_arms_hands():
     rig = []
     for side in ("R", "L"):
         F = arm_frame(W, names, side)
-        keep = np.isin(P["joint"], [names.index(f"Arm{side}2"), names.index(f"Hand{side}")])
+        # 윗팔(Arm?1)까지 넣는다: 바인드 자세에서 아래팔과 일직선이라 팔꿈치 뒤로 소매가 이어져, 팔을 앞으로 뻗어도 잘린 끝이 안 보인다
+        keep = np.isin(P["joint"], [names.index(f"Arm{side}1"), names.index(f"Arm{side}2"), names.index(f"Hand{side}")])
         t = P["tris"][keep[P["tris"]].all(1)]
         pos, nrm = apply(F, P["pos"], P["nrm"])
         pos, nrm, uv, t = compact(pos, nrm, P["uv"], t)

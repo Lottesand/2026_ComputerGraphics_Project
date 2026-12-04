@@ -50,6 +50,11 @@ float megaReadyAt = 0.0f, starReadyAt = 0.0f, fireReadyAt = 0.0f, jumpReadyAt = 
 float contactReadyAt = 0.0f;
 int starFx = 0, glowFx = 0;
 bool throwLeft = false;
+// 걸음·점프·착지 소리 (원작 SE_PM_FOOTNOTE / SE_PM_JUMP_M + SE_PV_JUMP_S / SE_PM_LAND)
+bool wasGround = true, stepLeft = false;
+Pound prevPound = Pound::None;
+int stepIndex = 0;
+float airTime = 0.0f;
 
 // =====================================================================================
 // 원작 에셋 읽기 (mario_fx.txt)
@@ -700,7 +705,7 @@ glm::vec3 cameraToWorld(glm::vec3 p) {
 void breakFireball(Fireball& shot, glm::vec3 at) {
     fxStop(shot.fx);
     fxPlay("fire_break", at, FIREBALL_SCALE);
-    playSoundAt("mario/fire_hit", at);
+    playSoundAt("mario/fire_bound", at, 0.45f, 0.85f);     // 원작 BREAK 는 부서지는 잡음이라 튕김 소리를 낮게
     shot.life = 0.0f;
 }
 
@@ -940,8 +945,33 @@ void reset() {
     megaReadyAt = starReadyAt = fireReadyAt = jumpReadyAt = contactReadyAt = 0.0f;
 }
 
+void tickMoveSounds(float dt) {
+    const float pitch = bodyScale() > 1.01f ? 0.8f : 1.0f;
+    if (player.onGround) {
+        const int step = (int)floorf(player.bobPhase / PI);      // game.cpp 의 걸음 흔들림 반 주기 = 한 걸음
+        if (!wasGround) {
+            stepIndex = step;
+            if (airTime > 0.25f && prevPound == Pound::None && pound == Pound::None) playSound("mario/land", 0.45f, pitch);
+        } else if (step != stepIndex) {
+            stepIndex = step;
+            stepLeft = !stepLeft;
+            playSound(stepLeft ? "mario/step_l" : "mario/step_r", 0.30f, pitch * (0.95f + 0.1f * rnd()));
+        }
+        airTime = 0.0f;
+    } else {
+        if (wasGround && player.vel.y > 1.0f && jumpPose <= 0.0f && !grap.active) {    // 보통 점프 (멀리뛰기는 longJump 가 따로 낸다)
+            playSound("mario/jump", 0.5f, pitch);
+            playSound("mario/v_jump", 0.6f, pitch);
+        }
+        airTime += dt;
+    }
+    wasGround = player.onGround;
+    prevPound = pound;
+}
+
 void tick(float dt) {
     if (orientation != worldOrient) clearRoom();
+    tickMoveSounds(dt);
     megaTime = std::max(0.0f, megaTime - dt);
     if (megaTime > 0.0f && growth < MEGA_GROW_TIME) {
         const float chewing = megaBite;
@@ -1055,7 +1085,11 @@ void equip() {
     gpuReady();
     for (const char* n : {"arm_r", "arm_l", "kinoko"}) part(n);
     for (const char* s : {"r_", "l_"}) for (const char* h : HAND_NAMES) part((std::string("hand_") + s + h).c_str());
-    for (const char* n : {"mario/fire", "mario/fire_hit", "mario/hipdrop", "mario/hipdrop_land", "mario/star_get"}) preloadSound(n);
+    for (const char* n : {"mario/fire", "mario/fire_bound", "mario/hipdrop", "mario/hipdrop_land", "mario/star_get",
+                          "mario/jump", "mario/v_jump", "mario/land", "mario/step_l", "mario/step_r"}) preloadSound(n);
+    wasGround = player.onGround;
+    stepIndex = (int)floorf(player.bobPhase / PI);
+    playSound("mario/v_select", 0.8f);          // 장착 목소리 (원작 3단 점프 환호 변형 중 하나)
 }
 
 AbilityDef definition() {
