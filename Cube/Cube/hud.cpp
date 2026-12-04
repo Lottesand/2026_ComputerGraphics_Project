@@ -146,6 +146,15 @@ void renderHUD(int w, int h) {
         b.rect(cx - t * 0.5f, cy - g - l, t, l, cc);
         b.rect(cx - t * 0.5f, cy + g, t, l, cc);
         b.rect(cx - t * 0.5f, cy - t * 0.5f, t, t, cc);
+        // 열린 포털을 조준하면 조준점 아래에 목적지: "> 12 KINGS ROW"
+        if (!grap.active) if (int to = portalAimCell(); to >= 0) {
+            const RoomDef* rd = findRoom(to);
+            std::string nm = to == HUB_CELL ? "HUB" : (rd && *rd->name ? rd->name : "ROOM");
+            std::string label = "> " + std::to_string(to) + " " + nm;
+            float tw = textWidth(label, 2.0f * ui);
+            b.rect(cx - tw * 0.5f - 8 * ui, cy - 46 * ui, tw + 16 * ui, 26 * ui, glm::vec4(0, 0, 0, 0.6f));     // 밝은 막 위에서도 읽히게
+            drawTextCentered(b, cx, cy - 39 * ui, 2.0f * ui, label, white);
+        }
     }
 
     const AbilityDef* ab = curAbility();

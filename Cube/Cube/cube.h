@@ -402,6 +402,8 @@ struct Augment {
 };   // 기차에 매달려 갈 때 줄 길이
 
 // ---------------- 전역 변수 ----------------
+extern float tunnelT;                    // 포털로 넘어온 직후 방사형 흐림 터널 (1 → 0, 0.4초)
+extern glm::vec3 tunnelColor;            // 지나온 포털 테두리 색
 extern float fadeT;                     // 방을 넘어갈 때 화면을 덮는 구멍 빛 (1 → 0)
 extern glm::vec3 fadeColor;
 extern float arrivalHoleT;              // 도착한 방 벽에 열린 구멍이 닫히는 정도 (1 → 0)
@@ -626,6 +628,7 @@ float holeOpen(const Track& t, bool exitSide);
 void drawHoles();
 void travelTo(int id, glm::vec3 D, bool viaTrain = false);
 bool portalAim();
+int portalAimCell();     // 조준한 열린 포털 너머 칸 (없으면 -1)
 float frand(float a, float b);
 std::string filetobuf(const char* file);
 GLuint compileShader(GLenum type, const std::string& src, const char* name);
@@ -695,6 +698,7 @@ void tryGrapple();
 bool portalsOn();
 glm::vec3 portalWorldPos(glm::vec3 D);  // 지금 방에서 월드 방향 D 쪽 포털 가운데 (월드 좌표)
 bool portalCustom();                    // 지금 방이 포털 자리를 따로 정했는지
+glm::vec3 portalColor(glm::vec3 D);     // 월드 방향 D 포털의 테두리 색 (그 방 면의 FACE_COLORS)
 int portalTarget(glm::vec3 D);
 void restartRun();
 void updatePortals();
@@ -804,7 +808,7 @@ GLuint postProgramFor(int cell);
 // 적 몸 메쉬 (enemymesh.cpp)
 extern Mesh enemyHeadMesh, enemyTorsoMesh, enemyArmMesh, enemyLegMesh, droneBodyMesh;
 void buildEnemyMeshes();
-void drawPortals(bool films);
+void drawPortals(int fw, int fh);   // 합성 뒤 화면 위에 (render.cpp)
 void drawWorld(bool withEffects);
 void uploadLights(glm::vec3 eye);
 void drawTransparent(glm::vec3 eye);
@@ -849,7 +853,8 @@ extern bool loadTimeFinish;     // --loadtime: 들어가는 시간을 잴 때만
 extern double gpuMs[4];
 extern bool gpuTiming;                             // GPU 시간: 그림자, 장면, 블룸, 합성 (render.cpp)                         // 이번 프레임 update() 시간 (--loadtime 측정)   // --loadtime: 방 들어가는 시간·첫 프레임 시간 (tests.cpp)
 extern double loadStat[6];                          // 레벨 읽기 단계별 ms: 파일+압축 해제, 텍스처 디코딩, GPU 업로드, 충돌, 전체, (예비)
-bool tourStep(int frame, int w, int h, const std::vector<int>& only);
+bool tourStep(int frame, int w, int h, const std::vector<int>& only, bool thumbs = false);
+extern bool thumbShot;     // --thumbs: HUD·손·포털 없이 방 그림만 (포털 막 썸네일용)
 void saveScreenshot(int w, int h, const std::string& path);
 bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir);   // --viewshot N 동작 [폴더]
 int main(int argc, char** argv);
