@@ -589,6 +589,7 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
       python -E tools/bake_model.py <raw>/pole3d/model.glb  --name pole  --out Cube/Cube/assets/characters/chiikawa --tex 512
       python -E tools/bake_model.py <raw>/grass3d/model.glb --name grass --out Cube/Cube/assets/characters/chiikawa --tex 512
       python -E tools/bake_model.py <raw>/body3d/model.glb  --name body  --out Cube/Cube/assets/characters/chiikawa --tex 512
+      python -E tools/bake_model.py <raw>/hachi3d/model.glb --name hachi --out Cube/Cube/assets/characters/chiikawa --tex 1024
 소리  Unity AI → ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧)
       앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노, 5개 180 KB)
 ```
@@ -607,9 +608,10 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 코드: `abilities/ability_12.cpp`. 토벌봉 메쉬는 +Z 가 흰 손잡이, -Z 가 갈래(X 로 벌어짐)라 `poleFit` 행렬로 코드 공간(손잡이 -X, 갈래 +X)에 맞춘다. 1인칭 조명에서 색이 탁해 `modelMaterial(1.35)`.
   동료(하치와레·우사기)의 봉과 모델 파일이 없을 때는 예전 코드 도형 `pole()` 그대로.
 - 손은 모델 없이 코드 도형: 손가락 없는 둥근 주먹 + 엄지 혹 + 옅은 분홍 바닥 (`palm`).
-- 동료 몸 `body`: 귀·팔·발 없는 흰 몸 하나를 둘이 같이 쓴다. 얼굴이 +Z. `modelMaterial(털색)` 으로 하치와레(크림)·우사기(노랑)를 가르고, 귀·파란 머리·팔·발·봉은 코드 도형 그대로.
-- 하치와레 머리: `python -E tools/chiikawa_hachiware.py` 가 원작 피규어 사진대로 `body` 텍스처의 머리 위 뚜껑만 파랗게 칠하고(이마 가운데는 흰 둥근 혹), 메쉬를 머리는 크게·몸은 작게 늘여 `body_hachi` 로 굽는다 (크레딧 없음). 눈썹 점 둘도 칠한다. 귀는 코드 `catEar` (끝이 둥근 납작한 삼각형, 매끈한 법선).
-- 쓴 크레딧: Meshy 54 (이미지 3×3, 3D 15×3), Unity AI 10 (효과음 2×5).
+- 우사기 몸 `body`: 귀·팔·발 없는 흰 몸에 노랑을 곱하고 귀·발·손·봉은 코드 도형.
+- 하치와레 `hachi`: 사용자가 준 원작 피규어 사진(`raw/hachi_ref/photo.png`, 커밋 안 함)을 그대로 Meshy image-to-3d (smart topology meshy-t2, target 5000, meshy-n1, 15 크레딧) → `bake_model.py ... --name hachi --tex 1024`.
+  머리 덮개·귀·얼굴·팔다리가 한 덩어리 (5,274 삼각형). 코드는 봉과 봉을 쥔 손만 더 그린다.
+- 쓴 크레딧: Meshy 69 (이미지 3×3, 3D 15×4. 하치와레 사진 생성 15 는 사용자 승인으로 한도 60 초과), Unity AI 10 (효과음 2×5).
 
 ## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
 

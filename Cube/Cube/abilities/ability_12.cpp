@@ -20,7 +20,6 @@ const Material blue{{0.27f, 0.63f, 0.85f}, 0.25f, 25, 0.14f, PAT_PLAIN};
 const Material amber{{0.99f, 0.76f, 0.39f}, 0.23f, 19, 0.13f, PAT_PLAIN};
 const Material leaf{{0.30f, 0.78f, 0.36f}, 0.14f, 18, 0.16f, PAT_PLAIN};
 const Material skin{{1.0f, 0.97f, 0.93f}, 0.16f, 20, 0.18f, PAT_PLAIN};   // 치이카와 손: 따뜻한 흰색
-const Material hachiBlue{{0.20f, 0.54f, 0.87f}, 0.20f, 20, 0.12f, PAT_PLAIN};   // body_hachi 무늬색과 같게
 const Material blush{{1.0f, 0.74f, 0.78f}, 0.16f, 20, 0.14f, PAT_PLAIN};
 Model* asset(const char* name) { return loadModel("assets/characters/chiikawa/", name, true); }
 
@@ -234,7 +233,7 @@ void tick(float dt) {
     }
 }
 
-void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip, float width = 0.065f, const Material& color = ivory) {
+void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip) {
     static const Mesh mesh = [] {
         std::vector<float> vertices;
         constexpr int sides = 10;
@@ -254,32 +253,7 @@ void tooth(const glm::mat4& model, glm::vec3 root, glm::vec3 tip, float width = 
     }();
     const glm::vec3 axis = tip - root;
     drawMesh(mesh, glm::translate(model, root) * orientTo(axis) *
-        glm::scale(glm::mat4(1), {width, width, glm::length(axis)}), color);
-}
-
-// 하치와레 귀 (원작 피규어 사진): 넓은 밑변에서 끝이 둥글게 닫히는 납작한 삼각형. 로컬 Y 위, X 폭 1, Z 두께 0.42, 매끈한 법선
-void catEar(const glm::mat4& model, const Material& color) {
-    static const Mesh mesh = [] {
-        constexpr int rings = 14, sides = 24;
-        const auto at = [](int i, int j) {
-            const float t = float(i) / rings, a = 2.0f * PI * j / sides;
-            const float r = 0.5f * sqrtf(std::max(0.0f, 1.0f - powf(t, 2.4f))) * (1.0f - 0.62f * t);
-            return glm::vec3(cosf(a) * r, t, sinf(a) * r * 0.42f);
-        };
-        const auto normal = [&](int i, int j) {
-            if (i >= rings) return glm::vec3(0, 1, 0);
-            const glm::vec3 du = at(i + 1, j) - at(std::max(i - 1, 0), j), dv = at(i, j + 1) - at(i, j - 1);
-            return glm::normalize(glm::cross(dv, du));
-        };
-        std::vector<float> vertices;
-        for (int i = 0; i < rings; ++i)
-            for (int j = 0; j < sides; ++j) {
-                const int q[4][2] = {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}};
-                for (int k : {0, 1, 2, 0, 2, 3}) pushVert(vertices, at(q[k][0], q[k][1]), normal(q[k][0], q[k][1]));
-            }
-        return uploadMesh(vertices);
-    }();
-    drawMesh(mesh, model, color);
+        glm::scale(glm::mat4(1), {0.065f, 0.065f, glm::length(axis)}), ivory);
 }
 
 void pole(const glm::mat4& model, const Material& color) {
@@ -371,23 +345,24 @@ void drawWorld() {
             glm::scale(glm::mat4(1), glm::vec3(std::max(0.01f, scale)));
         const Material& color = i == 0 ? blue : amber;
         const Material& coat = i == 0 ? cream : color;
-        // 몸 (Meshy, 둘이 같이 쓴다): 얼굴이 +Z, 키 1 로 구워져 있다. 우사기는 흰 텍스처에 노랑을 곱하고,
-        // 하치와레는 머리 무늬(파란 머리, 이마의 흰 ㅅ 자)를 칠한 body_hachi (tools/chiikawa_hachiware.py)
-        Model* shell = asset(i == 0 ? "body_hachi" : "body");
-        if (shell) drawModel(shell, glm::translate(body, {0, -0.12f, 0}), modelMaterial(i == 0 ? glm::vec3(1) : coat.color));
+        // 하치와레: 사용자가 준 원작 피규어 사진으로 만든 전신 (Meshy, 머리 덮개·귀·팔다리가 한 덩어리). 발이 -0.80 에 닿게 1.15 배
+        // 우사기: 같이 쓰던 흰 몸(body)에 노랑을 곱하고 귀·발은 코드 도형
+        Model* shell = asset(i == 0 ? "hachi" : "body");
+        if (shell && i == 0) drawModel(shell, glm::translate(body, {0, -0.225f, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.15f)), modelMaterial());
+        else if (shell) drawModel(shell, glm::translate(body, {0, -0.12f, 0}), modelMaterial(coat.color));
         else {
             oval(body, {0, -0.32f, 0}, {0.78f, 0.65f, 0.54f}, coat);
             oval(body, {0, 0.04f, 0}, {0.85f, 0.72f, 0.63f}, coat);
+            if (i == 0) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
         }
-        if (i == 0 && !shell) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
+        const bool wholeModel = shell && i == 0;
         for (float side : {-1.0f, 1.0f}) {
-            if (i == 0 && shell) catEar(glm::translate(body, {side * 0.29f, 0.20f, -0.03f}) *
-                glm::rotate(glm::mat4(1), -side * 0.30f, glm::vec3(0, 0, 1)) * glm::scale(glm::mat4(1), {0.34f, 0.30f, 0.34f}), hachiBlue);
-            else oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
-                {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
+            if (!wholeModel) {
+                oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0}, {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
+                oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
+            }
             if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
-            oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
-            oval(body, {side * 0.29f, -0.26f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);
+            oval(body, {side * 0.29f, -0.26f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);   // 봉을 쥔 손
         }
         const glm::mat4 weapon = glm::translate(body, {0, -0.25f, 0.41f + attack * 0.33f}) *
             glm::rotate(glm::mat4(1), -attack * 0.84f, glm::vec3(0, 1, 0));
