@@ -627,3 +627,50 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
 3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
 4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.
+
+## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
+
+원작에서 뽑을 게 없어 Meshy·Unity AI 로 만들었다. 원본(GLB·mp3)은 `raw/` (커밋 안 함).
+
+- **주먹 팔** `assets/characters/po/fist` (12.6k 삼각형, 1024 텍스처): 사용자가 준 영화 포 그림(발차기 자세)을 참고로
+  Meshy image-to-image(`gpt-image-2-5-flare`, 12 크레딧) "render ONLY his right forearm with a tightly clenched fist ... soft glossy black fur exactly like the movie ...
+  worn beige cloth bandage wrapped around the wrist ..." → image-to-3d(smart topology 12000, 텍스처 `meshy-n1`, 15 크레딧).
+  굽기 `python -E tools/po_bake.py` (bake_model + 털 텍스처 잡음 흐리기·짙은 회색으로 올리기: 그대로면 검은 덩어리로 뭉개진다).
+  모델 +X 가 팔꿈치 → 주먹, 말아 쥔 손가락이 +Z. `ability_9.cpp` 의 `armPose` 가 팔꿈치 → 주먹 방향으로 세우고 반대 손은 Y 를 뒤집는다.
+  털: `drawFurShells` (털 껍질 셰이더 `FUR_VS/FS`) 가 바탕 모델 위에 법선 방향으로 1.7 cm 까지 10 겹을 더 그려 가닥을 세운다.
+  텍스처가 어두운 곳에만 나고(붕대 제외), 갈색기를 빼 검회색, 뿌리는 어둡고 끝은 밝게, 가장자리 윤기. 손등·팔도 영화처럼 보송하게 보인다.
+  (1차로 만든 편 발바닥 팔 `arm` 은 "영화 같지 않다"는 사용자 의견으로 뺐다. Meshy 이 능력 누적 51 크레딧)
+- **소리** `assets/sounds/po/` (9개, 628 KB → 맞음·죽음 더해 11개): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
+  모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
+
+| 이름 | 쓰는 곳 | 프롬프트 (앞부분) | 길이 |
+|---|---|---|---|
+| `swing` | 주먹 (매번) | Fast martial arts fist swipe whoosh through the air, short airy swish. | 0.5 |
+| `hit` | 주먹 맞힘·3타, 구르기에 맞은 적 (3D) | Heavy cartoon kung fu punch impact on a body, meaty thump with a soft cloth slap. | 0.5 |
+| `bump` | 배치기 시작, 배치기에 맞은 적 (3D) | Big round panda belly bump, bouncy rubbery boing with a deep soft thud. | 0.8 |
+| `gong` | 우시 손가락 파동 (3D), 내면의 평화 (작게, 높게) | Single large Chinese gong strike, bright attack and shimmering metallic ring that fades out. | 1.5 |
+| `finger` | 우시 손가락 "띵" | Tiny crisp magical finger flick ting, a small high bell-like ping with a sparkle. | 0.6 |
+| `roll` | 구르기 | Heavy furry body tumbling roll across a wooden floor, soft rumbling thuds and a fabric swoosh. | 1.0 |
+| `boom` | 우시 손가락 파동 시작 (3D, 과녁) | Huge magical kung fu energy impact, deep sub boom with a bright golden shockwave burst and crackle. | 1.2 |
+| `swirl` | 용이 감아 오르기 시작 (3D, 과녁) | Swirling magical golden wind spiraling upward fast, sparkling whoosh with shimmering chimes. | 1.2 |
+| `roar` | 용 포효 (진행 0.3, 3D, 용 머리) | Majestic Chinese golden dragon roar, deep throaty growl rising into a bright resonant roar with a fiery breath hiss. | 1.5 |
+
+(`boom`·`swirl`·`roar` 3개는 프롬프트 끝을 "Epic fantasy movie sound design, powerful and clean, no music, no voice." 로 바꿨다. 18 크레딧.)
+
+- **황금 용 (Q)** `assets/characters/po/dragon` (9.6k 삼각형): Unity AI `gpt-image-2-6-flare` 2048×768 (6 크레딧)
+  "Side view of a long Chinese imperial dragon (lung), body stretched out completely STRAIGHT and horizontal like a long snake, head on the right ... made of polished gold, stylized 3D render, plain white background ..."
+  → `model3d-tripo3-1` 이미지→3D (39 크레딧) → `python -E tools/bake_model.py raw/dragon/dragon.glb --name dragon --out Cube/Cube/assets/characters/po` (노멀맵은 512 로 줄임).
+  몸을 곧게 편 모델(+X 머리)을 `ability_9.cpp` 의 `DRAGON_VS` 가 x 를 나선 경로 매개변수로 바꿔 과녁을 감아 오르게 구부린다 (경로 48점을 CPU 에서 계산).
+  이펙트: 시작 섬광 공, 바닥에 퍼지는 충격파 고리, 몸을 따라 흩날리는 금가루, 포효 때 입에서 불꽃, 끝무렵 몸 전체 금가루 (`dragonTick`). 경로는 `dragonCoil` 하나를 같이 쓴다.
+  금 텍스처 + 반사광 + 가장자리 빛 + 머리→꼬리로 흐르는 기운 띠, 머리부터 나타나 꼬리부터 금가루로 흩어진다. 과녁이 가까우면 똬리를 줄인다.
+  둘레 고리는 발광 셰이더(`GLOW_VS/FS`, `drawEffects` 반투명 패스). 주의: `drawWorld` 에서 자기 셰이더로 그리면 화면에 안 남는다 → 이펙트는 `drawEffects` 에.
+- **나머지 스킬 이펙트** (모두 `drawEffects` 의 발광 획 `energyStroke`/`glowArc`, 새 에셋 없음):
+  주먹(LMB) 맞은 자리 섬광 + 카메라를 향한 충격파 고리 + 방사 빛줄기 (`Burst`), 3타는 크고 금빛·허공에도 기공 파동, 휘두를 때 공기 궤적.
+  배치기(RMB) 배 앞으로 퍼지는 반원 공기 충격파 세 겹 + 맞은 적 충격파. 배치기·구르기 동안 발밑 흙먼지.
+  내면의 평화(E) 발밑에서 도는 금빛 연꽃 (꽃잎 8, 원 2겹) + 몸을 휘감아 오르는 빛줄기 6 + 떠오르는 금빛 티끌 (예전 노란 공 오라는 뺌).
+  구르기(Shift) 몸을 앞으로 감싸 도는 바람 고리 3.
+- **맞음·죽음 소리** `po/hurt` (0.7초), `po/death` (2.2초): Unity AI `elevenlabs-sound-effects-v3` (6+6 크레딧).
+  "Cartoon chubby bear character short comedic grunt 'oof', bouncy soft belly bump. Family animation style, clean, no music."
+  "Cartoon chubby bear character dizzy comedic long sigh 'ohhh' fading out, then a soft heavy flop onto a wooden floor. Family animation style, clean, no music."
+  ("panda ... gets punched" 문구는 콘텐츠 필터에 막혀 과금 없이 거절됨). `player.hurtT`·`player.dead` 를 보고 튼다 (`painVoice`, 능력 3 과 같은 방식).
+- Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 + 맞음·죽음 12 = 111 크레딧.
