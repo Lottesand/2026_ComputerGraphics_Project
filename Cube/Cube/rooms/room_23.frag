@@ -4,10 +4,21 @@
 //   TEX_TILE   바닥 = 테라코타 판석 (돌마다 색, 줄눈, 6m 마다 밝은 띠) / 옆면 = 벽돌·기와 줄
 //   TEX_PANEL  페인트칠한 판재 (옅은 이음매, 아래쪽 때)       TEX_CONCRETE 회벽 (큰 얼룩 + 고운 결)
 //   TEX_GLASS  유리 (창살 격자 + 하늘 반사)                    TEX_METAL    칠한 강철 (광택)
+//   무늬 13~16 = 사진 텍스처 (room_23.cpp 가 유닛 8~11 에 묶음): 13 파란 슬레이트 지붕 · 14 돌 판석 바닥 · 15 사암 벽 · 16 회벽
 //   무늬 8 나뭇잎 · 9 물 · 10 얼음 · 11 바위 · 12 링크 둘레 고리의 가게 창 줄 (켜진 창·꺼진 창 번갈아) (room_23.cpp 의 PT)
 //   상자 면 (법선이 축과 나란한 것) 은 테두리에 밝은 모따기 선. 모델 (5)·솔질 금속 (4)·발광체는 기본 셰이딩 그대로
 
 const int TEX_CONCRETE_L = 0, TEX_TILE_L = 1, TEX_GLASS_L = 2, TEX_METAL_L = 3, TEX_PANEL_L = 4;   // cube.h TexLayer
+
+uniform sampler2D r23Roof, r23Floor, r23Stone, r23Plaster;
+
+// 사진 텍스처: 밝기 결은 텍스처, 색은 재질 색 (keep 만큼 텍스처 자체 색도 남긴다). jpg 는 sRGB → 선형으로
+vec3 photo(sampler2D t, vec2 q, float keep)
+{
+    vec3 c = pow(texture(t, q).rgb, vec3(2.2)), m = pow(textureLod(t, vec2(0.5), 12.0).rgb, vec3(2.2));
+    float lm = max(dot(m, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+    return objColor * mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c * (dot(m, vec3(0.333)) / max(m, vec3(0.02))), keep) / lm;
+}
 
 float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.03) * 0.25 + noise(p * 4.01) * 0.125 + noise(p * 8.0) * 0.0625; }
 
@@ -38,17 +49,12 @@ vec3 bricks(vec3 c, vec2 q, float s)
     return mix(b, c * 0.5 + 0.12, mortar);
 }
 
-// 색 보정 (방 스타일 FLAT = 후처리 없음이라 여기서 끝낸다): 실내 사진처럼 맑고 선명하게.
-//   노출 → ACES 필름 곡선 → 채도 올림 → 그늘은 살짝 푸르게, 밝은 곳은 따뜻하게. 안개는 옅게 (먼 회랑만 살짝 흐림)
+// 방 스타일 OW 후처리 (AO·블룸·ACES·채도·FXAA) 가 톤을 끝낸다. 여기선 HDR 그대로 채도만 미리 올린다 (사진의 쨍한 파랑·빨강)
 vec3 grade(vec3 c)
 {
-    c *= 0.95;
-    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-    c = mix(c, smoothstep(0.0, 1.0, c), 0.35);                       // S 곡선으로 대비
+    c *= 0.62;                                                       // 노출: 흰 회랑이 하얗게 날아가지 않게
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 1.2);
-    c *= mix(vec3(0.96, 0.99, 1.05), vec3(1.04, 1.0, 0.95), smoothstep(0.2, 0.8, l));
-    return clamp(c, 0.0, 1.0);
+    return max(mix(vec3(l), c, 1.3), 0.0);
 }
 const float FOG_MUL = 0.35;
 
@@ -127,6 +133,12 @@ void main()
             base = frame > 0.5 ? vec3(0.85, 0.82, 0.76) : objColor * (0.8 + 0.3 * fres);
         }
         ks = 0.6; shin = 64.0;
+    } else if (pattern >= 13 && pattern <= 16) {          // 사진 텍스처
+        if (pattern == 13) base = photo(r23Roof, uv / 2.5, 0.0);
+        else if (pattern == 14 && top) base = photo(r23Floor, uv / 4.0, 0.5);
+        else if (pattern == 16) base = photo(r23Plaster, uv / 5.0, 0.3);
+        else base = photo(r23Stone, uv / 4.0, 0.5);
+        ks = pattern == 13 ? 0.5 : 0.15; shin = pattern == 13 ? 48.0 : 24.0;
     } else if (texLayer == TEX_TILE_L) {
         base = top ? pavers(objColor, uv, 0.25 * sc) : bricks(objColor, uv, 0.12 * sc);
     } else if (texLayer == TEX_PANEL_L) {                 // 칠한 판재: 옅은 세로 이음매 + 고운 결 + 아래 때
@@ -169,7 +181,7 @@ void main()
     float spec = NdotL > 0.0 ? pow(max(dot(N, H), 0.0), shin * 2.0) * (shin + 8.0) / 25.0 * F : 0.0;
     amb *= (0.85 + 0.3 * F) * 0.6;                                   // 실내 그늘은 더 어둡게 (대비)
     vec3 skyl = vec3(1.0, 0.97, 0.9) * 0.35 * max(N.y, 0.0);          // 천창 유리로 내려오는 하늘빛 (위를 보는 면)
-    vec3 col = base * (amb + skyl + sunColor * NdotL * sh * 1.35) + sunColor * spec * sh;
+    vec3 col = base * (amb + skyl + sunColor * NdotL * sh * (1.0 + 0.35 * max(N.y, 0.0))) + sunColor * spec * sh;   // 해는 바닥에 세게, 벽엔 덜 (층 사이로 든 햇빛이 하얀 띠가 되지 않게)
     col += skyAmb * fres * ks * 0.9;
     for (int i = 0; i < numLights; ++i) {
         vec3 lv = lightPos[i] - wPos;

@@ -20,11 +20,12 @@ namespace r23 {
 
 // Meshy 모델 (assets/rooms/23, meshy_gen.py → bake_model.py --size). 못 읽으면 nullptr → 상자 그림 그대로
 enum { MD_HORSE, MD_BALLOON, MD_COASTER, MD_MONO, MD_LENGINE, MD_LCOACH, MD_LOG, MD_TREX, MD_TRICER, MD_BRACHIO,
-       MD_BUMPER, MD_SHIP, MD_JEEP, MD_SBOAT, MD_PHARAOH, MD_N };
+       MD_BUMPER, MD_SHIP, MD_JEEP, MD_SBOAT, MD_PHARAOH, MD_TREE, MD_SHRUB, MD_N };
 const char* const MD_NAME[MD_N] = { "horse", "balloon", "coaster_car", "mono_car", "lotty_engine", "lotty_coach", "log_boat", "trex",
-                                    "triceratops", "brachio", "bumper_car", "pirate_ship", "jeep", "sinbad_boat", "pharaoh_head" };
+                                    "triceratops", "brachio", "bumper_car", "pirate_ship", "jeep", "sinbad_boat", "pharaoh_head",
+                                    "tree", "shrub" };   // 나무: 방 9 (프루티거 에어로) 모델, 덤불: 방 24 모델
 const float H_PI = 1.5707963f;       // Meshy 탈것은 앞이 -x 로 나온다 → +z 로
-const float MD_YAW[MD_N] = { 3.1415927f, 0, H_PI, H_PI, H_PI, H_PI, H_PI, 0, 0, 0, H_PI, H_PI, H_PI, H_PI, 0 };   // 모델 앞을 +z 로 돌리는 각
+const float MD_YAW[MD_N] = { 3.1415927f, 0, H_PI, H_PI, H_PI, H_PI, H_PI, 0, 0, 0, H_PI, H_PI, H_PI, H_PI, 0, 0, 0 };   // 모델 앞을 +z 로 돌리는 각
 Model* mdl[MD_N] = {};
 glm::mat4 mfit(int k) {              // 바닥 가운데를 원점에, 앞을 +z 로
     const Model* m = mdl[k];
@@ -47,6 +48,24 @@ struct ModelSwap {                   // 블록 안에서 만든 상자를 블록
     ~ModelSwap() { swapStatic(k, b0, localBoxes.size(), p, yaw); }
 };
 size_t headB0 = 0, headB1 = 0;       // 파라오 얼굴 상자 범위
+// 나무·덤불 모델: 표시 상자 (줄기 기둥·덤불 상자) 를 build 끝 (구역 옮기기 뒤) 에 숨기고 그 자리 바닥에 높이 h 로 모델을 놓는다
+struct Plant { size_t i; float y0, h; int k; };
+std::vector<Plant> plants;
+void bakePlants() {
+    for (const Plant& p : plants) {
+        Box& b = localBoxes[p.i];
+        const Model* m = mdl[p.k];
+        b.hidden = true;
+        float s = p.h / std::max(m->bmax.y - m->bmin.y, 0.01f), yaw = (float)(p.i * 2654435761u % 6283u) * 0.001f;
+        addModel(mdl[p.k], glm::translate(glm::mat4(1.0f), glm::vec3(b.center.x, p.y0, b.center.z)) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) *
+                 glm::scale(glm::mat4(1.0f), glm::vec3(s)) * mfit(p.k), modelMaterial(), false);
+    }
+    plants.clear();
+}
+// 사진 텍스처 (방 12 킹스로우 텍스처에서): 파란 슬레이트 지붕·돌 판석 바닥·사암 벽·회벽 → room_23.frag 무늬 13~16
+const char* const TX_NAME[4] = { "tex_roof", "tex_floor", "tex_stone", "tex_plaster" };
+const char* const TX_UNI[4] = { "r23Roof", "r23Floor", "r23Stone", "r23Plaster" };
+GLuint tx[4] = {};
 
 // ----- 둥근 도형: 상자를 만들며 표시해 두면 build 끝 (구역 옮기기 뒤) 에 상자를 숨기고 (충돌은 상자 그대로) 같은 크기의 원기둥·구·원뿔로 그린다 -----
 //   메쉬는 상자처럼 단위 크기 가운데 원점 (-0.5~0.5). 쐐기 = 원뿔의 1/16 조각 (회전목마 줄무늬 지붕)
@@ -214,8 +233,8 @@ void shopFront(float y0, float f, float n, float a, float b, bool alongX, int k,
     static const glm::vec3 AWN[6] = { { 0.85f, 0.20f, 0.22f }, { 0.15f, 0.45f, 0.30f }, { 0.20f, 0.35f, 0.70f },
                                       { 0.90f, 0.55f, 0.15f }, { 0.55f, 0.25f, 0.55f }, { 0.10f, 0.55f, 0.60f } };
     const Material AW = M(AWN[k % 6], -1), AW2 = M({ 0.97f, 0.95f, 0.90f }, -1);
-    const Material TRIM = M({ 0.98f, 0.96f, 0.92f }, TEX_CONCRETE), DOOR = M({ 0.30f, 0.20f, 0.14f }, TEX_PANEL);
-    const Material WIN = bo::glow({ 1.0f, 0.86f, 0.60f }, 1.4f), DARK = M({ 0.25f, 0.28f, 0.32f }, TEX_GLASS);
+    const Material TRIM = M({ 0.88f, 0.82f, 0.72f }, TEX_CONCRETE), DOOR = M({ 0.30f, 0.20f, 0.14f }, TEX_PANEL);
+    const Material WIN = bo::glow({ 1.0f, 0.78f, 0.50f }, 0.35f), DARK = M({ 0.25f, 0.28f, 0.32f }, TEX_GLASS);
     const Material ROOFS[3] = { M({ 0.55f, 0.22f, 0.18f }, TEX_TILE), M({ 0.25f, 0.30f, 0.45f }, TEX_TILE), M({ 0.30f, 0.45f, 0.35f }, TEX_TILE) };
     auto put = [&](float u0, float u1, float y0_, float y1, float d0, float d1, const Material& m, bool solid) {   // d: 정면에서 바깥으로
         glm::vec3 p, q;
@@ -242,6 +261,11 @@ void tree(float x, float z, float h) {
     const Material TRUNK = M({ 0.45f, 0.32f, 0.22f }, TEX_CONCRETE), LEAF = PT(M({ 0.30f, 0.58f, 0.30f }, TEX_CONCRETE, 2.0f), 8);
     const Material POT = M({ 0.80f, 0.55f, 0.40f }, TEX_TILE);
     rbox(SH_CYL, { x, 0.5f, z }, { 2.6f, 1.0f, 2.6f }, POT);
+    if (mdl[MD_TREE]) {                      // 모델 나무: 줄기 기둥은 충돌만
+        plants.push_back({ localBoxes.size(), 0.9f, h, MD_TREE });
+        bo::column(x, z, 1.0f, h * 0.5f, 0.5f, TRUNK);
+        return;
+    }
     col(x, z, 1.0f, h * 0.6f, 0.5f, TRUNK);
     rbox(SH_SPH, { x, h * 0.68f, z }, { 3.8f, 2.8f, 3.8f }, LEAF, false);
     rbox(SH_SPH, { x, h * 0.86f, z }, { 2.8f, 2.4f, 2.8f }, LEAF, false);
@@ -328,7 +352,7 @@ void pitDetails() {
     const Material RED = M({ 0.80f, 0.12f, 0.16f }, TEX_PANEL), WHITE = M({ 0.97f, 0.96f, 0.94f }, TEX_PANEL);
     const Material BOARD = M({ 0.10f, 0.52f, 0.48f }, TEX_PANEL), BRASS = bo::metal({ 0.90f, 0.75f, 0.40f });
     const Material GLASSR = bo::mat({ 0.75f, 0.88f, 0.92f }, TEX_GLASS, 3.0f, 0.8f, 96.0f);
-    const Material SHOPW = bo::glow({ 1.0f, 0.90f, 0.70f }, 1.0f), SHOPD = M({ 0.25f, 0.27f, 0.30f }, TEX_GLASS);
+    const Material SHOPW = bo::glow({ 1.0f, 0.86f, 0.62f }, 0.6f), SHOPD = M({ 0.25f, 0.27f, 0.30f }, TEX_GLASS);
     const Material CAPM = M({ 0.92f, 0.88f, 0.80f }, TEX_CONCRETE, 2.0f), PITW = M({ 0.93f, 0.89f, 0.82f }, TEX_CONCRETE, 3.0f);
     const int N = 160;
     auto ring = [&](float e, float y0, float y1, const Material& m, bool solid, int every = 1, int on = 1, bool glassy = false) {
@@ -454,8 +478,8 @@ void cone(float x, float z, float y0, float r, float h, const Material& m) {    
     rbox(SH_CYL, { x, y0 + h + 0.6f, z }, { 0.12f, 1.2f, 0.12f }, bo::metal({ 0.9f, 0.75f, 0.4f }), false);
 }
 void plazaDetails() {
-    const Material WHITE = M({ 0.97f, 0.96f, 0.94f }, TEX_PANEL), TEAL = M({ 0.25f, 0.62f, 0.62f }, TEX_TILE, 2.0f);
-    const Material CREAM = M({ 0.94f, 0.88f, 0.76f }, TEX_CONCRETE, 3.0f), BLUER = M({ 0.25f, 0.42f, 0.85f }, TEX_TILE, 2.0f);
+    const Material WHITE = M({ 0.93f, 0.89f, 0.82f }, TEX_PANEL), TEAL = M({ 0.25f, 0.62f, 0.62f }, TEX_TILE, 2.0f);
+    const Material CREAM = M({ 0.94f, 0.88f, 0.76f }, TEX_CONCRETE, 3.0f), BLUER = PT(M({ 0.10f, 0.26f, 0.80f }, TEX_TILE, 2.0f), 13);
     const Material LAMPG = bo::glow({ 1.0f, 0.90f, 0.65f }, 1.8f), BRASS = bo::metal({ 0.90f, 0.75f, 0.40f });
     static const glm::vec3 FC[5] = { { 0.9f, 0.2f, 0.35f }, { 0.98f, 0.75f, 0.2f }, { 0.25f, 0.55f, 0.9f }, { 0.3f, 0.75f, 0.4f }, { 0.7f, 0.35f, 0.85f } };
     // 링크 둘레 등대탑 (30도 마다, 지구본 다리 자리 빼고) + 그 사이 깃발 가로등
@@ -473,12 +497,12 @@ void plazaDetails() {
         bo::box({ q.x, 3.4f, q.z }, { 0.9f, 2.2f, 0.06f }, M(FC[k % 5], -1), false);
     }
     // 화분 나무 고리 (7.5도 마다, 지구본 다리·무대 쪽 시야는 비움)
-    for (int k = 0; k < 48; ++k) {
-        float th = 2.0f * PI * k / 48;
+    for (int k = 0; k < 20; ++k) {
+        float th = 2.0f * PI * (k + 0.5f) / 20;
         float d = fabsf(remainderf(th, 2.0f * PI));
         if (d < 0.2f || fabsf(d - PI) < 0.25f) continue;
         glm::vec3 p = ell(PA * 1.22f, PB * 1.22f, th, 0.0f);
-        tree(p.x, p.z, 7.5f);
+        tree(p.x, p.z, 8.5f);
     }
     // 천창을 받치는 흰 원기둥: 볼트 가장자리 (z ±33) 15m 마다 + 반돔 둘레 (코스터·승강장·무대 자리 빼고)
     auto pillar = [&](float x, float z) {
@@ -570,7 +594,7 @@ void zoneXf(size_t b0, size_t l0, float sx, float sz, float dx = 0.0f, float dz 
 // 지도에 있는데 없던 기구들 (움직이는 부분은 draw): 드렁큰 바스켓, 유레카, 해님달님 낙하 탑, 드래곤 와일드 슈팅 성, 데스페라도 술집, 배틀그라운드, 플라이벤처 간판
 void newRides() {
     const Material WOOD = M({ 0.55f, 0.36f, 0.20f }, TEX_PANEL), CREAM = M({ 0.95f, 0.90f, 0.80f }, TEX_PANEL), RAILM = bo::metal({ 0.85f, 0.75f, 0.45f });
-    const Material STONE = M({ 0.72f, 0.70f, 0.66f }, TEX_CONCRETE, 3.0f), ROOFR = M({ 0.75f, 0.20f, 0.22f }, TEX_TILE, 2.0f), ROOFB = M({ 0.25f, 0.40f, 0.75f }, TEX_TILE, 2.0f);
+    const Material STONE = M({ 0.72f, 0.70f, 0.66f }, TEX_CONCRETE, 3.0f), ROOFR = M({ 0.75f, 0.20f, 0.22f }, TEX_TILE, 2.0f), ROOFB = PT(M({ 0.10f, 0.26f, 0.80f }, TEX_TILE, 2.0f), 13);
     auto sign = [&](glm::vec3 c, float w, bool alongX, glm::vec3 col) {
         glm::vec3 sz = alongX ? glm::vec3(w, 1.3f, 0.2f) : glm::vec3(0.2f, 1.3f, w);
         bo::box(c, sz, M({ 0.15f, 0.12f, 0.20f }, -1), false);
@@ -712,7 +736,7 @@ void newRides() {
 
 void details() {
     const Material RAILM = bo::metal({ 0.80f, 0.68f, 0.40f }), BEAM = M({ 0.75f, 0.73f, 0.70f }, TEX_CONCRETE);
-    const Material LAMP = bo::glow({ 1.0f, 0.88f, 0.62f }, 2.2f), STRIPL = bo::glow({ 1.0f, 0.95f, 0.85f }, 1.6f);
+    const Material LAMP = bo::glow({ 1.0f, 0.88f, 0.62f }, 2.2f), STRIPL = bo::glow({ 1.0f, 0.88f, 0.70f }, 0.8f);
     const Material CURB = M({ 0.92f, 0.88f, 0.80f }, TEX_CONCRETE), MOSAIC1 = M({ 0.55f, 0.75f, 0.92f }, TEX_TILE, 2.0f);
     const Material MOSAIC2 = M({ 0.95f, 0.90f, 0.78f }, TEX_TILE, 2.0f);
 
@@ -1266,8 +1290,12 @@ void details() {
             float x = FL_X0 + 3.0f + i * 6.0f + fmodf(i * 2.3f, 2.0f), z = FL_ZC + (i & 1 ? 1.2f : -1.2f);
             if (x > -55.0f && x < -39.0f) continue;      // 바위산 굴 안
             if (fabsf(x + 18.0f) < 4.0f || fabsf(x - 10.0f) < 4.0f || fabsf(x + 3.1f) < 1.2f || fabsf(x - 21.9f) < 1.2f) continue;   // 공룡·코스터 기둥 자리
+            if (mdl[MD_SHRUB]) plants.push_back({ localBoxes.size(), 0.9f, 1.4f, MD_SHRUB });
             bo::box({ x, 1.3f, z }, { 1.8f, 0.8f, 1.4f }, LEAF, false);
-            if (i % 3 == 0) {
+            if (i % 3 == 0 && mdl[MD_TREE]) {
+                plants.push_back({ localBoxes.size(), 0.9f, 5.5f, MD_TREE });
+                bo::column(x, z, 0.9f, 3.0f, 0.35f, TRUNK);
+            } else if (i % 3 == 0) {
                 col(x, z, 0.9f, 4.0f, 0.35f, TRUNK);
                 bo::box({ x, 4.1f, z }, { 3.0f, 0.25f, 0.8f }, LEAF, false);
                 bo::box({ x, 4.1f, z }, { 0.8f, 0.25f, 3.0f }, LEAF, false);
@@ -1541,6 +1569,19 @@ void update(float dt) {
 }
 
 void draw() {
+    {   // 사진 텍스처를 유닛 8~11 에 (방 셰이더일 때만: 그림자 셰이더엔 이 이름이 없다)
+        GLint prog = 0, act = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &act);
+        for (int i = 0; i < 4; ++i) {
+            GLint loc = glGetUniformLocation(prog, TX_UNI[i]);
+            if (loc < 0 || !tx[i]) continue;
+            glUniform1i(loc, 8 + i);
+            glActiveTexture(GL_TEXTURE8 + i);
+            glBindTexture(GL_TEXTURE_2D, tx[i]);
+        }
+        glActiveTexture(act);
+    }
     const glm::mat4 W = roomToWorld();
     auto part = [](const glm::mat4& F, glm::vec3 c, glm::vec3 s, const Material& m) {
         drawPart(F * glm::translate(glm::mat4(1.0f), c) * glm::scale(glm::mat4(1.0f), s), m);
@@ -1849,14 +1890,16 @@ void build() {
     shapes.clear(); shTag.clear(); segs.clear();
     preloadModels("assets/rooms/23/", { std::begin(MD_NAME), std::end(MD_NAME) });
     for (int k = 0; k < MD_N; ++k) mdl[k] = loadModel("assets/rooms/23/", MD_NAME[k]);
+    plants.clear();
+    for (int i = 0; i < 4; ++i) if (!tx[i]) tx[i] = loadTexture2D(std::string("assets/rooms/23/") + TX_NAME[i] + ".jpg", false);
 
-    const Material FLOOR = bo::mat({ 0.82f, 0.76f, 0.67f }, TEX_TILE, 3.0f, 0.3f, 32.0f);      // 광장 베이지 돌 판석 (사진: 밝은 대리석빛)
+    const Material FLOOR = PT(bo::mat({ 0.86f, 0.78f, 0.66f }, TEX_TILE, 3.0f, 0.3f, 32.0f), 14);      // 광장 베이지 돌 판석 (사진 텍스처)
     const Material ICE = PT(bo::mat({ 0.90f, 0.95f, 1.0f }, TEX_TILE, 8.0f, 0.6f, 64.0f), 10);
-    const Material WALL = bo::mat({ 0.93f, 0.88f, 0.78f }, TEX_PANEL, 8.0f);
-    const Material SLAB = bo::mat({ 0.90f, 0.86f, 0.80f }, TEX_CONCRETE, 6.0f);
+    const Material WALL = PT(bo::mat({ 0.78f, 0.62f, 0.47f }, TEX_PANEL, 8.0f), 15);
+    const Material SLAB = PT(bo::mat({ 0.80f, 0.68f, 0.54f }, TEX_CONCRETE, 6.0f), 16);
     const Material CEIL = bo::mat({ 0.30f, 0.32f, 0.40f }, TEX_PANEL, 6.0f);
     const Material GLASS = bo::mat({ 0.70f, 0.86f, 0.98f }, TEX_GLASS, 6.0f, 0.8f, 96.0f);
-    const Material RIB = bo::metal({ 0.92f, 0.93f, 0.95f });
+    const Material RIB = bo::metal({ 0.78f, 0.80f, 0.84f });
     const Material RAIL = bo::metal({ 0.80f, 0.68f, 0.40f });
     const Material GLASSRAIL = bo::mat({ 0.75f, 0.88f, 0.92f }, TEX_GLASS, 3.0f, 0.8f, 96.0f);
     const Material TRACK = bo::metal({ 0.20f, 0.36f, 0.85f });
@@ -1864,12 +1907,13 @@ void build() {
     const Material ROAD = bo::mat({ 0.78f, 0.34f, 0.30f }, TEX_TILE, 3.0f);
     const Material GOLD = bo::metal({ 0.92f, 0.74f, 0.32f });
     const Material STAGE = bo::mat({ 0.55f, 0.20f, 0.28f }, TEX_PANEL, 4.0f);
-    const Material CASTLE = bo::mat({ 0.95f, 0.92f, 0.86f }, TEX_CONCRETE, 5.0f);
-    const Material ROOFBLUE = bo::mat({ 0.26f, 0.42f, 0.86f }, TEX_TILE, 3.0f);
+    const Material CASTLE = PT(bo::mat({ 0.95f, 0.90f, 0.82f }, TEX_CONCRETE, 5.0f), 15);
+    const Material ROOFBLUE = PT(bo::mat({ 0.10f, 0.26f, 0.80f }, TEX_TILE, 3.0f), 13);
     const Material SHOPS[5] = { bo::mat({ 0.95f, 0.78f, 0.62f }, TEX_PANEL), bo::mat({ 0.70f, 0.85f, 0.75f }, TEX_PANEL),
                                 bo::mat({ 0.96f, 0.66f, 0.72f }, TEX_PANEL), bo::mat({ 0.72f, 0.80f, 0.95f }, TEX_PANEL),
                                 bo::mat({ 0.98f, 0.90f, 0.60f }, TEX_PANEL) };
-    const Material SIGN = bo::glow({ 1.0f, 0.85f, 0.55f }, 2.0f);
+    const Material SIGNS[5] = { bo::glow({ 0.85f, 0.18f, 0.20f }, 0.7f), bo::glow({ 0.10f, 0.30f, 0.75f }, 0.7f), bo::glow({ 0.95f, 0.60f, 0.10f }, 0.6f),
+                                bo::glow({ 0.15f, 0.55f, 0.35f }, 0.7f), bo::glow({ 0.60f, 0.20f, 0.60f }, 0.7f) };   // 간판: 가게마다 색 (하얗게 빛나면 회랑이 흰 띠로 보인다)
 
     // ===== 바닥·벽·지붕 =====
     Box fl{ glm::vec3(0.0f, PIT - 0.5f, 0.0f), glm::vec3(HX * 2.0f, 1.0f, HZ * 2.0f), ICE, true };      // 방 바닥 = 아이스링크
@@ -1948,7 +1992,7 @@ void build() {
         for (int l = 0; l < 4; ++l) {
             for (float x = -WX + 4.0f; x < WX - 20.0f; x += 19.0f, ++k) {
                 bo::span({ x, LV[l], s * (WZ - 8.0f) }, { x + 18.0f, LV[l] + 6.5f, s * WZ }, SHOPS[k % 5]);
-                bo::span({ x + 2.0f, LV[l] + 5.2f, s * (WZ - 8.1f) }, { x + 16.0f, LV[l] + 6.2f, s * (WZ - 7.9f) }, SIGN, false);
+                bo::span({ x + 2.0f, LV[l] + 5.2f, s * (WZ - 8.1f) }, { x + 16.0f, LV[l] + 6.2f, s * (WZ - 7.9f) }, SIGNS[(k * 3) % 5], false);
             }
             for (float z = -GZ + 4.0f; z < GZ - 14.0f; z += 15.0f, ++k)
                 bo::span({ s * (WX - 7.0f), LV[l], z }, { s * WX, LV[l] + 6.5f, z + 14.0f }, SHOPS[k % 5]);
@@ -2056,8 +2100,9 @@ void build() {
     for (float x = -90.0f; x <= 90.0f; x += 60.0f) bo::light({ x, 40.0f, 0.0f }, { 1.0f, 0.97f, 0.9f }, 85.0f);
     for (float s : { -1.0f, 1.0f })
         for (float x = -100.0f; x <= 100.0f; x += 50.0f)
-            for (int l = 0; l < 4; l += 2) bo::light({ x, LV[l] + 6.0f, s * 64.0f }, { 1.0f, 0.82f, 0.6f }, 35.0f);
+            for (int l = 0; l < 4; l += 2) bo::light({ x, LV[l] + 6.0f, s * 58.0f }, { 0.45f, 0.36f, 0.26f }, 35.0f);   // 가게 앞 벽에 바짝 붙으면 하얀 띠가 생긴다
     details();
+    bakePlants();
     bakeShapes();
     buildShapeMeshes();
     for (const Mesh& m : shMesh) registerInstanced(&m);
@@ -2065,4 +2110,4 @@ void build() {
 
 }  // namespace r23
 
-REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", "rooms/room_23.frag", r23::build, r23::update, r23::draw, STYLE_FLAT, r23::PORTALS });
+REGISTER_ROOM(RoomDef{ 23, "LOTTE WORLD", "rooms/room_23.frag", r23::build, r23::update, r23::draw, STYLE_OW, r23::PORTALS });
