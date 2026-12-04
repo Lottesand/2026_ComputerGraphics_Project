@@ -679,6 +679,10 @@ void renderFrame(int w, int h) {
     }
     glm::mat4 view = skyView * rollA;
     float fov = gfx.fov - (1.0f - timeScale) * 6.0f + player.camFov;
+    if (const AbilityDef* ability = curAbility(); ability && ability->cameraFovOverride) {
+        const float overrideFov = ability->cameraFovOverride();
+        if (overrideFov > 0.0f) fov = overrideFov;
+    }
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
     sceneVP = proj * view;
     sceneProjY = proj[1][1];

@@ -3,7 +3,7 @@
 #include "cube.h"
 
 int invSlots[8];                    // 휠 칸 (0 = 맨 위, 시계방향). -1 이면 빈 칸
-int transformItem = -1;             // 지금 변신한 능력 (0~7 = 능력 1~8, -1 = 기본 플레이어)
+int transformItem = -1;             // 지금 변신한 아이템 번호 (-1 = 기본 플레이어)
 static bool itemObtained[ITEM_COUNT];
 int encounterCell = -1, encounterItem = -1;
 bool encounterPlaced = false;       // 인카운터 칸에 들어와 있어서 아이템이 바닥에 놓였는지
@@ -24,7 +24,7 @@ static AbilityDef& slot(int item) {
 }
 
 bool registerAbility(const AbilityDef& d) {
-    if (d.id < 1 || d.id > ITEM_COUNT) { std::cerr << "[ability] 번호는 1~8: " << d.id << "\n"; return false; }
+    if (d.id < 1 || d.id > ITEM_COUNT) { std::cerr << "[ability] invalid ID: " << d.id << "\n"; return false; }
     if (slot(d.id - 1).id) std::cerr << "[ability] 같은 번호를 두 능력이 등록함: " << d.id << "\n";
     slot(d.id - 1) = d;
     return true;
@@ -122,7 +122,7 @@ void startEncounter(int cell, int item) {
 
 // 방을 깰 때마다 절반 확률로, 다 만든(ready) 능력 중 아직 안 얻은 것 하나가 26칸 중 한 곳(지금 방 제외)에 나타난다
 void maybeStartEncounter() {
-    if (encounterCell >= 0) return;
+    if (encounterCell >= 0 || std::find(std::begin(invSlots), std::end(invSlots), -1) == std::end(invSlots)) return;
     std::vector<int> pool;
     for (int i = 0; i < ITEM_COUNT; ++i)
         if (!itemObtained[i] && findAbility(i) && findAbility(i)->ready) pool.push_back(i);
@@ -138,8 +138,13 @@ bool nearEncounter() {
 }
 
 void collectEncounter() {
-    for (int& s : invSlots)
-        if (s < 0) { s = encounterItem; break; }
+    const auto free = std::find(std::begin(invSlots), std::end(invSlots), -1);
+    if (free == std::end(invSlots)) {
+        bannerText = "ABILITY WHEEL FULL";
+        bannerT = 2.5f;
+        return;
+    }
+    *free = encounterItem;
     itemObtained[encounterItem] = true;
     bannerText = std::string("OBTAINED - ") + abilityName(encounterItem) + "   [C] TRANSFORM";
     bannerT = 4.0f;
@@ -147,12 +152,17 @@ void collectEncounter() {
     encounterPlaced = false;
 }
 
-// 디버그 (Shift + 1, F1~F8): 능력을 바로 인벤토리에 넣는다. 이미 있으면 그대로, 그 능력 인카운터가 떠 있으면 지운다
+// 디버그: 인벤토리에 빈 칸이 있을 때 능력을 지급한다.
 void debugGiveItem(int item) {
     if (!findAbility(item)) return;
     for (int s : invSlots) if (s == item) return;
-    for (int& s : invSlots)
-        if (s < 0) { s = item; break; }
+    const auto free = std::find(std::begin(invSlots), std::end(invSlots), -1);
+    if (free == std::end(invSlots)) {
+        bannerText = "ABILITY WHEEL FULL";
+        bannerT = 2.5f;
+        return;
+    }
+    *free = item;
     itemObtained[item] = true;
     if (encounterItem == item) { encounterCell = encounterItem = -1; encounterPlaced = false; }
     bannerText = std::string("DEBUG - ") + abilityName(item) + " ADDED   [C] TRANSFORM";
@@ -161,6 +171,7 @@ void debugGiveItem(int item) {
 
 // ---------------- 변신과 인벤토리 휠 ----------------
 void equipItem(int item) {
+    if (const AbilityDef* ability = curAbility(); ability && ability->canUnequip && !ability->canUnequip()) return;
     if (item < 0 || item == transformItem || !findAbility(item)) return;
     if (const AbilityDef* old = findAbility(transformItem)) if (old->unequip) old->unequip();
     transformItem = item;
@@ -173,6 +184,7 @@ void equipItem(int item) {
 }
 
 void revertTransform() {
+    if (const AbilityDef* ability = curAbility(); ability && ability->canUnequip && !ability->canUnequip()) return;
     if (transformItem < 0) return;
     if (const AbilityDef* d = findAbility(transformItem)) if (d->unequip) d->unequip();
     transformItem = -1;

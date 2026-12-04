@@ -1093,6 +1093,236 @@ void shotScript(int frame, int w, int h) {
             intercepted = bullets.empty() && player.hp == 2;
         }
         steveCheck(intercepted, "golem intercepts enemy shot");
+        const auto poCheck = [](bool ok, const char* label) {
+            std::cout << "[test] po " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        enemies.clear();
+        bullets.clear();
+        player.pos = glm::vec3(0.0f);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        player.hp = 3;
+        player.bonusHp = 0;
+        player.hurtT = 0.0f;
+        const float poTestTime = globalTime;
+        debugGiveItem(8);
+        equipItem(8);
+        const AbilityDef* po = curAbility();
+        poCheck(po && po->id == 9 && std::size(invSlots) == 8 && invSlots[2] == 8,
+            "slot 9 equips with an eight-slot wheel");
+        if (po && po->id == 9) {
+            addEnemy({0.0f, 0.0f, -1.8f});
+            enemies.back().hp = 10.0f;
+            for (int i = 0; i < 3; ++i) {
+                abilityKey(AK_LMB, true);
+                globalTime += 0.26f;
+                abilityUpdate(0.26f);
+            }
+            poCheck(std::abs(enemies.front().hp - 8.0f) < 0.01f, "left-right-finisher combo");
+            player.pos.y = 14.0f;
+            enemies.front().pos = {0.0f, 14.0f, -9.0f};
+            addEnemy({11.0f, 14.0f, -9.0f});
+            addEnemy({0.0f, 25.0f, -9.0f});
+            addEnemy({0.0f, 3.0f, -9.0f});
+            addEnemy({9.0f, 23.0f, -9.0f});
+            abilityKey(AK_Q, true);
+            poCheck(std::abs(enemies.front().hp - 4.0f) < 0.01f &&
+                !enemies[1].alive && !enemies[2].alive && !enemies[3].alive && enemies[4].alive,
+                "Skadoosh acquires at nine meters and blasts a twelve-meter sphere");
+            player.pos.y = 0.0f;
+            enemies.resize(1);
+            enemies.front().pos = {0.0f, 0.0f, -1.8f};
+            abilityKey(AK_RMB, true);
+            player.pos.z = -0.9f;
+            abilityUpdate(0.1f);
+            poCheck(enemies.front().hp < 4.0f && enemies.front().pos.z < -1.8f, "belly bump damages and pushes");
+            abilityUpdate(0.2f);
+
+            abilityKey(AK_E, true);
+            abilityUpdate(1.75f);
+            abilityKey(AK_SHIFT, true);
+            const glm::vec2 rollVelocity = po->groundVelocity(0.1f, {}, {});
+            poCheck(rollVelocity.y < -10.0f, "roll moves forward with no movement input");
+            hurtPlayerFromEnvironment();
+            hurtPlayer();
+            hurtPlayerFromEnvironment();
+            hurtPlayer();
+            poCheck(player.hp == 3 && player.hurtT == 0.0f, "inner peace blocks repeated combat and environment damage");
+            abilityUpdate(0.26f);
+            hurtPlayerFromEnvironment();
+            poCheck(player.hp == 3, "peace leaves the roll guard available after it expires");
+            hurtPlayer();
+            poCheck(player.hp == 2, "ordinary damage resumes when peace expires");
+            player.hurtT = 0.0f;
+            hurtPlayerFromEnvironment();
+            poCheck(player.hp == 1, "roll absorbs only one environment tick");
+        }
+        globalTime = poTestTime;
+        const auto harryCheck = [](bool ok, const char* label) {
+            std::cout << "[test] harry " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        enemies.clear();
+        bullets.clear();
+        player.pos = glm::vec3(0.0f);
+        player.yaw = player.pitch = 0.0f;
+        player.onGround = true;
+        debugGiveItem(9);
+        equipItem(9);
+        const AbilityDef* harry = curAbility();
+        harryCheck(harry && harry->id == 10 && std::size(invSlots) == 8, "slot ten equips on eight-slot wheel");
+        if (harry && harry->id == 10) {
+            addEnemy({0.0f, 0.0f, -40.0f});
+            enemies.front().hp = 10.0f;
+            enemies.front().shootCd = 0.0f;
+            abilityKey(AK_RMB, true);
+            abilityUpdate(0.16f);
+            abilityKey(AK_RMB, false);
+            harryCheck(enemies.front().hp == 10.0f, "early release does not fire");
+            abilityKey(AK_RMB, true);
+            abilityUpdate(0.34f);
+            const bool heldUntilRelease = enemies.front().hp == 10.0f;
+            abilityKey(AK_RMB, false);
+            harryCheck(heldUntilRelease && enemies.front().hp < 9.0f && enemies.front().shootCd >= 1.4f,
+                "charge releases long-range attack and delays enemy fire");
+            enemies.clear();
+            addEnemy({0.0f, 0.0f, -5.0f});
+            abilityKey(AK_LMB, true);
+            abilityUpdate(0.12f);
+            harryCheck(enemies.front().hp < 1.0f, "Stupefy bolt hits");
+            addEnemy({0.7f, 0.0f, -11.0f});
+            addEnemy({0.0f, 0.0f, -75.0f});
+            addEnemy({3.3f, 0.0f, -5.0f});
+            abilityKey(AK_Q, true);
+            const bool waitingForStag = enemies.front().alive && enemies[1].alive;
+            abilityUpdate(0.16f);
+            const bool hitNearFirst = !enemies.front().alive && enemies[1].alive && !enemies[3].alive;
+            abilityUpdate(0.17f);
+            harryCheck(waitingForStag && hitNearFirst && !enemies[1].alive && enemies[2].alive, "Patronus hits in travel order and splashes off-path enemies");
+            abilityUpdate(2.1f);
+            harryCheck(!enemies[2].alive, "Patronus continues beyond the former 65 meter limit");
+            const float beforeWallTest = globalTime;
+            globalTime += 12.1f;
+            enemies.clear();
+            addEnemy({0.0f, 0.0f, -12.0f});
+            addEnemy({0.0f, 0.0f, -29.0f});
+            boxes.push_back({{0, 2, -20}, {8, 4, 1}, M_DARK, true});
+            abilityKey(AK_Q, true);
+            abilityUpdate(0.65f);
+            boxes.pop_back();
+            abilityUpdate(0.4f);
+            harryCheck(!enemies[0].alive && enemies[1].alive, "Patronus stops when it reaches an obstacle");
+            globalTime = beforeWallTest;
+            abilityKey(AK_E, true);
+            abilityUpdate(6.9f);
+            const glm::vec3 from(0, 0.9f, 16.5f);
+            const glm::vec3 incomingVelocity(0, 0, -20.0f);
+            bullets.push_back({{0, 0.9f, 19.0f}, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.1f);
+            harryCheck(bullets.size() == 1 && bullets.front().alive, "Protego leaves shots outside its 15 meter radius");
+            bullets.clear();
+            bullets.push_back({from, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.2f);
+            const bool blockedAtDistance = bullets.empty();
+            bullets.push_back({from, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.2f);
+            harryCheck(blockedAtDistance && bullets.empty(),
+                "Protego still intercepts multiple rear projectiles at 15 meters after 6.9 seconds");
+            bullets.clear();
+            abilityUpdate(0.11f);
+            bullets.push_back({from, incomingVelocity, false, true, 2.0f});
+            updateBullets(0.2f);
+            harryCheck(bullets.size() == 1 && bullets.front().alive, "Protego expires after seven seconds");
+            bullets.clear();
+            abilityKey(AK_SHIFT, true);
+            glm::vec3 velocity(0);
+            harry->flightVelocity(0.2f, {1, 0, 0}, velocity);
+            harryCheck(!player.onGround && velocity.x > 10.0f, "broom enables independent movement");
+            abilityKey(AK_SHIFT, true);
+            velocity.y = -12.0f;
+            harry->flightVelocity(0.2f, {}, velocity);
+            harryCheck(velocity.y == -4.0f, "broom dismount softens descent");
+        }
+        const auto pubgCheck = [](bool ok, const char* label) {
+            std::cout << "[test] pubg " << label << (ok ? " ok" : " FAIL") << "\n";
+        };
+        boxes.clear();
+        bullets.clear();
+        enemies.clear();
+        player.pos = glm::vec3(0);
+        player.pitch = player.yaw = 0.0f;
+        player.hp = 2;
+        player.hurtT = 0.0f;
+        debugGiveItem(10);
+        equipItem(10);
+        const AbilityDef* survivor = curAbility();
+        pubgCheck(survivor && survivor->id == 11 && std::size(invSlots) == 8, "slot eleven fits the eight-slot wheel");
+        if (survivor && survivor->id == 11) {
+            addEnemy({0, 0, -20});
+            enemies.front().aimT = 1;
+            enemies.front().atkT = 0.2f;
+            abilityKey(AK_Q, true);
+            const bool resetAggro = enemies.front().aimT == 0 && enemies.front().atkT == 0;
+            const auto capture = [&](int index) {
+                renderFrame(w, h);
+                renderHUD(w, h);
+                shot(index);
+            };
+            capture(47);
+            abilityKey(AK_RMB, true);
+            const bool startsAtHip = survivor->cameraFovOverride() == 0.0f;
+            abilityUpdate(0.15f);
+            const float halfway = survivor->cameraFovOverride();
+            abilityUpdate(0.16f);
+            pubgCheck(startsAtHip && halfway > 28.0f && halfway < gfx.fov &&
+                std::abs(survivor->cameraFovOverride() - 28.0f) < 0.01f, "scope zooms in gradually");
+            abilityKey(AK_LMB, true);
+            capture(48);
+            pubgCheck(resetAggro && survivor->hidesFromEnemies() && !enemies.front().alive &&
+                survivor->cameraFovOverride() > 0, "rifle hits and stealth persists through firing");
+            abilityKey(AK_RMB, false);
+            abilityUpdate(0.9f);
+            survivor->reload();
+            abilityUpdate(1.8f);
+            enemies.clear();
+            abilityKey(AK_E, true);
+            abilityUpdate(0.65f);
+            const bool firstPressSafe = survivor->canUnequip();
+            capture(49);
+            abilityKey(AK_E, false);
+            abilityKey(AK_E, true);
+            abilityUpdate(0.49f);
+            const bool notYetArmed = survivor->canUnequip();
+            abilityUpdate(0.02f);
+            abilityKey(AK_E, false);
+            pubgCheck(firstPressSafe && notYetArmed && !survivor->canUnequip(), "separate hold arms the grenade");
+            abilityUpdate(2.9f);
+            const bool delayed = player.hp == 2;
+            abilityUpdate(0.11f);
+            pubgCheck(delayed && player.hp == 1 && survivor->canUnequip(), "armed grenade detonates after the in-game fuse");
+            abilityKey(AK_SHIFT, true);
+            abilityTestHold[AK_SHIFT] = true;
+            abilityUpdate(2.01f);
+            abilityTestHold[AK_SHIFT] = false;
+            abilityKey(AK_SHIFT, false);
+            pubgCheck(player.hp == 2, "first aid restores one health");
+        }
+        for (int item = 8; item < ITEM_COUNT; ++item) {
+            if (const AbilityDef* ability = findAbility(item); ability && ability->test) ability->test();
+        }
+        bool allRegistered = ITEM_COUNT == 13;
+        for (int item = 0; item < ITEM_COUNT; ++item) {
+            const AbilityDef* ability = findAbility(item);
+            allRegistered = allRegistered && ability && ability->id == item + 1;
+        }
+        std::cout << "[test] ability roster registers all thirteen" << (allRegistered ? " ok\n" : " FAIL\n");
+
+        resetTransform();
+        for (int item = 0; item < (int)std::size(invSlots); ++item) debugGiveItem(item);
+        debugGiveItem(8);
+        maybeStartEncounter();
+        bool wheelIntact = std::size(invSlots) == 8 && encounterItem < 0 && bannerText == "ABILITY WHEEL FULL";
+        for (int item = 0; item < (int)std::size(invSlots); ++item) wheelIntact = wheelIntact && invSlots[item] == item;
+        std::cout << "[test] ability roster preserves full eight-slot wheel" << (wheelIntact ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }
