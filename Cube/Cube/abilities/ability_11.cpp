@@ -9,7 +9,7 @@ constexpr float ZOOM_IN = 0.30f, ZOOM_OUT = 0.24f;
 constexpr glm::vec3 blastColor(1.0f, 0.46f, 0.12f);
 // 1인칭 모델: Meshy 이미지→3D (tools/bake_model.py 로 한 변 1 에 맞춤), 소리: Unity AI (tools/pubg_sounds.py). ABILITIES.md "능력 11"
 const char* DIR = "assets/characters/pubg/";
-constexpr float ARM_SIZE = 0.42f;
+constexpr float ARM_SIZE = 0.42f, ARM_THICK = 1.3f;   // 배그 팔처럼 굵게 (길이는 그대로, 둘레만)
 
 enum class Throwable { None, Held, Armed, Thrown };
 Throwable grenade = Throwable::None;
@@ -275,7 +275,7 @@ void drawArm(const glm::mat4& view, glm::vec3 elbow, glm::vec3 held, float side,
     // 굽힌 모델: 주먹 -X (x = -0.42), 소매 끝 +X → 주먹이 원점, 소매가 -Z
     // 모델 팔은 0.4m 라 짧다: 같은 팔을 0.6 만큼 뒤에 하나 더 그려 소매를 화면 밖까지 잇는다 (뒤 주먹은 앞 소매 속에 묻힌다)
     for (int k = 0; k < 2; ++k)
-        drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side, 1.0f, 1.0f) * ARM_SIZE * glm::vec3(1.0f - 0.22f * k, 1.0f - 0.22f * k, 1.0f))
+        drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side, 1.0f, 1.0f) * ARM_SIZE * glm::vec3(glm::vec2(ARM_THICK * (1.0f - 0.22f * k)), 1.0f))
             * glm::translate(glm::mat4(1), {0, 0, -0.42f - 0.6f * k}) * glm::rotate(glm::mat4(1), PI * 0.5f, {0, 1, 0}),
             modelMaterial(glm::vec3(1.35f)));   // 어두운 방에서도 소매·장갑이 보이게
     if (!hidden()) return;
@@ -315,11 +315,11 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     if (usingKit()) {
         // 구급상자를 두 손으로 앞에 들고, 쓰는 동안 조금씩 흔든다
         const float k = 1.0f - healT / HEAL_TIME;
-        const glm::vec3 kit(0.16f, -0.27f + 0.015f * sinf(k * 18.0f), -0.62f);
+        const glm::vec3 kit(0.10f, -0.21f + 0.015f * sinf(k * 18.0f), -0.58f);
         drawModel(part("medkit"), glm::rotate(glm::translate(view, kit), 0.25f, {0, 1, 0})
             * glm::scale(glm::mat4(1), glm::vec3(0.24f)), modelMaterial());
-        drawArm(view, {0.52f, -0.58f, -0.30f}, kit + glm::vec3(0.13f, -0.04f, 0.03f), 1.0f, 1.3f);
-        drawArm(view, {-0.40f, -0.60f, -0.36f}, kit + glm::vec3(-0.12f, -0.05f, 0.05f), -1.0f, 1.3f);
+        drawArm(view, {0.48f, -0.62f, -0.22f}, kit + glm::vec3(0.15f, -0.05f, -0.02f), 1.0f, 1.4f);
+        drawArm(view, {-0.36f, -0.62f, -0.22f}, kit + glm::vec3(-0.15f, -0.05f, 0.02f), -1.0f, 1.4f);
         return;
     }
     if (holdingGrenade()) {
@@ -345,9 +345,9 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         * glm::rotate(glm::mat4(1), -(0.22f * boltMove + 0.55f * reloadK) * hip, {0, 0, 1});
     const glm::mat4 rifle = view * local;
     const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
-    // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 조준경 가운데를 y 0.166 에
-    drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.05f, -0.17f})
-        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f)), modelMaterial(glm::vec3(1.2f)));   // 허브 조명이 어두워 나무색이 살게 조금 밝게
+    // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 높이·폭은 1.2 배 더 굵게, 조준경 축(모델 y 0.087)을 y 0.167 에
+    drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.167f - 0.087f * 1.35f * 1.2f, -0.17f})
+        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f, 1.35f * 1.2f, 1.35f * 1.2f)), modelMaterial(glm::vec3(1.2f)));   // 허브 조명이 어두워 나무색이 살게 조금 밝게
     // 오른손: 개머리 목을 쥐고, 노리쇠를 당길 때는 오른쪽 위 노리쇠 손잡이로 올라가 뒤로 당긴다
     const glm::vec3 grip = glm::mix(glm::vec3(0.0f, -0.07f, 0.04f), glm::vec3(0.07f, 0.06f, 0.10f), glm::min(1.0f, boltMove * 1.6f))
         + glm::vec3(0, 0, 0.10f * boltMove);
