@@ -20,7 +20,7 @@ const Material blue{{0.27f, 0.63f, 0.85f}, 0.25f, 25, 0.14f, PAT_PLAIN};
 const Material amber{{0.99f, 0.76f, 0.39f}, 0.23f, 19, 0.13f, PAT_PLAIN};
 const Material leaf{{0.30f, 0.78f, 0.36f}, 0.14f, 18, 0.16f, PAT_PLAIN};
 const Material skin{{1.0f, 0.97f, 0.93f}, 0.16f, 20, 0.18f, PAT_PLAIN};   // 치이카와 손: 따뜻한 흰색
-const Material hachiBlue{{0.38f, 0.59f, 0.84f}, 0.20f, 20, 0.12f, PAT_PLAIN};   // body_hachi 무늬색과 같게
+const Material hachiBlue{{0.20f, 0.54f, 0.87f}, 0.20f, 20, 0.12f, PAT_PLAIN};   // body_hachi 무늬색과 같게
 const Material blush{{1.0f, 0.74f, 0.78f}, 0.16f, 20, 0.14f, PAT_PLAIN};
 Model* asset(const char* name) { return loadModel("assets/characters/chiikawa/", name, true); }
 
@@ -356,7 +356,7 @@ void drawWorld() {
         }
         if (i == 0 && !shell) oval(body, {0, 0.23f, 0}, {0.73f, 0.33f, 0.62f}, blue);
         for (float side : {-1.0f, 1.0f}) {
-            if (i == 0 && shell) tooth(body, {side * 0.20f, 0.26f, -0.02f}, {side * 0.31f, 0.52f, -0.03f}, 0.30f, hachiBlue);   // 뾰족한 고양이 귀
+            if (i == 0 && shell) tooth(body, {side * 0.27f, 0.24f, -0.02f}, {side * 0.36f, 0.47f, -0.02f}, 0.36f, hachiBlue);   // 뾰족한 고양이 귀
             else oval(body, {side * 0.24f, i == 0 ? 0.35f : 0.51f, 0},
                 {0.20f, i == 0 ? 0.25f : 0.52f, 0.17f}, color);
             if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);

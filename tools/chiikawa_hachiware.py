@@ -2,7 +2,7 @@
 
   python -E tools/chiikawa_hachiware.py      Cube/Cube/assets/characters/chiikawa/body.* → body_hachi.*
 
-무늬 (원작): 머리 위와 옆은 파랑, 이마 가운데로 흰 ㅅ 자 갈래가 올라가 정수리에서 닫힌다. 눈·볼이 있는 얼굴과 몸은 흰색.
+무늬 (원작 피규어 사진): 파랑은 머리 위 뚜껑만, 이마 가운데가 흰 둥근 혹으로 솟는다. 머리는 크게·몸은 작게 메쉬를 늘인다.
 메쉬 좌표 (bake_model 결과): 얼굴 +Z, 키 -0.5..0.5, 눈 높이 y ≈ 0.08.
 텍스처의 텍셀마다 그 자리의 3D 위치를 UV 공간 삼각형 래스터로 구해 무늬 함수로 칠한다.
 """
@@ -12,15 +12,39 @@ import numpy as np
 from PIL import Image
 
 D = Path(__file__).resolve().parent.parent / "Cube" / "Cube" / "assets" / "characters" / "chiikawa"
-BLUE = np.array([96, 150, 214], float)
+BLUE = np.array([52, 138, 222], float)       # 사진의 진한 하늘색
 
 
 def blue_at(p):
-    x, y, z = p[..., 0], p[..., 1], p[..., 2]
-    front = np.clip((z + 0.05) / 0.25, 0, 1)                    # 0 뒤 → 1 앞
-    lower = (1 - front) * 0.0 + front * (0.17 - 0.13 * np.clip(np.abs(x) / 0.38, 0, 1) ** 2)
-    wedge = (z > 0.0) & (np.abs(x) < 0.15 * np.clip((0.47 - y) / 0.30, 0, 1))   # 흰 ㅅ 자 갈래, 위로 갈수록 좁다
-    return (y > lower) & ~wedge
+    """사용자가 준 원작 피규어 사진 기준: 파랑은 머리 위 뚜껑만. 옆 경계는 눈보다 한참 위(y≈0.32)에서 바깥으로 살짝 처지고,
+    가운데는 흰 이마가 둥근 혹처럼 위로 솟는다(반폭 0.10, 높이 0.09). 뒤통수도 같은 높이."""
+    x, y = p[..., 0], p[..., 1]
+    edge = 0.33 - 0.04 * np.clip(np.abs(x) / 0.40, 0, 1) ** 2
+    bump = np.sqrt(np.clip(1 - (x / 0.10) ** 2, 0, 1)) * 0.09 * (p[..., 2] > 0)
+    return y > edge + bump
+
+
+def warp(pos):
+    """머리는 크게, 몸은 작게 (사진: 머리 폭이 몸의 약 1.6배). y 는 그대로 두고 xz 만 키를 따라 늘이고 줄인다"""
+    t = np.clip((pos[:, 1] + 0.18) / 0.20, 0, 1)
+    t = t * t * (3 - 2 * t)
+    k = 0.74 + (1.14 - 0.74) * t
+    out = pos.copy()
+    out[:, 0] *= k
+    out[:, 2] *= k
+    return out
+
+
+def normals(pos, idx):
+    # UV 이음매에서 갈라진 같은 자리 정점끼리 법선을 합쳐야 면이 각져 보이지 않는다
+    _, weld = np.unique(np.round(pos, 4), axis=0, return_inverse=True)
+    weld = weld.reshape(-1)
+    n = np.zeros((weld.max() + 1, 3))
+    f = np.cross(pos[idx[:, 1]] - pos[idx[:, 0]], pos[idx[:, 2]] - pos[idx[:, 0]])
+    for k in range(3):
+        np.add.at(n, weld[idx[:, k]], f)
+    n = n[weld]
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
 def main():
@@ -57,7 +81,11 @@ def main():
     out = img.copy()
     out[mask] = np.clip(BLUE * lum[mask], 0, 255)
     Image.fromarray(out.astype(np.uint8)).save(D / "body_hachi_color.jpg", format="JPEG", quality=92)
-    shutil.copy(D / "body.mesh", D / "body_hachi.mesh")
+    vw = v.copy()
+    vw[:, :3] = warp(v[:, :3])
+    nn = normals(vw[:, :3], idx.astype(np.int64))
+    vw[:, 3:6] = np.where((nn * v[:, 3:6]).sum(1, keepdims=True) < 0, -nn, nn)    # 원래 법선 방향(바깥)을 따른다
+    (D / "body_hachi.mesh").write_bytes(b[:12] + vw.astype("<f4").tobytes() + idx.astype("<u4").tobytes())
     shutil.copy(D / "body_orm.jpg", D / "body_hachi_orm.jpg")
     shutil.copy(D / "body_normal.png", D / "body_hachi_normal.png")
     print("hachiware texels", int(mask.sum()), "of", int(soft.sum()))
