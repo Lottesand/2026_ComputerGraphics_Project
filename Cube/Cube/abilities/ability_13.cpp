@@ -33,8 +33,9 @@ void arm(const glm::mat4& model, glm::vec3 elbow, glm::vec3 grip, bool left) {
 
 constexpr float ChargeTime = 0.70f, ShortReach = 4.0f, LongReach = 15.0f;
 constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 1.65f;
-constexpr float GiantLength = 23.0f, GiantDiameter = 1.75f, ShockRadius = 4.3f;
+constexpr float GiantLength = 23.0f, GiantDiameter = 1.2f, ShockRadius = 4.3f;   // 거대 봉 지름은 눈높이(1.6 m)보다 낮아야 누운 봉의 길이가 보인다
 constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
+constexpr float SlamSide = 1.4f;      // 봉이 떨어지는 줄을 옆으로 비켜야 누운 봉이 시선과 겹치지 않고 길게 보인다
 constexpr float BlowTime = 0.31f, CloneAppear = 0.70f;
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
@@ -160,7 +161,7 @@ void giantSlam() {
     playSound("wukong/extend", 0.8f, 0.6f);      // 봉이 하늘로 커지는 소리 (늘어나는 소리를 낮게)
     slamForward = flatForward();
     const glm::vec3 start = player.pos + glm::vec3(0, 1.0f, 0);
-    const glm::vec3 spot = clippedEnd(start, start + slamForward * 4.0f + sideOf(slamForward) * 0.62f);
+    const glm::vec3 spot = clippedEnd(start, start + slamForward * 4.0f + sideOf(slamForward) * SlamSide);
     slamBase = spot - glm::vec3(0, 1.0f, 0);
     const float ground = groundHeightAt(slamBase, 0.18f);
     if (fabsf(ground - slamBase.y) < 4.0f) slamBase.y = ground;
@@ -280,7 +281,8 @@ void staff(const glm::mat4& model, glm::vec3 a, glm::vec3 b, float diameter) {
     const float length = glm::length(axis);
     if (length < 0.03f) return;
     const glm::vec3 dir = axis / length;
-    const float cap = std::min(CapLength * diameter, length * 0.45f);
+    // 금테는 손에 든 봉 크기 그대로, 거대 봉에서는 길이의 8 % 로 납작하게 (안 그러면 봉 대부분이 금으로 보인다)
+    const float cap = std::min(CapLength * diameter, std::max(CapLength * StaffDiameter, length * 0.08f));
     drawModel(part("staff_cap"), frame(model, a, dir, glm::vec3(diameter, diameter, cap / CapLength)), capMat);
     drawModel(part("staff_cap"), frame(model, b, -dir, glm::vec3(diameter, diameter, cap / CapLength)), capMat);
     drawModel(part("staff_shaft"), frame(model, a + dir * cap, dir, glm::vec3(diameter, diameter, length - 2 * cap)), shaftMat);
@@ -496,9 +498,16 @@ void drawWorld() {
         const glm::vec3 feet = cloneFeet(side), forward = flatForward();
         const glm::mat4 model = glm::translate(glm::mat4(1), feet) *
             glm::rotate(glm::mat4(1), atan2f(forward.x, forward.z), glm::vec3(0, 1, 0));
-        // Meshy 전신 (발바닥 0, 깃털 끝까지 키 1) → 깃털 빼고 약 1.8 m. 나타날 때 0.2초 동안 커진다, 칠 때 앞으로 내딛는다
+        // Meshy 전신 (발바닥 0, 깃털 끝까지 키 1) → 깃털 빼고 약 1.8 m. 나타날 때 0.2초 동안 커진다
+        // 칠 때: 적 쪽으로 몸을 돌리고, 앞으로 내딛으며 상체를 숙인다 (리깅이 없어 몸 전체를 기울인다)
         const float pop = glm::mix(0.6f, 1.0f, glm::smoothstep(4.5f, 4.3f, cloneTime));
-        const glm::mat4 body = glm::translate(model, glm::vec3(0, 0, 0.35f * sinf(PI * cloneAttack / 0.32f))) *
+        const float strike = cloneAttack > 0 ? sinf(PI * glm::clamp(cloneAttack / 0.32f, 0.0f, 1.0f)) : 0.0f;
+        const glm::vec3 toAim = cloneAim - feet;
+        const float turn = strike > 0 && glm::length(glm::vec2(toAim.x, toAim.z)) > 0.1f ?
+            atan2f(toAim.x, toAim.z) - atan2f(forward.x, forward.z) : 0.0f;
+        const glm::mat4 body = glm::translate(model, glm::vec3(0, 0, 0.35f * strike)) *
+            glm::rotate(glm::mat4(1), glm::mix(0.0f, atan2f(sinf(turn), cosf(turn)), strike), glm::vec3(0, 1, 0)) *
+            glm::rotate(glm::mat4(1), 0.22f * strike, glm::vec3(1, 0, 0)) *
             glm::scale(glm::mat4(1), glm::vec3(CloneHeight * pop));
         drawModel(part("body"), body, cloneMat);
         if (cloneAttack > 0) {
@@ -581,7 +590,7 @@ void test() {
     abilityUpdate(0.055f);
     testFrame("shot_ability_13_thrust.ppm");
     enemies.clear();
-    testTarget({0.62f, 0, -7}); testTarget({0.62f, 0, -22}); testTarget({3.5f, 0, -10});
+    testTarget({SlamSide, 0, -7}); testTarget({SlamSide, 0, -22}); testTarget({3.5f, 0, -10});
     testTarget({6.0f, 0, -10}); testTarget({0, 0, 3});
     abilityKey(AK_Q, true);
     abilityUpdate(0.48f);
@@ -591,7 +600,7 @@ void test() {
     const StaffPose falling = giantPose(slamAge);
     const bool windup = enemies[0].hp == 10 && enemies[1].hp == 10;
     testFrame("shot_ability_13_fall.ppm");
-    check(raised.end.y - raised.start.y > 22.0f && raised.diameter >= 1.7f && raised.tilt < 0.02f &&
+    check(raised.end.y - raised.start.y > 22.0f && raised.diameter >= 1.15f && raised.tilt < 0.02f &&
         falling.tilt > 0.60f && falling.tilt < 1.45f, "giant staff grows upright before tipping forward");
     abilityUpdate(0.16f);
     check(windup && enemies[0].hp < 7 && enemies[1].hp < 7 && fabsf(enemies[2].hp - 9.15f) < 0.001f &&
@@ -600,7 +609,7 @@ void test() {
     reset();
     boxes.push_back({{0, 1.5f, -12}, {9.0f, 3.0f, 0.6f}, M_CRATE, true});
     enemies.clear();
-    testTarget({0.62f, 0, -8}); testTarget({0.62f, 0, -13.0f});
+    testTarget({SlamSide, 0, -8}); testTarget({SlamSide, 0, -13.0f});
     abilityKey(AK_Q, true);
     abilityUpdate(ImpactTime + 0.01f);
     check(giantPose(ImpactTime).end.z > -12.0f && enemies[0].hp < 7 && enemies[1].hp == 10,
