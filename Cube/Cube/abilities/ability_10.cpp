@@ -531,7 +531,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
     const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.23f, -0.18f, -0.55f), aim);
-        const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.17f, 0.25f, -0.95f), glm::vec3(-0.12f, 0.20f, -0.97f), aim)
+        const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.10f, 0.80f, -0.60f), glm::vec3(-0.12f, 0.20f, -0.97f), aim)
         + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
     const glm::vec3 reach = glm::normalize(dir + ARM_BEND);
     drawModel(part("arm_r"), view * armPose(grip, reach, HAND_ROLL, 1.0f), robe);
