@@ -116,10 +116,11 @@ static void greatHall() {
         bo::box(p, { 0.35f, 1.6f, 0.35f }, CREAM, false);
         bo::box(p + glm::vec3(0, 1.05f, 0), { 0.22f, 0.5f, 0.22f }, FLAME, false);
     }
-    for (int i = 0; i < 12; ++i) {
-        float a = i * 2.0f * PI / 12.0f, r = (i % 2) ? 48.0f : 26.0f;
-        bo::light({ cosf(a) * r, 34.0f, sinf(a) * r }, { 1.0f, 0.72f, 0.38f }, 40.0f);
-    }
+    // 촛불 빛: 탁자 위 낮게 (감쇠가 빨라서 높이 두면 바닥까지 안 닿는다) + 단 위
+    for (float x : { -24.0f, 24.0f })
+        for (float z : { -40.0f, -18.0f, 22.0f, 48.0f }) bo::light({ x, 10.0f, z }, { 1.0f, 0.66f, 0.34f }, 36.0f);
+    for (float x : { -60.0f, 60.0f }) bo::light({ x, 12.0f, 0 }, { 1.0f, 0.66f, 0.34f }, 30.0f);
+    bo::light({ 0, 10.0f, -74 }, { 1.0f, 0.7f, 0.4f }, 34.0f);
 }
 
 static void staircaseTower() {
@@ -233,6 +234,8 @@ void build() {
     EMBER = bo::glow({ 1.0f, 0.42f, 0.12f }, 2.5f);
     CANVAS = bo::mat({ 0.25f, 0.2f, 0.16f }, -1);
     const glm::vec3 house[4] = { { 0.55f, 0.08f, 0.1f }, { 0.08f, 0.35f, 0.18f }, { 0.1f, 0.18f, 0.5f }, { 0.85f, 0.65f, 0.12f } };
+    SKY.pattern = 18;                    // room_10.frag: 밤하늘
+    WINDOW.pattern = ROSE.pattern = 19;  // room_10.frag: 스테인드글라스
     for (int i = 0; i < 4; ++i) {
         BANNER[i] = bo::mat(house[i], -1);
         SAND[i] = bo::glow(house[i] * 1.4f, 1.5f);
@@ -246,4 +249,4 @@ void build() {
 
 }  // namespace r10
 
-REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", nullptr, r10::build, nullptr, nullptr, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 10, "HOGWARTS", "rooms/room_10.frag", r10::build, nullptr, nullptr, STYLE_REAL });
