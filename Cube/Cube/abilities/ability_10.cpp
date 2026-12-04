@@ -126,6 +126,7 @@ void patronus() {
     stagTime = stagBlocked ? STAG_DURATION : 0.0f;
     ++stagSerial;
     spawnSparks(stagStart, silver.color, 16, 3.1f);
+    stagWaves.push_back({player.pos + glm::vec3(stagDir.x, 0, stagDir.z) * 1.4f + glm::vec3(0, ENEMY_H * 0.5f, 0), STAG_WAVE_TIME});   // 불러낼 때 발밑 고리
     playSound("harry/patronus", 0.9f);
 }
 
@@ -315,6 +316,21 @@ const Mesh& sphereMesh(int rows, int sides) {
 }
 const Mesh& roundMesh() { return sphereMesh(10, 16); }
 
+// 바닥 원판 (XZ 평면, 반지름 0.5, 위 법선): 충격파 고리 셰이더용
+const Mesh& discMesh() {
+    static const Mesh mesh = [] {
+        std::vector<float> vertices;
+        constexpr int sides = 96;
+        for (int i = 0; i < sides; ++i) {
+            const float a = 2.0f * PI * i / sides, b = 2.0f * PI * (i + 1) / sides;
+            for (glm::vec3 p : {glm::vec3(0), glm::vec3(cosf(b), 0, sinf(b)) * 0.5f, glm::vec3(cosf(a), 0, sinf(a)) * 0.5f})
+                pushVert(vertices, p, {0, 1, 0});
+        }
+        return uploadMesh(vertices);
+    }();
+    return mesh;
+}
+
 void bead(const glm::mat4& pose, glm::vec3 p, glm::vec3 size, const Material& material) {
     drawMesh(roundMesh(), pose * TRS(p, size), material);
 }
@@ -384,6 +400,14 @@ void main() {
         }
         float glow = 0.06 + 1.0 * pow(rim, 3.0) + cell * (0.22 + 0.4 * shimmer) + ripple * 1.8 + uPulse * (0.5 + cell);
         frag = vec4(mix(uColor, uEdge, clamp(ripple + rim * 0.4, 0.0, 1.0)) * glow, uAlpha);
+    } else if (uMode == 3) {
+        // 충격파 고리: 바닥 원판(반지름 0.5) 위 얇은 바깥 테 + 가는 안쪽 테 + 옅은 채움, 테를 따라 반짝임
+        float r = length(vLocal.xz) * 2.0, ang = atan(vLocal.z, vLocal.x);
+        float edge = exp(-pow((r - 0.965) * 45.0, 2.0));
+        float inner = 0.45 * exp(-pow((r - 0.82) * 90.0, 2.0));
+        float fill = smoothstep(0.3, 0.95, r) * (1.0 - smoothstep(0.95, 1.0, r)) * 0.10;
+        float glint = pow(noise(vec3(ang * 10.0, uTime * 5.0, 0.0)), 5.0) * 4.0 * edge;
+        frag = vec4(mix(uColor, uEdge, edge) * (edge * 2.4 + inner + fill + glint), uAlpha);
     } else {
         // 주문 불꽃: 축(+Z)을 따라 흐르는 두 겹 노이즈, 가운데 흰노랑 → 테두리 빨강
         float t = vLocal.z + 0.5;
@@ -550,30 +574,24 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     }
 }
 
-void drawWorld() {
-    if (shadowPass) return;
-    const glm::mat4 world(1);
-    for (const auto& wave : stagWaves) {
-        const float fade = wave.time / STAG_WAVE_TIME;
-        const float radius = glm::mix(0.25f, STAG_WAVE_RADIUS, 1.0f - fade);
-        Material crest = silver;
-        crest.emissive *= fade;
-        constexpr int segments = 26;
-        const auto point = [&](int i) {
-            const float angle = 2.0f * PI * i / segments;
-            return wave.center + glm::vec3(cosf(angle) * radius, -0.25f, sinf(angle) * radius);
-        };
-        for (int i = 0; i < segments; ++i)
-            stroke(world, point(i), point(i + 1), 0.19f * fade, crest);
-    }
-}
-
 // 반투명 패스: 주문 불꽃·궤적, 패트로누스, 방패 (자기 셰이더, 가산)
 void drawEffects() {
     if (!fxReady()) return;
     FxScope scope(eyePosition(), false);
-    for (const auto& bolt : bolts)
-        spellFlame(bolt.pos - bolt.direction * 1.1f, bolt.direction, 1.1f, 0.22f, 1.0f);
+    for (const auto& bolt : bolts) {
+        spellFlame(bolt.pos - bolt.direction * 0.7f, bolt.direction, 0.7f, 0.24f, 1.0f);       // 머리
+        spellFlame(bolt.pos - bolt.direction * 3.2f, bolt.direction, 2.7f, 0.07f, 0.55f);     // 가늘게 늘어지는 꼬리
+    }
+    // 패트로누스 충격파: 바닥의 얇은 빛 고리 + 조금 늦게 퍼지는 허리 높이 고리
+    for (const auto& wave : stagWaves) {
+        const float fade = wave.time / STAG_WAVE_TIME, grow = 1.0f - fade * fade * fade;
+        const float radius = glm::mix(0.3f, STAG_WAVE_RADIUS, grow);
+        const glm::vec3 ground = wave.center - glm::vec3(0, ENEMY_H * 0.5f - 0.06f, 0);
+        fxLook(3, {0.45f, 0.7f, 1.0f}, {0.92f, 0.98f, 1.0f}, fade * fade);
+        fxDraw(discMesh(), glm::translate(glm::mat4(1), ground) * glm::scale(glm::mat4(1), glm::vec3(radius * 2.0f, 1, radius * 2.0f)));
+        fxLook(3, {0.45f, 0.7f, 1.0f}, {0.92f, 0.98f, 1.0f}, 0.5f * fade * fade);
+        fxDraw(discMesh(), glm::translate(glm::mat4(1), wave.center) * glm::scale(glm::mat4(1), glm::vec3(radius * 1.3f, 1, radius * 1.3f)));
+    }
     if (trace > 0.0f) {
         const glm::vec3 delta = traceEnd - traceStart;
         const float length = glm::length(delta);
@@ -591,6 +609,8 @@ void drawEffects() {
         if (stag) {
             fxLook(0, {0.55f, 0.75f, 1.0f}, {0.92f, 0.98f, 1.0f}, 0.85f * fade);
             fxDraw(stag->mesh, pose);
+            fxLook(0, {0.4f, 0.6f, 1.0f}, {0.8f, 0.92f, 1.0f}, 0.22f * fade);   // 둘레 옅은 빛무리
+            fxDraw(stag->mesh, pose * glm::translate(glm::scale(glm::mat4(1), glm::vec3(1.06f)), {0, -0.02f, 0}));
         }
     }
     if (guard > 0.0f) {
@@ -641,7 +661,6 @@ AbilityDef definition() {
     d.enterRoom = clearActive;
     d.reset = reset;
     d.drawHand = drawHand;
-    d.drawWorld = drawWorld;
     d.drawEffects = drawEffects;
     d.drawHud = drawHud;
     return d;
