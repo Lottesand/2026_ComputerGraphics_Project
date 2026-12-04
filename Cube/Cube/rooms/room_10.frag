@@ -104,14 +104,11 @@ int romanCode(int hour, int k)   // hour 1~12 의 k 번째 글자 (0 이면 없�
     return k == 0 ? c0 : (k == 1 ? c1 : (k == 2 ? c2 : c3));
 }
 float ringLine(float r, float rc, float w) { return 1.0 - smoothstep(w, w + 0.004, abs(r - rc)); }
-vec3 clockFace(vec2 uv)
+vec3 clockFace(vec2 uv, vec3 glass)
 {
     const float PI2 = 6.2831853;
     float r = length(uv);
     float ang = atan(uv.x, uv.y);                                        // 12시 = 0, 시계 방향 +
-    // 뒤에서 비치는 청록 유리 (가운데가 밝고 얼룩진 유리)
-    vec3 glass = mix(vec3(0.30, 0.62, 0.66), vec3(0.07, 0.20, 0.27), smoothstep(0.0, 1.0, r));
-    glass *= 0.75 + 0.4 * fbm(uv * 4.0 + 2.0);
     glass *= 0.9 + 0.2 * hash(vec2(floor(ang / (PI2 / 12.0)), floor(r * 4.0)));      // 유리 칸마다 두께가 달라 밝기가 조금씩 다르다
     // 유리 뒤 톱니바퀴 그림자 (영화처럼 안에서 보면 기계가 비친다): 흐릿하게, 이웃끼리 반대로 돈다
     for (int g = 0; g < 4; ++g) {
@@ -249,28 +246,36 @@ void main()
     float fog = 1.0 - exp(-0.0045 * dist);
     vec3 fogC = mix(vec3(0.07, 0.05, 0.045), vec3(0.04, 0.05, 0.1), smoothstep(30.0, 150.0, mix(viewPos.y, wPos.y, 0.5)));
 
-    if (pattern == 18) {       // 마법 천장 = 쇠틀 유리 돔: 유리 너머로 하늘이 보이고, 틀이 있어 방이 돌아가도 막힌 천장으로 읽힌다
+    if (pattern == 24) {       // 유리 돔: 쇠살(자오선 32 + 위도 고리) 사이 유리 너머로 밤하늘, 밑동은 청동 테
+        vec3 u = oPos / objScale;                                  // 단위 반구 위 점
+        float el = asin(clamp(u.y, 0.0, 1.0)), az = atan(u.x, u.z);
         vec3 v = wPos - viewPos, d = worldToRoom * v;
-        vec3 c = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)) * 0.85;
-        vec3 an = abs(oNormal);
-        vec2 q = an.y > 0.5 ? oPos.xz : (an.x > 0.5 ? oPos.zy : oPos.xy);
-        vec2 hs = (an.y > 0.5 ? objScale.xz : (an.x > 0.5 ? objScale.zy : objScale.xy)) * 0.5;
-        vec2 g = abs(fract(q / 3.75) - 0.5) * 3.75;                          // 가는 살: 3.75m 칸
-        vec2 e = hs - abs(q);                                                 // 판 가장자리: 굵은 쇠 테
-        float bar = 1.0 - smoothstep(0.07, 0.12, min(g.x, g.y));
-        float rib = 1.0 - smoothstep(0.35, 0.45, min(e.x, e.y));
+        vec3 c = skyDome(normalize(dot(d, d) > 1e-6 ? d : v)) * 0.85 + vec3(0.02, 0.03, 0.05);
+        float s32 = 6.2831853 / 32.0;
+        float mer = abs(mod(az + s32 * 0.5, s32) - s32 * 0.5) * cos(el);
+        float par = abs(fract(el / 0.16) - 0.5) * 0.16;
+        float bar = max(1.0 - smoothstep(0.004, 0.007, mer), 1.0 - smoothstep(0.004, 0.007, par));
         float fres = pow(1.0 - abs(dot(normalize(-v), normalize(wNormal))), 3.0);
-        c += vec3(0.10, 0.13, 0.2) * fres + vec3(0.03, 0.04, 0.06);            // 유리 반사 (비스듬히 볼수록 밝게)
-        vec3 iron = vec3(0.06, 0.065, 0.08) + vec3(0.12, 0.1, 0.08) * fres;
-        outColor.rgb = mix(c, iron, max(bar, rib));
+        c += vec3(0.08, 0.1, 0.16) * fres;
+        c = mix(c, vec3(0.05, 0.055, 0.07) + vec3(0.1, 0.08, 0.06) * fres, bar);
+        c = mix(c, vec3(0.45, 0.32, 0.16) * (0.8 + 0.3 * noise(vec2(az * 40.0, el * 40.0))), 1.0 - smoothstep(0.035, 0.045, el));   // 밑동 청동 테
+        outColor.rgb = c;
         return;
-    }   // 보는 눈에서 본 방향: 진짜 하늘처럼 달이 늘 둥글다
-    if (pattern == 22 || pattern == 23) {
+    }
+    if (pattern == 22) {       // 시계판: 뒤에서 비치는 청록 유리
         vec2 uv = oPos.xy / objScale.xy * 2.0;
-        if (pattern == 22) uv.x = -uv.x;                  // +z 벽: 방 안에서 보면 x 가 거꾸로
+        uv.x = -uv.x;                                     // +z 벽: 방 안에서 보면 x 가 거꾸로
+        float r = dot(uv, uv);
+        if (r > 1.0) discard;
+        vec3 glass = mix(vec3(0.30, 0.62, 0.66), vec3(0.07, 0.20, 0.27), smoothstep(0.0, 1.0, sqrt(r)));
+        glass *= 0.75 + 0.4 * fbm(uv * 4.0 + 2.0);
+        outColor.rgb = mix(clockFace(uv, glass) * 1.25, fogC, fog * 0.4);
+        return;
+    }
+    if (pattern == 23) {
+        vec2 uv = oPos.xy / objScale.xy * 2.0;
         if (dot(uv, uv) > 1.0) discard;
-        vec3 c = pattern == 22 ? clockFace(uv) * 1.25 : roseWindow(uv) * (0.4 + 0.5 * emissive);
-        outColor.rgb = mix(c, fogC, fog * 0.4);
+        outColor.rgb = mix(roseWindow(uv) * (0.4 + 0.5 * emissive), fogC, fog * 0.4);
         return;
     }
     if (pattern == 19) { outColor.rgb = mix(stainedGlass(N) * (0.3 + 0.5 * emissive), fogC, fog * 0.6); return; }
