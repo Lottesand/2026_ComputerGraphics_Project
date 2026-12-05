@@ -616,6 +616,9 @@ Meshy 합계 **40 크레딧** (미리보기 5, refine 10). 다시 뽑은 것 없
 | `harry/voice_stupefy1~2` | ElevenLabs 음성 (Duke, 젊은 영국 남성) "Stupefy!" | 1.0~1.2 | 충전 발사 (무작위) |
 | `harry/voice_patronum1~2` | "Expecto Patronum!" | 2.0~2.1 | Q 패트로누스 |
 | `harry/voice_protego1~2` | "Protego!" | 0.65 | E 프로테고 |
+| `harry/impact` | numpy 로 직접 합성: 저음 쿵(170→48Hz) + 딱 균열 + 중음 퍽, tanh 로 눌러 붙임 | 0.45 | 주문이 적에게 맞음 (hit 와 겹침, 충전탄은 낮게) / 충전 발사 반동 |
+| `harry/kill` | 합성: 깊은 쿵(130→34Hz) + 부서지는 고음 꼬리 + 반짝 잔향 | 1.2 | 적 처치 (3D) |
+| `harry/snap` | 합성: 채찍처럼 딱 + 작은 쿵 | 0.25 | 좌클릭·충전 발사 (cast 와 겹침) |
 
 2차 (2026-12-05): 효과음 7개를 더 마법답게 다시 뽑음. 글 꼬리를 "magical fantasy wizard spell, sparkling twinkling chimes and shimmer layered in, cinematic, clean, dry, no reverb" 로 바꾸고
 반짝임·종소리를 섞음 + 빗자루 출발 소리 추가. Unity AI 8개 약 22 크레딧 (1차 포함 약 37). 주문 외침은 ElevenLabs eleven_v4 로 3줄 × 2테이크 (약 214 ElevenLabs 크레딧),

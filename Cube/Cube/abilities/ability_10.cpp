@@ -97,6 +97,7 @@ void killBurst(glm::vec3 pos, glm::vec3 color, glm::vec3 core) {
              glm::mix(color, core, frand(0.2f, 1.0f)), frand(0.8f, 1.5f), frand(0.04f, 0.08f), false, 1.0f, -1.5f);
     glow(pos, color * 3.0f, 11.0f, 0.4f);
     playSoundAt("harry/hit", pos, 1.1f, 0.65f);
+    playSoundAt("harry/kill", pos, 1.4f, 0.95f + 0.1f * frand(0.0f, 1.0f));   // 처치: 깊은 쿵 + 부서지는 꼬리
 }
 // damageEnemy 를 부르고, 이 한 방에 쓰러졌으면 처치 폭발
 void hurt(Enemy& enemy, float damage, glm::vec3 dir, glm::vec3 color, glm::vec3 core) {
@@ -217,6 +218,7 @@ void stupefy() {
             bolts.push_back({start, twinShotDirection(shot), 55.0f, false, 0.0f, {}, 0.5f});
     }
     playSound("harry/cast", 0.5f, 1.15f + 0.1f * frand(0.0f, 1.0f));
+    playSound("harry/snap", 0.85f, 0.95f + 0.15f * frand(0.0f, 1.0f));   // 쏠 때 딱
     if (globalTime >= voiceReady) {
         playSound("harry/voice_stupefy", 1.5f);
         voiceReady = globalTime + 2.5f;
@@ -241,6 +243,8 @@ void releaseSpell(AbilityKey key) {
     precisionReady = globalTime + specialCooldown(2.3f);
     kick = 0.25f;
     playSound("harry/cast", 0.95f);
+    playSound("harry/snap", 1.1f, 0.7f);
+    playSound("harry/impact", 0.9f, 0.55f);   // 반동 쿵
     playSound("harry/voice_stupefy", 1.6f);
     voiceReady = globalTime + 2.5f;
     const glm::vec3 eye = eyePosition(), dir = forwardDir();
@@ -539,6 +543,7 @@ void update(float dt) {
                 const glm::vec3 center = enemy->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
                 spawnSparks(center, red.color, bolt.charged ? 26 : 8, bolt.charged ? 5.5f : 2.8f);
                 playSoundAt("harry/hit", center, bolt.charged ? 0.9f : 0.6f, bolt.charged ? 0.85f : 1.1f);
+                playSoundAt("harry/impact", center, bolt.charged ? 1.4f : 1.0f, bolt.charged ? 0.7f : 0.95f + 0.15f * frand(0.0f, 1.0f));
                 if (bolt.charged) {
                     explode(center, CURSE_COLOR, CURSE_CORE, 1.6f, 46);
                     enemy->aimT = 0.0f;
