@@ -25,7 +25,6 @@ constexpr float FLASH_COOLDOWN = 13.0f;
 const Material ice{glm::vec3(0.40f, 0.72f, 0.92f), 0.9f, 90.0f, 0.18f, PAT_CRYSTAL};
 const Material iceDeep{glm::vec3(0.16f, 0.48f, 0.78f), 0.8f, 70.0f, 0.12f, PAT_CRYSTAL};
 const Material frostGlow{glm::vec3(0.42f, 0.88f, 1.0f), 0.27f, 30.0f, 1.05f, PAT_PLAIN};
-const Material water{glm::vec3(0.25f, 0.6f, 0.95f), 1.2f, 120.0f, 0.25f, PAT_CRYSTAL};
 
 // 얼음 길: 획 = 마디 줄. 마디는 윗면 가운데(p), 진행 방향(t), 폭 방향(side), 윗면 법선(n = side × t)
 struct Node { glm::vec3 p, t, side, n; float born; float thick = THICK, halfW = HALF_W; };
@@ -838,13 +837,19 @@ const Model* armModel() {
     return model;
 }
 
-// palm(카메라 공간)에 손바닥 가운데, 팔은 팔꿈치 쪽으로, 손바닥은 face 쪽을 본다. mirror 면 Y 를 뒤집어 왼손
+const Model* cupModel() {
+    static const Model* model = loadModel("assets/characters/frozone/", "cup", true);
+    return model;
+}
+
+// palm(카메라 공간)에 손 가운데, 손끝은 팔꿈치 반대쪽, 손바닥은 face 쪽을 본다.
+// 모델: +X 가 손끝(-X 가 파란 소매), 손바닥이 -Y. mirror 면 Z 를 뒤집어 왼손
 glm::mat4 armPose(const glm::mat4& view, glm::vec3 palm, glm::vec3 elbow, glm::vec3 face, bool mirror) {
     constexpr float S = 0.62f;
-    const glm::vec3 x = glm::normalize(elbow - palm);
-    const glm::vec3 z = glm::normalize(face - x * glm::dot(face, x));
-    const glm::mat4 basis(glm::vec4(x, 0), glm::vec4(glm::cross(z, x), 0), glm::vec4(z, 0), glm::vec4(palm, 1));
-    return view * basis * glm::scale(glm::mat4(1), {S, mirror ? -S : S, S}) * glm::translate(glm::mat4(1), {0.33f, 0.0f, 0.0f});
+    const glm::vec3 x = glm::normalize(palm - elbow);
+    const glm::vec3 y = -glm::normalize(face - x * glm::dot(face, x));
+    const glm::mat4 basis(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(glm::cross(x, y), 0), glm::vec4(palm, 1));
+    return view * basis * glm::scale(glm::mat4(1), {S, S, mirror ? -S : S}) * glm::translate(glm::mat4(1), {-0.33f, 0.0f, 0.0f});
 }
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
@@ -865,9 +870,10 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         const glm::mat4 pose = armPose(view, palm, elbow, face, side < 0.0f);
         if (const Model* model = armModel()) drawModel(model, pose, skin);
         if (side < 0.0f && drinkUp > 0.0f) {
-            const glm::mat4 bottle = glm::translate(view, palm + glm::vec3(0.035f, 0.02f, 0.0f)) *
-                glm::rotate(glm::mat4(1.0f), 0.5f * drinkUp, glm::vec3(1, 0, 0));
-            drawMesh(bottleMesh, bottle * glm::scale(glm::mat4(1.0f), glm::vec3(0.5f)), water);
+            // 종이컵: 손바닥 앞에 세워 들고, 마실수록 입 쪽으로 기울인다
+            const glm::mat4 cup = glm::translate(view, palm + face * 0.045f + glm::vec3(0.0f, 0.02f, 0.0f)) *
+                glm::rotate(glm::mat4(1.0f), 0.7f * drinkUp, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.1f));
+            if (const Model* model = cupModel()) drawModel(model, cup, skin);
         }
         if (push > 0.01f) drawMesh(tetraMesh, glm::translate(view, palm + face * 0.08f) * TRS({}, glm::vec3(0.06f + 0.04f * push)), frostGlow);
     }

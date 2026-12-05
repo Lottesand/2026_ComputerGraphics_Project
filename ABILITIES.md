@@ -734,11 +734,13 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 
 - 이펙트: `ability_8.cpp` 안 셰이더 `FX_VS/FX_FS` (모드 0 얼음 겉 빛·서리 결·반짝임, 1 냉기 줄기·원뿔 안개, 2 빛나는 결정). 얼음 길 판은 매 프레임 다시 만든 메쉬를 `PAT_CRYSTAL` 로 그리고 그 위에 모드 0 을 겹친다.
 - 확인: `Cube.exe --viewshot 8 lmbhold` (좌클을 누른 채 시선을 아래 → 위로 쓸기), `q`, `e`, `rmb`.
-- **1인칭 팔** `assets/characters/frozone/arm` (10.4k 삼각형, 1024 텍스처): Meshy 로 만들었다.
-  text-to-image(gpt-image-2-5-flare, 흰 장갑·파란 소매의 얼음 히어로 팔뚝) 후 image-to-3d(meshy-t2, smart topology 10000, meshy-n1 텍스처),
-  `python -E tools/bake_model.py raw/meshy/frozone/arm.glb --name arm --out Cube/Cube/assets/characters/frozone --tex 1024`.
-  모델 -X 가 손, +X 가 팔꿈치 소매, 손바닥이 ±Z. `ability_8.cpp` 의 `armPose` 가 손바닥 → 팔꿈치 방향으로 세우고 왼손은 Y 를 뒤집는다.
-  장갑은 원작처럼 흰색, 소매는 파란색. 참고 사진은 `raw/meshy/frozone/` (커밋 안 함).
+- **1인칭 팔** `assets/characters/frozone/arm` (13.3k 삼각형, 1024 텍스처): Meshy 로 만들었다.
+  text-to-image(gpt-image-2-5-flare, "픽사풍, 팔꿈치까지 오는 두툼한 흰 장갑, 손가락은 굵고 모아 살짝 굽힘, 팔꿈치에 파란 소매") 후
+  image-to-3d(smart-topology meshy-t2, 12000, meshy-n1 텍스처), `python -E tools/bake_model.py raw/meshy/frozone/arm2.glb --name arm --out Cube/Cube/assets/characters/frozone --tex 1024`.
+  모델 +X 가 손끝, -X 가 파란 소매, 손바닥이 -Y. `ability_8.cpp` 의 `armPose` 가 팔꿈치 → 손 방향으로 세우고 왼손은 Z 를 뒤집는다.
+  (1차 팔은 손가락이 가늘게 쫙 벌어진 라텍스 장갑 같아 "손이 이상하다"는 사용자 의견으로 바꿨다)
+- **종이컵** `assets/characters/frozone/cup` (3.2k 삼각형): E 로 물 마실 때 왼손에 든다 (영화에서 프로존이 종이컵 물을 마시는 장면).
+  같은 방식으로 만들고 `--tex 512` 로 구웠다. 원본·참고 사진은 `raw/meshy/frozone/` (커밋 안 함).
 - 아직: 소리 없음 (AI 효과음 예정).
 
 ## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
