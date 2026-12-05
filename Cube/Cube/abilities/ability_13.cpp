@@ -510,7 +510,7 @@ void giantHit() {
         const float distance = glm::length(flat);
         if (distance > ShockRadius || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
         const glm::vec3 dir = distance > 0.01f ? flat / distance : slamForward;
-        const bool direct = glm::length(delta) <= pose.diameter * 0.5f + ENEMY_R + 0.3f;
+        const bool direct = glm::length(flat) <= pose.diameter * 0.5f + ENEMY_R + 0.3f;      // 땅에 누운 봉 위에 선 적은 키와 상관없이 직격
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, direct ? 3.35f : 0.85f, dir);
         if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * 2.1f) - center;
