@@ -116,23 +116,11 @@ void rocks(glm::vec3 at, int count, float speed) {
 // =====================================================================================
 // 이펙트 셰이더: 사각형 하나하나가 모양(mode)을 가진다
 //   0 잔상 띠 (uv.x 0 방금 → 1 오래됨, uv.y 0 안쪽 → 1 봉 끝이 가장 밝다)
-//   1 섬광 (가운데 흰 심 + 열십자 빛살)   2 충격 고리   3 불똥 줄 (uv.x 1 이 머리)
-//   4.xx 연기·먼지·구름 (덮는 반투명, 소수부는 노이즈 씨앗)
+//   1 둥근 빛 (가운데 흰 심 + 번짐)   2 가시 충격 고리   3 혜성 줄 (uv.x 1 이 머리)
+//   4.xx 만화 구름 터짐 플립북 (덮는 반투명, 소수부 = 나이 0~1)   5.xx 뾰족 섬광 플립북 (소수부 = 나이)
+//   6 상서구름 (근두운 몸통)
+// 모양 텍스처는 마블 라이벌즈 VFX 를 구운 fx_atlas.png (tools/wukong_fx_bake.py)
 // =====================================================================================
-const char* FX_NOISE = R"(
-float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float noise(vec3 x) {
-    vec3 i = floor(x), f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-float fbm(vec3 p) {
-    float sum = 0.0, amp = 0.5;
-    for (int i = 0; i < 4; ++i) { sum += amp * noise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); amp *= 0.5; }
-    return sum;
-}
-)";
 const char* FX_VS = R"(
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec2 aUv;
@@ -149,48 +137,61 @@ in vec2 vUv;
 in vec4 vColor;
 in float vMode;
 uniform float uTime;
+uniform sampler2D uAtlas;
 out vec4 frag;
+// 아틀라스 칸 (픽셀, 위가 0): 칸 안 uv (v 1 이 위) → 텍스처 좌표
+vec2 cell(vec2 uv, vec4 box) { uv = clamp(uv, 0.002, 0.998); return (box.xy + vec2(uv.x, 1.0 - uv.y) * box.zw) / 2048.0; }
+vec2 frame(vec2 uv, vec4 box, int cols, int rows, float age) {
+    int f = min(int(age * float(cols * rows)), cols * rows - 1);
+    vec2 size = box.zw / vec2(cols, rows);
+    return cell(uv, vec4(box.xy + vec2(f % cols, f / cols) * size, size));
+}
 void main() {
     vec2 c = vUv * 2.0 - 1.0;
     float r = length(c);
+    float mode = floor(vMode + 0.0005), sub = vMode - mode;
     vec3 white = vec3(1.0, 0.95, 0.84) * max(1.0, max(vColor.r, max(vColor.g, vColor.b)));      // 밝게 준 색은 심도 그만큼 밝게 (HDR → 번짐)
-    if (vMode < 0.5) {
-        float fresh = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 1.5);
-        float across = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y));
-        float streak = 0.45 + 0.55 * noise(vec3(vUv.x * 4.0 - uTime * 3.0, vUv.y * 16.0, 1.0));
-        vec3 col = mix(vColor.rgb, white, smoothstep(0.55, 0.95, vUv.y) * fresh);
-        frag = vec4(col, vColor.a * fresh * across * streak);
-    } else if (vMode < 1.5) {
+    // 칸 하나를 한 번만 읽는다 (갈래마다 읽으면 밉맵 미분이 흔들린다)
+    vec2 at = vec2(0.0);
+    if (mode < 0.5) at = cell(vec2(vUv.x * 0.7 + fract(uTime * 0.9) * 0.3, vUv.y * 0.8 + 0.1), vec4(0, 1024, 1024, 256));
+    else if (mode < 2.5 && mode > 1.5) at = cell(vUv, vec4(1024, 512, 512, 512));
+    else if (mode < 3.5 && mode > 2.5) at = cell(vec2(1.0 - vUv.x, vUv.y), vec4(1536, 512, 512, 128));
+    else if (mode < 4.5 && mode > 3.5) at = frame(vUv, vec4(0, 0, 1024, 1024), 4, 4, sub);
+    else if (mode < 5.5 && mode > 4.5) at = frame(vUv, vec4(1024, 0, 1024, 512), 4, 2, sub);
+    else if (mode > 5.5) at = cell(vUv, vec4(0, 1280, 1024, 256));
+    vec4 tex = texture(uAtlas, at);
+    if (mode < 0.5) {               // 봉 잔상: 물결 기운 띠 + 끝쪽 흰 심
+        float fresh = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 1.3);
+        float edge = smoothstep(0.55, 0.95, vUv.y);
+        vec3 col = mix(vColor.rgb, white, edge * fresh);
+        frag = vec4(col, vColor.a * fresh * (tex.a * 1.3 + edge * 0.5) * (1.0 - smoothstep(0.92, 1.0, vUv.y)));
+    } else if (mode < 1.5) {        // 둥근 빛 (모으기 구슬, 근두운 아래 금빛)
         float core = exp(-r * r * 10.0);
         float halo = exp(-r * r * 2.8) * 0.35;
-        float spikes = (exp(-abs(c.x) * 28.0) + exp(-abs(c.y) * 28.0)) * max(0.0, 1.0 - r) * 0.5;
-        frag = vec4(mix(vColor.rgb, white, core), vColor.a * min(1.0, core * 1.2 + halo + spikes));
-    } else if (vMode < 2.5) {
-        float band = exp(-pow((r - 0.8) / 0.1, 2.0));
-        float n = noise(vec3(atan(c.y, c.x) * 4.0, uTime * 2.0, 3.0));
-        frag = vec4(vColor.rgb, vColor.a * band * (0.5 + 0.5 * n));
-    } else if (vMode < 3.5) {
-        float w = pow(max(0.0, 1.0 - abs(c.y)), 2.0);
-        frag = vec4(mix(vColor.rgb, white, vUv.x * 0.6), vColor.a * w * smoothstep(0.0, 0.6, vUv.x));
-    } else {
-        float seed = fract(vMode) * 50.0;
-        float n = fbm(vec3(c * 1.6 + seed, uTime * 0.3 + seed));
-        float a = 1.0 - smoothstep(0.3, 1.0, r + (n - 0.5) * 0.75);
-        float lit = mix(0.72, 1.15, vUv.y) * (0.75 + 0.5 * n);
-        frag = vec4(vColor.rgb * lit, vColor.a * a);
+        frag = vec4(mix(vColor.rgb, white, core), vColor.a * min(1.0, core * 1.2 + halo));
+    } else if (mode < 2.5) {        // 가시 고리
+        frag = vec4(mix(vColor.rgb, white, tex.a * tex.a * 0.5), vColor.a * tex.a);
+    } else if (mode < 3.5) {        // 혜성 줄
+        frag = vec4(mix(vColor.rgb, white, tex.a * vUv.x * 0.7), vColor.a * tex.a);
+    } else if (mode < 4.5) {        // 만화 구름 터짐 (덮는 반투명, 음영은 텍스처 회색)
+        frag = vec4(vColor.rgb * mix(0.6, 1.1, tex.r), vColor.a * tex.a);
+    } else if (mode < 5.5) {        // 뾰족 섬광
+        frag = vec4(mix(vColor.rgb, white, 0.6), vColor.a * tex.a);
+    } else {                        // 상서구름 (색 그대로에 물들임)
+        frag = vec4(tex.rgb * vColor.rgb, vColor.a * tex.a);
     }
 }
 )";
 
 struct FxVert { glm::vec3 pos; glm::vec2 uv; glm::vec4 color; float mode; };
 std::vector<FxVert> glowVerts, smokeVerts;      // 가산 / 덮는 반투명
-struct FxGpu { bool tried = false; GLuint prog = 0, vao = 0, vbo = 0; GLint vp = -1, time = -1; } fxGpu;
+struct FxGpu { bool tried = false; GLuint prog = 0, vao = 0, vbo = 0, atlas = 0; GLint vp = -1, time = -1, atlasAt = -1; } fxGpu;
 
 bool fxReady() {
     if (fxGpu.tried) return fxGpu.prog != 0;
     fxGpu.tried = true;
     const GLuint vs = compileShader(GL_VERTEX_SHADER, std::string("#version 330 core\n") + FX_VS, "wukong fx vs");
-    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, std::string("#version 330 core\n") + FX_NOISE + FX_FS, "wukong fx fs");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, std::string("#version 330 core\n") + FX_FS, "wukong fx fs");
     GLuint prog = glCreateProgram();
     glAttachShader(prog, vs);
     glAttachShader(prog, fs);
@@ -203,6 +204,8 @@ bool fxReady() {
     fxGpu.prog = prog;
     fxGpu.vp = glGetUniformLocation(prog, "uVP");
     fxGpu.time = glGetUniformLocation(prog, "uTime");
+    fxGpu.atlasAt = glGetUniformLocation(prog, "uAtlas");
+    fxGpu.atlas = loadTexture2D(std::string(DIR) + "fx_atlas.png", true);
     glGenVertexArrays(1, &fxGpu.vao);
     glGenBuffers(1, &fxGpu.vbo);
     glBindVertexArray(fxGpu.vao);
@@ -216,6 +219,11 @@ bool fxReady() {
     glBindVertexArray(0);
     return true;
 }
+
+// 구름 터짐 플립북: 0번 칸은 반짝임이라 1번부터 나이에 맞춰 넘긴다
+float puffMode(float age) { return 4.0f + (1.0f + std::clamp(age, 0.0f, 1.0f) * 14.99f) / 16.0f; }
+// 근두운 몸통처럼 머무는 구름: 다 부푼 1~3번 칸 중 하나
+float puffStill(int k) { return 4.0f + (1.0f + k % 3 + 0.5f) / 16.0f; }
 
 // 네 모서리 a(0,0) b(1,0) c(1,1) d(0,1)
 void quad4(std::vector<FxVert>& out, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d,
@@ -593,7 +601,7 @@ void ride() {
         dust(base + out * 0.8f, 1, 0.2f, out * 3.5f + glm::vec3(0, -0.5f, 0), 1.2f, 0.8f, cloudColor, 0.8f);
     }
     ring(player.pos + glm::vec3(0, 0.05f, 0), glm::vec3(0, 1, 0), 5.5f, 0.5f, gold * 2.0f, 1.0f);
-    flash(player.pos, 3.5f, 0.35f, gold * 1.8f);
+    flash(player.pos - glm::vec3(0, 0.4f, 0), 2.0f, 0.35f, gold * 1.8f);
     embers(player.pos + glm::vec3(0, 0.3f, 0), 20, 6.0f, glm::vec3(0, -0.3f, 0), gold);
     trailWait = puffWait = 0;
     slideT = 0;
@@ -1003,21 +1011,31 @@ void buildEffects() {
         ribbon(left, mid, gold * 2.0f, 0.9f);
         ribbon(right, mid, gold * 2.0f, 0.9f);
     }
-    // 근두운 몸통: 발밑 구름 덩이 + 아래에서 비치는 금빛, 1인칭에서는 화면 아래에 구름 앞머리
+    // 근두운 몸통: 발밑에 상서구름 두 겹(꼬리가 뒤로) + 뭉게구름 덩이 + 아래에서 비치는 금빛.
+    // 1인칭에서는 화면 아래에 뭉게구름 앞머리와 양옆으로 말려 나가는 상서구름
     if (cloudTime > 0) {
-        const float fade = cloudFade();
+        const float fade = cloudFade(), now = (float)globalTime;
         const glm::vec3 base = player.pos - glm::vec3(0, 0.25f, 0), side = sideOf(cloudDir);
+        const glm::vec4 cream(glm::mix(cloudColor, gold, 0.2f) * 1.1f, fade);      // 상서구름은 금빛이 살짝 돈다
+        quad(glowVerts, base - glm::vec3(0, 0.2f, 0), camRight * 2.0f, camUp * 1.3f, glm::vec4(gold * 1.4f, 0.35f * fade), 1);
         for (int k = 0; k < 9; ++k) {
-            const float a = k * 2.0f * PI / 9 + (float)globalTime * 0.8f;
+            const float a = k * 2.0f * PI / 9 + now * 0.8f;
             const glm::vec3 at = base + side * cosf(a) * 0.9f + cloudDir * sinf(a) * 0.7f + glm::vec3(0, 0.12f * sinf(a * 2.0f), 0);
-            quad(smokeVerts, at, camRight * 0.75f, camUp * 0.55f, glm::vec4(cloudColor, 0.85f * fade), 4.0f + k * 0.07f);
+            const float flip = k % 2 ? -1.0f : 1.0f;
+            quad(smokeVerts, at, camRight * 0.8f * flip, camUp * 0.8f, glm::vec4(cloudColor, 0.9f * fade), puffStill(k));
         }
-        quad(glowVerts, base - glm::vec3(0, 0.2f, 0), camRight * 1.8f, camUp * 1.2f, glm::vec4(gold, 0.35f * fade), 1);
-        for (int k = 0; k < 7; ++k) {
-            const float x = (k - 3) * 0.3f, wave = 0.03f * sinf((float)globalTime * 3.0f + k);
-            const glm::vec3 at = toWorld({x, -0.70f + wave + 0.04f * (k % 2), -1.05f - 0.12f * (k % 2)});
-            quad(glowVerts, at - camUp * 0.1f, camRight * 0.45f, camUp * 0.3f, glm::vec4(gold, 0.25f * fade), 1);      // 아래에서 비치는 금빛
-            quad(smokeVerts, at, camRight * 0.46f, camUp * 0.3f, glm::vec4(cloudColor, fade), 4.5f + k * 0.07f);
+        for (int k = 0; k < 2; ++k) {      // 바닥에 눕힌 상서구름: 머리가 앞, 꼬리가 뒤로 흐른다
+            const glm::vec3 at = base + glm::vec3(0, -0.08f + 0.1f * k + 0.04f * sinf(now * 2.0f + k), 0) - cloudDir * 0.9f + side * (k ? 0.35f : -0.35f);
+            quad(smokeVerts, at, -cloudDir * 1.9f, side * (k ? -0.5f : 0.5f), cream, 6);
+        }
+        for (int k = 0; k < 5; ++k) {
+            const float x = (k - 2) * 0.36f, wave = 0.03f * sinf(now * 3.0f + k);
+            const glm::vec3 at = toWorld({x, -0.76f + wave + 0.04f * (k % 2), -1.05f - 0.1f * (k % 2)});
+            quad(smokeVerts, at, camRight * 0.36f * (k % 2 ? -1.0f : 1.0f), camUp * 0.36f, glm::vec4(cloudColor, fade), puffStill(k));
+        }
+        for (float sd : {-1.0f, 1.0f}) {     // 양옆 상서구름 (꼬리가 화면 밖으로)
+            const glm::vec3 at = toWorld({sd * 0.62f, -0.62f + 0.025f * sinf(now * 2.5f + sd), -1.0f});
+            quad(smokeVerts, at, camRight * 0.75f * sd, camUp * 0.19f, cream, 6);
         }
     }
     // 파티클
@@ -1025,22 +1043,25 @@ void buildEffects() {
         const float t = p.age / p.life;
         if (p.kind == P_SMOKE) {
             const float size = p.size * (1.0f + p.grow * sqrtf(t));
-            const float near = glm::smoothstep(0.5f, 2.2f, glm::distance(eye, p.pos));      // 눈앞 연기는 화면을 덮지 않게 옅게
-            const float alpha = p.color.a * glm::smoothstep(0.0f, 0.08f, p.age) * powf(1.0f - t, 1.4f) * near;
-            if (alpha > 0.004f) quad(smokeVerts, p.pos, camRight * size, camUp * size, glm::vec4(glm::vec3(p.color), alpha), 4.0f + p.seed * 0.98f);
+            const float near = glm::smoothstep(1.2f, 3.5f, glm::distance(eye, p.pos));      // 눈앞 연기는 화면을 덮지 않게 옅게
+            const float alpha = p.color.a * glm::smoothstep(0.0f, 0.05f, p.age) * (1.0f - glm::smoothstep(0.7f, 1.0f, t)) * near;
+            const float flip = p.seed < 0.5f ? -1.0f : 1.0f;      // 좌우를 뒤집어 같은 구름이 겹쳐 보이지 않게
+            if (alpha > 0.004f) quad(smokeVerts, p.pos, camRight * size * 1.15f * flip, camUp * size * 1.15f, glm::vec4(glm::vec3(p.color), alpha * 0.8f), puffMode(t));
         } else if (p.kind == P_EMBER) {
             const float speed = glm::length(p.vel);
             const glm::vec3 dir = speed > 0.01f ? p.vel / speed : glm::vec3(0, 1, 0);
             const glm::vec3 tail = p.pos - dir * std::max(0.06f, speed * 0.035f);
             const glm::vec3 across = glm::cross(dir, eye - p.pos);
             if (glm::length(across) < 1e-4f) continue;
+            const float near = glm::smoothstep(0.4f, 1.5f, glm::distance(eye, p.pos));      // 눈앞을 스치는 불똥이 화면을 긋지 않게
             quad(glowVerts, (p.pos + tail) * 0.5f, (p.pos - tail) * 0.5f, glm::normalize(across) * p.size,
-                glm::vec4(glm::vec3(p.color), 1.0f - t * t), 3);
+                glm::vec4(glm::vec3(p.color), (1.0f - t * t) * near), 3);
         } else if (p.kind == P_FLASH) {
             const float size = p.size * (0.6f + 0.4f * sqrtf(t));
             const float a = p.seed * 6.28f;      // 빛살 방향을 섬광마다 다르게
             const glm::vec3 x = camRight * cosf(a) + camUp * sinf(a), y = -camRight * sinf(a) + camUp * cosf(a);
-            quad(glowVerts, p.pos, x * size, y * size, glm::vec4(glm::vec3(p.color), p.color.a * (1.0f - t) * (1.0f - t)), 1);
+            quad(glowVerts, p.pos, x * size * 0.6f, y * size * 0.6f, glm::vec4(glm::vec3(p.color), 0.6f * p.color.a * (1.0f - t) * (1.0f - t)), 1);
+            quad(glowVerts, p.pos, x * size * 1.3f, y * size * 1.3f, glm::vec4(glm::vec3(p.color), p.color.a), 5.0f + std::min(t, 0.999f));      // 뾰족 섬광 플립북
         } else if (p.kind == P_PILLAR) {
             const glm::vec3 up(0, 1, 0);
             const glm::vec3 across = glm::cross(up, eye - p.pos);
@@ -1098,6 +1119,9 @@ void drawEffects() {
     glUseProgram(fxGpu.prog);
     glUniformMatrix4fv(fxGpu.vp, 1, GL_FALSE, glm::value_ptr(sceneVP));
     glUniform1f(fxGpu.time, (float)globalTime);
+    glUniform1i(fxGpu.atlasAt, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, fxGpu.atlas);
     glBindVertexArray(fxGpu.vao);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     drawFx(smokeVerts);
