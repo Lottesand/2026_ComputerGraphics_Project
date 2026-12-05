@@ -499,7 +499,7 @@ static Pose enemyPose(const Enemy& e) {
     Pose P;
     const float t = globalTime + e.strafe * 1.7f;
     // 이동: 속도로 걷기 ↔ 달리기를 섞는다. 달리기는 앞으로 크게 기울고 팔을 크게 흔든다
-    const float sp = glm::length(glm::vec2(e.vel.x, e.vel.z));
+    const float sp = e.animSp;
     const float walk = glm::clamp(sp / 1.5f, 0.0f, 1.0f), run = glm::clamp((sp - 2.5f) / 3.0f, 0.0f, 1.0f);
     const float ph = e.walkT * 7.0f;
     const float legA = (0.42f + 0.55f * run) * walk;
@@ -540,7 +540,7 @@ static Pose enemyPose(const Enemy& e) {
         P.shP[1] = lerpTo(P.shP[1], -0.5f, 0.5f); P.elb[1] = -0.9f;
         P.lean = P.lean * 0.6f + 0.12f;
         float wind = e.atkT > 0.0f ? ease(1.0f - e.atkT / 0.45f) : 0.0f;
-        float u = 1.0f - e.atkCd, push = e.atkT <= 0.0f && e.atkCd > 0.0f ? spring(1.0f - u / 0.6f) * ease(u / 0.06f) : 0.0f;
+        float u = 1.0f - e.atkCd, push = e.atkT <= 0.0f && e.atkCd > 0.0f ? spring(1.0f - u / 0.6f) * ease(u / 0.11f) : 0.0f;
         P.lean += -0.35f * wind + 0.6f * push;
         P.prop = -0.12f * wind + 0.5f * push;
         for (int i = 0; i < 2; ++i) {
@@ -552,8 +552,8 @@ static Pose enemyPose(const Enemy& e) {
     } else if (e.rusher) {
         // 돌격병: 머리 위로 크게 치켜든 뒤(예비) 앞으로 내리찍고, 지나쳤다가(오버슈트) 돌아온다
         float u = 1.0f - e.atkCd;
-        float strike = e.atkT <= 0.0f && e.atkCd > 0.0f ? spring(1.0f - u / 0.55f) * ease(u / 0.07f) : 0.0f;
-        float wind = e.atkT > 0.0f ? ease(1.0f - e.atkT / 0.4f) : (e.atkCd > 0.0f ? 1.0f - ease(u / 0.07f) : 0.0f);
+        float strike = e.atkT <= 0.0f && e.atkCd > 0.0f ? spring(1.0f - u / 0.55f) * ease(u / 0.11f) : 0.0f;
+        float wind = e.atkT > 0.0f ? ease(1.0f - e.atkT / 0.4f) : (e.atkCd > 0.0f ? 1.0f - ease(u / 0.11f) : 0.0f);
         P.shP[1] = lerpTo(P.shP[1], -2.9f, wind); P.elb[1] = lerpTo(P.elb[1], -1.7f, wind);
         P.shP[0] = lerpTo(P.shP[0], -1.0f, wind); P.elb[0] = lerpTo(P.elb[0], -0.4f, wind);
         P.twist += 0.45f * wind; P.lean -= 0.25f * wind; P.headP -= 0.2f * wind;
@@ -596,7 +596,7 @@ static Pose enemyPose(const Enemy& e) {
         for (int i = 0; i < 2; ++i) { P.shR[i] += 0.7f * h; P.shP[i] -= 0.5f * h; P.knee[i] += 0.3f * h; }
     }
     // 공중에 뜨거나 떨어질 때(밀려서 떨어지기, 띄워짐): 팔다리를 허우적대며 뒤로 넘어간다
-    float air = glm::clamp((fabsf(e.vy) - 1.0f) / 6.0f, 0.0f, 1.0f);
+    float air = ease(e.animAir);
     if (air > 0.0f) {
         float w = sinf(globalTime * 13.0f + e.strafe);
         P.lean = lerpTo(P.lean, -0.45f, air);
@@ -1237,7 +1237,13 @@ void updateEnemies(float dt) {
                 if (!holdB) b.pos += push * (holdA ? 2.0f : 1.0f);
             }
         }
-    for (size_t i = 0; i < before.size(); ++i) enemies[i].vel = dt > 1e-5f ? (enemies[i].pos - before[i]) / dt : glm::vec3(0.0f);
+    const float animW = 1.0f - expf(-dt * 7.0f);
+    for (size_t i = 0; i < before.size(); ++i) {
+        Enemy& e = enemies[i];
+        e.vel = dt > 1e-5f ? (e.pos - before[i]) / dt : glm::vec3(0.0f);
+        e.animSp = lerpTo(e.animSp, glm::length(glm::vec2(e.vel.x, e.vel.z)), animW);
+        e.animAir = lerpTo(e.animAir, glm::clamp((fabsf(e.vy) - 1.0f) / 6.0f, 0.0f, 1.0f), animW);
+    }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [](const Enemy& e) { return !e.alive; }), enemies.end());
 }
 

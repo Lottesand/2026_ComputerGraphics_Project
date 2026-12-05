@@ -37,7 +37,7 @@ const float EYE_H = 1.62f;
 
 const float STEP_H = 0.6f;
 
-const float ENEMY_SIZE = 1.35f;     // 적 몸 크기 배율 (몸 메쉬는 키 1.95 기준으로 만들고 이만큼 키운다)
+const float ENEMY_SIZE = 0.95f;     // 적 몸 크기 배율 (몸 메쉬는 키 1.95 기준으로 만들고 이만큼 키운다)
 const float ENEMY_R = 0.44f;   // 몸이 말라서 키만큼 넓히지 않는다 (어깨 반폭 약 0.36 + 팔)
 
 const float ENEMY_H = 1.95f * ENEMY_SIZE;
@@ -125,6 +125,7 @@ struct Enemy {
     float kick = 0.0f;      // 쏘기·던지기 직후 반동 (1 → 0)
     float hitT = 0.0f;      // 맞고 살아남았을 때 젖혀지는 반동 (1 → 0)
     glm::vec3 hitDir{ 0.0f };
+    float animSp = 0.0f, animAir = 0.0f;   // 그림용으로 천천히 따라가는 걷기 속도·공중 정도 (멈추고 걷는 전환이 튀지 않게)
 };
 // 적 종류 (몸은 모두 같고 무기·행동만 다르다). 색: 근거리(rusher) 파랑, 원거리 빨강
 enum EnemyKind : uint8_t { EK_BASIC = 0, EK_THROWER, EK_SNIPER, EK_SHIELD, EK_BOMBER };
