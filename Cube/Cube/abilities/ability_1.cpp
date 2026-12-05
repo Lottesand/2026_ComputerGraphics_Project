@@ -49,11 +49,11 @@ static bool capOnHit(glm::vec3 incoming, Bullet* b) {
     return true;
 }
 
-// 좌클릭: 방패를 들고 있으면 오른손 방패 ↔ 왼손 주먹 번갈아, 방패가 없으면 약한 맨손만
+// 좌클릭: 방패를 들고 있으면 오른손 방패 ↔ 왼손 주먹 번갈아, 방패가 없으면 약한 맨손 좌우 번갈아
 void capMelee() {
     if (!curAbility() || cap.meleeCd > 0.0f || cap.guarding) return;
     bool held = cap.shield == SH_HELD;
-    cap.meleeSide = held ? 1 - cap.meleeSide : 1;
+    cap.meleeSide = 1 - cap.meleeSide;     // 맨손이면 왼손 ↔ 오른손 주먹
     cap.meleeT = 0.22f;
     cap.meleeCd = held ? 0.3f : 0.38f;
     float range = held ? 2.9f : 2.2f, dmg = held ? 1.0f : 0.5f;
@@ -492,16 +492,20 @@ static void capDrawWorld() {
 
 // 1인칭: 오른팔에 방패(아래팔 바깥에 끼움) + 왼손 주먹. 근접은 번갈아 앞으로 내지르고, 가드는 오른팔을 가로로 세워 방패로 앞을 막는다
 static void capDrawHand(const glm::mat4& invView, float bx, float by) {
-    float p = cap.meleeT > 0.0f ? 1.0f - cap.meleeT / 0.22f : 0.0f, punch = sinf(p * PI);
+    // 주먹: 앞 30% 에 확 튀어 나가고(감속), 나머지 동안 천천히 돌아온다
+    float p = cap.meleeT > 0.0f ? 1.0f - cap.meleeT / 0.22f : 0.0f, q = 1.0f - p / 0.3f;
+    float punch = p <= 0.0f ? 0.0f : p < 0.3f ? 1.0f - q * q : 1.0f - glm::smoothstep(0.3f, 1.0f, p);
     bool held = cap.shield == SH_HELD;
     glm::vec3 bob(bx, -by, 0.0f);
     // 왼손 주먹 (방패가 없으면 오른손도 주먹)
-    auto fist = [&](float side, float lp, const char* name) {
-        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.07f, -0.13f, -0.66f), lp);   // 정면으로 쭉 (위팔까지 구워서 뻗어도 잘린 끝은 화면 아래 밖)
-        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.18f * lp), 0.6f - 0.1f * lp, -side * (0.9f - 0.6f * lp)));   // 뻗으며 손등이 위로
+    // 조준점 바로 아래로 쭉 (위팔까지 구워서 뻗어도 잘린 끝은 화면 아래 밖), 뻗으며 손등이 위로. 반대 팔(pull)은 살짝 당긴다
+    auto fist = [&](float side, float lp, float pull, const char* name) {
+        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.04f, -0.08f, -0.62f), lp) + glm::vec3(0.0f, -0.03f, 0.06f) * pull;
+        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.25f * lp), 0.6f - 0.15f * lp, -side * (0.9f - 0.7f * lp)));
     };
-    fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f, "arm_l_fist");
-    if (!held) { fist(1.0f, 0.0f, "arm_r_fist"); return; }
+    const float pl = cap.meleeSide == 1 ? punch : 0.0f, pr = cap.meleeSide == 0 ? punch : 0.0f;
+    fist(-1.0f, pl, pr, "arm_l_fist");
+    if (!held) { fist(1.0f, pr, pl, "arm_r_fist"); return; }
     // 오른팔 + 방패: 평소 ↔ 가드를 섞는다. 방패치기는 앞으로 밀어낸다
     float sp = cap.meleeSide == 0 ? punch : 0.0f, g = glm::smoothstep(0.0f, 1.0f, guardBlend);
     glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.2f, -0.2f, -0.46f), glm::vec3(0.1f, -0.16f, -0.55f), sp), glm::vec3(0.08f, -0.2f, -0.45f), g) + bob;

@@ -48,7 +48,7 @@ POSES = {
     "grip": dict(f=(75, 95, 65), thumb=(0, 15, 20), thumb_to=0.7),
 }
 BAKE = [("r", "fist"), ("r", "grip"), ("l", "fist")]
-KEEP_BEHIND = 0.3       # 팔꿈치 뒤로 위팔까지 (A 자세라 팔이 곧다 → 주먹을 정면으로 뻗어도 위팔이 화면 아래 밖으로 이어진다)
+KEEP_BEHIND = 0.34       # 팔꿈치 뒤로 위팔까지 (A 자세라 팔이 곧다 → 주먹을 정면으로 뻗어도 위팔이 화면 아래 밖으로 이어진다)
 ATLAS_MAX = 1024
 
 
@@ -236,7 +236,7 @@ def bake_arms(preview):
         for mn, (P, N, UV, tris, jt, wt, joints) in sk.items():
             armw = (wt * np.array([keep_bone(joints[j], s) for j in range(len(joints))])[jt]).sum(1)
             Pa = P @ F[:3, :3].T + F[:3, 3]
-            ok = (armw > 0.25) & (Pa[:, 2] < KEEP_BEHIND)
+            ok = (armw > 0.1) & (Pa[:, 2] < KEEP_BEHIND)
             t = tris[ok[tris].all(1)]
             Na = N @ F[:3, :3].T
             if s == "l":

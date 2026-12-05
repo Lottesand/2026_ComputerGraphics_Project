@@ -6,7 +6,7 @@ enum ShieldMode { SH_HELD = 0, SH_OUT, SH_WAIT, SH_BACK, SH_RICO, SH_HOME };
 
 struct CapState {
     float meleeT = 0.0f, meleeCd = 0.0f;    // 근접 동작 남은 시간, 다음 공격까지
-    int meleeSide = 0;                      // 0 오른손 방패, 1 왼손 주먹
+    int meleeSide = 0;                      // 0 오른손 방패(맨손이면 오른 주먹), 1 왼손 주먹
     bool guarding = false;
     float guardT = 0.0f, guardLock = 0.0f, guardRegen = 0.0f;
     int guardHits = 0;
