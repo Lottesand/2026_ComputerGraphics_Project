@@ -1,6 +1,7 @@
 // 확인용 모드: --shot 스크립트 테스트, --bench 성능 측정
 #include "cube.h"
 #include "abilities/ability_1.h"
+#include "abilities/ability_8.h"
 
    // 시작 직후 드라이버 준비(셰이더·텍스처 업로드) 시간이 섞이지 않도록 예열을 넉넉히
 
@@ -564,13 +565,15 @@ void shotScript(int frame, int w, int h) {
         player.yaw = player.pitch = 0.0f;
         player.onGround = true;
         spawn({0, 0, -4});
-        for (int i = 0; i < 4; ++i) {
-            abilityKey(AK_LMB, true);
-            globalTime += 0.17f;
+        for (int i = 0; i < 2; ++i) {
+            abilityKey(AK_RMB, true);
+            abilityUpdate(0.12f);
+            globalTime += 0.45f;
         }
         const auto frozenAt = enemies.front().pos;
         updateEnemies(0.1f);
-        check(enemies.front().frozenUntil > globalTime && enemies.front().pos == frozenAt, "spray freezes enemy movement");
+        check(enemies.front().alive && enemies.front().frozenUntil > globalTime && enemies.front().pos == frozenAt,
+            "two shards freeze enemy movement");
         abilityKey(AK_RMB, true);
         abilityUpdate(0.12f);
         check(!enemies.front().alive, "shard shatters frozen enemy");
@@ -584,20 +587,46 @@ void shotScript(int frame, int w, int h) {
         check(enemies[0].frozenUntil > globalTime && enemies[1].frozenUntil == 0.0f &&
             !bullets[0].alive && bullets[1].alive, "cone freezes enemies and hostile shots");
 
-        abilityKey(AK_E, true);
-        check(boxes.size() == 11 && boxes.back().bmax().y > 2.7f, "ice ramp has walkable steps");
+        // 좌클 꾹: 시선을 아래에서 위로 쓸면 앞에 세로로 선 얼음 길(벽)이 그려지고 물이 준다
+        enemies.clear();
+        player.pitch = -0.3f;
+        abilityTestHold[AK_LMB] = true;
+        abilityKey(AK_LMB, true);
+        for (int i = 0; i < 60; ++i) {
+            player.pitch = -0.3f + 0.9f * std::min(1.0f, i / 39.0f);
+            abilityUpdate(1.0f / 60.0f);
+        }
+        abilityTestHold[AK_LMB] = false;
+        abilityKey(AK_LMB, false);
+        const int iceNodes = frozoneIceNodes();
+        check(iceNodes >= 8 && frozoneWater() < 99.0f, "held lmb draws ice path and spends water");
+
         const AbilityDef* frozone = curAbility();
+        glm::vec3 iceN, iceT;
+        const glm::vec3 icePoint = frozoneIcePoint(2, &iceN, &iceT);
+        check(frozone->enemyBulletBarrier(icePoint + iceN * 3.0f, icePoint - iceN * 3.0f) >= 0.0f, "ice wall blocks enemy shots");
+
+        // 얼음 벽에 붙어 Shift + W: 벽을 타고 위로 빨라진다
+        player.pos = icePoint + iceN * (PLAYER_R * (1.0f - fabsf(iceN.y))) + glm::vec3(0, PLAYER_H * std::min(iceN.y, 0.0f), 0);
+        player.vel = glm::vec3(0);
         player.onGround = false;
-        abilityKey(AK_SHIFT, true);
-        check(glm::length(frozone->groundVelocity(0.3f, {}, {})) < 0.01f, "airborne glide cannot start");
-        player.onGround = true;
-        abilityKey(AK_SHIFT, true);
-        const glm::vec2 speed = frozone->groundVelocity(0.3f, {0, -5}, {});
-        abilityKey(AK_SHIFT, false);
-        const glm::vec2 remaining = frozone->groundVelocity(0.06f, {}, {});
-        check(speed.y < -15.0f && remaining.y < -10.0f, "ground glide accelerates and coasts");
-        abilityUpdate(7.1f);
-        check(boxes.empty(), "temporary ramp expires");
+        abilityTestHold[AK_SHIFT] = true;
+        float climb = 0.0f;
+        for (int i = 0; i < 30; ++i) {
+            player.vel.y -= 18.0f / 60.0f;
+            frozone->flightVelocity(1.0f / 60.0f, glm::vec3(0, 0, -5.5f), player.vel);
+            player.pos += player.vel / 60.0f;
+            climb = player.vel.y;
+        }
+        abilityTestHold[AK_SHIFT] = false;
+        check(frozoneRiding() && climb > 8.0f, "shift skates up the ice wall");
+
+        abilityKey(AK_E, true);
+        for (int i = 0; i < 80; ++i) abilityUpdate(1.0f / 60.0f);
+        check(frozoneWater() >= 99.9f, "drinking refills water");
+        globalTime += 20.0f;
+        abilityUpdate(0.01f);
+        check(frozoneIceNodes() == 0, "ice path melts away");
         globalTime = time;
         restartRun();
     }
@@ -1404,7 +1433,7 @@ void shotScript(int frame, int w, int h) {
 
 
 // --viewshot <능력 번호> <동작> [출력 폴더]: 능력을 장착하고 앞에 적을 세운 뒤 동작을 눌러 1인칭 화면을 몇 장 남긴다 (손·효과 확인용)
-// 동작: idle, lmb, rmb, rmbhold (누른 채), q, e, e3 (E 세 번 = 3타), shift. 누른 뒤 0.1 / 0.2 / 0.35 초에 viewshot_<N>_<동작>_<k>.ppm
+// 동작: idle, lmb, lmbhold (누른 채 시선을 쓸기), rmb, rmbhold (누른 채), q, e, e3 (E 세 번 = 3타), shift. 누른 뒤 0.1 / 0.2 / 0.35 초에 viewshot_<N>_<동작>_<k>.ppm
 bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir) {
     static double pressAt = -1.0, start = -1.0;
     static int saved = 0, presses = 0;
@@ -1430,7 +1459,14 @@ bool viewshotStep(int w, int h, int ability, const std::string& action, const st
         }
     }
     helpT = bannerT = waveBannerT = 0.0f;
-    if (!enemies.empty()) aimAt(enemies.front().pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
+    const bool sweep = action == "lmbhold";     // 좌클을 누른 채 시선을 아래 → 위·옆으로 쓴다 (프로존 얼음 길 그리기)
+    if (!enemies.empty() && !(sweep && pressAt >= 0.0)) aimAt(enemies.front().pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
+    if (sweep && pressAt >= 0.0) {
+        const float k = (float)std::min(1.0, (now - pressAt) / 1.2);
+        static float yaw0 = player.yaw;
+        player.pitch = -0.35f + 0.75f * k;
+        player.yaw = yaw0 + 0.8f + 0.5f * k;
+    }
     for (size_t i = 0; i < enemies.size() && i < spots.size(); ++i) { enemies[i].pos.x = spots[i].x; enemies[i].pos.z = spots[i].y; }
     for (auto& e : enemies) { e.shootCd = e.atkCd = 1000.0f; if (action == "q") e.windLiftUntil = (float)globalTime + 5.0f; }
     const int needed = action == "e3" ? 3 : 1;
@@ -1438,11 +1474,12 @@ bool viewshotStep(int w, int h, int ability, const std::string& action, const st
         action == "e" || action == "e3" ? AK_E : AK_LMB;
     if (action != "idle" && presses < needed && now - start > 1.0 + 0.8 * presses) {
         abilityKey(key, true);
-        if (action != "rmbhold") abilityKey(key, false);   // rmbhold: 우클릭을 누른 채로 (충전 화면)
+        if (action == "lmbhold") abilityTestHold[AK_LMB] = true;
+        else if (action != "rmbhold") abilityKey(key, false);   // rmbhold: 우클릭을 누른 채로 (충전 화면)
         if (++presses == needed) pressAt = now;
     }
     if (action == "idle" && pressAt < 0.0 && now - start > 1.0) pressAt = now;
-    const double times[3] = {0.1, 0.2, 0.35};
+    const double times[3] = {sweep ? 0.5 : 0.1, sweep ? 1.0 : 0.2, sweep ? 1.6 : 0.35};
     if (pressAt >= 0.0 && saved < 3 && now - pressAt >= times[saved]) {
         const std::string path = dir + "/viewshot_" + std::to_string(ability) + "_" + action + "_" + std::to_string(saved) + ".ppm";
         saveScreenshot(w, h, path);
