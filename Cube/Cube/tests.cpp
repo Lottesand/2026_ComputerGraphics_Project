@@ -837,6 +837,7 @@ void shotScript(int frame, int w, int h) {
         enemies.clear(); wave = 0;
         int cell = 10;      // 툰 스타일 방 (색이 보인다)
         roomCleared[cell] = true;
+        resetTransform();  // Isolate the pre-existing pickup test from the starter ability.
         startEncounter(cell, ITEM_CAPTAIN);
         std::cout << "[test] encounter in room " << encounterCell << " placed-here " << encounterPlaced << "\n";
         ck(encounterCell == cell && !encounterPlaced, "encounter start");
@@ -1463,6 +1464,42 @@ void shotScript(int frame, int w, int h) {
         resetTransform();
         std::cout << "[test] full wheel stows equipped items and accepts new or reserved abilities"
                   << (wheelWorks ? " ok\n" : " FAIL\n");
+        restartRun();
+        bool progression = currentCell == HUB_CELL && invSlots[0] == ITEM_CAPTAIN && transformItem < 0;
+        travelTo(10, glm::vec3(0.0f));
+        recordAbilityRoomClear();
+        progression = progression && encounterCell < 0;
+        recordAbilityRoomClear();
+        const int firstRoom = encounterCell, firstAbility = encounterItem;
+        progression = progression && encounterCell != HUB_CELL && encounterCell != currentCell &&
+            firstAbility >= 0 && firstAbility != ITEM_CAPTAIN;
+        recordAbilityRoomClear();
+        recordAbilityRoomClear();
+        const int secondRoom = encounterNoticeCell;
+        progression = progression && secondRoom != firstRoom &&
+            hasEncounterInRoom(firstRoom) && hasEncounterInRoom(secondRoom);
+        travelTo(firstRoom >= 0 ? firstRoom : 10, glm::vec3(0.0f));
+        player.pos = encounterPos;
+        tryInteract();
+        progression = progression && invSlots[1] == firstAbility && encounterItem >= 0 && encounterItem != firstAbility;
+        std::cout << "[test] starter captain and one new ability per two room clears"
+                  << (progression ? " ok\n" : " FAIL\n");
+
+        equipItem(ITEM_CAPTAIN);
+        wheelOpen = true;
+        wheelSel = 1;
+        editWheelSlot(true);
+        const int deathRoom = currentCell, pendingRoom = encounterCell;
+        roomCleared[10] = true;
+        debugSpawnEnemy(1);
+        player.dead = true;
+        player.hp = 0;
+        respawnInRoom();
+        const bool respawned = !player.dead && currentCell == deathRoom && player.hp == stats.maxHp &&
+            transformItem == ITEM_CAPTAIN && invSlots[0] == ITEM_CAPTAIN && reserveSelection == firstAbility &&
+            roomCleared[10] && encounterCell == pendingRoom && enemies.empty() && wave == 0;
+        std::cout << "[test] respawn retries the same room and preserves the ability loadout and progress"
+                  << (respawned ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

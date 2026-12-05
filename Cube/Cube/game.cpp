@@ -383,8 +383,26 @@ void restartRun() {
     resetGame();
     releaseGrapple();
     portalArmed = true;
-    bannerText = "HUB - RIGHT CLICK A TRAIN TO HANG ON";
+    giveStartingAbility();
+    bannerText = "CAPTAIN AMERICA READY [C] - RMB ON A TRAIN TO TRAVEL";
     bannerT = 4.0f;
+}
+
+void respawnInRoom() {
+    if (!player.dead) return;
+    player = Player{};
+    player.hp = stats.maxHp;
+    player.hurtT = 1.0f;
+    timeScale = focusEnergy = 1.0f;
+    focusActive = false;
+    resetAbilityState();
+    travelTo(currentCell, glm::vec3(0.0f));
+    lastSafePos = findSafeSpot(player.pos);
+    player.pos = lastSafePos + glm::vec3(0, 0.05f, 0);
+    player.vel = glm::vec3(0.0f);
+    grappleWasDown = false;
+    waveBannerT = 0.0f;
+    bannerText = "RESPAWNED - ROOM " + std::to_string(currentCell);
 }
 
 void updatePortals() {
@@ -1338,7 +1356,7 @@ static void completeRoom() {
     roomCleared[currentCell] = true;
     bannerText = "ROOM CLEAR - PORTALS OPEN";
     bannerT = 3.0f;
-    maybeStartEncounter();
+    recordAbilityRoomClear();
 }
 
 void update(float realDt) {

@@ -590,8 +590,12 @@ inline constexpr Stats stats{};
 // ---------------- 함수 ----------------
 void resetTransform();
 void placeEncounter();
+extern int encounterNoticeCell;
+bool hasEncounterInRoom(int cell);
 void startEncounter(int cell, int item);
-void maybeStartEncounter();
+void recordAbilityRoomClear();
+void giveStartingAbility();
+void resetAbilityState();
 bool nearEncounter();
 void collectEncounter();
 void equipItem(int item);
@@ -703,6 +707,7 @@ bool portalCustom();                    // 지금 방이 포털 자리를 따로
 glm::vec3 portalColor(glm::vec3 D);     // 월드 방향 D 포털의 테두리 색 (그 방 면의 FACE_COLORS)
 int portalTarget(glm::vec3 D);
 void restartRun();
+void respawnInRoom();
 void updatePortals();
 void updateTrainRide(float dt);
 EnemyRig enemyRig(const Enemy& e);

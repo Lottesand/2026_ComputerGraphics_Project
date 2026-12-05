@@ -187,14 +187,16 @@ void renderHUD(int w, int h) {
     }
     if (player.dead) {
         drawTextCentered(b, cx, h * 0.55f, 6.0f * ui, "YOU WERE HIT", glm::vec4(1, 0.25f, 0.2f, 1));
-        drawTextCentered(b, cx, h * 0.47f, 2.2f * ui, "PRESS R TO RETRY", white);
+        drawTextCentered(b, cx, h * 0.47f, 2.2f * ui, "PRESS R TO RESPAWN IN THIS ROOM", white);
     }
     drawText(b, 16 * ui, h - 48 * ui, 1.4f * ui, "TAB CUBE", glm::vec4(1, 1, 1, 0.6f));
     if (rotAnimActive) drawTextCentered(b, cx, h * 0.68f, 3.0f * ui, "WORLD ROTATING", glm::vec4(1.0f, 0.85f, 0.2f, 1.0f));
     // 이상 현상 알림 (아이템 이름은 숨긴다)
     if (encounterCell >= 0) {
-        bool here = currentCell == encounterCell;
-        std::string es = here ? "SOMETHING STRANGE IS IN THIS ROOM" : "STRANGE PHENOMENON IN ROOM " + std::to_string(encounterCell) + "   [TAB]";
+        const int highlighted = encounterBannerT > 0.0f && hasEncounterInRoom(encounterNoticeCell)
+            ? encounterNoticeCell : encounterCell;
+        bool here = currentCell == highlighted;
+        std::string es = here ? "SOMETHING STRANGE IS IN THIS ROOM" : "STRANGE PHENOMENON IN ROOM " + std::to_string(highlighted) + "   [TAB]";
         float big = encounterBannerT > 0.0f ? 2.6f : 1.8f;
         drawTextCentered(b, cx, h - 34 * ui, big * ui, es, glm::vec4(1.0f, 0.35f, 0.95f, 0.75f + 0.25f * sinf(globalTime * 5.0f)));
     }
@@ -223,8 +225,9 @@ void renderCubeHUD(int w, int h) {
     drawTextCentered(b, w * 0.5f, h - 44 * ui, 2.6f * ui, "CUBE", white);
     glm::vec2 cur = toFb(glm::vec3(cubies[currentCell].pos));
     drawTextCentered(b, cur.x, cur.y - 3 * ui, 1.3f * ui, "YOU", cyan);
-    if (encounterCell >= 0) {
-        glm::vec2 ep = toFb(glm::vec3(cubies[encounterCell].pos));
+    for (int cell = 0; cell < 27; ++cell) {
+        if (!hasEncounterInRoom(cell)) continue;
+        glm::vec2 ep = toFb(glm::vec3(cubies[cell].pos));
         drawTextCentered(b, ep.x, ep.y + 10 * ui, 1.3f * ui, "STRANGE", glm::vec4(1.0f, 0.35f, 0.95f, 1.0f));
     }
     glm::vec2 g = toFb(glm::vec3(0, -2.7f, 0));
