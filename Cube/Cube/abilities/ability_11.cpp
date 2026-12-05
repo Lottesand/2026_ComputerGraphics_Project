@@ -250,6 +250,21 @@ const Mesh& roundedMesh() {
     return mesh;
 }
 
+// 반지름 0.5 원판 (XY 면, +Z 를 본다). 조준경 렌즈를 매끈한 원으로 뚫는 데 쓴다
+const Mesh& discMesh() {
+    static const Mesh mesh = [] {
+        std::vector<float> vertices;
+        constexpr int sides = 96;
+        for (int i = 0; i < sides; ++i) {
+            const float a = 2.0f * PI * i / sides, b = 2.0f * PI * (i + 1) / sides;
+            for (glm::vec3 p : {glm::vec3(0), glm::vec3(cosf(a), sinf(a), 0) * 0.5f, glm::vec3(cosf(b), sinf(b), 0) * 0.5f})
+                pushVert(vertices, p, {0, 0, 1});
+        }
+        return uploadMesh(vertices);
+    }();
+    return mesh;
+}
+
 void rounded(const glm::mat4& pose, glm::vec3 pos, glm::vec3 scale, const Material& material) {
     drawMesh(roundedMesh(), pose * TRS(pos, scale), material);
 }
@@ -363,7 +378,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float hip = 1.0f - ads;
     // 조준: 조준경 축(총 기준 x -0.0113, y 0.167)이 눈높이로, 접안렌즈 끝(z 0.104)이 눈앞 0.153 에 오게.
     // 그러면 소총 모델의 접안렌즈 테가 화면을 둘러싸고, 렌즈(반지름 0.0275)가 화면 높이의 약 36% 반지름이 된다 (조준 FOV 28도)
-    const glm::vec3 shift(-0.0822f * ads, 0.087f * ads - 0.06f * reloadK, kick + 0.303f * ads);
+    const glm::vec3 shift(-0.0822f * ads, 0.083f * ads - 0.06f * reloadK, kick + 0.303f * ads);
     // 노리쇠 때 총을 앞·아래로 조금 내밀어, 손잡이를 당기는 오른손이 카메라에 너무 붙지 않게
     const glm::vec3 boltPush = glm::vec3(0.0f, -0.04f, -0.12f) * boltMove * hip;
     // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
@@ -375,14 +390,16 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
     if (ads > 0.8f) {
         // 렌즈 뚫기: 접안렌즈 유리 자리에 깊이만 쓰는 원판을 먼저 그려, 그 뒤의 조준경 속·총이 가려지고 (확대된) 세상이 보이게 한다
-        const glm::mat4 lens = rifle * glm::translate(glm::mat4(1), {-0.0113f, 0.163f, 0.107f});
+        // 렌즈 중심은 접안부 원의 중심(조준경 축). 모델 접안부 속 벽이 한쪽만 보여 휘어 보이므로, 렌즈 둘레를 검은 테로 덮어 동심원으로 만든다
+        const glm::mat4 lens = rifle * glm::translate(glm::mat4(1), {-0.0113f, 0.167f, 0.107f});
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        rounded(lens, {}, {0.042f, 0.042f, 0.0004f}, Material{{0, 0, 0}, 0.0f, 8.0f, 0.0f, PAT_PLAIN});
+        drawMesh(discMesh(), lens * TRS({0, 0, 0.002f}, {0.042f, 0.042f, 1.0f}), Material{{0, 0, 0}, 0.0f, 8.0f, 0.0f, PAT_PLAIN});
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        drawMesh(discMesh(), lens * TRS({}, {0.060f, 0.060f, 1.0f}), Material{{0.012f, 0.013f, 0.015f}, 0.2f, 20.0f, 0.0f, PAT_PLAIN});   // 렌즈 테 (가운데는 위 원판에 가려 뚫린다)
         // 배그 8배율처럼 렌즈 끝까지 닿는 가는 십자선 (렌즈 면 바로 앞)
         const Material wire{{0.01f, 0.01f, 0.01f}, 0.0f, 8.0f, 0.0f, PAT_PLAIN};
-        rounded(lens, {0, 0, 0.001f}, {0.042f, 0.0003f, 0.0002f}, wire);
-        rounded(lens, {0, 0, 0.001f}, {0.0003f, 0.042f, 0.0002f}, wire);
+        rounded(lens, {0, 0, 0.003f}, {0.042f, 0.0003f, 0.0002f}, wire);
+        rounded(lens, {0, 0, 0.003f}, {0.0003f, 0.042f, 0.0002f}, wire);
     }
     // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 높이·폭은 1.2 배 더 굵게, 조준경 축(모델 y 0.087)을 y 0.167 에
     drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.167f - 0.087f * 1.35f * 1.2f, -0.17f})
