@@ -497,8 +497,8 @@ static void capDrawHand(const glm::mat4& invView, float bx, float by) {
     glm::vec3 bob(bx, -by, 0.0f);
     // 왼손 주먹 (방패가 없으면 오른손도 주먹)
     auto fist = [&](float side, float lp, const char* name) {
-        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.09f, -0.16f, -0.5f), lp);
-        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.15f * lp), 0.6f + 0.7f * lp, -side * (0.9f + 0.4f * lp)));
+        glm::vec3 w = glm::mix(glm::vec3(side * 0.19f, -0.17f, -0.44f), glm::vec3(side * 0.07f, -0.13f, -0.66f), lp);   // 정면으로 쭉 (위팔까지 구워서 뻗어도 잘린 끝은 화면 아래 밖)
+        drawArm(name, invView * capArm(w + bob, side * (0.3f - 0.18f * lp), 0.6f - 0.1f * lp, -side * (0.9f - 0.6f * lp)));   // 뻗으며 손등이 위로
     };
     fist(-1.0f, cap.meleeSide == 1 ? punch : 0.0f, "arm_l_fist");
     if (!held) { fist(1.0f, 0.0f, "arm_r_fist"); return; }
