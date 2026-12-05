@@ -773,6 +773,14 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
   - 모드 4 **차가운 김** (`puffs`): 얼음 길 생성·방벽 쌓기·얼림·깨짐·Q·벽 맞힘·얼음 타기에서 피어 가라앉는 노이즈 판(카메라를 봄).
   - 모드 5 **바닥 서리**: 얼린 적·가시 밑동에서 육각 가지·균열 무늬로 번지고 가장자리는 노이즈로 녹아든다.
   - 모드 0 얼린 적 껍질 빛, 1 냉기 줄기·원뿔 안개, 2 빛나는 결정은 전과 같다.
+  - 손 이펙트 (영화에서 손을 내밀면 하얀 냉기가 터져 나오는 모습): 냉기 줄기는 실제 손바닥(`handPose`·`palmWorld`)에서 시작하고,
+    모드 1 에 관 길이(`uFresh`)를 주면 축을 감는 나선 띠가 생긴다 (바깥 안개 + 안쪽 하얀 줄기 + 손 앞 1.1 m 하얀 분사).
+    모드 6 손바닥 빛 (하얀 속, 푸른 번짐, 천천히 도는 여섯 가닥 서리 별). 뿜는 동안 손에서 나선으로 감겨 나가는 김·얼음 가루,
+    쉬는 손에서도 찬 김이 조금씩 흘러내리고, 냉기를 쓰는 장갑은 서리가 앉아 푸르스름해진다. 우클 던질 때 왼손에서 김이 터진다.
+  - Q: 두 손을 0.08초에 앞으로 내밀어 펴고(`flashPose`, 0.75초), 두 손바닥에서 나선으로 감기는 냉기 원뿔이 11 m 까지 넓게 퍼진다. 손바닥 빛도 커지고 김·얼음 가루가 터진다.
+  - 손에서 나가는 냉기(좌클 줄기·우클 꼬리·Q 분사)는 막대 관이 아니라 작은 얼음 알갱이(`motes`, 모드 7, 한 메쉬로 모아 한 번에 그림)다.
+    좌클은 초당 520개가 손바닥에서 붓 자리로 나선을 그리며 쏟아지고, 18 % 는 굵은 서리 가루로 옆으로 흩어진다. Q 김 덩어리는 줄였다 (눈앞 불꽃은 4 m 앞으로).
+  - 얼음탄(우클)은 두꺼운 고드름 (`icicleMesh`: 일곱 모 울퉁불퉁한 마디가 끝으로 가늘어지는 뾰족한 끝, 굴절 얼음 재질). 쏜 뒤 0.08초 동안 손 앞에서 자라며 축을 따라 돌고, 뒤에 김 꼬리가 남는다.
 - 확인: `Cube.exe --viewshot 8 lmbhold` (좌클을 누른 채 시선을 아래 → 위로 쓸기), `q`, `e`, `rmb`.
 - **1인칭 팔** `assets/characters/frozone/arm` (13.3k 삼각형, 1024 텍스처): Meshy 로 만들었다.
   text-to-image(gpt-image-2-5-flare, "픽사풍, 팔꿈치까지 오는 두툼한 흰 장갑, 손가락은 굵고 모아 살짝 굽힘, 팔꿈치에 파란 소매") 후
@@ -781,7 +789,30 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
   (1차 팔은 손가락이 가늘게 쫙 벌어진 라텍스 장갑 같아 "손이 이상하다"는 사용자 의견으로 바꿨다)
 - **종이컵** `assets/characters/frozone/cup` (3.2k 삼각형): E 로 물 마실 때 왼손에 든다 (영화에서 프로존이 종이컵 물을 마시는 장면).
   같은 방식으로 만들고 `--tex 512` 로 구웠다. 원본·참고 사진은 `raw/meshy/frozone/` (커밋 안 함).
-- 아직: 소리 없음 (AI 효과음 예정).
+- **소리** `assets/sounds/frozone/` (17개, 1.05 MB, 2026-12-06): 인크레더블 게임 덤프가 없어 Unity AI 로 만들었다.
+  효과음은 `elevenlabs-sound-effects-v3` (wav_mono, prompt_influence 0.6, 개당 2~3 크레딧), 대사는 `elevenlabs-tts-v4` 목소리 Roger (개당 15).
+  원본·로그는 `raw/` (커밋 안 함), 다듬기는 `python -E tools/frozone_sounds.py` (효과음 32 kHz·대사 22 kHz, 반복 소리는 끝을 처음에 겹쳐 이음매를 없앰).
+  효과음 글 꼬리 "Cold ice superpower, crisp crystalline frost, cinematic game sound effect, clean, dry, no reverb, no music, no voice."
+  모두 약 89 크레딧 (첫 시도 중 일부는 로그인 확인에서 끊겨 제출 전이라 과금 없음).
+
+| 소리 | 글 앞부분 | 쓰는 곳 |
+|---|---|---|
+| `spray` (반복) | continuous hissing jet of freezing mist blasting from the palms, ice crystals crackle | 좌클로 얼음을 그리는 동안 |
+| `form` | ice rapidly forming and crystallizing, sharp crackling crunch | 얼음 마디가 생길 때 (0.24초에 한 번, 3D) |
+| `wall` | ice wall thickening, heavy crunching and grinding | 한자리에 눌러 방벽이 두꺼워질 때 |
+| `empty` | water spray sputtering and running dry | 물이 떨어졌을 때 |
+| `skate` (반복) | gliding fast on a smooth ice slide | 얼음을 타는 동안 (빠를수록 크고 높게) |
+| `shard` | sharp ice shard fired, icy whoosh with a glassy zing | 우클 얼음 탄 |
+| `freeze` | creature instantly frozen solid, crackling ice encasing it | 적이 얼 때 (3D) |
+| `shatter` | block of ice shattering, glassy crunchy breaking | 언 적을 깰 때, 탄이 벽에 맞을 때(작고 높게) |
+| `wave` | massive freezing blast wave, deep cold whoom, ice spikes erupting | Q 순간 냉각 |
+| `drink` | gulping water quickly from a paper cup | E 물 마시기 |
+| `hurt1~2`, `death` | short low pained grunt / long pained groan with a soft icy crackle | 맞을 때, 죽을 때 |
+| `vo_q1` "Chill out!", `vo_q2` "Time to cool things off." | 대사 | Q |
+| `vo_freeze` "Ice to meet ya." | 대사 | 적을 얼릴 때 1/4 확률 |
+| `vo_drink` "(한숨) Gotta stay hydrated." | 대사 | 물이 30 % 아래일 때 마시고 나서 |
+
+  대사는 4초에 한 번까지만 (`speak`).
 
 ## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
 
