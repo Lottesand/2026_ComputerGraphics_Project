@@ -249,6 +249,13 @@ std::string bannerText;
 
 bool portalsOn() { return currentCell != HUB_CELL; }
 
+// 방 이름 하나: 들어갈 때 배너와 포털 조준 글자가 같이 쓴다 (RoomDef.name)
+std::string roomTitle(int cell) {
+    if (cell == HUB_CELL) return "HUB";
+    const RoomDef* d = findRoom(cell);
+    return d && *d->name ? d->name : "ROOM";
+}
+
 bool portalCustom() {
     const RoomDef* d = findRoom(currentCell);
     return d && d->portals;
@@ -349,7 +356,7 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     placeAugmentPickup();
     onEnterRoomTransform();
     onEnterRoomItems();
-    bannerText = (id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id)) + " - " + styleName(styleForCell(id));
+    bannerText = id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
     bannerT = 2.5f;
 }
 

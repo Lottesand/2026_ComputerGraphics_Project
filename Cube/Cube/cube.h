@@ -696,6 +696,7 @@ void releaseGrapple();
 void ropeDash();
 void tryGrapple();
 bool portalsOn();
+std::string roomTitle(int cell);        // 방 이름 (RoomDef.name, 허브는 HUB). 배너·포털 조준 글자 공용
 glm::vec3 portalWorldPos(glm::vec3 D);  // 지금 방에서 월드 방향 D 쪽 포털 가운데 (월드 좌표)
 bool portalCustom();                    // 지금 방이 포털 자리를 따로 정했는지
 glm::vec3 portalColor(glm::vec3 D);     // 월드 방향 D 포털의 테두리 색 (그 방 면의 FACE_COLORS)
