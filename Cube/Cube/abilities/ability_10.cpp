@@ -809,7 +809,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         // 빗자루: 다리 사이에서 앞아래로 비스듬히 뻗는다 (곧장 지평선으로 가면 화면 가운데 세운 막대처럼 보인다). 솔은 몸 뒤
         const glm::mat4 ride = view * glm::translate(glm::mat4(1), {0, -0.7f, 0}) * glm::rotate(glm::mat4(1), broomBank, glm::vec3(0, 0, 1))
             * glm::translate(glm::mat4(1), {0, 0.7f + 0.012f * sinf(globalTime * 2.3f), 0});   // 돌 때 기울고, 천천히 출렁
-        const glm::vec3 rear(-0.42f, -0.62f, 0.35f), front(-0.2f, -0.42f, -1.75f), along = glm::normalize(front - rear);
+        const glm::vec3 rear(-0.05f, -0.62f, 0.35f), front(0.05f, -0.42f, -1.75f), along = glm::normalize(front - rear);
         drawModel(part("broom"), ride * glm::translate(glm::mat4(1), front) * orientTo(-along)
             * glm::scale(glm::mat4(1), glm::vec3(3.2f, 3.2f, 4.6f)), modelMaterial(glm::vec3(1.35f, 1.05f, 0.95f)));
         bead(ride, front + along * 0.025f, glm::vec3(0.075f, 0.075f, 0.1f), gold);   // 앞 꼭지
@@ -831,7 +831,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     if (flight > 0.0f) {
         const glm::mat4 ride = view * glm::translate(glm::mat4(1), {0, -0.7f, 0}) * glm::rotate(glm::mat4(1), broomBank, glm::vec3(0, 0, 1))
             * glm::translate(glm::mat4(1), {0, 0.7f + 0.012f * sinf(globalTime * 2.3f), 0});
-        const glm::vec3 rear(-0.42f, -0.62f, 0.35f), front(-0.2f, -0.42f, -1.75f), along = glm::normalize(front - rear);
+        const glm::vec3 rear(-0.05f, -0.62f, 0.35f), front(0.05f, -0.42f, -1.75f), along = glm::normalize(front - rear);
         const glm::vec3 side = glm::normalize(glm::cross(along, glm::vec3(0, 1, 0))), up = glm::cross(side, along);
         fxLook(4, {1.0f, 0.95f, 0.75f}, {1.0f, 0.6f, 0.2f}, 0.8f + 0.2f * sinf(globalTime * 9.0f));
         fxDraw(sphereMesh(10, 16), ride * glm::translate(glm::mat4(1), front + along * 0.06f) * glm::scale(glm::mat4(1), glm::vec3(0.09f)));
