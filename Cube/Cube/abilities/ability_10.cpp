@@ -10,6 +10,7 @@ constexpr float STAG_WAVE_TIME = 0.46f;
 constexpr float PRECISION_TRACE_TIME = 0.26f;
 constexpr float STAG_DURATION = 3.6f;
 constexpr float STAG_FADE_TIME = 0.65f;
+constexpr float STAG_SCALE = 4.0f;       // 수사슴 모델 길이 (m)
 constexpr float GUARD_TIME = 7.0f;
 constexpr float GUARD_RADIUS = 15.0f;
 constexpr float PRECISION_RANGE = 105.0f;
@@ -67,6 +68,31 @@ void explode(glm::vec3 pos, glm::vec3 color, glm::vec3 core, float scale, int sp
     burst(pos, color, sparks / 3, 3.0f * sqrtf(scale), 0.04f, 0.45f, false, 1.0f);
     glow(pos, color * 1.8f, 6.0f * scale, 0.18f);
 }
+// 적을 쓰러뜨렸을 때: 충격 껍질 + 바닥 고리 + 하늘로 솟는 빛 줄기 + 피어오르는 빛 알갱이 + 잔불똥 소나기
+void killBurst(glm::vec3 pos, glm::vec3 color, glm::vec3 core) {
+    const glm::vec3 feet(pos.x, pos.y - ENEMY_H * 0.5f + 0.05f, pos.z);
+    blast(4, pos, core, color, 0.2f, 1.1f, 0.12f);
+    blast(5, pos, color, core, 0.3f, 1.7f, 0.28f);
+    blast(3, feet, color, core, 0.3f, 4.5f, 0.55f);
+    burst(pos, core, 70, 16.0f, 0.014f, 0.8f, true, 9.0f);
+    for (int i = 0; i < 14; ++i)   // 위로 곧게 치솟는 가는 빛 줄기
+        emit(feet + glm::vec3(frand(-0.35f, 0.35f), 0.0f, frand(-0.35f, 0.35f)), glm::vec3(frand(-0.6f, 0.6f), frand(18.0f, 30.0f), frand(-0.6f, 0.6f)),
+             glm::mix(color, core, frand(0.0f, 1.0f)), frand(0.35f, 0.6f), 0.02f, true, 1.5f, 0.0f);
+    for (int i = 0; i < 28; ++i)   // 몸에서 천천히 피어올라 사라지는 빛 알갱이
+        emit(pos + glm::vec3(frand(-0.4f, 0.4f), frand(-0.8f, 0.8f), frand(-0.4f, 0.4f)), glm::vec3(frand(-0.8f, 0.8f), frand(1.5f, 5.0f), frand(-0.8f, 0.8f)),
+             glm::mix(color, core, frand(0.2f, 1.0f)), frand(0.8f, 1.5f), frand(0.04f, 0.08f), false, 1.0f, -1.5f);
+    glow(pos, color * 3.0f, 11.0f, 0.4f);
+    playSoundAt("harry/hit", pos, 1.1f, 0.65f);
+}
+// damageEnemy 를 부르고, 이 한 방에 쓰러졌으면 처치 폭발
+void hurt(Enemy& enemy, float damage, glm::vec3 dir, glm::vec3 color, glm::vec3 core) {
+    const bool wasAlive = enemy.alive;
+    damageEnemy(enemy, damage, dir);
+    if (wasAlive && !enemy.alive) killBurst(enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0), color, core);
+}
+const glm::vec3 FIRE_COLOR{1.0f, 0.32f, 0.07f}, FIRE_CORE{1.0f, 0.82f, 0.5f};
+const glm::vec3 CURSE_COLOR{0.18f, 1.0f, 0.35f}, CURSE_CORE{0.8f, 1.0f, 0.8f};       // 충전 발사: 초록 저주
+const glm::vec3 SILVER_COLOR{0.5f, 0.75f, 1.0f}, SILVER_CORE{0.92f, 0.98f, 1.0f};
 // 1인칭 오른팔: 팔뚝이 지팡이 축에서 오른쪽 아래로 꺾이는 양, 주먹 손등을 위로 돌리는 각 (--viewshot 10 으로 맞춤)
 const glm::vec3 ARM_BEND(0.0f);   // 모델 주먹은 막대를 팔뚝과 나란히 쥔다: 꺾으면 지팡이가 주먹 옆으로 샌다
 constexpr float HAND_ROLL = 1.32f;   // 클수록 보는 쪽에서 반시계
@@ -140,14 +166,14 @@ void releaseSpell(AbilityKey key) {
             traceEnd = enemy->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
             enemy->aimT = 0.0f;
             enemy->shootCd = std::max(enemy->shootCd, 1.4f);
-            damageEnemy(*enemy, 1.6f, dir);
+            hurt(*enemy, 1.6f, dir, CURSE_COLOR, CURSE_CORE);
             playSoundAt("harry/hit", traceEnd, 1.2f, 0.85f);
         }
     } else traceEnd = traceStart;
     trace = PRECISION_TRACE_TIME;
-    explode(traceStart, {1.0f, 0.4f, 0.1f}, {1.0f, 0.85f, 0.5f}, 0.6f, 16);
-    explode(traceEnd, {1.0f, 0.3f, 0.07f}, {1.0f, 0.8f, 0.45f}, 1.6f, 46);
-    blast(3, traceEnd - glm::vec3(0, traceEnd.y - player.pos.y - 0.05f, 0), {1.0f, 0.3f, 0.06f}, {1.0f, 0.75f, 0.35f}, 0.3f, 6.0f, 0.45f);
+    explode(traceStart, CURSE_COLOR, CURSE_CORE, 0.6f, 16);
+    explode(traceEnd, CURSE_COLOR, CURSE_CORE, 1.6f, 46);
+    blast(3, traceEnd - glm::vec3(0, traceEnd.y - player.pos.y - 0.05f, 0), CURSE_COLOR, CURSE_CORE, 0.3f, 6.0f, 0.45f);
     // 궤적이 불씨로 부서진다
     const glm::vec3 beam = traceEnd - traceStart;
     const float beamLength = glm::length(beam);
@@ -159,7 +185,7 @@ void releaseSpell(AbilityKey key) {
                 const float a = d * 2.2f + strand * PI;
                 const glm::vec3 radial = side * cosf(a) + up * sinf(a);
                 emit(traceStart + axis * d + radial * 0.16f, radial * frand(0.4f, 1.2f) + glm::cross(axis, radial) * 1.5f,
-                     glm::mix(glm::vec3(1.0f, 0.3f, 0.06f), glm::vec3(1.0f, 0.7f, 0.3f), frand(0.0f, 1.0f)), frand(0.35f, 0.7f), 0.03f, false, 2.0f, -0.4f);
+                     glm::mix(CURSE_COLOR, CURSE_CORE, frand(0.0f, 0.6f)), frand(0.35f, 0.7f), 0.03f, false, 2.0f, -0.4f);
             }
         }
     }
@@ -254,20 +280,20 @@ void advanceStag(float dt) {
     const glm::vec3 end = from + stagDir * damageTravel;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f || enemy.patronusHit == stagSerial ||
-            !segHitsCylinder(from, end, enemy.pos, ENEMY_R + 1.1f, ENEMY_H) ||
+            !segHitsCylinder(from, end, enemy.pos, ENEMY_R + 1.7f, ENEMY_H) ||
             segmentBlocked(from, enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0))) continue;
         enemy.patronusHit = stagSerial;
         const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
         stagWaves.push_back({center, STAG_WAVE_TIME});
         explode(center, {0.5f, 0.75f, 1.0f}, {0.92f, 0.98f, 1.0f}, 0.9f, 20);
-        damageEnemy(enemy, 2.3f, stagDir);
+        hurt(enemy, 2.3f, stagDir, SILVER_COLOR, SILVER_CORE);
         for (auto& nearby : enemies) {
             if (&nearby == &enemy || !nearby.alive || nearby.spawnT < 0.5f) continue;
             const glm::vec3 point = nearby.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
             const glm::vec3 delta = point - center;
             const float distance = glm::length(delta);
             if (distance <= STAG_WAVE_RADIUS && !segmentBlocked(center, point))
-                damageEnemy(nearby, 1.0f, distance > 0.001f ? delta / distance : stagDir);
+                hurt(nearby, 1.0f, distance > 0.001f ? delta / distance : stagDir, SILVER_COLOR, SILVER_CORE);
         }
     }
 }
@@ -337,10 +363,15 @@ void update(float dt) {
     if (stagTime < STAG_DURATION + STAG_FADE_TIME) {
         const glm::vec3 body = stagStart + stagDir * stagTravel + glm::vec3(0, 0.3f, 0);
         if (stagTime < STAG_DURATION)
-            chance(220.0f, [&] {
-                emit(body + glm::vec3(frand(-0.6f, 0.6f), frand(-1.0f, 1.2f), frand(-0.6f, 0.6f)) - stagDir * frand(0.0f, 1.2f),
+            chance(320.0f, [&] {
+                emit(body + glm::vec3(frand(-0.9f, 0.9f), frand(-1.2f, 1.8f), frand(-0.9f, 0.9f)) - stagDir * frand(0.0f, 2.0f),
                      -stagDir * frand(1.0f, 5.0f) + glm::vec3(frand(-0.8f, 0.8f), frand(0.3f, 2.0f), frand(-0.8f, 0.8f)),
                      glm::mix(glm::vec3(0.45f, 0.7f, 1.0f), glm::vec3(0.92f, 0.98f, 1.0f), frand(0.0f, 1.0f)), frand(0.5f, 1.1f), frand(0.05f, 0.13f), false, 1.2f, -0.8f);
+            });
+        if (stagTime < STAG_DURATION && !stagBlocked)   // 발굽이 땅을 칠 때 튀는 은빛 불똥
+            chance(60.0f, [&] {
+                const glm::vec3 hoof = body + glm::vec3(frand(-0.7f, 0.7f), -1.85f, frand(-0.7f, 0.7f));
+                emit(hoof, glm::vec3(frand(-3.0f, 3.0f), frand(2.0f, 6.0f), frand(-3.0f, 3.0f)) - stagDir * 4.0f, SILVER_CORE, frand(0.3f, 0.55f), 0.012f, true, 2.0f, 9.0f);
             });
         fxLights.push_back({body, glm::vec3(0.55f, 0.78f, 1.0f) * 2.2f * glm::smoothstep(0.0f, STAG_FADE_TIME, STAG_DURATION + STAG_FADE_TIME - stagTime), 16.0f});
     }
@@ -352,7 +383,8 @@ void update(float dt) {
         });
         fxLights.push_back({bolt.pos, glm::vec3(1.0f, 0.4f, 0.12f) * 3.5f, 7.0f});
     }
-    if (charging) fxLights.push_back({muzzle(), glm::vec3(1.0f, 0.45f, 0.12f) * (1.0f + 3.0f * charge / CHARGE_TIME), 5.0f});
+    if (charging) fxLights.push_back({muzzle(), CURSE_COLOR * (0.5f + 1.5f * charge / CHARGE_TIME), 4.5f});
+    if (trace > 0.0f) fxLights.push_back({traceEnd, CURSE_COLOR * 3.0f * trace / PRECISION_TRACE_TIME, 9.0f});
     if (guard > 0.0f) fxLights.push_back({player.pos + glm::vec3(0, 1.5f, 0), glm::vec3(0.3f, 0.55f, 1.0f) * 1.6f * glm::smoothstep(0.0f, 0.17f, guard), 18.0f});
     // 비행: 눈앞에서 뒤로 스쳐 가는 바람 줄 (속도감)
     if (flight > 0.0f) {
@@ -388,7 +420,7 @@ void update(float dt) {
         if (Enemy* enemy = firstHit(bolt.pos, end)) {
             explode(enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), {1.0f, 0.35f, 0.08f}, {1.0f, 0.82f, 0.5f}, 0.7f, 16);
             playSoundAt("harry/hit", enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), 0.9f, 1.1f);
-            damageEnemy(*enemy, 0.6f, bolt.direction);
+            hurt(*enemy, 0.6f, bolt.direction, FIRE_COLOR, FIRE_CORE);
             bolt.remaining = 0.0f;
         } else {
             if (glm::distance(end, intended) > 0.001f) explode(end, {1.0f, 0.35f, 0.08f}, {1.0f, 0.8f, 0.45f}, 0.45f, 10);   // 벽에 맞음
@@ -649,19 +681,22 @@ void fxDraw(const Mesh& mesh, const glm::mat4& model) {
 }
 
 // 불꽃 한 줄기: from 에서 dir 로 length. 바깥 빨간 겹 + 안쪽 흰노랑 심지
-void spellFlame(glm::vec3 from, glm::vec3 dir, float length, float width, float strength) {
+struct FlameColors { glm::vec3 outer, outerEdge, inner, innerEdge; };
+const FlameColors FIRE{{1.0f, 0.55f, 0.18f}, {0.95f, 0.13f, 0.04f}, {1.0f, 0.85f, 0.5f}, {1.0f, 0.45f, 0.12f}};
+const FlameColors CURSE{{0.45f, 1.0f, 0.5f}, {0.04f, 0.7f, 0.18f}, {0.88f, 1.0f, 0.88f}, {0.3f, 1.0f, 0.42f}};
+void spellFlame(glm::vec3 from, glm::vec3 dir, float length, float width, float strength, const FlameColors& c = FIRE) {
     if (length <= 0.001f || strength <= 0.001f) return;
     const glm::mat4 axis = glm::translate(glm::mat4(1), from + dir * length * 0.5f) * orientTo(dir);
-    fxLook(2, {1.0f, 0.55f, 0.18f}, {0.95f, 0.13f, 0.04f}, 0.6f * strength);
+    fxLook(2, c.outer, c.outerEdge, 0.6f * strength);
     fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width, width, length}));
-    fxLook(2, {1.0f, 0.85f, 0.5f}, {1.0f, 0.45f, 0.12f}, 0.85f * strength);
+    fxLook(2, c.inner, c.innerEdge, 0.85f * strength);
     fxDraw(sphereMesh(12, 20), axis * glm::scale(glm::mat4(1), {width * 0.4f, width * 0.4f, length * 0.7f}) * glm::translate(glm::mat4(1), {0, 0, -0.2f}));
 }
 
 // 충전 중 지팡이 끝을 나선으로 돌며 앞으로 흘러가는 작은 불씨 (불꽃 셰이더)
 void chargeEmbers(glm::vec3 tip, glm::vec3 dir, float strength) {
     const glm::mat4 axis = glm::translate(glm::mat4(1), tip) * orientTo(dir);
-    fxLook(2, {1.0f, 0.9f, 0.6f}, {1.0f, 0.4f, 0.1f}, strength);
+    fxLook(2, CURSE.inner, CURSE.outerEdge, strength);
     for (int i = 0; i < 7; ++i) {
         const float life = glm::fract(globalTime * 1.7f + i / 7.0f), angle = i * 2.4f + globalTime * 9.0f;
         const float radius = 0.012f + 0.03f * life;
@@ -707,11 +742,11 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     if (charging || trace > 0.0f) {
         const float flame = charging ? 0.38f + aim * 0.62f : trace / PRECISION_TRACE_TIME;
         const float flicker = 1.0f + 0.12f * sinf(globalTime * 37.0f);
-        spellFlame(tip - worldDir * 0.015f, worldDir, (0.06f + flame * 0.16f) * flicker, 0.035f + flame * 0.03f, flame);
+        spellFlame(tip - worldDir * 0.015f, worldDir, (0.06f + flame * 0.16f) * flicker, 0.035f + flame * 0.03f, flame, CURSE);
         if (charging) {
             chargeEmbers(tip, worldDir, 0.4f + aim * 0.6f);
             const glm::mat4 axis = glm::translate(glm::mat4(1), tip) * orientTo(worldDir);
-            fxLook(4, {1.0f, 0.75f, 0.4f}, {1.0f, 0.25f, 0.05f}, 0.5f + 0.5f * aim);
+            fxLook(4, CURSE_CORE, CURSE_COLOR, 0.5f + 0.5f * aim);
             for (int i = 0; i < 14; ++i) {   // 둘레에서 나선을 그리며 끝으로 빨려 드는 불씨
                 const float life = glm::fract(globalTime * 2.3f + i / 14.0f), angle = i * 2.7f + globalTime * 6.0f;
                 const float radius = 0.16f * (1.0f - life) * (1.0f - life);
@@ -719,8 +754,15 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
                     * glm::scale(glm::mat4(1), glm::vec3(0.006f + 0.008f * life)));
             }
             const float pulse = 1.0f + 0.25f * sinf(globalTime * 30.0f);
-            fxLook(4, {1.0f, 0.9f, 0.7f}, {1.0f, 0.35f, 0.08f}, 0.9f);
+            fxLook(4, CURSE_CORE, CURSE_COLOR, 0.9f);
             fxDraw(sphereMesh(10, 16), glm::translate(glm::mat4(1), tip) * glm::scale(glm::mat4(1), glm::vec3((0.025f + 0.05f * aim) * pulse)));
+            // 지팡이 끝을 둘러싸고 서로 반대로 도는 마법진 두 겹 (원판이 지팡이 축에 수직)
+            const glm::mat4 face = glm::translate(glm::mat4(1), tip + worldDir * 0.03f) * orientTo(worldDir) * glm::rotate(glm::mat4(1), 0.5f * PI, glm::vec3(1, 0, 0));
+            const float open = glm::smoothstep(0.0f, 1.0f, aim);
+            fxLook(3, CURSE_COLOR, CURSE_CORE, 0.85f * open);
+            fxDraw(discMesh(), face * glm::rotate(glm::mat4(1), globalTime * 3.0f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(0.2f * open, 1, 0.2f * open)));
+            fxLook(3, CURSE_COLOR, CURSE_CORE, 0.6f * open);
+            fxDraw(discMesh(), glm::translate(face, {0, 0.025f, 0}) * glm::rotate(glm::mat4(1), -globalTime * 4.5f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(0.12f * open, 1, 0.12f * open)));
         }
     } else if (kick > 0.0f) {
         spellFlame(tip - worldDir * 0.015f, worldDir, 0.1f, 0.045f, kick / 0.15f);
@@ -749,8 +791,8 @@ void drawEffects() {
         const glm::vec3 delta = traceEnd - traceStart;
         const float length = glm::length(delta);
         if (length > 0.001f) {
-            spellFlame(traceStart, delta / length, length, 0.13f, trace / PRECISION_TRACE_TIME);
-            spellFlame(traceStart, delta / length, length, 0.32f, 0.3f * trace / PRECISION_TRACE_TIME);   // 옅은 바깥 열기
+            spellFlame(traceStart, delta / length, length, 0.13f, trace / PRECISION_TRACE_TIME, CURSE);
+            spellFlame(traceStart, delta / length, length, 0.36f, 0.3f * trace / PRECISION_TRACE_TIME, CURSE);   // 옅은 바깥 기운
         }
     }
     if (stagTime < STAG_DURATION + STAG_FADE_TIME) {
@@ -759,11 +801,19 @@ void drawEffects() {
         const float gait = stagBlocked ? 0.0f : stagTime * 24.0f;
         const glm::vec3 flat(stagDir.x, 0.0f, stagDir.z);
         const glm::vec3 heading = glm::length(flat) > 0.05f ? glm::normalize(flat) : glm::vec3(0, 0, 1);
-        const glm::vec3 pos = stagStart + stagDir * stagTravel + glm::vec3(0, sinf(gait) * 0.12f - 0.95f, 0);
-        const glm::mat4 pose = glm::translate(glm::mat4(1), pos) * orientTo(heading)
-            * glm::rotate(glm::mat4(1), sinf(gait) * 0.09f, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1), glm::vec3(2.5f * (0.6f + 0.4f * fade)));
+        const auto poseAt = [&](float travel, float phase) {   // 뛰어오를 때 몸이 솟고 앞뒤로 출렁인다
+            const glm::vec3 pos = stagStart + stagDir * travel + glm::vec3(0, fabsf(sinf(phase)) * 0.35f - 1.6f, 0);
+            return glm::translate(glm::mat4(1), pos) * orientTo(heading) * glm::rotate(glm::mat4(1), sinf(phase) * 0.12f, glm::vec3(1, 0, 0))
+                * glm::scale(glm::mat4(1), glm::vec3(STAG_SCALE * (0.6f + 0.4f * fade)));
+        };
         if (stag) {
-            fxLook(0, {0.55f, 0.75f, 1.0f}, {0.92f, 0.98f, 1.0f}, 0.85f * fade);
+            if (!stagBlocked)   // 뒤로 늘어지는 잔상 세 겹
+                for (int k = 3; k >= 1; --k) {
+                    fxLook(0, SILVER_COLOR, SILVER_CORE, 0.16f * fade / k);
+                    fxDraw(stag->mesh, poseAt(stagTravel - k * 1.3f, gait - k * 0.5f));
+                }
+            const glm::mat4 pose = poseAt(stagTravel, gait);
+            fxLook(0, {0.55f, 0.75f, 1.0f}, SILVER_CORE, 0.85f * fade);
             fxDraw(stag->mesh, pose);
             fxLook(0, {0.4f, 0.6f, 1.0f}, {0.8f, 0.92f, 1.0f}, 0.22f * fade);   // 둘레 옅은 빛무리
             fxDraw(stag->mesh, pose * glm::translate(glm::scale(glm::mat4(1), glm::vec3(1.06f)), {0, -0.02f, 0}));
