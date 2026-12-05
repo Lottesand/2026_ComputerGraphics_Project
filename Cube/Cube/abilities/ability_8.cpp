@@ -4,6 +4,8 @@
 //   Shift: 달리기 (얼음 위에선 스케이트 질주)   우클: 얼음 파편 (두 번 맞으면 얼고, 언 적은 산산조각)
 //   Q: 급속 냉동 (앞 원뿔 적·총알을 얼리고 바닥에 얼음 가시)   E: 물 마시기 (게이지 회복)
 #include "ability_8.h"
+#include "cooldown_hud.h"
+#include "../special_augments.h"
 
 namespace {
 
@@ -32,7 +34,7 @@ const Material water{glm::vec3(0.25f, 0.6f, 0.95f), 1.2f, 120.0f, 0.25f, PAT_CRY
 // 얼음 길: 획 = 마디 줄. 마디는 윗면 가운데(p), 진행 방향(t), 폭 방향(side), 윗면 법선(n = side × t)
 struct Node { glm::vec3 p, t, side, n; float born; float thick = THICK, halfW = HALF_W; };
 struct Stroke { std::vector<Node> nodes; };
-struct ShardShot { glm::vec3 pos, dir; float remaining; };
+struct ShardShot { glm::vec3 pos, dir; float remaining; float damageScale = 1.0f; };
 struct Chunk { glm::vec3 pos, vel, axis; float size, life, spin; };
 struct Spike { glm::vec3 pos, dir; float size, born; };
 struct FrostWave { glm::vec3 origin{}, dir{}; float age = 0.0f; bool active = false; };
@@ -69,7 +71,7 @@ void freeze(Enemy& enemy, float seconds);
 
 // ---------------------------------------------------------------- 얼음 길
 float nodeAge(const Node& node) { return globalTime - node.born; }
-float melt(const Node& node) { return glm::clamp((ICE_LIFE - nodeAge(node)) / MELT, 0.0f, 1.0f); }
+float melt(const Node& node) { return glm::clamp((specialDuration(ICE_LIFE) - nodeAge(node)) / MELT, 0.0f, 1.0f); }
 float widthOf(const Node& node) { return node.halfW * melt(node); }
 // 새 마디는 0.12초 만에 솟아오르고, 녹을 땐 얇아진다
 float thickOf(const Node& node) { return node.thick * (0.4f + 0.6f * melt(node)) * std::min(1.0f, nodeAge(node) / 0.12f + 0.15f); }
@@ -190,7 +192,7 @@ void tickDraw(float dt) {
 
 void tickIce() {
     for (auto& stroke : strokes)
-        while (!stroke.nodes.empty() && nodeAge(stroke.nodes.front()) > ICE_LIFE) stroke.nodes.erase(stroke.nodes.begin());
+        while (!stroke.nodes.empty() && nodeAge(stroke.nodes.front()) > specialDuration(ICE_LIFE)) stroke.nodes.erase(stroke.nodes.begin());
     // 너무 많으면 오래된 마디부터
     int extra = totalNodes() - MAX_NODES;
     for (auto& stroke : strokes) {
@@ -268,7 +270,7 @@ void iceVelocity(float dt, glm::vec3 wish, glm::vec3& velocity) {
         inForward = glm::dot(w, flatForward());
         inRight = glm::dot(w, flatRight());
     }
-    const float top = abilityHeld(AK_SHIFT) ? ICE_RUN : ICE_WALK;
+    const float top = specialTravel(abilityHeld(AK_SHIFT) ? ICE_RUN : ICE_WALK);
     if (fabsf(inForward) > 0.1f) rideSpeed += (inForward * top - rideSpeed) * std::min(1.0f, 2.6f * dt);
     else rideSpeed *= expf(-0.7f * dt);        // 얼음이라 손 떼도 미끄러진다
     const glm::vec3 sideDir = c.side * (glm::dot(c.side, flatRight()) >= 0.0f ? 1.0f : -1.0f);
@@ -349,7 +351,7 @@ void freeze(Enemy& enemy, float seconds) {
     spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), frostGlow.color, 18, 4.4f);
 }
 
-void shatter(Enemy& enemy, glm::vec3 dir) {
+void shatter(Enemy& enemy, glm::vec3 dir, float damageScale) {
     const glm::vec3 center = enemy.pos + glm::vec3(0, 1.0f, 0);
     for (int i = 0; i < 14; ++i) {
         const float a = hash1(globalTime * 7.0f + i) * 2.0f * PI, up = hash1(i * 3.1f + globalTime);
@@ -360,7 +362,7 @@ void shatter(Enemy& enemy, glm::vec3 dir) {
     }
     spawnSparks(center, frostGlow.color, 30, 6.5f);
     enemy.frozenUntil = 0.0f;
-    damageEnemy(enemy, 1.25f, dir);
+    damageEnemy(enemy, 1.25f * damageScale, dir);
 }
 
 void fireShard() {
@@ -370,6 +372,8 @@ void fireShard() {
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
     shots.push_back({start, dir, 40.0f});
+    if (hasSpecialAugment(SpecialAugment::TwinShot))
+        shots.push_back({start, twinShotDirection(dir), 40.0f, 0.5f});
 }
 
 void tickShots(float dt) {
@@ -391,12 +395,12 @@ void tickShots(float dt) {
             nearest = depth;
         }
         if (target) {
-            if (target->frozenUntil > globalTime) shatter(*target, shot.dir);
+            if (target->frozenUntil > globalTime) shatter(*target, shot.dir, shot.damageScale);
             else {
                 if (globalTime - target->frostTouchedAt > 3.0f) target->frost = 0.0f;
                 target->frostTouchedAt = globalTime;
                 target->frost += 0.5f;
-                damageEnemy(*target, 0.2f, shot.dir);
+                damageEnemy(*target, 0.2f * shot.damageScale, shot.dir);
                 if (target->alive && target->frost >= 0.99f) freeze(*target, 3.0f);
                 spawnSparks(target->pos + glm::vec3(0, 1.0f, 0), frostGlow.color, 9, 3.0f);
             }
@@ -415,12 +419,12 @@ void tickShots(float dt) {
 
 void flashFreeze() {
     if (globalTime < flashReady) return;
-    flashReady = globalTime + FLASH_COOLDOWN;
+    flashReady = globalTime + specialCooldown(FLASH_COOLDOWN);
     wave = {eyePosition(), forwardDir(), 0.0f, true};
     const auto inCone = [&](glm::vec3 pos) {
         const glm::vec3 offset = pos - wave.origin;
         const float distance = glm::length(offset);
-        return distance <= 18.0f && glm::dot(offset, wave.dir) >= distance * 0.64f &&
+        return distance <= specialRadius(18.0f) && glm::dot(offset, wave.dir) >= distance * 0.64f &&
             !segmentBlocked(wave.origin, pos);
     };
     for (auto& enemy : enemies) {
@@ -453,17 +457,17 @@ void flashFreeze() {
 void drink() {
     if (drinkT > 0.0f || globalTime < drinkReady) return;
     stopDraw();
-    drinkT = DRINK_TIME;
+    drinkT = specialPrep(DRINK_TIME);
 }
 
 void tickDrink(float dt) {
     if (drinkT <= 0.0f) return;
     drinkT -= dt;
-    if (drinkT < DRINK_TIME - 0.3f) waterLevel = std::min(WATER_MAX, waterLevel + WATER_MAX / (DRINK_TIME - 0.3f) * dt);
+    if (drinkT < specialPrep(DRINK_TIME) - 0.3f) waterLevel = std::min(WATER_MAX, waterLevel + WATER_MAX / (specialPrep(DRINK_TIME) - 0.3f) * dt);
     if (drinkT <= 0.0f) {
         drinkT = 0.0f;
         waterLevel = WATER_MAX;
-        drinkReady = globalTime + DRINK_COOLDOWN;
+        drinkReady = globalTime + specialCooldown(DRINK_COOLDOWN);
     }
 }
 
@@ -818,7 +822,7 @@ void drawEffects() {
     }
     if (wave.active) {
         const float age = wave.age / 0.52f;
-        const float length = 18.0f * age + 0.5f;
+        const float length = specialRadius(18.0f) * age + 0.5f;
         pass.draw(fx.tube, glm::translate(glm::mat4(1.0f), wave.origin) * orientTo(wave.dir) *
             glm::scale(glm::mat4(1.0f), glm::vec3(1, 1, length)), 1, cyan, 1.0f - age * 0.8f, {0.2f, length * 0.78f});
     }
@@ -839,7 +843,7 @@ void piece(const glm::mat4& pose, glm::vec3 pos, glm::vec3 size, const Material&
 }
 
 void drawHand(const glm::mat4& view, float bx, float by) {
-    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(DRINK_TIME - drinkT, drinkT) * 5.0f) : 0.0f;
+    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(specialPrep(DRINK_TIME) - drinkT, drinkT) * 5.0f) : 0.0f;
     for (float side : {-1.0f, 1.0f}) {
         const float push = side > 0.0f ? drawPose : std::min(1.0f, shardPose * 7.0f);
         glm::mat4 pose = glm::translate(view, glm::vec3(side * (0.32f - push * 0.07f) + bx,
@@ -876,6 +880,7 @@ void drawHud(Batch2D& batch, int width, int height) {
     label(q > 0 ? "[Q] FREEZE " + std::to_string(q) : "[Q] FREEZE READY", 16);
     label(drinkT > 0.0f ? "[E] DRINKING" : e > 0 ? "[E] DRINK " + std::to_string(e) : "[E] DRINK READY", 30);
     if (riding) label(abilityHeld(AK_SHIFT) ? "ICE SKATE  SPACE LEAP" : "ON ICE", 44);
+    label(cooldownLabel("[RMB] SHARD", shardReady - globalTime), 58);
     // 물 게이지 (화면 아래 가운데, 불릿타임 게이지 자리)
     const float w = 150.0f * scale, h = 6.0f * scale;
     const float x = width * 0.5f - w * 0.5f, y = 26.0f * scale;

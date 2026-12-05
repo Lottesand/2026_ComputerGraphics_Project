@@ -1001,7 +1001,8 @@ static void pushOutSphere(glm::vec3& c, float r, const Box& b) {
 
 // 드론: 중력 없이 떠다닌다. 파랑 = 다가와 자폭, 빨강 = 위쪽에서 맴돌며 쏜다
 static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
-    e.walkT += dt;
+    const float moveDt = dt * (e.enlargedUntil > globalTime ? 0.40f : 1.0f);
+    e.walkT += moveDt;
     glm::vec3 c = e.pos + glm::vec3(0, DRONE_Y, 0);
     const AbilityDecoy* decoy = currentDecoy();
     const glm::vec3 playerHead = eyePosition();
@@ -1015,7 +1016,7 @@ static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
         if (e.atkT > 0.0f) {
             // 불이 깜박이는 동안(DRONE_FUSE) 조금씩 따라붙다가 터진다. 그 사이 쏴서 떨어뜨리거나 멀어지면 산다
             e.atkT -= dt;
-            c += dir * std::min(d, 3.0f * dt);
+            c += dir * std::min(d, 3.0f * moveDt);
             if (e.atkT <= 0.0f) {
                 if (decoy && glm::distance(head, c) < DRONE_BLAST_R) decoy->hit();
                 if (!player.dead && glm::distance(playerHead, c) < DRONE_BLAST_R && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
@@ -1028,7 +1029,7 @@ static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
         } else if (!player.dead) {
             glm::vec3 side = glm::cross(dir, glm::vec3(0, 1, 0));
             if (glm::length(side) > 0.01f) side = glm::normalize(side);
-            c += (dir * DRONE_SPEED + side * (sinf(e.walkT * 5.0f + e.strafe * 2.0f) * 2.5f)) * dt;   // 조금 흔들며 곧장
+            c += (dir * DRONE_SPEED + side * (sinf(e.walkT * 5.0f + e.strafe * 2.0f) * 2.5f)) * moveDt;   // 조금 흔들며 곧장
             if (d < 2.4f) e.atkT = DRONE_FUSE;
         }
     } else {
@@ -1038,7 +1039,7 @@ static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
         glm::vec3 want = head - fd * 14.0f + glm::vec3(-fd.z, 0, fd.x) * (e.strafe * 6.0f) + glm::vec3(0, 5.0f + sinf(e.walkT * 0.9f + e.strafe) * 1.5f, 0);
         glm::vec3 m = want - c;
         float ml = glm::length(m);
-        if (ml > 0.2f) c += m / ml * std::min(ml, 5.0f * dt);
+        if (ml > 0.2f) c += m / ml * std::min(ml, 5.0f * moveDt);
         if (frand(0, 1) < dt * 0.3f) e.strafe = -e.strafe;
         glm::vec3 muzzle = c + dir * 0.6f;
         bool see = !segmentBlocked(muzzle, head);
@@ -1070,6 +1071,8 @@ void updateEnemies(float dt) {
         if (!e.alive) continue;
         const float worldDt = dt;
         const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
+        if (dt <= 0.0f) continue;
+        const float moveDt = dt * (e.enlargedUntil > globalTime ? 0.40f : 1.0f);
         e.kick = std::max(0.0f, e.kick - dt * 2.2f);
         e.hitT = std::max(0.0f, e.hitT - dt * 2.5f);
         if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
@@ -1095,7 +1098,7 @@ void updateEnemies(float dt) {
             const glm::vec2 away(e.pos.x - e.avoidFrom.x, e.pos.z - e.avoidFrom.z);
             if (glm::length(away) > 0.01f) {
                 const glm::vec2 direction = glm::normalize(away);
-                const glm::vec3 next = e.pos + glm::vec3(direction.x, 0, direction.y) * (5.5f * dt);
+                const glm::vec3 next = e.pos + glm::vec3(direction.x, 0, direction.y) * (5.5f * moveDt);
                 const glm::vec3 mid(0, ENEMY_H * 0.5f, 0);
                 if (!segmentBlocked(e.pos + mid, next + mid)) e.pos = next;
             }
@@ -1122,8 +1125,8 @@ void updateEnemies(float dt) {
         else move = glm::vec3(-dir.z, 0, dir.x) * e.strafe * 0.7f;
         if (frand(0, 1) < dt * 0.4f) e.strafe = -e.strafe;
         if (glm::length(move) > 0.01f && !player.dead && !e.rusher && !planted) {
-            e.pos += glm::normalize(move) * 2.3f * dt;
-            e.walkT += dt;
+            e.pos += glm::normalize(move) * 2.3f * moveDt;
+            e.walkT += moveDt;
         }
         for (int i : nearBoxes(e.pos - glm::vec3(1, 0, 1), e.pos + glm::vec3(1, ENEMY_H, 1))) {
             const Box& b = boxes[i];
@@ -1168,8 +1171,8 @@ void updateEnemies(float dt) {
                 e.atkCd -= dt;
                 if (dist < reach && vdist < 1.6f && e.atkCd <= 0.0f) e.atkT = bomber ? BOMBER_FUSE : shield ? 0.45f : 0.4f;
                 else if (dist > 1.1f) {
-                    e.pos += dir * speed * dt;
-                    e.walkT += dt * speed / 3.25f;
+                    e.pos += dir * speed * moveDt;
+                    e.walkT += moveDt * speed / 3.25f;
                 }
             }
             for (int i : nearBoxes(e.pos - glm::vec3(1, 0, 1), e.pos + glm::vec3(1, ENEMY_H, 1))) {
@@ -1227,8 +1230,11 @@ void updateEnemies(float dt) {
             float len = glm::length(d);
             if (len > 0.001f && len < ENEMY_R * 2.2f) {
                 glm::vec3 push = d / len * (ENEMY_R * 2.2f - len) * 0.5f;
-                a.pos -= push;
-                b.pos += push;
+                const glm::vec3 centerOffset(0, ENEMY_H * 0.5f, 0);
+                const bool holdA = enemyTimeAt(a.pos + centerOffset) <= 0.0f;
+                const bool holdB = enemyTimeAt(b.pos + centerOffset) <= 0.0f;
+                if (!holdA) a.pos -= push * (holdB ? 2.0f : 1.0f);
+                if (!holdB) b.pos += push * (holdA ? 2.0f : 1.0f);
             }
         }
     for (size_t i = 0; i < before.size(); ++i) enemies[i].vel = dt > 1e-5f ? (enemies[i].pos - before[i]) / dt : glm::vec3(0.0f);
@@ -1239,6 +1245,7 @@ void updateBullets(float dt) {
     for (auto& b : bullets) {
         if (!b.alive) continue;
         const float bulletDt = b.fromPlayer ? dt : dt * enemyTimeAt(b.pos);
+        if (bulletDt <= 0.0f) continue;
         b.life -= bulletDt;
         b.vel.y -= b.grav * bulletDt;
         glm::vec3 p0 = b.pos, p1 = b.pos + b.vel * bulletDt;
@@ -1381,6 +1388,7 @@ void update(float realDt) {
     if (!roomCleared[currentCell] && !player.dead) {
         if (wave >= ROOM_WAVES && enemies.empty()) {
             roomCleared[currentCell] = true;
+            recordAugmentClear(currentCell);
             bannerText = "ROOM CLEAR - PORTALS OPEN";
             bannerT = 3.0f;
             player.hp = std::min(stats.maxHp, player.hp + stats.clearHeal);

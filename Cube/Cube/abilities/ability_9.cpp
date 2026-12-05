@@ -1,10 +1,12 @@
 // 능력 9 포 (쿵푸팬더). 에셋 (ABILITIES.md "능력 9 포"): 주먹 팔 assets/characters/po/fist (Meshy 이미지→3D, 하나를 좌우 뒤집어 쓴다),
 // 소리 assets/sounds/po/ (Unity AI ElevenLabs SFX, tools/po_sounds.py). 용 기운은 모델 없이 발광 셰이더 (GLOW_*)
 #include "cube.h"
+#include "cooldown_hud.h"
+#include "../special_augments.h"
 
 namespace {
-constexpr float ROLL_DURATION = 0.60f;
-constexpr float BUMP_DURATION = 0.28f;
+constexpr float ROLL_DURATION = 0.96f;
+constexpr float BUMP_DURATION = 0.858f;
 constexpr float PUNCH_TIME = 0.24f;    // 주먹 한 번 (뻗기 28% → 거두기)
 constexpr float STRIKE_DELAY = 0.06f;  // 누르고 주먹이 다 뻗는 순간에 맞힌다 (소리·섬광이 동작과 맞게)
 constexpr float PEACE_DURATION = 2.0f;
@@ -42,7 +44,7 @@ glm::vec3 center(const Enemy& e) {
 void hit(Enemy& e, float damage, glm::vec3 dir, float push) {
     damageEnemy(e, damage, dir);
     if (!e.alive || e.drone || push <= 0.0f) return;
-    const glm::vec3 end = e.pos + dir * push;
+    const glm::vec3 end = e.pos + dir * specialPush(push);
     const glm::vec3 offset(0.0f, ENEMY_H * 0.5f, 0.0f);
     const float ground = groundHeightAt(end, ENEMY_R * 0.7f);
     if (std::abs(ground - e.pos.y) < 0.5f && spotIsFree(end, ENEMY_R) &&
@@ -164,7 +166,7 @@ void beginRush(Rush type, float time) {
 
 void bellyBump() {
     if (rush != Rush::None || !player.onGround || globalTime < bumpReady) return;
-    bumpReady = globalTime + 2.0f;
+    bumpReady = globalTime + specialCooldown(2.0f);
     beginRush(Rush::Bump, BUMP_DURATION);
     playSound("po/bounce", 0.9f);
     playSound("po/whoosh", 0.6f, 0.7f);
@@ -200,7 +202,7 @@ void fingerHold() {
         target = &enemy;
     }
     if (!target) return;
-    fingerReady = globalTime + 12.0f;
+    fingerReady = globalTime + specialCooldown(12.0f);
     waveCenter = center(*target);
     waveT = WAVE_DURATION;
     damageEnemy(*target, 4.0f, direction);
@@ -208,7 +210,7 @@ void fingerHold() {
         if (&enemy == target || !enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 point = center(enemy), offset = point - waveCenter;
         const float distance = glm::length(offset);
-        if (distance > WAVE_RADIUS || segmentBlocked(waveCenter, point)) continue;
+        if (distance > specialRadius(WAVE_RADIUS) || segmentBlocked(waveCenter, point)) continue;
         const glm::vec2 horizontal(offset.x, offset.z);
         const glm::vec2 shove = glm::length(horizontal) > 0.001f ? glm::normalize(horizontal) : flatForward();
         hit(enemy, 1.5f, {shove.x, 0.0f, shove.y}, 2.5f);
@@ -223,7 +225,7 @@ void fingerHold() {
 
 void innerPeace() {
     if (rush != Rush::None || globalTime < peaceReady) return;
-    peaceReady = globalTime + 8.0f;
+    peaceReady = globalTime + specialCooldown(8.0f);
     peaceT = PEACE_DURATION;
     spawnSparks(player.pos + glm::vec3(0, 0.8f, 0), gold.color, 12, 1.6f);
     playSound("po/gong", 0.45f, 1.25f);
@@ -232,7 +234,7 @@ void innerPeace() {
 
 void roll() {
     if (rush != Rush::None || !player.onGround || globalTime < rollReady) return;
-    rollReady = globalTime + 4.0f;
+    rollReady = globalTime + specialCooldown(4.0f);
     beginRush(Rush::Roll, ROLL_DURATION);
     rollGuard = true;
     const glm::vec2 forward = flatForward(), right(-forward.y, forward.x);
@@ -249,7 +251,7 @@ void roll() {
 
 glm::vec2 groundVelocity(float dt, glm::vec2, glm::vec2 adjusted) {
     if (rush == Rush::None || dt <= 0.0f) return adjusted;
-    const float speed = rush == Rush::Roll ? 17.0f : 12.0f;
+    const float speed = specialTravel(rush == Rush::Roll ? 18.0625f : 9.0f);
     return rushDir * speed * std::min(1.0f, rushT / dt);
 }
 
@@ -345,7 +347,7 @@ void tick(float dt) {
     previousPos = to;
     const glm::vec3 body(0.0f, 0.65f, 0.0f);
     const glm::vec3 direction(rushDir.x, 0.0f, rushDir.y);
-    if (glm::distance(from, to) < 2.0f + 17.0f * dt) {
+    if (glm::distance(from, to) < 2.0f + specialTravel(18.0625f) * dt) {
         for (auto& enemy : enemies) {
             if (!enemy.alive || enemy.spawnT < 0.5f ||
                 enemy.poRushHit == rushSerial ||
@@ -357,7 +359,7 @@ void tick(float dt) {
                 shoveDir = {-direction.z, 0.0f, direction.x};
                 if (glm::dot(enemy.pos - to, shoveDir) < 0.0f) shoveDir = -shoveDir;
             }
-            hit(enemy, rush == Rush::Roll ? 0.5f : 0.7f, shoveDir, 1.7f);
+            hit(enemy, rush == Rush::Roll ? 0.5f : 0.875f, shoveDir, rush == Rush::Roll ? 1.7f : 2.72f);
             playSoundAt("po/smack", enemy.pos, 0.9f, rush == Rush::Roll ? 1.05f : 0.75f);
             if (rush == Rush::Bump) playSoundAt("po/bump", enemy.pos, 0.8f, 0.9f);
             bursts.push_back({center(enemy), shoveDir, 0.0f, rush == Rush::Roll ? BurstKind::Punch : BurstKind::Bump});
@@ -1143,15 +1145,15 @@ void drawEffects() {
 void drawHud(Batch2D& b, int w, int h) {
     const float scale = h / 420.0f;
     const auto status = [&](const char* label, float available, bool active, int row) {
-        std::string text(label);
-        if (active) text += " ACTIVE";
-        else if (available > globalTime) text += " " + std::to_string((int)ceilf(available - globalTime));
+        const std::string title = active ? std::string(label) + " ACTIVE / CD" : label;
+        const std::string text = cooldownLabel(title, available - globalTime);
         drawText(b, w - textWidth(text, scale) - 12 * scale, row * scale, scale, text,
             active ? glm::vec4(gold.color, 1.0f) : glm::vec4(1.0f));
     };
     status("[Q] SKADOOSH", fingerReady, waveT > 0.0f, 16);
     status("[E] INVULNERABLE", peaceReady, peaceT > 0.0f, 30);
-    status("[SHIFT] ROLL", rollReady, rollGuard, 44);
+    status("[SHIFT] ROLL", rollReady, rush == Rush::Roll, 44);
+    status("[RMB] BUMP", bumpReady, rush == Rush::Bump, 72);
 }
 
 AbilityDef definition() {

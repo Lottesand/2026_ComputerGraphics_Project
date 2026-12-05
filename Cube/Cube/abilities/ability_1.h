@@ -8,7 +8,7 @@ struct CapState {
     float meleeT = 0.0f, meleeCd = 0.0f;    // 근접 동작 남은 시간, 다음 공격까지
     int meleeSide = 0;                      // 0 오른손 방패(맨손이면 오른 주먹), 1 왼손 주먹
     bool guarding = false;
-    float guardT = 0.0f, guardLock = 0.0f, guardRegen = 0.0f;
+    float guardLock = 0.0f, guardRegen = 0.0f;
     int guardHits = 0;
     int shield = SH_HELD;
     glm::vec3 sPos{ 0.0f }, sDir{ 0, 0, -1 }, sStart{ 0.0f };

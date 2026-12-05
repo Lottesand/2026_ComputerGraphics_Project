@@ -7,13 +7,20 @@ std::vector<int> ownedAugments;     // 고른 순서
 bool augPicking = false;
 bool augPickupActive = false;       // 방을 깨면 나오는 증강 물체가 지금 방에 있는지
 glm::vec3 augPickupPos(0.0f);
+static bool clearedForAugments[27], specialReward[27];
+static int combatClears = 0;
 static bool augTaken[27];           // 그 방(칸)의 증강을 이미 받았는지. 방을 나갔다 와도 안 받았으면 다시 나온다
 int augOffer[3] = { -1, -1, -1 }, augOfferCount = 0;
 static std::vector<bool> augOffered;    // 한 번이라도 후보로 나왔는지 (안 나온 것부터 보여준다)
 
 // 계열마다 단계 수와 한 단계의 효과. 단계는 앞 단계를 가져야 후보에 나온다
-// 스킬 강화(skill = true) 계열은 아직 없음: 이 표에 skill 계열을 추가하면 같은 방식으로 후보에 섞인다
+// 특수 계열은 전투 방 3, 6, 9번째 클리어 보상에 한 장씩 등장한다.
 struct AugLine { const char* name; const char* desc; int tiers; bool skill; void (*apply)(Stats&); };
+
+template<SpecialAugment special>
+static void grantSpecial(Stats& stats) {
+    stats.specialAugments |= 1u << static_cast<unsigned>(special);
+}
 
 static const AugLine LINES[] = {
     { "FIRE RATE", "FIRE RATE +10%", 5, false, [](Stats& s) { s.fireInterval *= 0.9f; } },
@@ -33,6 +40,12 @@ static const AugLine LINES[] = {
     { "RELEASE POP", "RELEASE LAUNCH +30%", 2, false, [](Stats& s) { s.releasePop *= 1.3f; } },
     { "RECOVERY", "HEAL 1 HP ON ROOM CLEAR", 2, false, [](Stats& s) { s.clearHeal += 1; } },
     { "VAMPIRE", "HEAL 1 HP EVERY N KILLS (12/9/6)", 3, false, [](Stats& s) { s.killsPerHeal = s.killsPerHeal == 0 ? 12 : s.killsPerHeal - 3; } },
+    { "TWIN SHOT", "DOUBLE DIRECT HERO PROJECTILES. EXTRA SHOTS DEAL HALF DAMAGE.", 1, true, grantSpecial<SpecialAugment::TwinShot> },
+    { "QUICK REUSE", "HERO COOLDOWNS OF 2S OR MORE: -20%, UP TO 2S OFF.", 1, true, grantSpecial<SpecialAugment::QuickReuse> },
+    { "LINGERING", "HERO SUMMONS AND PLACED EFFECTS LAST 30% LONGER.", 1, true, grantSpecial<SpecialAugment::Lingering> },
+    { "IMPACT", "HERO KNOCKBACK DISTANCE +35%. AREA ATTACK RADIUS +20%.", 1, true, grantSpecial<SpecialAugment::Impact> },
+    { "MOMENTUM", "HERO MOVEMENT SKILLS TRAVEL 25% FARTHER.", 1, true, grantSpecial<SpecialAugment::Momentum> },
+    { "QUICK PREP", "HERO HOLD AND CHARGE TIMES -25%.", 1, true, grantSpecial<SpecialAugment::QuickPrep> },
 };
 const int AUG_LINE_COUNT = (int)(sizeof(LINES) / sizeof(LINES[0]));
 
@@ -45,12 +58,15 @@ void initAugments() {
     augments.clear();
     for (int l = 0; l < AUG_LINE_COUNT; ++l)
         for (int t = 1; t <= LINES[l].tiers; ++t)
-            augments.push_back({ std::string(LINES[l].name) + " " + roman(t), LINES[l].desc, l, t, LINES[l].skill });
+            augments.push_back({ std::string(LINES[l].name) + (LINES[l].skill ? "" : std::string(" ") + roman(t)), LINES[l].desc, l, t, LINES[l].skill });
     resetAugments();
 }
 
 void resetAugments() {
     stats = Stats{};
+    combatClears = 0;
+    std::fill_n(clearedForAugments, 27, false);
+    std::fill_n(specialReward, 27, false);
     ownedAugments.clear();
     augOffered.assign(augments.size(), false);
     augPicking = false;
@@ -61,6 +77,13 @@ void resetAugments() {
 
 // 깬 방에서 아직 증강을 안 받았으면 바닥의 빈 자리에 증강 물체를 놓는다.
 // 바닥 가운데는 아래층으로 가는 포털 자리라 반지름 8 부터 바깥으로 찾는다
+void recordAugmentClear(int cell) {
+    if (cell < 0 || cell >= 27 || cell == HUB_CELL || clearedForAugments[cell]) return;
+    clearedForAugments[cell] = true;
+    ++combatClears;
+    specialReward[cell] = combatClears <= 9 && combatClears % 3 == 0;
+}
+
 void placeAugmentPickup() {
     augPickupActive = currentCell != HUB_CELL && roomCleared[currentCell] && !augTaken[currentCell];
     if (!augPickupActive) return;
@@ -99,19 +122,55 @@ const char* augLineName(int line) { return LINES[line].name; }
 int augLineTiers(int line) { return LINES[line].tiers; }
 
 // 방 클리어 직후: 가질 수 있는 것(안 가진 것 + 앞 단계 보유) 중 3개. 아직 후보로 안 나온 것을 먼저 고른다
+static bool compatibleSpecial(int index) {
+    // Hero IDs are one-based; inventory item IDs are zero-based.
+    constexpr auto hero = [](int id) { return 1u << (id - 1); };
+    constexpr unsigned eligible[] = {
+        hero(3) | hero(4) | hero(5) | hero(7) | hero(8) | hero(10),
+        hero(1) | hero(2) | hero(3) | hero(4) | hero(5) | hero(6) | hero(7) | hero(8) |
+            hero(9) | hero(10) | hero(11) | hero(12) | hero(13),
+        hero(4) | hero(5) | hero(6) | hero(8) | hero(10) | hero(12) | hero(13),
+        hero(1) | hero(2) | hero(4) | hero(5) | hero(7) | hero(8) | hero(9) |
+            hero(10) | hero(11) | hero(12) | hero(13),
+        hero(2) | hero(3) | hero(5) | hero(6) | hero(7) | hero(8) | hero(9) | hero(10) | hero(12) | hero(13),
+        hero(4) | hero(5) | hero(8) | hero(10) | hero(11) | hero(13)
+    };
+    const int special = augments[index].line - (AUG_LINE_COUNT - static_cast<int>(std::size(eligible)));
+    for (int slot : invSlots)
+        if (slot >= 0 && slot < ITEM_COUNT && (eligible[special] & (1u << slot))) return true;
+    return false;
+}
+
 void startAugmentPick() {
-    std::vector<int> fresh, seen;
+    std::vector<int> fresh, seen, special, compatible;
     for (int i = 0; i < (int)augments.size(); ++i) {
         const Augment& a = augments[i];
         if (std::find(ownedAugments.begin(), ownedAugments.end(), i) != ownedAugments.end()) continue;
         if (augLineTier(a.line) != a.tier - 1) continue;
-        (augOffered[i] ? seen : fresh).push_back(i);
+        if (a.skill) {
+            if (!specialReward[currentCell]) continue;
+            if (compatibleSpecial(i)) compatible.push_back(i);
+            if (!augOffered[i]) special.push_back(i);
+        } else {
+            (augOffered[i] ? seen : fresh).push_back(i);
+        }
     }
     std::shuffle(fresh.begin(), fresh.end(), rng);
     std::shuffle(seen.begin(), seen.end(), rng);
     fresh.insert(fresh.end(), seen.begin(), seen.end());
-    augOfferCount = std::min(3, (int)fresh.size());
-    for (int k = 0; k < augOfferCount; ++k) { augOffer[k] = fresh[k]; augOffered[fresh[k]] = true; }
+    if (!compatible.empty()) {
+        std::shuffle(compatible.begin(), compatible.end(), rng);
+        std::stable_partition(compatible.begin(), compatible.end(), [](int i) { return !augOffered[i]; });
+        special = std::move(compatible);
+    } else {
+        std::shuffle(special.begin(), special.end(), rng);
+    }
+    augOfferCount = std::min(special.empty() ? 3 : 2, static_cast<int>(fresh.size()));
+    std::copy_n(fresh.begin(), augOfferCount, augOffer);
+    if (!special.empty()) {
+        augOffer[augOfferCount++] = special.front();
+    }
+    for (int k = 0; k < augOfferCount; ++k) augOffered[augOffer[k]] = true;
     if (augOfferCount == 0) return;     // 더 고를 게 없으면 넘어간다
     augPicking = true;
     glfwSetInputMode(gWindow, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
