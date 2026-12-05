@@ -576,6 +576,11 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   → 파형(WSYS) → AW 의 ADPCM4(AFC) 를 풀어 원작처럼 음높이·시각대로 섞는다. 엔진 이름 ↔ 효과음 이름은 `smg_audio.py` 의 `EXPORT` 표.
   `trace <이름>` 으로 어떻게 찾았는지, `names <글자>` 로 효과음 이름을 본다. 시퀀스 1틱 = 템포 120·1박 48틱으로 잡았다(들어 보고 다르면 `TICK`).
   원작 파형은 거의 꽉 차게 녹음돼 있어서 0.98 로 키우면 깨진다 → 저음(`HIGHPASS` 110Hz) 걷고 봉우리 `PEAK` 0.55. 불 굉음 꼬리는 0.55초에서 자른다.
+- 잡음 수정 (2026-12-06): 모든 소리에 '치익' 잡음이 들렸다. 재생(`audio.cpp`)은 멀쩡하고 파일에 있었다: 10kHz 위 잡음 바닥이 봉우리 대비 −30~−55dB
+  (다른 능력은 −60~−100dB), 13~16kHz 에서 다시 솟는 꼬리. 원인은 `render` 가 음높이를 `np.interp` 선형 보간만으로 바꿔서
+  올릴 때(목소리 뱅크는 8배) 앨리어싱이 접혀 들어온 것 + `tanh` 누르기 일그러짐. → `resample` 이 올릴 땐 먼저 거르고 내릴 땐 상(image)을 거르게,
+  `tanh` 빼고 `PEAK` 0.69. 원본 ISO·`out/smg` 가 이 PC 에서 지워져 다시 굽지 못해서, 지금 파일은 `clean` 으로 9kHz 위만 걷었다(−88~−115dB).
+  ISO 가 다시 생기면 `smg_extract.py disc` → `smg_audio.py export` 로 고친 리샘플러로 다시 굽는다 (`v_itsame`·`star_bgm` 은 다른 도구라 그대로 `clean` 결과).
 - 장착 목소리 "It's-a me, Mario!": 갤럭시엔 없어서 슈퍼 마리오 64 롬에서 (`python -E tools/sm64_voice.py` → `v_itsame.wav`, 디컴파일 `disassemble_sound.py` + vgmstream).
 - 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
   (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.
