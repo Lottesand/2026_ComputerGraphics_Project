@@ -53,6 +53,7 @@ void hit(Enemy& e, float damage, glm::vec3 dir, float push) {
 }
 
 float strikeAt = -1.0f;   // 주먹이 닿을 시각 (tick 에서 판정)
+float shakeT = 0.0f, shakeSize = 0.0f;   // 맞힌 순간 화면 떨림
 
 void punch() {
     if (rush != Rush::None || globalTime < punchReady) return;
@@ -97,6 +98,10 @@ void strike() {
     if (finisher) {
         bursts.push_back({start + direction * 1.4f - glm::vec3(0, 0.15f, 0), direction, 0.0f, BurstKind::Finisher});
         playSound("po/hit", 0.8f, 0.75f);
+    }
+    if (any) {
+        shakeT = 0.12f;
+        shakeSize = finisher ? 0.022f : 0.012f;
     }
     if (any) playSound("po/smack", finisher ? 1.0f : 0.8f, finisher ? 0.8f : frand(0.95f, 1.1f));
 }
@@ -249,6 +254,7 @@ void tick(float dt) {
         strike();
     }
     punchT = std::max(0.0f, punchT - dt);
+    shakeT = std::max(0.0f, shakeT - dt);
     peaceT = std::max(0.0f, peaceT - dt);
     const float before = waveT > 0.0f ? 1.0f - waveT / WAVE_DURATION : 1.0f;
     waveT = std::max(0.0f, waveT - dt);
@@ -485,11 +491,11 @@ float bumpCurve() {
 // 구르기 진행 0..1
 float rollProgress() { return rush == Rush::Roll ? 1.0f - rushT / ROLL_DURATION : 0.0f; }
 
-// 화면 연출: 구르기는 앞으로 한 바퀴 공중제비, 배치기는 앞으로 쏠림, 주먹은 살짝 반동
+// 화면 연출: 배치기는 앞으로 쏠림, 주먹은 살짝 반동 + 맞히면 떨림 (구르기는 화면을 돌리지 않는다)
 float cameraPitchOffset() {
-    const float roll = rollProgress();
-    if (roll > 0.0f) return -2.0f * PI * glm::smoothstep(0.0f, 1.0f, roll);
-    return -0.10f * bumpCurve() + 0.025f * punchExtend();
+    // 맞힌 순간 화면이 짧게 떨린다 (shakeT 0.12 → 0)
+    const float shake = shakeT > 0.0f ? shakeSize * (shakeT / 0.12f) * sinf(shakeT * 110.0f) : 0.0f;
+    return -0.10f * bumpCurve() + 0.02f * punchExtend() + shake;
 }
 // 시야각 펀치: 주먹은 살짝 당겨 들어가고 (3타는 더), 배치기는 확 넓어진다
 float cameraFov() {
@@ -811,29 +817,67 @@ void drawBurst(const Burst& b) {
     }
 }
 
-// 주먹 궤적: 휘두르는 동안 손 앞에서 가운데로 휘는 공기 호
-void drawPunchTrail() {
-    if (punchT <= 0.0f) return;
-    const float k = 1.0f - punchT / PUNCH_TIME, fade = sinf(PI * k);
-    const glm::vec3 eye = eyePosition(), f = forwardDir();
-    const glm::vec3 r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0))), up = glm::cross(r, f);
-    for (int hand = 0; hand < 2; ++hand) {
-        if (combo != 3 && hand != combo - 1) continue;
-        const float side = hand == 0 ? -1.0f : 1.0f;
-        glm::vec3 prev{};
-        for (int i = 0; i <= 10; ++i) {
-            const float t = (float)i / 10 * k;
-            const glm::vec3 p = eye + f * (0.7f + 1.1f * t) + r * side * 0.3f * (1.0f - t) - up * (0.2f - 0.05f * t);
-            if (i) energyStroke(prev, p, 0.03f + 0.05f * t, 1.0f * fade * t, combo == 3 ? GOLD_GLOW : AIR_GLOW);
-            prev = p;
+// 붓 획 하나: a → b 로 굵기가 가늘어지는 세 마디 (수묵 붓끝)
+void brushStroke(glm::vec3 a, glm::vec3 b, float width, float alpha, glm::vec3 color) {
+    for (int i = 0; i < 3; ++i) {
+        const glm::vec3 p0 = glm::mix(a, b, i / 3.0f), p1 = glm::mix(a, b, (i + 1) / 3.0f);
+        const float w = width * (1.0f - i * 0.3f);
+        const glm::mat4 model = glm::translate(glm::mat4(1), (p0 + p1) * 0.5f) * orientTo(glm::normalize(p1 - p0)) *
+            glm::scale(glm::mat4(1), {w, w, glm::length(p1 - p0) + w});
+        glUniform3f(glow.color, color.r, color.g, color.b);
+        glUniformMatrix4fv(glow.model, 1, GL_FALSE, &model[0][0]);
+        glUniform2f(glow.p, alpha, 0.0f);
+        glDrawArrays(GL_TRIANGLES, 0, ballMesh().count);
+    }
+}
+
+// 평타 맞은 자리: 수묵 먹물이 튀는 타격 (보통 섞기로 검게). 붓 획이 주먹 방향 쪽으로 쏠려 확 뻗었다가 옅어지고,
+// 먹 방울이 흩날린다. 3타는 크게 + 붓으로 그린 원(엔소)이 한 바퀴 그려진다
+void drawInkBurst(const Burst& b) {
+    const float k = b.age / BURST_TIME, grow = 1.0f - (1.0f - std::min(1.0f, k * 4.0f)) * (1.0f - std::min(1.0f, k * 4.0f));
+    const float alpha = 1.6f * (1.0f - glm::smoothstep(0.35f, 1.0f, k));   // 1 을 넘겨 가운데를 꽉 찬 먹색으로
+    glm::vec3 view = glm::normalize(eyePosition() - b.pos);
+    const glm::vec3 at = b.pos + view * std::min(0.6f, glm::distance(eyePosition(), b.pos) * 0.4f);   // 적 몸 앞 (몸에 가려지지 않게)
+    const glm::vec3 u = glm::normalize(glm::cross(view, glm::vec3(0, 1, 0))), v = glm::cross(u, view);
+    const bool big = b.kind == BurstKind::Finisher;
+    const float size = big ? 1.5f : 0.9f;
+    const glm::vec3 ink(0.025f, 0.02f, 0.03f);
+    // 주먹 방향을 화면 평면에 눕힌 쪽 (먹이 그쪽으로 더 길게 튄다)
+    glm::vec3 push = b.dir - view * glm::dot(b.dir, view);
+    push = glm::length(push) > 0.05f ? glm::normalize(push) : v;
+    const int count = big ? 11 : 7;
+    for (int i = 0; i < count; ++i) {
+        const float a = i * 2.39996f + b.pos.x * 3.1f;
+        const glm::vec3 d = glm::normalize(u * cosf(a) + v * sinf(a) + push * 0.6f);
+        const float len = size * (0.45f + 0.55f * glm::fract(sinf(i * 12.9898f + b.pos.z) * 43758.5f)) * (0.4f + 0.6f * grow);
+        brushStroke(at + d * size * 0.12f, at + d * (size * 0.12f + len), size * 0.16f * (1.0f - 0.5f * k), alpha, ink);
+        // 획 끝에서 떨어져 나간 먹 방울
+        const glm::vec3 drop = at + d * (size * 0.2f + len * (1.1f + 0.9f * k)) - glm::vec3(0, 0.4f * k * k, 0);
+        brushStroke(drop, drop + d * 0.01f, size * 0.07f, alpha, ink);
+    }
+    if (big) {   // 엔소: 붓 원을 0.1 초 동안 한 바퀴 (끝은 비워 둔다)
+        const float sweep = std::min(1.0f, k * 3.0f) * 0.88f;
+        const int n = (int)(sweep * 28.0f);
+        for (int i = 0; i < n; ++i) {
+            const float a0 = 2.0f * PI * i / 32.0f + 1.2f, a1 = 2.0f * PI * (i + 1) / 32.0f + 1.2f;
+            const float r = size * 1.25f, w = size * (0.13f - 0.08f * i / 28.0f);
+            brushStroke(at + r * (u * cosf(a0) + v * sinf(a0)), at + r * (u * cosf(a1) + v * sinf(a1)), w, alpha, ink);
         }
     }
-    // 주먹 앞으로 밀려 나가는 공기 고리 (권풍): 앞으로 갈수록 크고 옅게
-    for (int ring = 0; ring < 3; ++ring) {
-        const float t = glm::clamp(k * 1.6f - ring * 0.25f, 0.0f, 1.0f);
-        if (t <= 0.0f || t >= 1.0f) continue;
-        const glm::vec3 c = eye + f * (1.0f + 2.2f * t + ring * 0.5f) - up * 0.12f;
-        glowArc(c, r, up, (combo == 3 ? 0.35f : 0.22f) + 0.45f * t, 0.04f * (1.0f - t) + 0.01f, 1.1f * (1.0f - t), combo == 3 ? GOLD_GLOW : AIR_GLOW, 0.0f, 1.0f, 24);
+}
+
+// 평타 금빛 속: 먹 위에 작은 금빛 섬광과 가는 빛살 넷 (더하기 섞기)
+void drawInkCore(const Burst& b) {
+    const float k = b.age / BURST_TIME, fade = (1.0f - k) * (1.0f - k);
+    const glm::vec3 view = glm::normalize(eyePosition() - b.pos);
+    const glm::vec3 u = glm::normalize(glm::cross(view, glm::vec3(0, 1, 0))), v = glm::cross(u, view);
+    const float size = b.kind == BurstKind::Finisher ? 1.3f : 0.75f;
+    const glm::vec3 at = b.pos + view * std::min(0.65f, glm::distance(eyePosition(), b.pos) * 0.42f);
+    energyStroke(at - v * 0.01f, at + v * 0.01f, size * 0.35f * (1.0f - 0.5f * k), 2.6f * fade);
+    for (int i = 0; i < 4; ++i) {
+        const float a = PI * 0.25f + i * PI * 0.5f;
+        const glm::vec3 d = u * cosf(a) + v * sinf(a);
+        energyStroke(at + d * size * 0.1f, at + d * size * (0.5f + 0.6f * k), 0.025f, 2.0f * fade);
     }
 }
 
@@ -923,8 +967,14 @@ void drawRollWind() {
 void drawEffects() {
     if (!glowReady()) return;
     const GlowScope scope;
-    for (const auto& b : bursts) drawBurst(b);
-    drawPunchTrail();
+    // 평타: 먼저 먹물 (보통 섞기, 미리 곱한 알파), 그 위에 금빛 (더하기)
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto& b : bursts) if (b.kind != BurstKind::Bump) drawInkBurst(b);
+    glBlendFunc(GL_ONE, GL_ONE);
+    for (const auto& b : bursts) {
+        if (b.kind == BurstKind::Bump) drawBurst(b);
+        else drawInkCore(b);
+    }
     drawBumpWave();
     drawPeace();
     drawRollWind();
