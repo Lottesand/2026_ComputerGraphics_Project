@@ -231,6 +231,19 @@ void sceneMain()
         float edge = 1.0 - max(dot(N, V), 0.0);
         col = col * facet + base * (0.22 + 1.3 * edge * edge) + sunColor * pow(max(dot(N, normalize(L + V)), 0.0), 60.0) * 0.6 * sh;
     }
+    if (pattern == 63) {     // PAT_FACET (적 몸)
+        // 슈퍼핫 같은 깨진 면 조각: 면마다 톤이 크게 다르고(밝은 색 ~ 짙은 색), 아주 가는 사선 결이 깔린다.
+        // 그늘진 면도 색이 살도록 바탕색을 조금 더한다. 결은 멀어서 픽셀보다 촘촘해지면 사라진다(지글거림 방지)
+        vec3 fn = floor(oNormal * 40.0 + 0.5);     // 면 법선을 반올림: 보간 오차가 해시에서 커져 점처럼 지글거리지 않게, 한 면은 한 값
+        float tone = mix(0.42, 1.35, hash(fn.xy * 0.731 + vec2(fn.z * 0.377, 1.7)));
+        float q = (oPos.x + oPos.y * 0.7 + oPos.z * 0.4) * 60.0;
+        float hatch = 1.0 - 0.1 * smoothstep(0.35, 0.65, abs(fract(q) - 0.5) * 2.0) * clamp(1.0 - fwidth(q) * 1.5, 0.0, 1.0);
+        col = (col + base * 0.15) * tone * hatch;
+        // 면 몇 개(약 14%)는 빛을 받은 것처럼 노랑(빨강 몸) · 하늘색(파랑 몸)으로 번쩍인다. 정면에 가까울수록 더 밝게
+        float glint = step(0.86, hash(fn.zx * 0.913 + vec2(3.3, fn.y * 0.419)));
+        vec3 hl = base.r > base.b ? vec3(1.0, 0.78, 0.12) : vec3(0.55, 0.95, 1.0);
+        col = mix(col, hl * (0.9 + 0.5 * max(dot(N, V), 0.0)), glint * 0.85);
+    }
     if (pattern == 5) {      // 금속 몸체의 주변 반사 (환경맵 대신 하늘색·땅색)
         vec3 E = reflect(-V, N);
         col += mix(groundAmb, skyAmb, smoothstep(-0.3, 0.6, E.y)) * base * metalness * (0.5 + fres);
@@ -280,6 +293,6 @@ void sceneMain()
     col = mix(col, fogC, fog);
 
     outColor = vec4(col, alpha);
-    vec3 nv = pattern == 7 ? smoothNView : vNormalView;
+    vec3 nv = pattern == 7 || pattern == 63 ? smoothNView : vNormalView;   // 면 조각마다 외곽선이 생기지 않게
     outNormal = vec4(normalize(nv) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }

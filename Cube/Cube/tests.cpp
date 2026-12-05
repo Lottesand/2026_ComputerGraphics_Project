@@ -386,10 +386,10 @@ void shotScript(int frame, int w, int h) {
 
         enemies.clear();
         spawn({0, 0, 0});
-        player.pos.y = 2.2f;
+        player.pos.y = ENEMY_H + 0.25f;     // 머리 위에서 떨어져 정수리를 밟는다
         player.onGround = false;
         abilityUpdate(0.01f);
-        player.pos.y = 1.85f;
+        player.pos.y = ENEMY_H - 0.1f;
         abilityUpdate(0.02f);
         check(!enemies.front().alive && player.vel.y > 8.0f, "head stomp rebounds");
 

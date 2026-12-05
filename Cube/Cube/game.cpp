@@ -70,7 +70,7 @@ void spawnWave() {
             float g = groundHeightAt(p, 0.7f);
             if (g < VOID_Y * 0.5f || g < player.pos.y - 30.0f) continue;
             p.y = g;
-            if ((found && p.y <= spot.y) || glm::length(p - player.pos) <= 12.0f || !clearAbove(p, 0.7f, 2.2f)) continue;
+            if ((found && p.y <= spot.y) || glm::length(p - player.pos) <= 12.0f || !clearAbove(p, 0.7f, ENEMY_H + 0.25f)) continue;
             spot = p;
             found = true;
         }
@@ -620,7 +620,7 @@ EnemyRig enemyRig(const Enemy& e) {
     float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
     r.root = glm::translate(glm::mat4(1.0f), e.pos + glm::vec3(0, (rise - 1.0f) * 2.0f, 0));
     r.root = glm::rotate(r.root, e.yaw, glm::vec3(0, 1, 0));
-    r.root = glm::scale(r.root, glm::vec3(enemyScale(e)));
+    r.root = glm::scale(r.root, glm::vec3(enemyScale(e) * ENEMY_SIZE));
     const Pose P = enemyPose(e);
     const glm::vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
     glm::mat4 pel = glm::rotate(glm::rotate(glm::translate(r.root, glm::vec3(0, 1.08f + P.bob, 0)), P.lean, X), P.side, Z);
@@ -630,7 +630,7 @@ EnemyRig enemyRig(const Enemy& e) {
     r.part[EP_HEAD] = glm::rotate(glm::translate(chest, glm::vec3(0, 0.58f, 0)), P.headP, X);
     for (int i = 0; i < 2; ++i) {
         float s = i == 0 ? -1.0f : 1.0f;
-        glm::mat4 ua = glm::rotate(glm::rotate(glm::translate(chest, glm::vec3(0.2f * s, 0.43f, 0)), P.shP[i], X), P.shR[i] * s, Z);
+        glm::mat4 ua = glm::rotate(glm::rotate(glm::translate(chest, glm::vec3(0.25f * s, 0.45f, 0)), P.shP[i], X), P.shR[i] * s, Z);
         glm::mat4 fa = glm::rotate(glm::translate(ua, glm::vec3(0, -0.36f, 0)), P.elb[i], X);
         r.part[EP_UARM + i] = ua;
         r.part[EP_FARM + i] = fa;
@@ -643,7 +643,7 @@ EnemyRig enemyRig(const Enemy& e) {
     }
     // 손에 든 것: 방패는 가슴 앞, 나머지는 오른손 (손의 -Y = 손가락 끝 방향)
     r.prop = e.kind == EK_SHIELD ? glm::translate(chest, glm::vec3(-0.04f, 0.2f, 0.3f + P.prop))
-                                 : glm::translate(r.part[EP_HAND + 1], glm::vec3(0, -0.07f, 0.0f));
+                                 : glm::translate(r.part[EP_HAND + 1], glm::vec3(0, -0.09f, 0.0f));
     return r;
 }
 

@@ -37,9 +37,10 @@ const float EYE_H = 1.62f;
 
 const float STEP_H = 0.6f;
 
-const float ENEMY_R = 0.38f;
+const float ENEMY_SIZE = 1.35f;     // 적 몸 크기 배율 (몸 메쉬는 키 1.95 기준으로 만들고 이만큼 키운다)
+const float ENEMY_R = 0.44f;   // 몸이 말라서 키만큼 넓히지 않는다 (어깨 반폭 약 0.36 + 팔)
 
-const float ENEMY_H = 1.95f;
+const float ENEMY_H = 1.95f * ENEMY_SIZE;
 
 
 const glm::vec3 SUN_DIR = glm::normalize(glm::vec3(0.5f, 0.55f, 0.65f));
@@ -77,7 +78,8 @@ const int TEX_SIZE = 512;
 // 월드 데이터
 // ===================================================================
 // 재질 무늬(pattern) 번호. scene_lib.glsl 의 surface()/sceneMain() 과 같은 번호
-enum Pattern { PAT_PLAIN = 0, PAT_TILE, PAT_NOISE, PAT_GLASSWALL, PAT_BRUSHED, PAT_MODEL, PAT_CABIN, PAT_CRYSTAL };
+enum Pattern { PAT_PLAIN = 0, PAT_TILE, PAT_NOISE, PAT_GLASSWALL, PAT_BRUSHED, PAT_MODEL, PAT_CABIN, PAT_CRYSTAL,
+               PAT_FACET = 63 };   // 적 몸. 8~27 은 방 셰이더가 제 무늬로 쓰므로 멀리 떨어진 번호
 
 struct Material {
     glm::vec3 color;
