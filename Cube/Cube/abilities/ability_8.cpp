@@ -1,40 +1,63 @@
-// 능력 8: 냉기 분사, 얼음 파편, 급속 냉동, 얼음 경사로와 활주
-#include "../cube.h"
+// 능력 8 프로존 (인크레더블)
+//   좌클 꾹: 조준점을 따라 공중·바닥·벽에 얼음 길을 그린다 (물 게이지를 쓴다). 수평에서 벽까지 이어지면 벽도 탄다
+//   얼음 길 위: 붙어서 길을 따라 미끄러진다 (오르내림·벽 그대로). Shift 면 더 빠르게. Space 로 튀어 나간다
+//   Shift: 달리기 (얼음 위에선 스케이트 질주)   우클: 얼음 파편 (두 번 맞으면 얼고, 언 적은 산산조각)
+//   Q: 급속 냉동 (앞 원뿔 적·총알을 얼리고 바닥에 얼음 가시)   E: 물 마시기 (게이지 회복)
+#include "ability_8.h"
 
 namespace {
 
-constexpr float SPRAY_INTERVAL = 0.16f;
+constexpr float WATER_MAX = 100.0f;
+constexpr float WATER_PER_M = 1.0f;         // 얼음 길 1 m 에 드는 물
+constexpr float SEG = 0.55f;                // 마디 간격
+constexpr float REACH = 9.0f;               // 조준점 최대 거리 (허공이면 여기에 그린다)
+constexpr float HALF_W = 1.25f;             // 얼음 길 반폭
+constexpr float THICK = 0.75f;              // 새 마디 두께 (윗면에서 뒤쪽으로)
+constexpr float PILE_THICK = 2.8f, PILE_HALF_W = 2.1f;   // 한자리에 꾹 누르고 있으면 여기까지 두꺼워진다
+constexpr float PILE_WATER = 7.0f;          // 쌓는 동안 초당 물
+constexpr float ICE_LIFE = 18.0f, MELT = 1.6f;
+constexpr int MAX_NODES = 700;
+constexpr float ICE_WALK = 9.0f, ICE_RUN = 24.0f, RUN_MUL = 8.5f / 5.5f;
+constexpr float DRINK_TIME = 1.2f, DRINK_COOLDOWN = 5.0f;
 constexpr float SHARD_COOLDOWN = 0.42f;
 constexpr float FLASH_COOLDOWN = 13.0f;
-constexpr float RAMP_COOLDOWN = 10.0f;
-constexpr float RAMP_TIME = 7.0f;
-constexpr float GLIDE_SPEED = 15.5f;
-constexpr float STEP_RISE = 0.25f;
-constexpr float STEP_LENGTH = 0.78f;
 
 const Material suit{glm::vec3(0.08f, 0.27f, 0.47f), 0.48f, 35.0f, 0.0f, PAT_PLAIN};
 const Material pale{glm::vec3(0.76f, 0.87f, 0.92f), 0.31f, 30.0f, 0.06f, PAT_PLAIN};
-const Material ice{glm::vec3(0.18f, 0.55f, 0.80f), 0.61f, 63.0f, 0.16f, PAT_CRYSTAL};
+const Material ice{glm::vec3(0.40f, 0.72f, 0.92f), 0.9f, 90.0f, 0.18f, PAT_CRYSTAL};
+const Material iceDeep{glm::vec3(0.16f, 0.48f, 0.78f), 0.8f, 70.0f, 0.12f, PAT_CRYSTAL};
 const Material frostGlow{glm::vec3(0.42f, 0.88f, 1.0f), 0.27f, 30.0f, 1.05f, PAT_PLAIN};
+const Material water{glm::vec3(0.25f, 0.6f, 0.95f), 1.2f, 120.0f, 0.25f, PAT_CRYSTAL};
 
+// 얼음 길: 획 = 마디 줄. 마디는 윗면 가운데(p), 진행 방향(t), 폭 방향(side), 윗면 법선(n = side × t)
+struct Node { glm::vec3 p, t, side, n; float born; float thick = THICK, halfW = HALF_W; };
+struct Stroke { std::vector<Node> nodes; };
 struct ShardShot { glm::vec3 pos, dir; float remaining; };
-struct Trail { glm::vec3 pos; float time; };
+struct Chunk { glm::vec3 pos, vel, axis; float size, life, spin; };
+struct Spike { glm::vec3 pos, dir; float size, born; };
 struct FrostWave { glm::vec3 origin{}, dir{}; float age = 0.0f; bool active = false; };
+struct Contact { bool ok = false; glm::vec3 s, t, side, n; float lat = 0, h = 0, halfW = HALF_W; };
 
+std::vector<Stroke> strokes;
 std::vector<ShardShot> shots;
-std::vector<Trail> trail;
+std::vector<Chunk> chunks;
+std::vector<Spike> spikes;
 FrostWave wave;
 glm::mat3 orientation{1.0f};
-glm::vec2 drift{};
-glm::vec3 sprayEnd{}, rampEnd{};
-float sprayReady = 0.0f, shardReady = 0.0f, flashReady = 0.0f, rampReady = 0.0f;
-float sprayPose = 0.0f, shardPose = 0.0f, rampTime = 0.0f, trailWait = 0.0f;
-bool sliding = false, coasting = false;
+glm::vec3 brush{};
+bool drawing = false, brushSet = false, dryWarned = false;
+float waterLevel = WATER_MAX, drinkT = 0.0f, drinkReady = 0.0f;
+float shardReady = 0.0f, flashReady = 0.0f, shardPose = 0.0f, drawPose = 0.0f;
+// 얼음 타기
+bool riding = false, spaceWas = false;
+float rideSpeed = 0.0f, rideSide = 0.0f, rideDir = 1.0f, detachUntil = 0.0f, skateSpark = 0.0f;
 
 glm::vec3 flatForward() { return {sinf(player.yaw), 0.0f, -cosf(player.yaw)}; }
+glm::vec3 flatRight() { return {cosf(player.yaw), 0.0f, sinf(player.yaw)}; }
+float hash1(float x) { return glm::fract(sinf(x * 12.9898f) * 43758.5453f); }
 
 glm::vec3 muzzle(float side) {
-    const glm::vec3 dir = forwardDir(), right = glm::cross(flatForward(), glm::vec3(0, 1, 0));
+    const glm::vec3 dir = forwardDir(), right = flatRight();
     const glm::vec3 eye = eyePosition();
     const glm::vec3 hand = eye + dir * 0.50f + right * (0.25f * side) - glm::cross(right, dir) * 0.22f;
     float stop;
@@ -42,36 +65,302 @@ glm::vec3 muzzle(float side) {
     return hand;
 }
 
+void freeze(Enemy& enemy, float seconds);
+
+// ---------------------------------------------------------------- 얼음 길
+float nodeAge(const Node& node) { return globalTime - node.born; }
+float melt(const Node& node) { return glm::clamp((ICE_LIFE - nodeAge(node)) / MELT, 0.0f, 1.0f); }
+float widthOf(const Node& node) { return node.halfW * melt(node); }
+// 새 마디는 0.12초 만에 솟아오르고, 녹을 땐 얇아진다
+float thickOf(const Node& node) { return node.thick * (0.4f + 0.6f * melt(node)) * std::min(1.0f, nodeAge(node) / 0.12f + 0.15f); }
+
+int totalNodes() {
+    int count = 0;
+    for (const auto& stroke : strokes) count += (int)stroke.nodes.size();
+    return count;
+}
+
+glm::vec3 aimPoint() {
+    const glm::vec3 eye = eyePosition(), dir = forwardDir();
+    float hit;
+    if (segmentBlocked(eye, eye + dir * REACH, &hit)) return eye + dir * std::max(0.6f, REACH * hit - 0.35f);
+    return eye + dir * REACH;
+}
+
+void addNode(Stroke& stroke, glm::vec3 p) {
+    Node node{p, flatForward(), flatRight(), {0, 1, 0}, globalTime};
+    if (!stroke.nodes.empty()) {
+        Node& prev = stroke.nodes.back();
+        node.t = glm::normalize(p - prev.p);
+        if (stroke.nodes.size() == 1) {
+            // 첫 마디: 폭은 수평으로 눕히고, 윗면이 그리는 사람 쪽을 보게
+            glm::vec3 side = glm::cross(node.t, glm::vec3(0, 1, 0));
+            side = glm::length(side) < 0.25f ? flatRight() : glm::normalize(side);
+            glm::vec3 n = glm::cross(side, node.t);
+            if (glm::dot(n, eyePosition() - p) < 0.0f) side = -side;
+            prev.t = node.t;
+            prev.side = side;
+            prev.n = glm::cross(side, node.t);
+        }
+        // 폭 방향은 앞 마디 것을 새 진행 방향에 수직으로 옮겨 온다 → 바닥에서 벽으로 휘면 윗면이 자연스럽게 돌아선다
+        glm::vec3 side = prev.side - node.t * glm::dot(prev.side, node.t);
+        node.side = glm::length(side) < 0.05f ? prev.side : glm::normalize(side);
+        node.n = glm::cross(node.side, node.t);
+    }
+    stroke.nodes.push_back(node);
+}
+
+void startDraw() {
+    if (drinkT > 0.0f) return;
+    drawing = true;
+    brushSet = false;
+    dryWarned = false;
+    strokes.push_back({});
+}
+
+void stopDraw() {
+    drawing = false;
+    if (!strokes.empty() && strokes.back().nodes.size() < 2) strokes.pop_back();
+}
+
+void tickDraw(float dt) {
+    if (!drawing || strokes.empty()) return;
+    if (drinkT > 0.0f || !abilityHeld(AK_LMB)) { stopDraw(); return; }
+    const glm::vec3 target = aimPoint();
+    Stroke& stroke = strokes.back();
+    if (!brushSet) {
+        brush = target;
+        brushSet = true;
+        if (waterLevel >= SEG * WATER_PER_M) addNode(stroke, brush);
+        return;
+    }
+    // 조준점이 갑자기 튀어도(가까운 벽 → 허공) 길이 끊기지 않게 붓은 초당 45 m 까지만 따라간다
+    glm::vec3 move = (target - brush) * std::min(1.0f, 28.0f * dt);
+    const float most = 70.0f * dt;
+    if (glm::length(move) > most) move = glm::normalize(move) * most;
+    brush += move;
+    if (stroke.nodes.empty()) {
+        if (waterLevel >= SEG * WATER_PER_M) addNode(stroke, brush);
+        return;
+    }
+    while (glm::distance(brush, stroke.nodes.back().p) >= SEG) {
+        if (waterLevel < SEG * WATER_PER_M) {
+            if (!dryWarned) { bannerText = "OUT OF WATER  E TO DRINK"; bannerT = 1.4f; dryWarned = true; }
+            break;
+        }
+        const glm::vec3 last = stroke.nodes.back().p;
+        addNode(stroke, last + glm::normalize(brush - last) * SEG);
+        waterLevel -= SEG * WATER_PER_M;
+        if (stroke.nodes.size() % 3 == 0) spawnSparks(stroke.nodes.back().p, frostGlow.color, 3, 2.2f);
+    }
+    // 냉기 줄기 가까이(손 → 붓) 있는 적은 서리가 쌓여 0.5초면 언다
+    const glm::vec3 hand = muzzle(1.0f);
+    for (auto& enemy : enemies) {
+        if (!enemy.alive || enemy.spawnT < 0.5f || enemy.frozenUntil > globalTime) continue;
+        const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
+        const glm::vec3 span = brush - hand;
+        const float u = glm::clamp(glm::dot(center - hand, span) / std::max(1e-4f, glm::dot(span, span)), 0.0f, 1.0f);
+        const float beam = glm::distance(center, hand + span * u);
+        if (beam > 1.4f && glm::distance(center, brush) > 2.2f) continue;
+        if (globalTime - enemy.frostTouchedAt > 1.0f) enemy.frost = 0.0f;
+        enemy.frostTouchedAt = globalTime;
+        enemy.frost += 2.0f * dt;
+        if (enemy.frost >= 1.0f) freeze(enemy, 3.0f);
+        else if (fmodf(globalTime, 0.1f) < dt) spawnSparks(center, frostGlow.color, 2, 2.0f);
+    }
+    // 붓을 거의 멈추고 누르고 있으면 그 근처 얼음이 뒤쪽으로 두꺼워지고 넓어진다 (방벽 쌓기)
+    if (glm::length(move) < 3.0f * dt && waterLevel > 0.0f) {
+        bool grew = false;
+        for (auto& node : stroke.nodes) {
+            const float near = glm::distance(node.p, brush);
+            if (near > 2.4f || melt(node) < 1.0f) continue;
+            const float k = 1.0f - near / 2.4f;
+            const float thick = std::min(PILE_THICK, node.thick + 5.0f * k * dt);
+            const float half = std::min(PILE_HALF_W, node.halfW + 1.8f * k * dt);
+            grew = grew || thick > node.thick || half > node.halfW;
+            node.thick = thick;
+            node.halfW = half;
+        }
+        if (grew) {
+            waterLevel = std::max(0.0f, waterLevel - PILE_WATER * dt);
+            if (fmodf(globalTime, 0.08f) < dt) spawnSparks(brush, frostGlow.color, 4, 3.0f);
+        }
+    }
+}
+
+void tickIce() {
+    for (auto& stroke : strokes)
+        while (!stroke.nodes.empty() && nodeAge(stroke.nodes.front()) > ICE_LIFE) stroke.nodes.erase(stroke.nodes.begin());
+    // 너무 많으면 오래된 마디부터
+    int extra = totalNodes() - MAX_NODES;
+    for (auto& stroke : strokes) {
+        while (extra > 0 && !stroke.nodes.empty()) { stroke.nodes.erase(stroke.nodes.begin()); --extra; }
+    }
+    const bool keepLast = drawing;
+    for (size_t i = 0; i < strokes.size();) {
+        const bool current = keepLast && i + 1 == strokes.size();
+        if (!current && strokes[i].nodes.size() < 2) strokes.erase(strokes.begin() + i);
+        else ++i;
+    }
+}
+
+// 발을 얼음 윗면에 둘 때 몸 자리 (바닥 = 발, 벽 = 몸 반지름만큼 떨어져, 천장 = 매달림)
+glm::vec3 bodyOffset(glm::vec3 n) {
+    return n * (PLAYER_R * (1.0f - fabsf(n.y))) + glm::vec3(0, PLAYER_H * std::min(n.y, 0.0f), 0);
+}
+
+Contact findIce(glm::vec3 pos, float above) {
+    Contact best;
+    float bestScore = 1e9f;
+    for (const auto& stroke : strokes) {
+        for (size_t i = 0; i + 1 < stroke.nodes.size(); ++i) {
+            const Node& a = stroke.nodes[i];
+            const Node& b = stroke.nodes[i + 1];
+            const glm::vec3 span = b.p - a.p;
+            const float length2 = glm::dot(span, span);
+            if (length2 < 1e-6f) continue;
+            const glm::vec3 nMid = glm::normalize(a.n + b.n);
+            const glm::vec3 q = pos - bodyOffset(nMid);
+            const float u = glm::dot(q - a.p, span) / length2;
+            if (u < -0.05f || u > 1.05f) continue;
+            const float uc = glm::clamp(u, 0.0f, 1.0f);
+            Contact c;
+            c.s = glm::mix(a.p, b.p, uc);
+            c.n = glm::normalize(glm::mix(a.n, b.n, uc));
+            c.side = glm::normalize(glm::mix(a.side, b.side, uc));
+            c.t = glm::normalize(span);
+            c.halfW = std::min(widthOf(a), widthOf(b));
+            c.lat = glm::dot(q - c.s, c.side);
+            c.h = glm::dot(q - c.s, c.n);
+            if (fabsf(c.lat) > c.halfW + 0.2f || c.h < -0.55f || c.h > above) continue;
+            const float score = fabsf(c.h) + 0.2f * std::max(0.0f, fabsf(c.lat) - c.halfW);
+            if (score < bestScore) { bestScore = score; best = c; best.ok = true; }
+        }
+    }
+    return best;
+}
+
+// 얼음 길 위에서는 중력 대신 길을 따라 움직인다 (game.cpp 가 중력을 건 뒤 부른다)
+void iceVelocity(float dt, glm::vec3 wish, glm::vec3& velocity) {
+    const bool space = glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
+    const bool jumpPressed = space && !spaceWas;
+    spaceWas = space;
+    if (globalTime < detachUntil) { riding = false; return; }
+    const Contact c = findIce(player.pos, riding ? 1.0f : 0.6f);
+    if (!c.ok) { riding = false; return; }       // 길 끝·옆으로 나가면 그 속도 그대로 날아간다
+    if (!riding) {
+        // 길에서 멀어지는 중이면 붙지 않는다 (점프로 떠난 직후 등)
+        if (glm::dot(velocity, c.n) > 3.0f || (c.h > 0.3f && glm::dot(velocity, c.n) > -0.5f)) return;
+        riding = true;
+        const float look = glm::dot(forwardDir(), c.t);
+        if (fabsf(look) > 0.3f) rideDir = look > 0.0f ? 1.0f : -1.0f;
+        else if (fabsf(c.t.y) > 0.3f) rideDir = c.t.y > 0.0f ? 1.0f : -1.0f;      // 벽은 위로
+        else rideDir = glm::dot(velocity, c.t) >= 0.0f ? 1.0f : -1.0f;
+        rideSpeed = glm::dot(velocity, c.t * rideDir);
+        rideSide = 0.0f;
+    }
+    // 보는 쪽이 길과 분명히 반대가 되면 W 의 뜻도 뒤집는다
+    const float look = glm::dot(forwardDir(), c.t * rideDir);
+    if (look < -0.45f) { rideDir = -rideDir; rideSpeed = -rideSpeed; }
+    float inForward = 0.0f, inRight = 0.0f;
+    if (glm::length(wish) > 0.01f) {
+        const glm::vec3 w = glm::normalize(wish);
+        inForward = glm::dot(w, flatForward());
+        inRight = glm::dot(w, flatRight());
+    }
+    const float top = abilityHeld(AK_SHIFT) ? ICE_RUN : ICE_WALK;
+    if (fabsf(inForward) > 0.1f) rideSpeed += (inForward * top - rideSpeed) * std::min(1.0f, 2.6f * dt);
+    else rideSpeed *= expf(-0.7f * dt);        // 얼음이라 손 떼도 미끄러진다
+    const glm::vec3 sideDir = c.side * (glm::dot(c.side, flatRight()) >= 0.0f ? 1.0f : -1.0f);
+    rideSide += (inRight * 5.0f - rideSide) * std::min(1.0f, 8.0f * dt);
+    velocity = c.t * (rideDir * rideSpeed) + sideDir * rideSide - c.n * ((c.h - 0.03f) * 14.0f);
+    if (jumpPressed) {
+        velocity += c.n * 8.5f + glm::vec3(0, 3.5f, 0);
+        riding = false;
+        detachUntil = globalTime + 0.4f;
+        spawnSparks(player.pos, frostGlow.color, 12, 4.0f);
+    }
+}
+
+// 적은 얼음 벽을 지나가지 못한다: 몸(세 높이)이 판 안에 들어가면 가까운 면 쪽으로 수평으로 밀어낸다.
+// 바닥처럼 누운 부분(|n.y| > 0.7)은 밟고 넘어가도 되게 둔다
+void pushEnemies() {
+    for (auto& enemy : enemies) {
+        if (!enemy.alive) continue;
+        for (const auto& stroke : strokes) {
+            for (size_t i = 0; i + 1 < stroke.nodes.size(); ++i) {
+                const Node& a = stroke.nodes[i];
+                const Node& b = stroke.nodes[i + 1];
+                const glm::vec3 n = glm::normalize(a.n + b.n);
+                if (fabsf(n.y) > 0.7f) continue;
+                const glm::vec3 span = b.p - a.p;
+                const float length2 = glm::dot(span, span);
+                const float w = std::min(widthOf(a), widthOf(b)), thick = std::min(thickOf(a), thickOf(b));
+                if (length2 < 1e-6f || w < 0.05f) continue;
+                for (const float y : {0.3f, 0.95f, 1.6f}) {
+                    const glm::vec3 c = enemy.pos + glm::vec3(0, y, 0);
+                    const float u = glm::clamp(glm::dot(c - a.p, span) / length2, -0.05f, 1.05f);
+                    if (u <= -0.05f || u >= 1.05f) continue;       // 마디 이음매에서 빠지지 않게 조금 겹친다
+                    const glm::vec3 s = glm::mix(a.p, b.p, u);
+                    const glm::vec3 side = glm::normalize(glm::mix(a.side, b.side, u));
+                    const float depth = glm::dot(c - s, n);
+                    if (fabsf(glm::dot(c - s, side)) > w + ENEMY_R || depth > ENEMY_R || depth < -thick - ENEMY_R) continue;
+                    const float push = depth > -thick * 0.5f ? ENEMY_R - depth : -thick - ENEMY_R - depth;
+                    glm::vec3 flat(n.x, 0.0f, n.z);
+                    flat /= std::max(1e-4f, glm::length(flat));
+                    enemy.pos += flat * (push / std::max(0.3f, glm::length(glm::vec3(n.x, 0, n.z))));
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// 적 총알은 얼음 길(벽)에 막힌다
+float iceBarrier(glm::vec3 start, glm::vec3 end) {
+    float best = 2.0f;
+    const glm::vec3 span = end - start;
+    for (const auto& stroke : strokes) {
+        for (size_t i = 0; i + 1 < stroke.nodes.size(); ++i) {
+            const Node& a = stroke.nodes[i];
+            const Node& b = stroke.nodes[i + 1];
+            const glm::vec3 n = glm::normalize(a.n + b.n);
+            const float denom = glm::dot(span, n);
+            if (fabsf(denom) < 1e-5f) continue;
+            const glm::vec3 plane = (a.p + b.p) * 0.5f - n * ((thickOf(a) + thickOf(b)) * 0.25f);
+            const float at = glm::dot(plane - start, n) / denom;
+            if (at < 0.0f || at > 1.0f || at >= best) continue;
+            const glm::vec3 x = start + span * at;
+            const glm::vec3 along = b.p - a.p;
+            const float u = glm::dot(x - a.p, along) / std::max(1e-6f, glm::dot(along, along));
+            if (u < 0.0f || u > 1.0f) continue;
+            const glm::vec3 side = glm::normalize(glm::mix(a.side, b.side, u));
+            if (fabsf(glm::dot(x - glm::mix(a.p, b.p, u), side)) > std::max(widthOf(a), widthOf(b))) continue;
+            best = at;
+        }
+    }
+    return best <= 1.0f ? best : -1.0f;
+}
+
+// ---------------------------------------------------------------- 전투
 void freeze(Enemy& enemy, float seconds) {
     enemy.frost = 0.0f;
     enemy.frozenUntil = std::max(enemy.frozenUntil, globalTime + seconds);
     spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), frostGlow.color, 18, 4.4f);
 }
 
-void spray() {
-    if (globalTime < sprayReady) return;
-    sprayReady = globalTime + SPRAY_INTERVAL;
-    sprayPose = 0.18f;
-    const glm::vec3 start = eyePosition(), dir = forwardDir();
-    sprayEnd = start + dir * 8.5f;
-    float hit;
-    if (segmentBlocked(start, sprayEnd, &hit)) sprayEnd = glm::mix(start, sprayEnd, hit);
-    spawnSparks(muzzle(1.0f), frostGlow.color, 5, 2.6f);
-    for (auto& enemy : enemies) {
-        if (!enemy.alive || enemy.spawnT < 0.5f) continue;
-        const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.57f, 0);
-        const glm::vec3 delta = center - start;
-        const float distance = glm::length(delta);
-        if (distance > 8.5f || glm::dot(delta, dir) < distance * 0.94f || segmentBlocked(start, center)) continue;
-        if (enemy.frozenUntil <= globalTime) {
-            if (globalTime - enemy.frostTouchedAt > 1.15f) enemy.frost = 0.0f;
-            enemy.frostTouchedAt = globalTime;
-            enemy.frost += 0.25f;
-            if (enemy.frost >= 1.0f) freeze(enemy, 2.25f);
-        }
-        damageEnemy(enemy, 0.075f, dir);
-        spawnSparks(center, frostGlow.color, 4, 2.3f);
+void shatter(Enemy& enemy, glm::vec3 dir) {
+    const glm::vec3 center = enemy.pos + glm::vec3(0, 1.0f, 0);
+    for (int i = 0; i < 14; ++i) {
+        const float a = hash1(globalTime * 7.0f + i) * 2.0f * PI, up = hash1(i * 3.1f + globalTime);
+        const glm::vec3 out(cosf(a), 0.4f + up, sinf(a));
+        chunks.push_back({center + out * 0.3f, out * (3.0f + 4.0f * up) + dir * 3.0f,
+            glm::normalize(glm::vec3(hash1(i + 0.3f), hash1(i + 1.7f), hash1(i + 2.9f)) + 0.1f),
+            0.12f + 0.2f * hash1(i * 5.7f), 1.6f, 6.0f + 6.0f * up});
     }
+    spawnSparks(center, frostGlow.color, 30, 6.5f);
+    enemy.frozenUntil = 0.0f;
+    damageEnemy(enemy, 1.25f, dir);
 }
 
 void fireShard() {
@@ -80,7 +369,7 @@ void fireShard() {
     shardPose = 0.19f;
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
-    shots.push_back({start, dir, 34.0f});
+    shots.push_back({start, dir, 40.0f});
 }
 
 void tickShots(float dt) {
@@ -102,10 +391,15 @@ void tickShots(float dt) {
             nearest = depth;
         }
         if (target) {
-            const bool frozen = target->frozenUntil > globalTime;
-            if (frozen) target->frozenUntil = 0.0f;
-            damageEnemy(*target, frozen ? 1.25f : 0.5f, shot.dir);
-            spawnSparks(target->pos + glm::vec3(0, 1.0f, 0), frostGlow.color, frozen ? 26 : 9, frozen ? 6.0f : 3.0f);
+            if (target->frozenUntil > globalTime) shatter(*target, shot.dir);
+            else {
+                if (globalTime - target->frostTouchedAt > 3.0f) target->frost = 0.0f;
+                target->frostTouchedAt = globalTime;
+                target->frost += 0.5f;
+                damageEnemy(*target, 0.2f, shot.dir);
+                if (target->alive && target->frost >= 0.99f) freeze(*target, 3.0f);
+                spawnSparks(target->pos + glm::vec3(0, 1.0f, 0), frostGlow.color, 9, 3.0f);
+            }
             shot.remaining = 0.0f;
         } else if (wall) {
             spawnSparks(end, frostGlow.color, 10, 3.5f);
@@ -138,204 +432,423 @@ void flashFreeze() {
         bullet.alive = false;
         spawnSparks(bullet.pos, frostGlow.color, 6, 2.5f);
     }
+    // 바닥을 따라 퍼지는 얼음 가시: 원뿔 안 바닥 자리에 거리 순서대로 솟는다
+    const glm::vec3 flat = glm::normalize(glm::vec3(wave.dir.x, 0, wave.dir.z) + glm::vec3(0, 1e-4f, 0));
+    for (int i = 0; i < 26; ++i) {
+        const float distance = 2.0f + 15.0f * hash1(i * 1.37f + globalTime);
+        const float angle = (hash1(i * 2.11f + globalTime * 0.5f) - 0.5f) * 1.6f;
+        const glm::vec3 dir(flat.x * cosf(angle) - flat.z * sinf(angle), 0, flat.x * sinf(angle) + flat.z * cosf(angle));
+        glm::vec3 at = player.pos + dir * distance;
+        if (segmentBlocked(player.pos + glm::vec3(0, 0.5f, 0), at + glm::vec3(0, 0.5f, 0))) continue;
+        const float floor = groundHeightAt(at + glm::vec3(0, 1.0f, 0), 0.2f);
+        if (fabsf(floor - player.pos.y) > 3.0f) continue;
+        at.y = floor;
+        const glm::vec3 tilt = glm::normalize(glm::vec3(0, 1, 0) + dir * 0.35f +
+            glm::vec3(hash1(i + 9.1f) - 0.5f, 0, hash1(i + 4.3f) - 0.5f) * 0.5f);
+        spikes.push_back({at, tilt, 0.6f + 0.9f * hash1(i * 3.3f), globalTime + distance / 18.0f * 0.52f});
+    }
     spawnSparks(wave.origin + wave.dir * 0.7f, frostGlow.color, 24, 4.4f);
 }
 
-void clearRamp() {
-    boxes.erase(std::remove_if(boxes.begin(), boxes.end(),
-        [](const Box& box) { return box.owner == &rampTime; }), boxes.end());
-    rampTime = 0.0f;
+void drink() {
+    if (drinkT > 0.0f || globalTime < drinkReady) return;
+    stopDraw();
+    drinkT = DRINK_TIME;
 }
 
-bool overlapping(glm::vec3 mn, glm::vec3 mx, const Box& box) {
-    return glm::all(glm::lessThan(mn, box.bmax() - glm::vec3(0.003f))) &&
-        glm::all(glm::greaterThan(mx, box.bmin() + glm::vec3(0.003f)));
-}
-
-void createRamp() {
-    if (globalTime < rampReady || rampTime > 0.0f) return;
-    const glm::vec3 eye = eyePosition(), aim = forwardDir(), ahead = flatForward();
-    const glm::vec3 axis = fabsf(ahead.x) >= fabsf(ahead.z)
-        ? glm::vec3(ahead.x < 0 ? -1.0f : 1.0f, 0, 0)
-        : glm::vec3(0, 0, ahead.z < 0 ? -1.0f : 1.0f);
-    glm::vec3 start = player.pos + axis * 1.44f;
-    float hit;
-    if (segmentBlocked(eye, eye + aim * 7.0f, &hit)) {
-        const glm::vec3 aimed = eye + aim * (7.0f * hit);
-        const float aheadDistance = glm::dot(aimed - player.pos, axis);
-        const float floor = groundHeightAt(aimed + glm::vec3(0, 0.06f, 0), 0.12f);
-        if (aheadDistance >= 1.1f && fabsf(aimed.y - floor) < 0.12f) start = aimed;
+void tickDrink(float dt) {
+    if (drinkT <= 0.0f) return;
+    drinkT -= dt;
+    if (drinkT < DRINK_TIME - 0.3f) waterLevel = std::min(WATER_MAX, waterLevel + WATER_MAX / (DRINK_TIME - 0.3f) * dt);
+    if (drinkT <= 0.0f) {
+        drinkT = 0.0f;
+        waterLevel = WATER_MAX;
+        drinkReady = globalTime + DRINK_COOLDOWN;
     }
-    const float floor = groundHeightAt(start + glm::vec3(0, 0.12f, 0), PLAYER_R * 0.8f);
-    if (fabsf(floor - player.pos.y) > 1.6f) return;
-    const bool alongX = fabsf(axis.x) > 0.5f;
-    std::vector<Box> steps;
-    for (int i = 0; i < 11; ++i) {
-        const float height = STEP_RISE * (i + 1);
-        const glm::vec3 center = glm::vec3(start.x, floor + height * 0.5f, start.z) + axis * (STEP_LENGTH * i);
-        const glm::vec3 size(alongX ? STEP_LENGTH : 2.45f, height, alongX ? 2.45f : STEP_LENGTH);
-        const glm::vec3 mn = center - size * 0.5f, mx = center + size * 0.5f;
-        const glm::vec3 head = mx + glm::vec3(0, PLAYER_H + 0.15f, 0);
-        if (std::max(fabsf(center.x) + size.x * 0.5f, fabsf(center.z) + size.z * 0.5f) >= ROOM_HALF - 0.2f ||
-            head.y >= 2.0f * ROOM_HALF) break;
-        const bool blocked = std::any_of(boxes.begin(), boxes.end(), [&](const Box& box) {
-            return box.solid && overlapping(mn, head, box);
-        });
-        if (blocked) break;
-        Box step{center, size, ice, true};
-        step.owner = &rampTime;
-        steps.push_back(step);
-    }
-    if (steps.size() < 3) return;
-    const auto& last = steps.back();
-    rampEnd = last.center + glm::vec3(0, last.size.y * 0.5f + 0.035f, 0) + axis * (STEP_LENGTH * 0.36f);
-    boxes.insert(boxes.end(), steps.begin(), steps.end());
-    rampTime = RAMP_TIME;
-    rampReady = globalTime + RAMP_COOLDOWN;
-    spawnSparks(start + glm::vec3(0, 0.3f, 0), frostGlow.color, 28, 5.0f);
 }
 
-void startGlide() {
-    if (!player.onGround || grap.active) return;
-    const glm::vec3 forward = flatForward();
-    if (!coasting) drift = glm::vec2(player.vel.x, player.vel.z);
-    if (glm::length(drift) < 2.0f) drift = glm::vec2(forward.x, forward.z) * 4.0f;
-    sliding = coasting = true;
-    slideT = 0.0f;
+void tickChunks(float dt) {
+    for (auto& chunk : chunks) {
+        chunk.life -= dt;
+        chunk.vel.y -= 18.0f * dt;
+        chunk.pos += chunk.vel * dt;
+        const float floor = groundHeightAt(chunk.pos + glm::vec3(0, 0.3f, 0), 0.05f);
+        if (chunk.pos.y < floor + chunk.size * 0.5f) {
+            chunk.pos.y = floor + chunk.size * 0.5f;
+            chunk.vel.y = fabsf(chunk.vel.y) * 0.3f;
+            chunk.vel.x *= 0.6f;
+            chunk.vel.z *= 0.6f;
+            chunk.spin *= 0.6f;
+        }
+    }
+    chunks.erase(std::remove_if(chunks.begin(), chunks.end(), [](const Chunk& c) { return c.life <= 0.0f; }), chunks.end());
+    spikes.erase(std::remove_if(spikes.begin(), spikes.end(),
+        [](const Spike& s) { return globalTime - s.born > 2.6f; }), spikes.end());
 }
+
+void noop() {}
 
 void release(AbilityKey key) {
-    if (key == AK_SHIFT) sliding = false;
+    if (key == AK_LMB) stopDraw();
 }
 
-glm::vec2 groundVelocity(float dt, glm::vec2 wish, glm::vec2 adjusted) {
-    if (!coasting) return adjusted;
-    if (sliding) {
-        const glm::vec3 forward = flatForward();
-        const glm::vec2 direction = glm::length(wish) > 0.01f ? glm::normalize(wish) : glm::vec2(forward.x, forward.z);
-        drift = glm::mix(drift, direction * GLIDE_SPEED, std::min(1.0f, 4.8f * dt));
-        return drift;
-    }
-    drift = glm::mix(drift, adjusted, std::min(1.0f, 3.6f * dt));
-    if (glm::length(drift - adjusted) < 1.0f) {
-        coasting = false;
-        return adjusted;
-    }
-    return drift;
-}
+float runMul() { return abilityHeld(AK_SHIFT) && !riding ? RUN_MUL : 1.0f; }
 
 void clearRoom() {
-    clearRamp();
+    strokes.clear();
     shots.clear();
-    trail.clear();
+    chunks.clear();
+    spikes.clear();
     wave = FrostWave{};
-    sprayPose = shardPose = trailWait = 0.0f;
-    sliding = coasting = false;
+    drawing = riding = false;
+    shardPose = drawPose = drinkT = 0.0f;
     orientation = worldOrient;
 }
 
 void reset() {
     clearRoom();
-    sprayReady = shardReady = flashReady = rampReady = 0.0f;
+    shardReady = flashReady = drinkReady = 0.0f;
+    waterLevel = WATER_MAX;
 }
 
 void tick(float dt) {
     if (orientation != worldOrient) clearRoom();
-    if (abilityHeld(AK_LMB)) spray();
-    sprayPose = std::max(0.0f, sprayPose - dt);
+    tickDraw(dt);
+    tickIce();
+    tickDrink(dt);
     shardPose = std::max(0.0f, shardPose - dt);
-    if (rampTime > 0.0f) {
-        rampTime -= dt;
-        if (rampTime <= 0.0f) clearRamp();
-    }
+    drawPose += ((drawing ? 1.0f : 0.0f) - drawPose) * std::min(1.0f, 12.0f * dt);
     if (wave.active) {
         wave.age += dt;
         if (wave.age >= 0.52f) wave.active = false;
     }
-    for (auto& mark : trail) mark.time -= dt;
-    trail.erase(std::remove_if(trail.begin(), trail.end(),
-        [](const Trail& mark) { return mark.time <= 0.0f; }), trail.end());
-    if (!player.onGround) sliding = coasting = false;
-    if (sliding && player.onGround) {
-        trailWait -= dt;
-        if (trailWait <= 0.0f) {
-            trailWait = 0.055f;
-            trail.push_back({player.pos + glm::vec3(0, 0.025f, 0), 1.15f});
+    if (riding) {
+        skateSpark -= dt;
+        if (skateSpark <= 0.0f && glm::length(player.vel) > 6.0f) {
+            skateSpark = 0.05f;
+            spawnSparks(player.pos, glm::vec3(0.85f, 0.95f, 1.0f), 2, 2.0f);
         }
     }
     tickShots(dt);
+    tickChunks(dt);
+    pushEnemies();
+}
+
+// ---------------------------------------------------------------- 그리기
+const char* FX_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uModel, uVP;
+uniform vec2 uTaper;
+out vec3 vPos, vNormal, vObj;
+void main() {
+    vObj = aPos;
+    vec3 p = vec3(aPos.xy * mix(uTaper.x, uTaper.y, clamp(aPos.z, 0.0, 1.0)), aPos.z);
+    vec4 w = uModel * vec4(p, 1.0);
+    vPos = w.xyz;
+    vNormal = normalize(mat3(uModel) * aNormal);
+    gl_Position = uVP * w;
+}
+)";
+const char* FX_FS = R"(#version 330 core
+in vec3 vPos, vNormal, vObj;
+uniform vec3 uEye, uColor;
+uniform float uTime, uFade;
+uniform int uMode;
+out vec4 frag;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 4; ++i) { s += a * noise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; }
+    return s;
+}
+void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uEye - vPos);
+    float facing = abs(dot(N, V));
+    float fres = pow(1.0 - facing, 2.5);
+    if (uMode == 0) {
+        // 얼음 겉: 가장자리 빛 + 안을 흐르는 서리 결 + 반짝임
+        float n = fbm(vPos * 0.8 + vec3(0.0, uTime * 0.12, uTime * 0.05));
+        float vein = smoothstep(0.46, 0.5, n) - smoothstep(0.5, 0.54, n);
+        float spark = step(0.992, hash(floor(vPos * 10.0) + floor(uTime * 4.0)));
+        vec3 col = uColor * (fres * 0.85 + vein * 0.55 + 0.04) + vec3(1.0) * spark * 1.4;
+        frag = vec4(col * 0.6, uFade);
+    } else if (uMode == 1) {
+        // 냉기 줄기·원뿔: 축을 따라 흘러가는 안개, 가운데가 짙고 테두리는 녹는다
+        float z = clamp(vObj.z, 0.0, 1.0);
+        float flow = fbm(vec3(vObj.xy * 2.2, vObj.z * 5.0 - uTime * 6.0));
+        float ends = smoothstep(0.0, 0.08, z) * (1.0 - smoothstep(0.82, 1.0, z));
+        float a = pow(facing, 1.6) * smoothstep(0.25, 0.75, flow) * ends;
+        vec3 col = mix(uColor, vec3(1.0), flow * 0.6);
+        frag = vec4(col * 0.55, a * uFade);
+    } else {
+        // 빛나는 결정 (파편 등)
+        frag = vec4(uColor * (0.5 + fres * 1.5) * 0.7, uFade);
+    }
+}
+)";
+
+struct FxGpu { bool tried = false; GLuint prog = 0; Mesh tube; GLint model, vp, taper, eye, color, time, fade, mode; } fx;
+Mesh ribbon;
+bool ribbonReady = false;
+float ribbonBuiltAt = -1.0f;
+
+bool fxReady() {
+    if (fx.tried) return fx.prog != 0;
+    fx.tried = true;
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, FX_VS, "frozone fx vs");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, FX_FS, "frozone fx fs");
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) { std::cerr << "[frozone] fx shader link failed\n"; glDeleteProgram(prog); return false; }
+    fx.prog = prog;
+    const auto loc = [](const char* n) { return glGetUniformLocation(fx.prog, n); };
+    fx.model = loc("uModel"); fx.vp = loc("uVP"); fx.taper = loc("uTaper"); fx.eye = loc("uEye");
+    fx.color = loc("uColor"); fx.time = loc("uTime"); fx.fade = loc("uFade"); fx.mode = loc("uMode");
+    // 관: z 0~1, 반지름 1 (셰이더가 uTaper 로 양 끝 반지름을 준다)
+    std::vector<float> v;
+    constexpr int rings = 12, sides = 18;
+    for (int i = 0; i < rings; ++i)
+        for (int j = 0; j < sides; ++j) {
+            const float z0 = (float)i / rings, z1 = (float)(i + 1) / rings;
+            const float a0 = 2.0f * PI * j / sides, a1 = 2.0f * PI * (j + 1) / sides;
+            const glm::vec3 n0(cosf(a0), sinf(a0), 0), n1(cosf(a1), sinf(a1), 0);
+            const glm::vec3 p00 = n0 + glm::vec3(0, 0, z0), p01 = n1 + glm::vec3(0, 0, z0);
+            const glm::vec3 p10 = n0 + glm::vec3(0, 0, z1), p11 = n1 + glm::vec3(0, 0, z1);
+            pushVert(v, glm::vec3(p00.x, p00.y, z0), n0); pushVert(v, glm::vec3(p01.x, p01.y, z0), n1); pushVert(v, glm::vec3(p11.x, p11.y, z1), n1);
+            pushVert(v, glm::vec3(p00.x, p00.y, z0), n0); pushVert(v, glm::vec3(p11.x, p11.y, z1), n1); pushVert(v, glm::vec3(p10.x, p10.y, z1), n0);
+        }
+    fx.tube = uploadMesh(v);
+    return true;
+}
+
+void tri(std::vector<float>& v, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 na, glm::vec3 nb, glm::vec3 nc) {
+    pushVert(v, a, na); pushVert(v, b, nb); pushVert(v, c, nc);
+}
+void quad(std::vector<float>& v, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 na, glm::vec3 nb) {
+    // a-b 가 앞 마디, d-c 가 뒤 마디 (na: 앞 법선, nb: 뒤 법선)
+    tri(v, a, b, c, na, na, nb);
+    tri(v, a, c, d, na, nb, nb);
+}
+
+// 얼음 길 판을 한 덩어리 메쉬로 (매 프레임 다시 올린다: 녹는 중엔 폭·두께가 줄어든다)
+void buildRibbon() {
+    if (ribbonBuiltAt == globalTime && ribbonReady) return;
+    ribbonBuiltAt = globalTime;
+    std::vector<float> v;
+    for (const auto& stroke : strokes) {
+        const auto& nodes = stroke.nodes;
+        if (nodes.size() < 2) continue;
+        const auto corners = [&](size_t i, glm::vec3* out) {
+            const Node& n = nodes[i];
+            const float ends = (i == 0 || i + 1 == nodes.size()) ? 0.75f : 1.0f;
+            const float w = widthOf(n) * ends * (0.93f + 0.07f * sinf(i * 2.3f));
+            const float d = thickOf(n) * (0.85f + 0.3f * hash1(n.born * 11.0f + i));      // 아랫면은 울퉁불퉁
+            out[0] = n.p + n.side * w;
+            out[1] = n.p - n.side * w;
+            out[2] = n.p - n.side * (w * 0.8f) - n.n * d;
+            out[3] = n.p + n.side * (w * 0.8f) - n.n * d;
+        };
+        glm::vec3 a[4], b[4];
+        corners(0, a);
+        for (size_t i = 0; i + 1 < nodes.size(); ++i) {
+            corners(i + 1, b);
+            const Node& na = nodes[i];
+            const Node& nb = nodes[i + 1];
+            quad(v, a[0], a[1], b[1], b[0], na.n, nb.n);                         // 윗면
+            quad(v, a[2], a[3], b[3], b[2], -na.n, -nb.n);                       // 아랫면
+            const glm::vec3 sa = glm::normalize(na.side - na.n * 0.3f), sb = glm::normalize(nb.side - nb.n * 0.3f);
+            quad(v, a[3], a[0], b[0], b[3], sa, sb);                             // 옆면 둘
+            quad(v, a[1], a[2], b[2], b[1], -sa, -sb);
+            std::copy(b, b + 4, a);
+        }
+        // 양 끝 막기
+        for (int end = 0; end < 2; ++end) {
+            const size_t i = end == 0 ? 0 : nodes.size() - 1;
+            glm::vec3 c[4];
+            corners(i, c);
+            const glm::vec3 n = nodes[i].t * (end == 0 ? -1.0f : 1.0f);
+            tri(v, c[0], c[1], c[2], n, n, n);
+            tri(v, c[0], c[2], c[3], n, n, n);
+        }
+    }
+    if (v.empty()) v.assign(9, 0.0f);
+    if (!ribbonReady) { ribbon = uploadMesh(v); ribbonReady = true; }
+    else {
+        glBindBuffer(GL_ARRAY_BUFFER, ribbon.vbo);
+        glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        ribbon.count = (GLsizei)(v.size() / 9);
+    }
+}
+
+// 얼음 길 가장자리에 솟은 결정 (마디 두 개마다 양쪽)
+template <class F> void forEachEdgeCrystal(F&& draw) {
+    for (const auto& stroke : strokes) {
+        for (size_t i = 1; i + 1 < stroke.nodes.size(); i += 2) {
+            const Node& n = stroke.nodes[i];
+            const float m = melt(n);
+            if (m <= 0.05f) continue;
+            for (const float side : {-1.0f, 1.0f}) {
+                const float r = hash1(n.born * 37.0f + side + i);
+                if (r < 0.35f) continue;
+                const glm::vec3 base = n.p + n.side * (side * widthOf(n) * 0.88f) - n.n * (thickOf(n) * 0.3f);
+                const glm::vec3 dir = glm::normalize(n.side * side * 0.75f + n.n * 0.6f - n.t * (r - 0.6f));
+                const float size = (0.3f + 0.55f * r) * m * (0.8f + 0.35f * n.thick);
+                draw(glm::translate(glm::mat4(1.0f), base) * orientTo(dir) *
+                    glm::scale(glm::mat4(1.0f), glm::vec3(size * 0.45f, size * 0.45f, size * 1.4f)));
+            }
+        }
+    }
+}
+
+// 얼어 붙은 적을 감싸는 결정 덩어리
+template <class F> void forEachFrozenCrystal(F&& draw) {
+    int k = 0;
+    for (const auto& enemy : enemies) {
+        ++k;
+        if (!enemy.alive || enemy.frozenUntil <= globalTime) continue;
+        const float left = enemy.frozenUntil - globalTime;
+        const float grow = std::min(1.0f, (3.3f - std::min(3.3f, left)) * 8.0f + 0.25f) * std::min(1.0f, left * 3.0f + 0.3f);
+        for (int i = 0; i < 9; ++i) {
+            const float r = hash1(k * 13.1f + i * 1.7f), a = (i / 9.0f) * 2.0f * PI + r;
+            const float height = 0.2f + 1.5f * hash1(k * 3.7f + i);
+            const glm::vec3 base = enemy.pos + glm::vec3(cosf(a) * 0.42f, height, sinf(a) * 0.42f);
+            const glm::vec3 dir = glm::normalize(glm::vec3(cosf(a), 0.8f + r, sinf(a)));
+            const float size = (0.45f + 0.5f * r) * grow;
+            draw(glm::translate(glm::mat4(1.0f), base) * orientTo(dir) *
+                glm::scale(glm::mat4(1.0f), glm::vec3(size * 0.6f, size * 0.6f, size * 1.6f)), true);
+        }
+        // 몸통을 덮는 반투명 껍질 자리 (불투명 패스에선 바닥 서리 판만)
+        draw(TRS(enemy.pos + glm::vec3(0, 0.05f, 0), {1.5f * grow, 0.1f, 1.5f * grow}), false);
+    }
+}
+
+float spikeGrow(const Spike& s) {
+    const float age = globalTime - s.born;
+    if (age < 0.0f) return 0.0f;
+    return std::min(1.0f, age * 7.0f) * std::min(1.0f, (2.6f - age) * 2.5f);
+}
+
+void drawWorld() {
+    buildRibbon();
+    drawMesh(ribbon, glm::mat4(1.0f), ice);
+    forEachEdgeCrystal([](const glm::mat4& m) { drawMesh(tetraMesh, m, ice); });
+    forEachFrozenCrystal([](const glm::mat4& m, bool crystal) { drawMesh(crystal ? tetraMesh : cubeMesh, m, crystal ? ice : frostGlow); });
+    for (const auto& s : spikes) {
+        const float g = spikeGrow(s);
+        if (g <= 0.01f) continue;
+        drawMesh(tetraMesh, glm::translate(glm::mat4(1.0f), s.pos) * orientTo(s.dir) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(0.5f, 0.5f, 2.2f) * s.size * g), iceDeep);
+    }
+    for (const auto& c : chunks) {
+        const glm::mat4 m = glm::translate(glm::mat4(1.0f), c.pos) * glm::rotate(glm::mat4(1.0f), c.spin * (1.6f - c.life), c.axis) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(c.size * std::min(1.0f, c.life * 2.0f)));
+        drawMesh(cubeMesh, m, ice);
+    }
+    if (shadowPass) return;
+    for (const auto& shot : shots)
+        drawMesh(tetraMesh, glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(0.16f, 0.16f, 0.75f)), ice);
+}
+
+struct FxPass {
+    GLint previous = 0;
+    FxPass() {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+        glUseProgram(fx.prog);
+        glUniformMatrix4fv(fx.vp, 1, GL_FALSE, glm::value_ptr(sceneVP));
+        glUniform3fv(fx.eye, 1, glm::value_ptr(eyePosition()));
+        glUniform1f(fx.time, globalTime);
+        glEnable(GL_POLYGON_OFFSET_FILL);       // 얼음 판 위에 같은 면을 겹쳐 그려도 깊이에 지지 않게
+        glPolygonOffset(-1.0f, -2.0f);
+    }
+    void draw(const Mesh& mesh, const glm::mat4& m, int mode, glm::vec3 color, float fade, glm::vec2 taper = {1, 1}) const {
+        glUniformMatrix4fv(fx.model, 1, GL_FALSE, glm::value_ptr(m));
+        glUniform1i(fx.mode, mode);
+        glUniform3fv(fx.color, 1, glm::value_ptr(color));
+        glUniform1f(fx.fade, fade);
+        glUniform2fv(fx.taper, 1, glm::value_ptr(taper));
+        glBindVertexArray(mesh.vao);
+        glDrawArrays(GL_TRIANGLES, 0, mesh.count);
+    }
+    ~FxPass() {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glBindVertexArray(0);
+        glUseProgram(previous);
+    }
+};
+
+glm::mat4 tubeBetween(glm::vec3 a, glm::vec3 b) {
+    const glm::vec3 span = b - a;
+    return glm::translate(glm::mat4(1.0f), a) * orientTo(span) * glm::scale(glm::mat4(1.0f), glm::vec3(1, 1, glm::length(span)));
+}
+
+void drawEffects() {
+    if (!fxReady()) return;
+    const FxPass pass;
+    const glm::vec3 cyan(0.45f, 0.85f, 1.0f);
+    if (ribbonReady && ribbon.count > 3) pass.draw(ribbon, glm::mat4(1.0f), 0, cyan, 1.0f);
+    forEachEdgeCrystal([&](const glm::mat4& m) { pass.draw(tetraMesh, m, 0, cyan, 0.8f); });
+    forEachFrozenCrystal([&](const glm::mat4& m, bool crystal) { if (crystal) pass.draw(tetraMesh, m, 0, cyan, 1.0f); });
+    for (const auto& enemy : enemies)
+        if (enemy.alive && enemy.frozenUntil > globalTime)
+            pass.draw(fx.tube, glm::translate(glm::mat4(1.0f), enemy.pos) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) *
+                glm::scale(glm::mat4(1.0f), glm::vec3(0.62f, 0.62f, 2.0f)), 0, cyan, 0.9f, {1.0f, 0.75f});
+    // 손에서 붓 자리로 뿜는 냉기 줄기
+    if (drawing && brushSet && drawPose > 0.2f) {
+        const glm::vec3 from = muzzle(1.0f);
+        if (glm::distance(from, brush) > 0.3f) {
+            pass.draw(fx.tube, tubeBetween(from, brush), 1, cyan, drawPose, {0.06f, 0.75f});
+            pass.draw(fx.tube, tubeBetween(from, brush), 2, glm::vec3(0.6f, 0.95f, 1.0f), 0.25f * drawPose, {0.02f, 0.12f});
+        }
+    }
+    if (wave.active) {
+        const float age = wave.age / 0.52f;
+        const float length = 18.0f * age + 0.5f;
+        pass.draw(fx.tube, glm::translate(glm::mat4(1.0f), wave.origin) * orientTo(wave.dir) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(1, 1, length)), 1, cyan, 1.0f - age * 0.8f, {0.2f, length * 0.78f});
+    }
+    for (const auto& s : spikes) {
+        const float g = spikeGrow(s);
+        if (g > 0.01f) pass.draw(tetraMesh, glm::translate(glm::mat4(1.0f), s.pos) * orientTo(s.dir) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(0.5f, 0.5f, 2.2f) * s.size * g), 0, cyan, 1.0f);
+    }
+    for (const auto& shot : shots) {
+        pass.draw(tetraMesh, glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(0.2f, 0.2f, 0.85f)), 2, cyan, 1.0f);
+        pass.draw(fx.tube, tubeBetween(shot.pos - shot.dir * 2.2f, shot.pos), 1, cyan, 0.7f, {0.02f, 0.14f});
+    }
 }
 
 void piece(const glm::mat4& pose, glm::vec3 pos, glm::vec3 size, const Material& material) {
     drawMesh(cubeMesh, pose * TRS(pos, size), material);
 }
 
-void ray(glm::vec3 start, glm::vec3 end, float width, const Material& material) {
-    const glm::vec3 span = end - start;
-    const float length = glm::length(span);
-    if (length <= 0.001f) return;
-    const glm::mat4 pose = glm::translate(glm::mat4(1.0f), (start + end) * 0.5f) *
-        orientTo(span) * glm::scale(glm::mat4(1.0f), glm::vec3(width, width, length));
-    drawMesh(cubeMesh, pose, material);
-}
-
-void drawWorld() {
-    if (shadowPass) return;
-    for (const auto& mark : trail) {
-        const float fade = mark.time / 1.15f;
-        Material tile = ice;
-        tile.emissive += fade * 0.20f;
-        const float size = 0.43f + fade * 0.37f;
-        drawMesh(cubeMesh, TRS(mark.pos, {size, 0.028f, size}), tile);
-    }
-    if (rampTime > 0.0f)
-        drawMesh(cubeMesh, TRS(rampEnd, {0.086f, 0.041f, 0.086f}), frostGlow);
-    for (const auto& enemy : enemies) {
-        if (!enemy.alive || enemy.frozenUntil <= globalTime) continue;
-        const glm::mat4 pose = glm::translate(glm::mat4(1.0f), enemy.pos);
-        for (const float side : {-1.0f, 1.0f}) {
-            glm::mat4 crystal = glm::translate(pose, glm::vec3(side * 0.36f, 0.68f, side * 0.18f));
-            crystal = glm::rotate(crystal, side * 0.24f, glm::vec3(0, 0, 1));
-            drawMesh(tetraMesh, glm::scale(crystal, glm::vec3(0.48f, 1.27f, 0.52f)), ice);
-        }
-        piece(pose, {0, 0.085f, 0}, {0.97f, 0.12f, 0.97f}, frostGlow);
-    }
-    for (const auto& shot : shots)
-        drawMesh(tetraMesh, glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.19f, 0.19f, 0.68f)), frostGlow);
-    if (sprayPose > 0.0f) {
-        const glm::vec3 toward = eyePosition();
-        if (glm::distance(toward, sprayEnd) > 0.25f) {
-            const glm::vec3 right = glm::cross(flatForward(), glm::vec3(0, 1, 0));
-            for (int i = 0; i < 5; ++i) {
-                const float side = (float)i / 4.0f - 0.5f;
-                const glm::vec3 end = sprayEnd + right * side * 1.15f + glm::vec3(0, 0.12f * sinf(globalTime * 24 + i), 0);
-                ray(muzzle(1.0f) + glm::vec3(0, 0.02f * i, 0), end, 0.018f, frostGlow);
-            }
-        }
-    }
-    if (wave.active) {
-        const float age = wave.age / 0.52f;
-        const float distance = 18.0f * age;
-        const glm::vec3 turn(0, 1, 0);
-        const auto point = [&](float at) {
-            const glm::vec3 dir = glm::vec3(glm::rotate(glm::mat4(1.0f), at * 0.87f, turn) * glm::vec4(wave.dir, 0));
-            return wave.origin + dir * distance + glm::vec3(0, -0.32f + 0.31f * cosf(at * PI), 0);
-        };
-        Material color = frostGlow;
-        color.emissive *= 1.0f - age * 0.7f;
-        for (int i = 0; i < 16; ++i) {
-            const float a = i / 8.0f - 1.0f, b = (i + 1) / 8.0f - 1.0f;
-            ray(point(a), point(b), 0.09f + 0.11f * (1.0f - age), color);
-        }
-    }
-}
-
 void drawHand(const glm::mat4& view, float bx, float by) {
+    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(DRINK_TIME - drinkT, drinkT) * 5.0f) : 0.0f;
     for (float side : {-1.0f, 1.0f}) {
-        const float push = side > 0.0f ? std::min(1.0f, sprayPose * 9.0f) : std::min(1.0f, shardPose * 7.0f);
+        const float push = side > 0.0f ? drawPose : std::min(1.0f, shardPose * 7.0f);
         glm::mat4 pose = glm::translate(view, glm::vec3(side * (0.32f - push * 0.07f) + bx,
             -0.30f - by + 0.06f * push, -0.59f - push * 0.19f));
+        if (side < 0.0f && drinkUp > 0.0f) {
+            // 왼손이 물병을 입으로
+            pose = glm::translate(view, glm::mix(glm::vec3(-0.32f + bx, -0.30f - by, -0.59f), glm::vec3(-0.13f, -0.24f, -0.46f), drinkUp));
+            pose = glm::rotate(pose, 0.55f * drinkUp, glm::vec3(1, 0, 0));
+        }
         pose = glm::rotate(pose, side * 0.20f, glm::vec3(0, 0, 1));
         piece(pose, {0, -0.08f, 0.13f}, {0.15f, 0.13f, 0.24f}, suit);
         piece(pose, {0, -0.022f, 0.045f}, {0.15f, 0.105f, 0.12f}, pale);
@@ -343,6 +856,10 @@ void drawHand(const glm::mat4& view, float bx, float by) {
         for (int digit = 0; digit < 4; ++digit)
             piece(pose, {(digit - 1.5f) * 0.032f, 0.023f, -0.073f - push * 0.043f},
                 {0.024f, 0.045f, 0.086f}, pale);
+        if (side < 0.0f && drinkUp > 0.0f) {
+            const glm::mat4 bottle = glm::rotate(glm::translate(pose, glm::vec3(0, 0.05f, -0.07f)), -1.1f, glm::vec3(1, 0, 0));
+            drawMesh(bottleMesh, bottle * glm::scale(glm::mat4(1.0f), glm::vec3(0.55f)), water);
+        }
         if (push > 0.01f) drawMesh(tetraMesh, pose * TRS({0, 0.018f, -0.16f},
             glm::vec3(0.11f + 0.04f * push)), frostGlow);
     }
@@ -355,30 +872,41 @@ void drawHud(Batch2D& batch, int width, int height) {
             glm::vec4(0.74f, 0.9f, 1.0f, 1.0f));
     };
     const int q = (int)ceilf(std::max(0.0f, flashReady - globalTime));
-    const int e = (int)ceilf(std::max(0.0f, rampReady - globalTime));
+    const int e = (int)ceilf(std::max(0.0f, drinkReady - globalTime));
     label(q > 0 ? "[Q] FREEZE " + std::to_string(q) : "[Q] FREEZE READY", 16);
-    label(e > 0 ? "[E] RAMP " + std::to_string(e) : "[E] RAMP READY", 30);
-    if (sliding) label("ICE GLIDE", 44);
+    label(drinkT > 0.0f ? "[E] DRINKING" : e > 0 ? "[E] DRINK " + std::to_string(e) : "[E] DRINK READY", 30);
+    if (riding) label(abilityHeld(AK_SHIFT) ? "ICE SKATE  SPACE LEAP" : "ON ICE", 44);
+    // 물 게이지 (화면 아래 가운데, 불릿타임 게이지 자리)
+    const float w = 150.0f * scale, h = 6.0f * scale;
+    const float x = width * 0.5f - w * 0.5f, y = 26.0f * scale;
+    const float fill = waterLevel / WATER_MAX;
+    const bool low = fill < 0.2f && fmodf(globalTime, 0.5f) < 0.25f;
+    batch.rect(x - scale, y - scale, w + 2 * scale, h + 2 * scale, glm::vec4(0.02f, 0.05f, 0.1f, 0.7f));
+    batch.rect(x, y, w * fill, h, low ? glm::vec4(1.0f, 0.45f, 0.4f, 0.95f) : glm::vec4(0.35f, 0.75f, 1.0f, 0.95f));
+    drawTextCentered(batch, width * 0.5f, y + h + 4.0f * scale, scale, "WATER", glm::vec4(0.74f, 0.9f, 1.0f, 0.9f));
 }
 
 AbilityDef definition() {
     AbilityDef ability;
     ability.id = 8;
     ability.name = "FROZONE";
-    ability.help = "HOLD LMB FROST   RMB SHARD   Q FLASH FREEZE\nE ICE RAMP   HOLD SHIFT GLIDE   SPACE JUMP";
-    ability.lmb = spray;
+    ability.help = "HOLD LMB DRAW ICE   RMB SHARD   Q FLASH FREEZE\nE DRINK WATER   SHIFT RUN - FASTER ON ICE   SPACE LEAP";
+    ability.lmb = startDraw;
     ability.rmb = fireShard;
     ability.q = flashFreeze;
-    ability.e = createRamp;
-    ability.shift = startGlide;
+    ability.e = drink;
+    ability.shift = noop;
     ability.release = release;
-    ability.groundVelocity = groundVelocity;
+    ability.moveMul = runMul;
+    ability.flightVelocity = iceVelocity;
+    ability.enemyBulletBarrier = iceBarrier;
     ability.update = tick;
     ability.equip = clearRoom;
     ability.unequip = clearRoom;
     ability.enterRoom = clearRoom;
     ability.reset = reset;
     ability.drawWorld = drawWorld;
+    ability.drawEffects = drawEffects;
     ability.drawHand = drawHand;
     ability.drawHud = drawHud;
     return ability;
@@ -387,3 +915,14 @@ AbilityDef definition() {
 REGISTER_ABILITY(definition());
 
 } // namespace
+
+int frozoneIceNodes() { return totalNodes(); }
+float frozoneWater() { return waterLevel; }
+bool frozoneRiding() { return riding; }
+glm::vec3 frozoneIcePoint(int node, glm::vec3* normal, glm::vec3* tangent) {
+    if (strokes.empty() || node < 0 || node >= (int)strokes.back().nodes.size()) return glm::vec3(0.0f);
+    const Node& n = strokes.back().nodes[node];
+    if (normal) *normal = n.n;
+    if (tangent) *tangent = n.t;
+    return n.p;
+}
