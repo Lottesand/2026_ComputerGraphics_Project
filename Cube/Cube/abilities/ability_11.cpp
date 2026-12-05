@@ -429,11 +429,11 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         return;
     }
     if (holdingGrenade()) {
-        // 오른손을 손바닥이 위로 오게 눕혀 수류탄을 감싸 쥔다: 손가락이 몸통을 덮고 위쪽(안전손잡이·핀 고리)만 손가락 위로 나온다.
+        // 배그처럼 손등이 보이게 오른손으로 수류탄을 움켜쥔다: 몸통은 주먹 속(총 손잡이가 지나던 자리), 위쪽(안전손잡이·핀 고리)만 주먹 위로 나온다.
         // 왼손은 평소 화면 밖, 핀을 뽑을 때만 고리로 올라온다
-        const glm::vec3 fist(0.20f, -0.24f, -0.68f), center = fist + glm::vec3(0.07f, 0.075f, 0.02f);
-        drawGrenade(glm::rotate(glm::translate(view, center), 0.3f, {0, 0, 1}), 0.17f);
-        drawArm(view, {0.42f, -0.64f, -0.35f}, fist, 1.0f, -1.6f);
+        const glm::vec3 fist(0.24f, -0.28f, -0.78f), center = fist + glm::vec3(0.0f, 0.065f, -0.01f);
+        drawGrenade(glm::translate(view, center), 0.17f);
+        drawArm(view, {0.44f, -0.74f, -0.42f}, fist, 1.0f, 1.2f);
         const float pull = pinHeld ? glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f) : 0.0f;
         if (pull > 0.0f)
             drawArm(view, glm::mix(glm::vec3(-0.50f, -0.95f, -0.30f), glm::vec3(-0.20f, -0.66f, -0.40f), pull),
