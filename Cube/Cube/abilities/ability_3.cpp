@@ -1,5 +1,6 @@
 // 능력 3: 표창, 용검, 튕겨내기, 질풍참
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 #include <cstring>
 #include <iterator>
@@ -13,7 +14,8 @@ constexpr float SHURIKEN_SPEED = 65.0f;
 constexpr float SHURIKEN_LIFE = 1.2f;
 constexpr float SHURIKEN_DAMAGE = 0.5f;
 constexpr float SHURIKEN_DRAW_DISTANCE = 1.2f;
-constexpr float SLASH_RANGE = 3.8f;
+constexpr float BLADE_WAVE_RANGE = 20.0f;
+constexpr float ATTACK_INTERVAL = 0.55f;
 constexpr float PARRY_ANIMATION = 0.18f;
 constexpr float DASH_RANGE = 14.0f;
 constexpr float DASH_SPEED = 55.0f;
@@ -116,6 +118,7 @@ void hit(Enemy& enemy, float damage, glm::vec3 dir) {
 struct Shuriken {
     glm::vec3 pos, dir;
     float life = SHURIKEN_LIFE;
+    bool bladeWave = false;
     float damage = SHURIKEN_DAMAGE;
 };
 
@@ -124,6 +127,7 @@ glm::vec3 burstDir{}, dashDir{}, dashOrigin{};
 int burstLeft = 0;
 float burstWait = 0.0f, bladeTime = 0.0f, deflectTime = 0.0f;
 float parryTime = 0.0f;
+float attackReadyAt = 0.0f, bladeReadyAt = 0.0f, deflectReadyAt = 0.0f, dashReadyAt = 0.0f;
 float dashLeft = 0.0f;
 bool jumpWasDown = false, wasGrounded = false, airJumpAvailable = false;
 bool climbing = false;
@@ -167,36 +171,29 @@ void throwShuriken(glm::vec3 dir) {
     const glm::vec3 direction = glm::normalize(aim - origin);
     shuriken.push_back({origin, direction});
     if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shuriken.push_back({origin, twinShotDirection(direction), SHURIKEN_LIFE, SHURIKEN_DAMAGE * 0.5f});
+        shuriken.push_back({origin, twinShotDirection(direction), SHURIKEN_LIFE, false, SHURIKEN_DAMAGE * 0.5f});
 }
 
-void slash() {
-    playSwing();
-    if (bladeTime > 0.0f) say("genji/sword", 1.5f, 0.3f);   // (칼싸움하는 소리)
-    const glm::vec3 forward = flatForward();
-    const glm::vec3 eye = eyePosition();
-    for (auto& enemy : enemies) {
-        if (!enemy.alive || enemy.spawnT < 0.5f) continue;
-        const glm::vec3 delta = enemy.pos - player.pos;
-        const glm::vec3 flat(delta.x, 0.0f, delta.z);
-        const float distance = glm::length(flat);
-        if (distance > SLASH_RANGE + ENEMY_R || fabsf(delta.y) > 2.0f) continue;
-        if (distance > 0.1f && glm::dot(flat, forward) < distance * 0.5f) continue;
-        const glm::vec3 target = enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f);
-        if (segmentBlocked(eye, target)) continue;
-        spawnSparks(target, glow.color, 5, 3.0f);
-        hit(enemy, 1.0f, forward);
-    }
+void launchBladeWave() {
+    const glm::vec3 forward = forwardDir();
+    shuriken.push_back({clearRelease(eyePosition() + forward * 0.65f), forward,
+                        BLADE_WAVE_RANGE / SHURIKEN_SPEED, true, 1.0f});
+    if (hasSpecialAugment(SpecialAugment::TwinShot))
+        shuriken.push_back({shuriken.back().pos, twinShotDirection(forward), BLADE_WAVE_RANGE / SHURIKEN_SPEED, true, 0.5f});
 }
 
 void primary() {
-    if (deflectTime > 0.0f) return;
+    if (deflectTime > 0.0f || globalTime < attackReadyAt) return;
     if (bladeTime > 0.0f) {
         if (clipNow == CLIP_ULT_DRAW && clipTime < DRAW_LOCK) return;
-        slash();
+        attackReadyAt = globalTime + ATTACK_INTERVAL;
+        playSwing();
+        say("genji/sword", 1.5f, 0.3f);
+        launchBladeWave();
         return;
     }
     if (burstLeft != 0) return; // 한 번 시작한 세 발을 순서대로 끝낸다
+    attackReadyAt = globalTime + ATTACK_INTERVAL;
     burstDir = forwardDir();
     throwMotion(CLIP_THROW, "genji/throw");
     throwShuriken(burstDir);
@@ -205,7 +202,8 @@ void primary() {
 }
 
 void secondary() {
-    if (deflectTime > 0.0f || bladeTime > 0.0f) return;
+    if (deflectTime > 0.0f || bladeTime > 0.0f || globalTime < attackReadyAt) return;
+    attackReadyAt = globalTime + ATTACK_INTERVAL;
     const glm::vec3 forward = forwardDir();
     const glm::vec3 right = glm::cross(flatForward(), glm::vec3(0.0f, 1.0f, 0.0f));
     constexpr float spread = 0.14f;
@@ -216,7 +214,10 @@ void secondary() {
 }
 
 void activateBlade() {
+    if (globalTime < bladeReadyAt) return;
+    bladeReadyAt = globalTime + specialCooldown(8.0f);
     bladeTime = BLADE_TIME;
+    launchBladeWave();
     burstLeft = 0;
     playClip(CLIP_ULT_DRAW);
     playSound("genji/draw");            // 칼 금속 울림 (효과 5417, ABILITIES.md 겐지 소리 표)
@@ -227,6 +228,8 @@ void activateBlade() {
 }
 
 void startDeflect() {
+    if (globalTime < deflectReadyAt) return;
+    deflectReadyAt = globalTime + specialCooldown(6.0f);
     deflectTime = DEFLECT_TIME;
     burstLeft = 0;
     playClip(CLIP_DEFLECT_IN);
@@ -252,8 +255,10 @@ bool reflect(glm::vec3 incoming, Bullet* bullet) {
 }
 
 void startDash() {
-    if (dashLeft > 0.0f) return;
+    if (dashLeft > 0.0f || globalTime < dashReadyAt) return;
+    dashReadyAt = globalTime + specialCooldown(4.0f);
     dashDir = forwardDir();
+    if (player.onGround && dashDir.y < 0.0f) dashDir = flatForward();
     dashOrigin = player.pos;
     dashLeft = specialTravel(DASH_RANGE);
     playClip(bladeTime > 0.0f ? CLIP_DASH_BLADE : CLIP_DASH);
@@ -272,7 +277,8 @@ void updateDash(float dt) {
     player.vel = glm::vec3(0.0f);
     const glm::vec3 start = player.pos;
     const float distance = std::min(dashLeft, DASH_SPEED * dt);
-    const glm::vec3 travel = dashDir * distance;
+    glm::vec3 travel = dashDir * distance;
+    travel.y = std::max(travel.y, groundHeightAt(start, PLAYER_R) - start.y);
     const float limit = ROOM_HALF - PLAYER_R;
     float stop = 1.0f;
     const glm::vec3 roomMin(-limit, 0.0f, -limit);
@@ -326,6 +332,7 @@ void updateDash(float dt) {
 void updateShuriken(float dt) {
     for (auto& shot : shuriken) {
         const float step = SHURIKEN_SPEED * std::min(dt, shot.life);
+        if (step <= 0.0f) continue;
         glm::vec3 end = shot.pos + shot.dir * step;
         float wallTime;
         const bool wall = segmentBlocked(shot.pos, end, &wallTime);
@@ -335,7 +342,7 @@ void updateShuriken(float dt) {
         float nearestDistance = step + ENEMY_R;
         for (auto& enemy : enemies) {
             if (!enemy.alive || enemy.spawnT < 0.5f ||
-                !segHitsCylinder(shot.pos, end, enemy.pos, ENEMY_R, ENEMY_H)) continue;
+                !segHitsCylinder(shot.pos, end, enemy.pos, ENEMY_R + (shot.bladeWave ? 0.70f : 0.0f), ENEMY_H)) continue;
             const float along = glm::dot(enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f) - shot.pos, shot.dir);
             if (along < nearestDistance) {
                 nearest = &enemy;
@@ -357,7 +364,7 @@ void updateShuriken(float dt) {
         [](const Shuriken& shot) { return shot.life <= 0.0f; }), shuriken.end());
 }
 
-void reset() {
+void clearActive() {
     shuriken.clear();
     burstLeft = 0;
     burstWait = bladeTime = deflectTime = parryTime = dashLeft = 0.0f;
@@ -379,6 +386,11 @@ void reset() {
     nextSwingB = false;
 }
 
+void reset() {
+    clearActive();
+    attackReadyAt = bladeReadyAt = deflectReadyAt = dashReadyAt = 0.0f;
+}
+
 void updateDoubleJump() {
     const bool jumpDown = glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS;
     if (player.onGround) {
@@ -387,7 +399,7 @@ void updateDoubleJump() {
         // 기본 이동에서 지상 점프가 이미 처리된 프레임이다.
         airJumpAvailable = jumpDown && player.vel.y > 0.0f && dashLeft <= 0.0f;
     } else if (jumpDown && !jumpWasDown && airJumpAvailable && dashLeft <= 0.0f && !climbing) {
-        player.vel.y = stats.jump;
+        player.vel.y = stats.jump * 1.25f;
         airJumpAvailable = false;
         // 원작 2단 점프 클립(3B75: 대기 자세에서 손이 확 내려갔다 0.9초에 돌아옴)과 점프 소리 16D2. 용검·튕겨내기 중에는 손을 그대로 둔다
         if (bladeTime <= 0.0f && deflectTime <= 0.0f) playClip(CLIP_JUMP2);
@@ -999,6 +1011,11 @@ void drawWorld() {
     const glm::vec3 eye = eyePosition();
     for (const auto& shot : shuriken) {
         if (!shadowPass && glm::distance(eye, shot.pos) < SHURIKEN_DRAW_DISTANCE) continue;
+        if (shot.bladeWave) {
+            const glm::mat4 pose = glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir);
+            drawMesh(cubeMesh, glm::scale(pose, glm::vec3(1.4f, 0.10f, 0.22f)), glow);
+            continue;
+        }
         // 수리검 판은 날아가는 방향을 마주 본다 (판 법선 = z = 방향) 그래서 뒤에서 보는 눈에 원반으로 보인다. 그 축으로 돈다
         glm::mat4 model = glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir);
         model = glm::rotate(model, shot.life * 36.0f, glm::vec3(0, 0, 1));
@@ -1042,13 +1059,46 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
 void drawHud(Batch2D& batch, int width, int height) {
     const float scale = height / 360.0f;
     const auto status = [&](const char* label, float time, int row) {
-        std::string text = label;
-        if (time > 0.0f) text += " " + std::to_string((int)ceilf(time));
+        const std::string text = cooldownLabel(label, time);
         drawText(batch, width - textWidth(text, scale) - 12.0f * scale, row * scale, scale, text,
             time > 0.0f ? glm::vec4(glow.color, 1.0f) : glm::vec4(0.9f));
     };
-    status("[Q] BLADE", bladeTime, 16);
-    status("[E] DEFLECT", deflectTime, 30);
+    status(bladeTime > 0.0f ? "[Q] BLADE ACTIVE / CD" : "[Q] BLADE", bladeReadyAt - globalTime, 16);
+    status(deflectTime > 0.0f ? "[E] DEFLECT ACTIVE / CD" : "[E] DEFLECT", deflectReadyAt - globalTime, 30);
+    status("[SHIFT] DASH", dashReadyAt - globalTime, 44);
+}
+
+void testBalance() {
+    reset();
+    boxes.clear();
+    enemies.clear();
+    player = Player{};
+    player.onGround = true;
+    debugGiveItem(2);
+    equipItem(2);
+    primary();
+    const bool delayed = shuriken.size() == 1 && attackReadyAt > globalTime;
+    secondary();
+    const bool sharedDelay = shuriken.size() == 1;
+    activateBlade();
+    const bool waveLaunched = shuriken.back().bladeWave;
+    Enemy target{};
+    target.pos = {0, 0, -12};
+    target.alive = true;
+    target.hp = 2.0f;
+    target.spawnT = 1.0f;
+    enemies.push_back(target);
+    updateShuriken(0.30f);
+    const bool waveHit = enemies.front().hp <= 1.0f;
+    player.pitch = -0.3f;
+    startDash();
+    const bool flatDash = dashLeft > 0.0f && dashDir.y == 0.0f;
+    updateDash(0.30f);
+    startDash();
+    std::cout << "[test] genji shared attack delay, ranged blade wave and downhill ground dash"
+              << (delayed && sharedDelay && waveLaunched && waveHit && flatDash && dashLeft <= 0.0f ? " ok\n" : " FAIL\n");
+    revertTransform();
+    enemies.clear();
 }
 
 AbilityDef definition() {
@@ -1065,7 +1115,7 @@ AbilityDef definition() {
     ability.onHit = reflect;
     ability.update = tick;
     ability.equip = [] {
-        reset();
+        clearActive();
         wasDead = player.dead;
         lastHurtT = player.hurtT;
         for (const char* name : { "genji/ult", "genji/draw", "genji/dash", "genji/sheathe", "genji/throw",
@@ -1073,13 +1123,14 @@ AbilityDef definition() {
                                  "genji/dash_slash", "genji/jump", "genji/jump_voice", "genji/climb" }) preloadSound(name);
         say("genji/equip", 1.4f);       // 겐지가 함께한다.
     };
-    ability.unequip = reset;
-    ability.enterRoom = reset;
+    ability.unequip = clearActive;
+    ability.enterRoom = clearActive;
     ability.reset = reset;
     ability.drawWorld = drawWorld;
     ability.drawEffects = drawEffects;
     ability.drawHand = drawHand;
     ability.drawHud = drawHud;
+    ability.test = testBalance;
     return ability;
 }
 

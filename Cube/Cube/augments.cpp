@@ -127,7 +127,7 @@ static bool compatibleSpecial(int index) {
     constexpr auto hero = [](int id) { return 1u << (id - 1); };
     constexpr unsigned eligible[] = {
         hero(3) | hero(4) | hero(5) | hero(7) | hero(8) | hero(10),
-        hero(1) | hero(2) | hero(4) | hero(5) | hero(6) | hero(7) | hero(8) |
+        hero(1) | hero(2) | hero(3) | hero(4) | hero(5) | hero(6) | hero(7) | hero(8) |
             hero(9) | hero(10) | hero(11) | hero(12) | hero(13),
         hero(4) | hero(5) | hero(6) | hero(8) | hero(10) | hero(12) | hero(13),
         hero(1) | hero(2) | hero(4) | hero(5) | hero(7) | hero(8) | hero(9) |

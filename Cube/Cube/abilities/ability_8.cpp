@@ -1,5 +1,6 @@
 // 능력 8: 냉기 분사, 얼음 파편, 급속 냉동, 얼음 경사로와 활주
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 
 namespace {
@@ -362,6 +363,7 @@ void drawHud(Batch2D& batch, int width, int height) {
     label(q > 0 ? "[Q] FREEZE " + std::to_string(q) : "[Q] FREEZE READY", 16);
     label(e > 0 ? "[E] RAMP " + std::to_string(e) : "[E] RAMP READY", 30);
     if (sliding) label("ICE GLIDE", 44);
+    label(cooldownLabel("[RMB] SHARD", shardReady - globalTime), 72);
 }
 
 AbilityDef definition() {

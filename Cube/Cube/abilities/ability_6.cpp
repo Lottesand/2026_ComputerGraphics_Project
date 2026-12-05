@@ -1,6 +1,7 @@
 // 능력 6: 바람 검격, 장막, 공중 연속 베기, 회오리, 대상 돌진 (야스오)
 // 손·검 = 원작 모델, 효과 = 원작 VfxSystemDefinitionData 를 그대로 재생 (ABILITIES.md 능력 6 절)
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 #include <map>
 #include <set>
@@ -20,7 +21,8 @@ constexpr float WALL_HEIGHT = 3.5f;
 constexpr float FINISH_TIME = 0.36f;
 constexpr float FINISH_COOLDOWN = 12.0f;
 constexpr float DASH_MOTION = 0.22f;
-constexpr float DASH_TARGET_COOLDOWN = 4.0f;
+constexpr float DASH_TARGET_COOLDOWN = 2.0f;
+constexpr float DASH_RANGE = 16.2f;
 
 const Material bladeSteel{ glm::vec3(0.58f, 0.72f, 0.79f), 0.86f, 58.0f, 0.0f, PAT_BRUSHED };
 const Material bladeEdge{ glm::vec3(0.82f, 0.94f, 1.0f), 0.46f, 35.0f, 0.10f, PAT_PLAIN };
@@ -548,7 +550,7 @@ void castThrust() {
     if (globalTime >= stackExpires) stacks = 0;
     if (stacks >= 2) {
         stacks = 0;
-        storm = {eyePosition(), flatForward(), 24.0f};
+        storm = {eyePosition(), flatForward(), 31.2f};
         stormDrop = eyePosition().y - player.pos.y;
         spawnSparks(storm.pos + storm.dir * 0.8f, wind.color, 12, 4.0f);
         if (stormFx) fxStop(stormFx);
@@ -561,7 +563,7 @@ void castThrust() {
     }
 
     const glm::vec3 start = eyePosition(), dir = forwardDir();
-    glm::vec3 end = start + dir * 5.2f;
+    glm::vec3 end = start + dir * 6.76f;
     float stop;
     if (segmentBlocked(start, end, &stop)) end = glm::mix(start, end, stop);
     fxPlay(stacks == 1 ? "thrust2" : "thrust1", player.pos, flatForward());
@@ -652,7 +654,7 @@ float intercept(glm::vec3 start, glm::vec3 end) {
 
 void dash() {
     if (globalTime < dashReadyAt || finishTime > 0.0f) return;
-    Enemy* enemy = aimEnemy(specialTravel(12.0f), false);
+    Enemy* enemy = aimEnemy(specialTravel(DASH_RANGE), false);
     if (!enemy || enemy->windDashUntil > globalTime) return;
     const glm::vec3 horizontal(enemy->pos.x - player.pos.x, 0, enemy->pos.z - player.pos.z);
     if (glm::dot(horizontal, horizontal) < 0.01f) return;
@@ -1328,12 +1330,21 @@ void drawHud(Batch2D& b, int width, int height) {
     const auto print = [&](const std::string& text, int row) {
         drawText(b, width - textWidth(text, scale) - 12.0f * scale, row * scale, scale, text, glm::vec4(0.93f));
     };
-    print(stacks == 2 ? "[E] WHIRLWIND READY" : "[E] THRUST " + std::to_string(stacks) + "/2", 16);
+    const std::string thrust = stacks == 2 ? "[E] WHIRLWIND" : "[E] THRUST " + std::to_string(stacks) + "/2";
+    print(cooldownLabel(thrust, thrustReadyAt - globalTime), 16);
     const int wallWait = (int)ceilf(std::max(0.0f, wallReadyAt - globalTime));
     print(wallWait > 0 ? "[RMB] WALL " + std::to_string(wallWait) : "[RMB] WIND WALL", 30);
     const int finishWait = (int)ceilf(std::max(0.0f, finishReadyAt - globalTime));
     print(finishWait > 0 ? "[Q] " + std::to_string(finishWait) :
         (aimEnemy(23.0f, true) ? "[Q] FINISH READY" : "[Q] AIM AT AIRBORNE ENEMY"), 44);
+    const Enemy* dashTarget = aimEnemy(specialTravel(DASH_RANGE), false);
+    const float dashUntil = dashTarget ? std::max(dashReadyAt, dashTarget->windDashUntil) : dashReadyAt;
+    const float dashWait = dashUntil - globalTime;
+    if (dashWait > 0.0f) {
+        print(cooldownLabel("[SHIFT] DASH", dashWait), 58);
+    } else {
+        print(dashTarget && finishTime <= 0.0f ? "[SHIFT] DASH READY" : "[SHIFT] AIM AT ENEMY", 58);
+    }
 }
 
 AbilityDef definition() {

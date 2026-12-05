@@ -1,9 +1,9 @@
 #include "cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 #include <array>
 
 namespace {
-constexpr int CAPACITY = 5;
 constexpr float CLOAK_TIME = 4.0f, FUSE = 3.0f, PIN_HOLD = 0.5f, HEAL_TIME = 2.0f;
 constexpr float BLAST = 6.0f, BURST_TIME = 1.12f, FLASH_TIME = 0.12f;
 constexpr float ZOOM_IN = 0.30f, ZOOM_OUT = 0.24f;
@@ -18,10 +18,9 @@ const Material crossColor{{0.66f, 0.08f, 0.055f}, 0.04f, 8.0f, 0.0f, PAT_PLAIN};
 enum class Throwable { None, Held, Armed, Thrown };
 Throwable grenade = Throwable::None;
 glm::vec3 grenadePos{}, grenadeVel{}, healStart{}, burstPos{};
-float pinT = 0, fuse = 0, healT = 0, hitAt = 0, reloadT = 0, boltT = 0, burstT = 0;
+float pinT = 0, fuse = 0, healT = 0, hitAt = 0, boltT = 0, burstT = 0;
 float cloakUntil = 0, cloakReady = 0, healReady = 0, grenadeReady = 0;
 float zoom = 0.0f, flashT = 0.0f;
-int ammo = CAPACITY;
 bool aim = false, pinHeld = false;
 
 bool hidden() { return globalTime < cloakUntil; }
@@ -53,7 +52,6 @@ void grenadeKey() {
     if (grenade == Throwable::None && globalTime >= grenadeReady) {
         grenade = Throwable::Held;
         aim = false;
-        reloadT = 0.0f;
     } else if (grenade == Throwable::Held) {
         pinHeld = true;
         pinT = 0.0f;
@@ -70,17 +68,10 @@ void throwGrenade() {
     grenade = Throwable::Thrown;
 }
 
-void reload() {
-    if (ammo == CAPACITY || holdingGrenade() || usingKit() || boltT > 0 || reloadT > 0) return;
-    reloadT = 1.75f;
-}
-
 void primary() {
     if (usingKit()) healT = 0.0f;
     if (holdingGrenade()) { throwGrenade(); return; }
-    if (boltT > 0.0f || reloadT > 0.0f) return;
-    if (ammo == 0) { reload(); return; }
-    --ammo;
+    if (boltT > 0.0f) return;
     boltT = 0.86f;
     flashT = FLASH_TIME;
     const glm::vec3 eye = eyePosition();
@@ -112,7 +103,6 @@ void primary() {
 void startHeal() {
     if (usingKit() || holdingGrenade() || globalTime < healReady || player.hp >= stats.maxHp) return;
     aim = false;
-    reloadT = 0.0f;
     healStart = player.pos;
     hitAt = player.hurtT;
     healT = specialPrep(HEAL_TIME);
@@ -144,8 +134,10 @@ void detonate(glm::vec3 pos) {
 void tick(float dt) {
     zoom = aim ? std::min(1.0f, zoom + dt / ZOOM_IN) : std::max(0.0f, zoom - dt / ZOOM_OUT);
     flashT = std::max(0.0f, flashT - dt);
-    if (boltT > 0.0f) boltT = std::max(0.0f, boltT - dt);
-    if (reloadT > 0.0f && (reloadT -= dt) <= 0.0f) ammo = CAPACITY;
+    if (boltT > 0.0f) {
+        if (boltT > 0.62f && boltT - dt <= 0.62f) playSound("pubg/bolt", 0.7f);
+        boltT = std::max(0.0f, boltT - dt);
+    }
     burstT = std::max(0.0f, burstT - dt);
     if (usingKit()) {
         if (!abilityHeld(AK_SHIFT) || glm::distance(healStart, player.pos) > 0.15f || player.hurtT > hitAt) healT = 0.0f;
@@ -188,12 +180,11 @@ void tick(float dt) {
 void clearActive() {
     grenade = Throwable::None;
     aim = pinHeld = false;
-    cloakUntil = pinT = fuse = healT = boltT = reloadT = burstT = zoom = flashT = 0.0f;
+    cloakUntil = pinT = fuse = healT = boltT = burstT = zoom = flashT = 0.0f;
 }
 
 void reset() {
     clearActive();
-    ammo = CAPACITY;
     cloakReady = healReady = grenadeReady = 0.0f;
 }
 
@@ -374,9 +365,8 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         drawGrenade(prop, grenade == Throwable::Held);
         return;
     }
-    const float lift = reloadT > 0 ? -0.13f * sinf(PI * reloadT / 1.75f) : 0.0f;
     const float kick = 0.09f * glm::smoothstep(0.62f, 0.86f, boltT);
-    const glm::vec3 shift(-0.30f * ads, 0.205f * ads + lift, kick);
+    const glm::vec3 shift(-0.30f * ads, 0.205f * ads, kick);
     const auto rifle = glm::translate(view, glm::vec3(0.30f, -0.37f, -0.70f) + shift)
         * glm::rotate(glm::mat4(1), -0.095f * (1.0f - ads), {0, 1, 0});
     const auto shape = [&](glm::vec3 pos, glm::vec3 size, const Material& material, bool round) {
@@ -492,7 +482,11 @@ void drawHud(Batch2D& b, int w, int h) {
         }
     }
     const glm::vec4 white(0.88f, 0.92f, 0.84f, 1.0f);
-    drawText(b, 18 * ui, 20 * ui, ui, "KAR98K  " + std::to_string(ammo) + " / 5", white);
+    drawText(b, 18 * ui, 20 * ui, ui, "KAR98K  UNLIMITED", white);
+    drawCooldownRow(b, w, ui, 30, hidden() ? "[Q] GHILLIE ACTIVE / CD" : "[Q] GHILLIE", cloakReady - globalTime);
+    drawCooldownRow(b, w, ui, 44, "[E] GRENADE", grenadeReady - globalTime,
+        holdingGrenade() ? " IN HAND" : grenade == Throwable::Thrown ? " THROWN" : " READY");
+    drawCooldownRow(b, w, ui, 58, "[SHIFT] FIRST AID", healReady - globalTime, usingKit() ? " HEALING" : " READY");
     if (hidden()) drawTextCentered(b, x, y + 38 * ui, ui, "GHILLIE ACTIVE", white);
     if (pinHeld && grenade == Throwable::Held)
         b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / specialPrep(PIN_HOLD), 0.0f, 1.0f), 3 * ui, white);
@@ -506,14 +500,13 @@ AbilityDef definition() {
     AbilityDef d{};
     d.id = 11;
     d.name = "BATTLEGROUNDS";
-    d.help = "LMB KAR98K  HOLD RMB SCOPE  R RELOAD\nQ GHILLIE  E GRENADE  HOLD SHIFT FIRST AID";
+    d.help = "LMB KAR98K  HOLD RMB SCOPE\nQ GHILLIE  E GRENADE  HOLD SHIFT FIRST AID";
     d.lmb = primary;
     d.rmb = aimRifle;
     d.q = cloak;
     d.e = grenadeKey;
     d.shift = startHeal;
     d.release = release;
-    d.reload = reload;
     d.cameraFovOverride = fovOverride;
     d.hidesFromEnemies = hidden;
     d.canUnequip = canUnequip;

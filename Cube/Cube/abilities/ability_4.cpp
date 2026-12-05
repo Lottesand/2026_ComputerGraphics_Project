@@ -1,13 +1,12 @@
 // 능력 4: 다이아 검, 설치형 TNT, 철 골렘, 황금사과, 활
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 
 #include <array>
+#include <deque>
 
 namespace {
-
-constexpr int TNT_STOCK = 10;
-constexpr int TNT_LIMIT = 3;
 constexpr float BLOCK = 0.95f;
 constexpr float PLACE_RANGE = 7.0f;
 constexpr float ARM_HOLD = 0.5f;
@@ -55,15 +54,15 @@ struct Surface {
     const Box* box = nullptr;
 };
 
-std::array<Tnt, TNT_LIMIT> charges;
+std::deque<Tnt> charges;
 std::vector<Blast> blasts;
 std::vector<Puff> puffs;
 std::vector<Arrow> arrows;
-int stock = TNT_STOCK;
+float bowReadyAt = 0.0f;
 float appleChew = 0.0f, lastHealth = -1.0f;
 float rightHold = 0.0f, appleHold = 0.0f, bowHold = 0.0f, slashT = 0.0f;
 float appleReadyAt = 0.0f, golemReadyAt = 0.0f;
-bool holdingRight = false, holdingApple = false, holdingBow = false, roomWasCleared = false;
+bool holdingRight = false, holdingApple = false, holdingBow = false;
 glm::mat3 orientation{1.0f};
 
 float golemTime = 0.0f, golemSwing = 0.0f, golemWait = 0.0f, golemYaw = 0.0f;
@@ -138,9 +137,8 @@ bool positionFree(glm::vec3 center) {
 }
 
 void placeCharge() {
-    if (stock <= 0 || holdingApple) return;
+    if (holdingApple) return;
     auto slot = std::find_if(charges.begin(), charges.end(), [](const Tnt& charge) { return !charge.placed; });
-    if (slot == charges.end()) return;
 
     Surface surface{};
     if (!aimSurface(surface)) return;
@@ -162,12 +160,15 @@ void placeCharge() {
         center.y = std::max(surface.box->bmin().y + half, center.y);
     }
     if (!positionFree(center)) return;
+    if (slot == charges.end()) {
+        charges.push_back({});
+        slot = std::prev(charges.end());
+    }
     *slot = {center, -1.0f, true};
     Box collider{center, glm::vec3(BLOCK), red, true};
     collider.hidden = true;
     collider.owner = &*slot;
     boxes.push_back(collider);
-    --stock;
     playSoundAt("steve/place", center, 1.0f, 0.8f);     // TNT 블록 소리 = 풀 (놓기: 볼륨 (1+1)/2, 음높이 0.8)
 }
 
@@ -190,19 +191,17 @@ void applyBlast(glm::vec3 center) {
 }
 
 void explode(Tnt& charge) {
-    std::array<glm::vec3, TNT_LIMIT> centers;
-    centers[0] = charge.center;
-    size_t count = 1;
+    std::vector<glm::vec3> centers{charge.center};
     removeCharge(charge);
-    for (size_t i = 0; i < count; ++i) {
+    for (size_t i = 0; i < centers.size(); ++i) {
         for (auto& neighbor : charges) {
             if (!neighbor.placed || glm::distance(neighbor.center, centers[i]) > specialRadius(BLAST_RADIUS)) continue;
-            centers[count++] = neighbor.center;
+            centers.push_back(neighbor.center);
             removeCharge(neighbor);
         }
     }
     // 연쇄로 터지는 블록은 먼저 모두 치워 서로의 폭발을 가리지 않게 한다.
-    for (size_t i = 0; i < count; ++i) applyBlast(centers[i]);
+    for (size_t i = 0; i < centers.size(); ++i) applyBlast(centers[i]);
 }
 
 void rightClick() {
@@ -242,7 +241,7 @@ void summon() {
     golem.pos = candidate;
     golemYaw = player.yaw;
     golemTime = specialDuration(GOLEM_TIME);
-    golemHp = 6;
+    golemHp = 12;
     golemWait = golemSwing = 0.0f;
     golemReadyAt = globalTime + specialCooldown(GOLEM_COOLDOWN);
     playSoundAt("steve/golem_summon", candidate + glm::vec3(0, 1.4f, 0));
@@ -314,7 +313,7 @@ void startApple() {
 }
 
 void startBow() {
-    if (holdingApple) return;
+    if (holdingApple || globalTime < bowReadyAt) return;
     holdingBow = true;
     bowHold = 0.0f;
 }
@@ -327,6 +326,7 @@ void release(AbilityKey key) {
         holdingApple = false;
     } else if (key == AK_SHIFT && holdingBow) {
         holdingBow = false;
+        bowReadyAt = globalTime + 0.5f;
         const float power = std::clamp(bowHold / specialPrep(BOW_CHARGE), 0.0f, 1.0f);
         const glm::vec3 eye = eyePosition(), dir = forwardDir();
         playSound("steve/bow", 1.0f, 1.0f / (frand(0.0f, 1.0f) * 0.4f + 1.2f) + power * 0.5f);
@@ -375,6 +375,7 @@ void tickArrows(float dt) {
 
 void clearRoom() {
     for (auto& charge : charges) if (charge.placed) removeCharge(charge);
+    charges.clear();
     blasts.clear();
     puffs.clear();
     arrows.clear();
@@ -384,7 +385,6 @@ void clearRoom() {
     rightHold = appleHold = bowHold = slashT = 0.0f;
     orientation = worldOrient;
     lastHealth = -1.0f;
-    roomWasCleared = roomCleared[currentCell];
 }
 
 void unequip() {
@@ -394,7 +394,7 @@ void unequip() {
 
 void reset() {
     unequip();
-    stock = TNT_STOCK;
+    bowReadyAt = 0.0f;
     appleReadyAt = golemReadyAt = 0.0f;
 }
 
@@ -423,8 +423,6 @@ void tick(float dt) {
     if (lastHealth >= 0.0f && health < lastHealth && !player.dead) playSound("steve/hurt", 1.0f, jitter(0.2f));
     lastHealth = health;
     if (orientation != worldOrient) clearRoom();
-    if (!roomWasCleared && roomCleared[currentCell]) stock = std::min(TNT_STOCK, stock + 1);
-    roomWasCleared = roomCleared[currentCell];
     slashT = std::max(0.0f, slashT - dt);
     tickBlasts(dt);
     for (auto& charge : charges) {
@@ -656,9 +654,8 @@ void hud(Batch2D& batch, int width, int height) {
             glm::vec4(0.95f));
     };
     const int active = (int)std::count_if(charges.begin(), charges.end(), [](const Tnt& t) { return t.placed; });
-    text("TNT " + std::to_string(stock) + "/10   " + std::to_string(active) + "/3 PLACED", 16);
-    const int wait = (int)ceilf(std::max(0.0f, appleReadyAt - globalTime));
-    text(wait > 0 ? "[E] " + std::to_string(wait) : "[E] GOLDEN APPLE", 30);
+    text("TNT UNLIMITED   " + std::to_string(active) + " PLACED", 16);
+    text(cooldownLabel("[E] GOLDEN APPLE", appleReadyAt - globalTime), 30);
     if (holdingApple) text("EATING " + std::to_string(int(100.0f * appleHold / specialPrep(APPLE_TIME))) + "%", 44);
     else if (holdingBow) text("BOW " + std::to_string(int(100.0f * bowHold / specialPrep(BOW_CHARGE))) + "%", 44);
     else {
@@ -669,9 +666,10 @@ void hud(Batch2D& batch, int width, int height) {
                     "TAP PLACE   HOLD ARM", 44);
         }
     }
-    const int summonWait = (int)ceilf(std::max(0.0f, golemReadyAt - globalTime));
-    text(enemyDecoy() ? "[Q] GOLEM HP " + std::to_string(golemHp) :
-        (summonWait > 0 ? "[Q] " + std::to_string(summonWait) : "[Q] GOLEM"), 58);
+    const std::string summon = cooldownLabel("[Q] GOLEM", golemReadyAt - globalTime);
+    text(enemyDecoy() ? summon + " / HP " + std::to_string(golemHp) :
+        summon, 58);
+    text(cooldownLabel("[SHIFT] BOW", bowReadyAt - globalTime), 72);
 }
 
 AbilityDef definition() {

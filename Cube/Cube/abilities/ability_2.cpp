@@ -1,5 +1,6 @@
 // 능력 2: 쌍권총, 수평 점멸, 부착형 펄스폭탄, 시간 역행
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 
 #include <deque>
@@ -80,7 +81,7 @@ std::vector<Blast> blasts;
 glm::mat3 historyOrientation{1.0f};
 int ammo = MAGAZINE;
 float shotWait = 0.0f, reloadWait = 0.0f;
-float blinkReadyAt = 0.0f, recallReadyAt = 0.0f;
+float blinkReadyAt = 0.0f, recallReadyAt = 0.0f, bombReadyAt = 0.0f;
 float kick[2]{}, throwMotion = 0.0f, recallMotion = 0.0f;
 bool recalling = false;
 float recallT = 0.0f, blinkFx = 0.0f;
@@ -244,7 +245,8 @@ void blink() {
 }
 
 void throwBomb() {
-    if (recalling) return;
+    if (recalling || globalTime < bombReadyAt) return;
+    bombReadyAt = globalTime + specialCooldown(8.0f);
     throwMotion = THROW_MOTION;
     const glm::vec3 forward = forwardDir();
     const glm::vec3 toss = forward * 10.0f + glm::vec3(0.0f, 0.85f, 0.0f);
@@ -468,7 +470,7 @@ void reset() {
     lastHp = totalHp();
     killTimes.clear();
     ammo = MAGAZINE;
-    shotWait = reloadWait = blinkReadyAt = recallReadyAt = 0.0f;
+    shotWait = reloadWait = blinkReadyAt = recallReadyAt = bombReadyAt = 0.0f;
 }
 
 void tick(float dt) {
@@ -1076,9 +1078,11 @@ void drawHud(Batch2D& batch, int width, int height) {
     const float blinkWait = std::max(0.0f, blinkReadyAt - globalTime);
     const float recallWait = std::max(0.0f, recallReadyAt - globalTime);
     print(reloadWait > 0.0f ? "RELOADING" : "AMMO " + std::to_string(ammo) + "/40", 16, glm::vec4(pulse.color, 1));
-    print(blinkWait > 0.0f ? "BLINK WAIT" : "BLINK READY", 30, glm::vec4(0.9f));
-    print(recalling ? "[E] REWINDING" : recallWait > 0.0f ? "[E] " + std::to_string((int)ceilf(recallWait)) :
+    print(cooldownLabel("[RMB/SHIFT] BLINK", blinkWait), 30, glm::vec4(0.9f));
+    print(recalling ? "[E] REWINDING" : recallWait > 0.0f ? cooldownLabel("[E] RECALL", recallWait) :
         (historyUsable() ? "[E] RECALL" : "[E] RECORDING"), 44, glm::vec4(0.9f));
+    const float bombWait = bombReadyAt - globalTime;
+    print(cooldownLabel("[Q] PULSE BOMB", bombWait), 58, glm::vec4(0.9f));
 }
 
 // 되감는 동안은 맞지 않는다

@@ -1,9 +1,10 @@
 #include "cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 
 namespace {
-constexpr float ROLL_DURATION = 0.60f;
-constexpr float BUMP_DURATION = 0.22f;
+constexpr float ROLL_DURATION = 0.96f;
+constexpr float BUMP_DURATION = 0.858f;
 constexpr float PEACE_DURATION = 2.0f;
 constexpr float FINGER_RANGE = 10.0f;
 constexpr float WAVE_RADIUS = 12.0f;
@@ -138,7 +139,7 @@ void roll() {
 
 glm::vec2 groundVelocity(float dt, glm::vec2, glm::vec2 adjusted) {
     if (rush == Rush::None || dt <= 0.0f) return adjusted;
-    const float speed = specialTravel(rush == Rush::Roll ? 17.0f : 9.0f);
+    const float speed = specialTravel(rush == Rush::Roll ? 18.0625f : 9.0f);
     return rushDir * speed * std::min(1.0f, rushT / dt);
 }
 
@@ -157,7 +158,7 @@ void tick(float dt) {
     previousPos = to;
     const glm::vec3 body(0.0f, 0.65f, 0.0f);
     const glm::vec3 direction(rushDir.x, 0.0f, rushDir.y);
-    if (glm::distance(from, to) < 2.0f + specialTravel(17.0f) * dt) {
+    if (glm::distance(from, to) < 2.0f + specialTravel(18.0625f) * dt) {
         for (auto& enemy : enemies) {
             if (!enemy.alive || enemy.spawnT < 0.5f ||
                 enemy.poRushHit == rushSerial ||
@@ -169,7 +170,9 @@ void tick(float dt) {
                 shoveDir = {-direction.z, 0.0f, direction.x};
                 if (glm::dot(enemy.pos - to, shoveDir) < 0.0f) shoveDir = -shoveDir;
             }
-            hit(enemy, rush == Rush::Roll ? 0.5f : 0.7f, shoveDir, 1.7f);
+            const bool rolling = rush == Rush::Roll;
+            hit(enemy, rolling ? 0.5f : 0.875f, shoveDir, rolling ? 1.7f : 2.72f);
+            playSoundAt(rush == Rush::Roll ? "po/hit" : "po/bump", enemy.pos, 0.8f, 0.9f);
         }
     }
     rushT -= dt;
@@ -352,15 +355,15 @@ void drawWorld() {
 void drawHud(Batch2D& b, int w, int h) {
     const float scale = h / 420.0f;
     const auto status = [&](const char* label, float available, bool active, int row) {
-        std::string text(label);
-        if (active) text += " ACTIVE";
-        else if (available > globalTime) text += " " + std::to_string((int)ceilf(available - globalTime));
+        const std::string title = active ? std::string(label) + " ACTIVE / CD" : label;
+        const std::string text = cooldownLabel(title, available - globalTime);
         drawText(b, w - textWidth(text, scale) - 12 * scale, row * scale, scale, text,
             active ? glm::vec4(gold.color, 1.0f) : glm::vec4(1.0f));
     };
     status("[Q] SKADOOSH", fingerReady, waveT > 0.0f, 16);
     status("[E] INVULNERABLE", peaceReady, peaceT > 0.0f, 30);
-    status("[SHIFT] ROLL", rollReady, rollGuard, 44);
+    status("[SHIFT] ROLL", rollReady, rush == Rush::Roll, 44);
+    status("[RMB] BUMP", bumpReady, rush == Rush::Bump, 72);
 }
 
 AbilityDef definition() {

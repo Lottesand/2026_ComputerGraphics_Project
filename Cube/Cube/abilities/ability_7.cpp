@@ -7,6 +7,7 @@
 //   fx/*.png, mario_fx.txt                          원작 JPA 파티클 텍스처·방출기 값, 무지개·파이어볼 색 애니메이션
 // 원작 이펙트는 mario_fx.txt 의 emitter 줄을 그대로 재생한다 (fxPlay). 값을 바꾸려면 smg_bake.py 를 다시 돌린다
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 #include <fstream>
 #include <map>
@@ -19,7 +20,7 @@ constexpr float MEGA_TIME = 8.0f;
 constexpr float MEGA_BITE_TIME = 0.42f;
 constexpr float MEGA_GROW_TIME = 0.64f;
 constexpr float MEGA_SHRINK_TIME = 0.65f;
-constexpr float STAR_TIME = 4.0f;
+constexpr float STAR_TIME = 8.0f;
 constexpr float STAR_RAISE_TIME = 0.45f;
 constexpr float POUND_FALL_SPEED = 24.0f;
 constexpr float POUND_RADIUS = 6.0f;
@@ -38,7 +39,7 @@ constexpr float ARM_PITCH = 0.50f, ARM_YAW = 0.30f, ARM_ROLL = 0.35f, ARM_SCALE 
 const Material ember{glm::vec3(1.0f, 0.42f, 0.06f), 0.24f, 19.0f, 1.8f, PAT_PLAIN};
 
 enum class Pound { None, Roll, Drop };
-struct Fireball { glm::vec3 pos, vel; float life; int bounces; int fx; float damage = 0.6f; };
+struct Fireball { glm::vec3 pos, vel; float life; int bounces; int fx; float damage = 0.78f; };
 
 std::vector<Fireball> fireballs;
 Pound pound = Pound::None;
@@ -620,7 +621,7 @@ float growthAmount(float progress) { return glm::smoothstep(0.0f, MEGA_GROW_TIME
 float megaAmount() { return growthAmount(growth) * glm::smoothstep(0.0f, MEGA_SHRINK_TIME, megaTime); }
 float bodyScale() { return glm::mix(1.0f, MEGA_SCALE, megaAmount()); }
 float jumpMul() { return 1.37f; }
-float moveMul() { return starTime > 0.0f ? 1.90f : 1.0f; }
+float moveMul() { return starTime > 0.0f ? 2.28f : 1.0f; }
 
 glm::vec3 flatForward() { return {sinf(player.yaw), 0.0f, -cosf(player.yaw)}; }
 
@@ -722,7 +723,7 @@ void fire() {
     glm::vec3 pos = cameraToWorld(palmCamera(throwLeft ? 1 : 0) + glm::vec3(0, 0, -0.15f));
     float stop;
     if (segmentBlocked(eye, pos, &stop)) pos = glm::mix(eye, pos, std::max(0.0f, stop - 0.03f));
-    Fireball shot{pos, glm::normalize(eye + aim * 22.0f - pos) * 19.0f, 2.5f, 2, 0};
+    Fireball shot{pos, glm::normalize(eye + aim * 22.0f - pos) * 24.7f, 2.5f, 2, 0};
     shot.fx = fxPlay("fire_trail", pos, FIREBALL_SCALE, true);
     fireballs.push_back(shot);
     if (hasSpecialAugment(SpecialAugment::TwinShot)) {
@@ -1090,10 +1091,9 @@ void drawHud(Batch2D& batch, int w, int h) {
     const auto label = [&](const std::string& text, int y) {
         drawText(batch, w - textWidth(text, scale) - 12.0f * scale, y * scale, scale, text, glm::vec4(0.95f));
     };
-    const int q = (int)ceilf(megaTime > 0.0f ? megaTime : std::max(0.0f, megaReadyAt - globalTime));
-    const int e = (int)ceilf(starTime > 0.0f ? starTime : std::max(0.0f, starReadyAt - globalTime));
-    label(q > 0 ? "[Q] MEGA " + std::to_string(q) : "[Q] MEGA READY", 16);
-    label(e > 0 ? "[E] STAR " + std::to_string(e) : "[E] STAR READY", 30);
+    label(cooldownLabel(megaTime > 0.0f ? "[Q] MEGA ACTIVE / CD" : "[Q] MEGA", megaReadyAt - globalTime), 16);
+    label(cooldownLabel(starTime > 0.0f ? "[E] STAR ACTIVE / CD" : "[E] STAR", starReadyAt - globalTime), 30);
+    label(cooldownLabel("[SHIFT] LONG JUMP", jumpReadyAt - globalTime), 58);
 }
 
 void equip() {

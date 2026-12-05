@@ -1,5 +1,6 @@
 // 능력 12: 토벌봉, 합동 토벌, 풀 뽑기 회복과 폴짝 회피
 #include "ability_shapes.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 #include <array>
 
@@ -8,7 +9,7 @@ using namespace abilityShapes;
 
 constexpr float ShoveReach = 14.0f;
 constexpr float HuntLead = 1.35f;
-constexpr float AssistDuration = 5.0f;
+constexpr float AssistDuration = 8.0f;
 constexpr float AssistReach = 1.65f;
 constexpr std::array<float, 2> ArrivalDelay{0.22f, 0.48f};
 constexpr float HealDuration = 3.0f;
@@ -69,7 +70,7 @@ void shove() {
         const glm::vec3 push = glm::normalize(aim + right * (glm::dot(offset, right) * 0.16f));
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, 0.35f, push);
-        if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * specialPush(2.4f)) - center;
+        if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * specialPush(3.6f)) - center;
         spawnSparks(center, pink.color, 8, 3.1f);
     }
 }
@@ -115,21 +116,25 @@ void startAssist() {
     }
 }
 
-void fightNearby(Companion& ally, float dt, const Material& color) {
+const Enemy* fightNearby(Companion& ally, float dt, const Material& color, const Enemy* reserved = nullptr) {
     ally.attackWait = std::max(0.0f, ally.attackWait - dt);
     ally.attackPose = std::max(0.0f, ally.attackPose - dt);
     const glm::vec3 origin = ally.feet + glm::vec3(0, 0.85f, 0);
     Enemy* target = nullptr;
-    float nearest = 10.0f;
+    float nearest = 15.0f, fallbackDistance = 15.0f;
+    Enemy* fallback = nullptr;
     for (auto& enemy : enemies) {
         const glm::vec3 delta = enemyCenter(enemy) - origin;
         const float dist = glm::length(glm::vec2(delta.x, delta.z));
-        if (fabsf(delta.y) <= 1.35f && dist < nearest && visibleEnemy(enemy, origin)) {
+        if (fabsf(delta.y) > 1.35f || dist >= 15.0f || !visibleEnemy(enemy, origin)) continue;
+        if (&enemy == reserved) { fallback = &enemy; fallbackDistance = dist; continue; }
+        if (dist < nearest) {
             nearest = dist;
             target = &enemy;
         }
     }
-    if (!target) return;
+    if (!target) { target = fallback; nearest = fallbackDistance; }
+    if (!target) return nullptr;
     const glm::vec3 delta = target->pos - ally.feet;
     if (nearest > 0.01f) ally.facing = glm::normalize(glm::vec3(delta.x, 0, delta.z));
     if (nearest > AssistReach) {
@@ -143,13 +148,14 @@ void fightNearby(Companion& ally, float dt, const Material& color) {
             ally.feet = feet;
             ally.gait += travel * 8.0f;
         }
-        return;
+        return target;
     }
-    if (ally.attackWait > 0) return;
+    if (ally.attackWait > 0) return target;
     ally.attackWait = 0.82f;
     ally.attackPose = 0.32f;
     spawnSparks(enemyCenter(*target), color.color, 8, 2.6f);
     damageEnemy(*target, 0.58f, ally.facing);
+    return target;
 }
 
 void tickHunt(float dt) {
@@ -170,8 +176,8 @@ void tickHunt(float dt) {
         return;
     }
     const float assistDt = huntAge - std::max(HuntLead, prev);
-    fightNearby(companions[0], assistDt, blue);
-    fightNearby(companions[1], assistDt, amber);
+    const Enemy* firstTarget = fightNearby(companions[0], assistDt, blue);
+    fightNearby(companions[1], assistDt, amber, firstTarget);
 }
 
 void startHarvest() {
@@ -188,7 +194,8 @@ void hop() {
     const glm::vec3 direction = glm::length(wish) > 0.01f ? glm::normalize(wish) : -forward;
     player.vel = direction * specialTravel(9.0f) + glm::vec3(0, 4.9f, 0);
     player.onGround = false;
-    hopReady = specialCooldown(3.0f);
+    hopReady = specialCooldown(2.1f);
+    playSound("chiikawa/hop", 0.8f);
     spawnSparks(player.pos + glm::vec3(0, 0.12f, 0), cream.color, 12, 2.2f);
 }
 
@@ -344,6 +351,11 @@ void drawWorld() {
 }
 
 void drawHud(Batch2D& b, int w, int h) {
+    const float ui = h / 420.0f;
+    drawCooldownRow(b, w, ui, 30, "[RMB] SHOVE", shoveReady);
+    drawCooldownRow(b, w, ui, 44, "[Q] GROUP HUNT", huntReady);
+    drawCooldownRow(b, w, ui, 58, "[E] HARVEST", healReady);
+    drawCooldownRow(b, w, ui, 72, "[SHIFT] HOP", hopReady, player.onGround ? " READY" : " LAND FIRST");
     if (heal <= 0) return;
     const float left = w * 0.5f - 56, y = h * 0.35f;
     b.rect(left, y, 112, 4, glm::vec4(0.12f, 0.23f, 0.13f, 0.75f));
@@ -401,7 +413,7 @@ void test() {
     abilityUpdate(0.09f);
     const float remainingHp = enemies[0].hp;
     abilityUpdate(0.85f);
-    check(stillHere && huntAge < 0.0f && enemies[0].hp == remainingHp, "companions leave after five seconds of combat");
+    check(stillHere && huntAge < 0.0f && enemies[0].hp == remainingHp, "companions leave after eight seconds of combat");
     player.hp = stats.maxHp - 1;
     abilityKey(AK_E, true);
     abilityUpdate(0.8f);

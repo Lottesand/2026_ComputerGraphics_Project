@@ -1,11 +1,12 @@
 // 능력 1: 캡틴 아메리카
 // 좌클 방패/주먹 번갈아 근접, 우클 가드(정면 반사, 6번 막으면 깨짐), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드
 #include "ability_1.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 
 CapState cap;
 const int GUARD_MAX = 6;            // 이만큼 막으면 가드가 깨진다
-const float GUARD_TIME = 3.0f, E_COOLDOWN = 1.0f, Q_COOLDOWN = 8.0f;
+const float Q_DETECT_RANGE = 25.0f, E_COOLDOWN = 1.0f, Q_COOLDOWN = 8.0f;
 const float SHIELD_SPEED = 42.0f, THROW_RANGE = 48.0f;
 const int RICO_BOUNCES = 12;
 
@@ -98,7 +99,7 @@ static int shieldSweep(glm::vec3 p0, glm::vec3 p1) {
 
 // 방패가 다음에 쫓을 적: 지금 자리에서 보이는 가장 가까운 적
 static bool shieldTarget(glm::vec3 p, glm::vec3& dir) {
-    float best = 45.0f;
+    float best = Q_DETECT_RANGE;
     bool found = false;
     for (const auto& e : enemies) {
         if (!e.alive || e.spawnT < 0.5f) continue;
@@ -132,11 +133,9 @@ static void capKeyE() {
 static void capKeyQ() {
     if (cap.shield != SH_HELD || cap.qCd > 0.0f) return;
     glm::vec3 fwd = forwardDir();
-    cap.shield = SH_RICO;
     cap.sPos = eyePosition() + fwd * 0.9f;
     cap.sDir = fwd;
-    glm::vec3 d;
-    if (shieldTarget(cap.sPos, d)) cap.sDir = d;
+    cap.shield = shieldTarget(cap.sPos, cap.sDir) ? SH_RICO : SH_HOME;
     cap.bounces = 0;
     cap.sTime = 0.0f;
     cap.guarding = false;
@@ -197,12 +196,13 @@ static void updateShield(float dt) {
             else cap.shield = SH_HOME;
         } else if (wall) {
             cap.sPos = cap.sPos + (p1 - cap.sPos) * t + n * 0.15f;
-            cap.sDir = glm::reflect(cap.sDir, n);
             ++cap.bounces;
             glm::vec3 d;
             if (shieldTarget(cap.sPos, d)) cap.sDir = d;
+            else cap.shield = SH_HOME;
         } else {
-            cap.sPos = p1;
+            if (shieldTarget(cap.sPos, cap.sDir)) cap.sPos = p1;
+            else cap.shield = SH_HOME;
         }
         if (cap.bounces >= RICO_BOUNCES || cap.sTime > 7.0f) cap.shield = SH_HOME;
         break;
@@ -230,11 +230,8 @@ static void capUpdate(float dt) {
     bool canGuard = cap.shield == SH_HELD && cap.guardLock <= 0.0f && cap.meleeT <= 0.0f;
     if (abilityHeld(AK_RMB) && canGuard) {
         cap.guarding = true;
-        cap.guardT += dt;
-        if (cap.guardT > GUARD_TIME) { cap.guarding = false; cap.guardLock = 1.0f; cap.guardT = 0.0f; }   // 계속 들고 있을 수는 없다
     } else {
         cap.guarding = false;
-        cap.guardT = 0.0f;
         cap.guardRegen += dt;
         if (cap.guardRegen > 1.5f && cap.guardHits > 0) { cap.guardHits--; cap.guardRegen = 0.0f; }
     }
@@ -284,15 +281,15 @@ static void capDrawHud(Batch2D& b, int w, int h) {
     float ui = h / 720.0f, cx = w * 0.5f;
     glm::vec4 blue(0.35f, 0.6f, 1.0f, 1.0f), red(1.0f, 0.3f, 0.25f, 1.0f), white(1, 1, 1, 0.9f);
     float sw = 34.0f * ui, sh = 8.0f * ui, gap = 5.0f * ui, total = GUARD_MAX * sw + (GUARD_MAX - 1) * gap, by = 34.0f * ui;
-    bool broken = cap.guardLock > 1.0f;
+    bool broken = cap.guardLock > 0.0f;
     for (int i = 0; i < GUARD_MAX; ++i)
         b.rect(cx - total * 0.5f + i * (sw + gap), by, sw, sh, broken ? glm::vec4(0.3f, 0.1f, 0.1f, 0.7f)
                                                                : (i < GUARD_MAX - cap.guardHits ? (cap.guarding ? white : blue) : glm::vec4(0, 0, 0, 0.45f)));
-    std::string gl = broken ? "GUARD BROKEN" : (cap.shield != SH_HELD ? "NO SHIELD - BARE FISTS" : (cap.guarding ? "GUARDING - REFLECT" : "GUARD [RMB]"));
+    std::string gl = broken ? cooldownLabel("[RMB] GUARD BROKEN", cap.guardLock) : (cap.shield != SH_HELD ? "NO SHIELD - BARE FISTS" : (cap.guarding ? "GUARDING - REFLECT" : "GUARD [RMB]"));
     drawTextCentered(b, cx, by + sh + 6 * ui, 1.6f * ui, gl, broken ? red : blue);
     std::string es = cap.shield == SH_OUT || cap.shield == SH_WAIT ? "[E] RECALL" : (cap.shield == SH_BACK ? "[E] RETURNING" :
-                     (cap.eCd > 0.0f ? "[E] " + std::to_string((int)ceilf(cap.eCd)) : "[E] THROW"));
-    std::string qs = cap.shield == SH_RICO || cap.shield == SH_HOME ? "[Q] BOUNCING" : (cap.qCd > 0.0f ? "[Q] " + std::to_string((int)ceilf(cap.qCd)) : "[Q] RICOCHET");
+                     (cap.eCd > 0.0f ? cooldownLabel("[E] THROW", cap.eCd) : "[E] THROW"));
+    std::string qs = cap.shield == SH_RICO || cap.shield == SH_HOME ? "[Q] BOUNCING" : (cap.qCd > 0.0f ? cooldownLabel("[Q] RICOCHET", cap.qCd) : "[Q] RICOCHET");
     bool eReady = cap.shield == SH_HELD && cap.eCd <= 0.0f, qReady = cap.shield == SH_HELD && cap.qCd <= 0.0f;
     drawText(b, w - textWidth(es, 2.0f * ui) - 24 * ui, 60 * ui, 2.0f * ui, es, eReady ? blue : white);
     drawText(b, w - textWidth(qs, 2.0f * ui) - 24 * ui, 32 * ui, 2.0f * ui, qs, qReady ? blue : white);
@@ -316,6 +313,10 @@ static AbilityDef def() {
     d.reset = capReset;
     d.onHit = capOnHit;
     d.moveMul = capMoveMul;
+    d.jumpMul = [] { return slideT > 0.0f ? 1.30f : 1.0f; };
+    d.groundVelocity = [](float, glm::vec2, glm::vec2 velocity) {
+        return slideT > 0.0f && glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS ? velocity * 1.25f : velocity;
+    };
     d.drawWorld = capDrawWorld;
     d.drawHand = capDrawHand;
     d.drawHud = capDrawHud;

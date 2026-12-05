@@ -1,18 +1,19 @@
 // 능력 5: 공기포, 빅라이트, 통과형 문, 타임보자기, 헬리콥터
 #include "../cube.h"
+#include "cooldown_hud.h"
 #include "../special_augments.h"
 
 #include <array>
 
 namespace {
 
-constexpr float AIR_INTERVAL = 0.55f;
-constexpr float AIR_SPEED = 56.0f;
+constexpr float AIR_INTERVAL = 0.22f;
+constexpr float AIR_SPEED = 112.0f;
 constexpr float LIGHT_RANGE = 28.0f;
 constexpr float LIGHT_TIME = 4.0f;
 constexpr float LIGHT_COOLDOWN = 8.0f;
 constexpr float CLOTH_RADIUS = 5.0f;
-constexpr float CLOTH_TIME = 4.0f;
+constexpr float CLOTH_TIME = 3.0f;
 constexpr float CLOTH_COOLDOWN = 12.0f;
 constexpr float FLIGHT_TIME = 4.0f;
 constexpr float DOOR_HOLD = 0.6f;
@@ -41,7 +42,7 @@ struct Surface {
 struct AirShot {
     glm::vec3 pos, dir;
     float remaining;
-    float damage = 0.5f;
+    float damage = 0.75f;
 };
 
 std::array<Door, 2> doors;
@@ -50,7 +51,6 @@ AbilityKey equipped = AK_COUNT;
 float airReadyAt = 0.0f, lightReadyAt = 0.0f, clothReadyAt = 0.0f;
 float airKick = 0.0f, lightFlash = 0.0f, clothTime = 0.0f, flightTime = 0.0f;
 glm::vec3 lightStart{}, lightEnd{}, clothCenter{}, previousCenter{};
-glm::vec3 clothNormal{0, 1, 0};
 glm::mat3 orientation{1.0f};
 float qHold = 0.0f, portalLock = 0.0f;
 bool qPending = false, flightAvailable = true;
@@ -247,7 +247,7 @@ void fireAir() {
     const glm::vec3 direction = glm::normalize(aim - muzzle);
     shots.push_back({muzzle, direction, 30.0f});
     if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shots.push_back({muzzle, twinShotDirection(direction), 30.0f, 0.25f});
+        shots.push_back({muzzle, twinShotDirection(direction), 30.0f, 0.375f});
     spawnSparks(muzzle, energy.color, 10, 2.0f);
 }
 
@@ -311,15 +311,19 @@ void useLight() {
 void unfoldCloth() {
     if (globalTime < clothReadyAt) return;
     const Surface surface = aimSurface(23.0f);
-    clothCenter = surface.hit ? surface.pos + surface.normal * 0.09f : eyePosition() + forwardDir() * 9.0f;
-    clothNormal = surface.hit ? surface.normal : glm::vec3(0, 1, 0);
+    const glm::vec3 eye = eyePosition(), forward = forwardDir();
+    const glm::vec3 end = surface.hit ? surface.pos : eye + forward * 23.0f;
+    if (const Enemy* enemy = firstEnemy(eye, end, 0.18f))
+        clothCenter = enemy->pos + glm::vec3(0, ENEMY_H * enemyScale(*enemy) * 0.5f, 0);
+    else
+        clothCenter = surface.hit ? surface.pos + surface.normal * 0.09f : eye + forward * 9.0f;
     clothTime = specialDuration(CLOTH_TIME);
     clothReadyAt = globalTime + specialCooldown(CLOTH_COOLDOWN);
     spawnSparks(clothCenter, pink.color, 18, 2.7f);
 }
 
 float timeAt(glm::vec3 pos) {
-    return clothTime > 0.0f && glm::distance(pos, clothCenter) <= CLOTH_RADIUS ? 0.40f : 1.0f;
+    return clothTime > 0.0f && glm::distance(pos, clothCenter) <= CLOTH_RADIUS ? 0.0f : 1.0f;
 }
 
 void startFlight() {
@@ -360,11 +364,11 @@ bool select(AbilityKey key) {
 }
 
 void leftClick() {
-    if (!abilityHeld(AK_RMB) && select(AK_LMB)) fireAir();
+    if (!abilityHeld(AK_RMB) && (select(AK_LMB) || flightTime > 0.0f)) fireAir();
 }
 
 void rightClick() {
-    if (!abilityHeld(AK_LMB) && select(AK_RMB)) useLight();
+    if (!abilityHeld(AK_LMB) && (select(AK_RMB) || flightTime > 0.0f)) useLight();
 }
 
 void pressQ() {
@@ -374,7 +378,7 @@ void pressQ() {
 }
 
 void pressE() {
-    if (select(AK_E)) unfoldCloth();
+    if (select(AK_E) || flightTime > 0.0f) unfoldCloth();
 }
 
 void pressShift() {
@@ -421,7 +425,6 @@ void tick(float dt) {
             door.up = change * door.up;
         }
         clothCenter = ROOM_C + change * (clothCenter - ROOM_C);
-        clothNormal = change * clothNormal;
         shots.clear();
         lightFlash = 0.0f;
         portalLock = 0.45f;
@@ -440,6 +443,7 @@ void tick(float dt) {
     clothTime = std::max(0.0f, clothTime - dt);
     tickFlight(dt);
     tickDoors(dt);
+    if (equipped == AK_LMB && abilityHeld(AK_LMB) && !abilityHeld(AK_RMB)) fireAir();
     tickAir(dt);
 }
 
@@ -587,11 +591,16 @@ void drawWorld() {
     if (lightFlash > 0.0f) line(lightStart, lightEnd, 0.024f + 0.14f * lightFlash, trim);
     if (clothTime > 0.0f) {
         const float openCloth = std::max(0.04f, glm::smoothstep(0.0f, 0.32f, specialDuration(CLOTH_TIME) - clothTime));
-        const glm::mat4 rim = glm::translate(glm::mat4(1.0f), clothCenter + clothNormal * 0.06f) * orientTo(clothNormal);
-        const glm::mat4 fabric = glm::rotate(rim, PI * 0.5f, glm::vec3(1, 0, 0));
-        clothModel(glm::scale(fabric, glm::vec3(openCloth * 3.6f, 3.6f, openCloth * 3.6f)));
-        const float diameter = 2.0f * CLOTH_RADIUS * openCloth;
-        drawMesh(ringMesh(), glm::scale(rim, glm::vec3(diameter, diameter, 0.019f)), pink);
+        const glm::mat4 center = glm::translate(glm::mat4(1.0f), clothCenter);
+        const float radius = CLOTH_RADIUS * openCloth;
+        for (const glm::vec3 normal : {glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1)}) {
+            const glm::mat4 frame = center * orientTo(normal);
+            for (float latitude : {-0.60f, 0.0f, 0.60f}) {
+                const float diameter = 2.0f * radius * sqrtf(1.0f - latitude * latitude);
+                const glm::mat4 rim = frame * glm::translate(glm::mat4(1.0f), {0, 0, latitude * radius});
+                drawMesh(ringMesh(), glm::scale(rim, glm::vec3(diameter, diameter, 0.035f)), pink);
+            }
+        }
     }
 }
 
@@ -641,13 +650,11 @@ void drawHud(Batch2D& batch, int width, int height) {
     if (equipped == AK_Q) {
         const int installed = int(doors[0].installed) + int(doors[1].installed);
         print("DOORS " + std::to_string(installed) + "/2  HOLD Q DELETE", 30);
-    } else if (equipped == AK_RMB && lightReadyAt > globalTime) {
-        print("LIGHT " + std::to_string((int)ceilf(lightReadyAt - globalTime)), 30);
-    } else if (equipped == AK_E && clothReadyAt > globalTime) {
-        print("CLOTH " + std::to_string((int)ceilf(clothReadyAt - globalTime)), 30);
     }
     if (flightTime > 0.0f) print("FLIGHT " + std::to_string((int)ceilf(flightTime)), 44);
-    else if (!flightAvailable) print("LAND TO RECHARGE", 44);
+    else print(flightAvailable ? "[SHIFT] ROTOR READY" : "[SHIFT] LAND TO RECHARGE", 44);
+    print(cooldownLabel("[RMB] BIG LIGHT", lightReadyAt - globalTime), 72);
+    print(cooldownLabel("[E] TIME CLOTH", clothReadyAt - globalTime), 86);
 }
 
 AbilityDef definition() {
