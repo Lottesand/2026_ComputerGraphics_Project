@@ -379,7 +379,7 @@ void meleeHit(const Swing& s) {
         kick = std::max(kick, 0.022f);
     }
     if (lastHits) {
-        playSound("wukong/hit", 0.95f, (heavy ? 0.85f : 0.95f) + 0.1f * rnd());
+        playSound(heavy ? "wukong/hit_heavy" : "wukong/hit", 1.0f, 0.95f + 0.1f * rnd());
         hitStop = heavy ? 0.09f : 0.055f;
         kick = std::max(kick, heavy ? 0.03f : 0.014f);
     }
@@ -392,7 +392,7 @@ void melee() {
     combo = swingT >= 0 || comboWindow > 0 ? (combo + 1) % 3 : 0;
     swingT = 0;
     swingHit = false;
-    playSound("wukong/swing", combo == SMASH ? 0.95f : 0.8f, (combo == SMASH ? 0.8f : 0.95f) + 0.12f * rnd());
+    playSound(combo == SMASH ? "wukong/swing_heavy" : "wukong/swing", 0.85f, 0.95f + 0.12f * rnd());
 }
 
 void beginThrust() {
@@ -418,7 +418,7 @@ void release(AbilityKey key) {
     const glm::vec3 point = hitLine(thrustStart, thrustEnd, glm::mix(0.85f, 1.37f, ratio), 0.26f);
     thrustHit = lastHits ? point : thrustEnd;
     if (lastHits) {
-        playSound("wukong/hit", 1.0f, 0.85f);
+        playSound(ratio > 0.5f ? "wukong/hit_heavy" : "wukong/hit", 1.0f, 0.9f + 0.1f * rnd());
         hitStop = 0.07f;
     }
     copyStrike(point, reach, true);
@@ -499,6 +499,7 @@ void giantHit() {
     const glm::vec3 path = pose.end - pose.start;
     const float reach = glm::length(path);
     if (reach < 0.1f) return;
+    bool hitAny = false;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemyCenter(enemy);
@@ -515,7 +516,9 @@ void giantHit() {
         damageEnemy(enemy, direct ? 3.35f : 0.85f, dir);
         if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * 2.1f) - center;
         impactFx(center, glm::normalize(dir + glm::vec3(0, 0.5f, 0)), direct ? 1.5f : 0.8f);
+        hitAny = true;
     }
+    if (hitAny) playSound("wukong/hit_heavy", 1.0f, 0.85f);
     // 봉이 떨어진 줄을 따라 흙먼지 벽이 양옆으로 밀려나고, 불똥과 돌 부스러기가 튄다
     const glm::vec3 side = sideOf(slamForward), up(0, 1, 0);
     const int bursts = std::max(1, (int)ceilf(reach / 1.5f));

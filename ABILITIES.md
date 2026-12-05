@@ -664,6 +664,12 @@ Meshy (쓴 크레딧 57 / 한도 100):
 소리: Unity AI `elevenlabs-sound-effects-v3` (ElevenLabs SFX v3), 1개 2 크레딧 × 12 = 24 (한도 300. 이름 "The Monkey King" 을 넣은 프롬프트 2개는 필터에 막혀 과금 없음). 모든 프롬프트 끝에 같은 꼬리
 "Stylized fantasy martial-arts action game sound effect, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
 
+타격 소리는 Unity AI 것이 가볍고 저음이 없어서 마블 라이벌즈 근접 영웅 소리를 겹쳐 다시 구웠다 (`python -I tools/wukong_sounds.py`, 원본 뱅크 뽑는 법은 그 파일 머리말).
+이 넷(swing·hit·slam·land)은 아래 표의 Unity AI 원본 대신 이것을 쓰고, `wukong_bake.py` 는 이 넷을 건너뛴다.
+- `swing1~3` 토르 평타 휘두르기 + 아이언 피스트 주먹 바람, `swing_heavy` (3타 내려찍기) 토르 4타 + 아이언 피스트 센 발차기 바람
+- `hit1~4` 토르 평타 맞힘 + 아이언 피스트 주먹 맞힘 + 합성 저음 쿵 70Hz, `hit_heavy1~3` (3타·모은 찌르기·Q 맞힘) 몬스터 헐크 주먹 맞힘 + 토르 F 맞힘 + 아이언 피스트 강타 + 쿵 50Hz
+- `slam` (Q 봉이 땅에 닿음) 몬스터 헐크 도약 착지 + 토르 Shift·F 맞힘 + 쿵 38Hz, `land` (근두운 내림) 토르 비행 착지
+
 | 파일 | 길이 | 프롬프트 앞부분 | 쓰는 곳 |
 |---|---|---|---|
 | `wukong/swing` | 0.66 s | A fast whoosh of a heavy wooden staff swung hard through the air, sharp swish. | LMB 휘두르기 (음높이 ±8 %) |
