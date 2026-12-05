@@ -292,8 +292,8 @@ void drawEnemy(const Enemy& e) {
     if (e.drone) { drawDrone(e); return; }
     EnemyRig r = enemyRig(e);
     // 면이 큰 로우폴리 사람형 15조각 (enemymesh.cpp). 근접형은 파랑, 원거리형은 빨강. 왼·오른 짝은 같은 메쉬
-    // 유리 결정 무늬 대신 단색 평면 음영: 가는 팔다리의 비스듬한 면이 하얗게 번지지 않고, 면마다 명암만 갈린다
-    Material skin{ (e.rusher ? M_RUSHER : M_ENEMY).color, 0.3f, 24.0f, 0.12f, 0 };
+    // 유리 결정 무늬 대신 깨진 면 조각(PAT_FACET): 면마다 톤만 갈리고 가는 팔다리가 하얗게 번지지 않는다
+    Material skin{ (e.rusher ? M_RUSHER : M_ENEMY).color, 0.3f, 24.0f, 0.05f, PAT_FACET };
     if (e.spawnT < 1.0f) skin.emissive = (1.0f - e.spawnT) * 2.0f;
     if (e.kind == EK_BOMBER) {      // 자폭병: 늘 은은히 빛나고, 불이 붙으면 점점 빨리 깜박인다
         float f = e.atkT > 0.0f ? 1.0f - e.atkT / BOMBER_FUSE : 0.0f;

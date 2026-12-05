@@ -630,7 +630,7 @@ EnemyRig enemyRig(const Enemy& e) {
     r.part[EP_HEAD] = glm::rotate(glm::translate(chest, glm::vec3(0, 0.58f, 0)), P.headP, X);
     for (int i = 0; i < 2; ++i) {
         float s = i == 0 ? -1.0f : 1.0f;
-        glm::mat4 ua = glm::rotate(glm::rotate(glm::translate(chest, glm::vec3(0.2f * s, 0.43f, 0)), P.shP[i], X), P.shR[i] * s, Z);
+        glm::mat4 ua = glm::rotate(glm::rotate(glm::translate(chest, glm::vec3(0.25f * s, 0.45f, 0)), P.shP[i], X), P.shR[i] * s, Z);
         glm::mat4 fa = glm::rotate(glm::translate(ua, glm::vec3(0, -0.36f, 0)), P.elb[i], X);
         r.part[EP_UARM + i] = ua;
         r.part[EP_FARM + i] = fa;
@@ -643,7 +643,7 @@ EnemyRig enemyRig(const Enemy& e) {
     }
     // 손에 든 것: 방패는 가슴 앞, 나머지는 오른손 (손의 -Y = 손가락 끝 방향)
     r.prop = e.kind == EK_SHIELD ? glm::translate(chest, glm::vec3(-0.04f, 0.2f, 0.3f + P.prop))
-                                 : glm::translate(r.part[EP_HAND + 1], glm::vec3(0, -0.07f, 0.0f));
+                                 : glm::translate(r.part[EP_HAND + 1], glm::vec3(0, -0.09f, 0.0f));
     return r;
 }
 

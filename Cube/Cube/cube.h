@@ -77,7 +77,7 @@ const int TEX_SIZE = 512;
 // 월드 데이터
 // ===================================================================
 // 재질 무늬(pattern) 번호. scene_lib.glsl 의 surface()/sceneMain() 과 같은 번호
-enum Pattern { PAT_PLAIN = 0, PAT_TILE, PAT_NOISE, PAT_GLASSWALL, PAT_BRUSHED, PAT_MODEL, PAT_CABIN, PAT_CRYSTAL };
+enum Pattern { PAT_PLAIN = 0, PAT_TILE, PAT_NOISE, PAT_GLASSWALL, PAT_BRUSHED, PAT_MODEL, PAT_CABIN, PAT_CRYSTAL, PAT_FACET };
 
 struct Material {
     glm::vec3 color;
