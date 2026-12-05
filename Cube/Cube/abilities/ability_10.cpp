@@ -300,16 +300,16 @@ void protego() {
     voiceReady = globalTime + 2.5f;
     const glm::vec3 center = player.pos + glm::vec3(0, 0.9f, 0);
     blast(3, player.pos + glm::vec3(0, 0.05f, 0), {0.3f, 0.6f, 1.0f}, {0.85f, 0.95f, 1.0f}, 1.0f, GUARD_RADIUS * 2.0f, 0.5f);
-    blast(4, center + forwardDir() * 2.0f, {0.8f, 0.92f, 1.0f}, {0.25f, 0.5f, 1.0f}, 0.2f, 1.0f, 0.15f);
     protegoCast = PROTEGO_CAST_TIME;
     protegoCastDir = forwardDir();
     protegoCastPos = eyePosition() + protegoCastDir * 1.6f;
-    for (int i = 0; i < 45; ++i) {   // 바닥을 따라 밖으로 쓸려 나가는 빛 알갱이
-        const float a = frand(0.0f, 2.0f * PI);
-        emit(player.pos + glm::vec3(cosf(a) * 2.5f, frand(0.1f, 1.2f), sinf(a) * 2.5f), glm::vec3(cosf(a), frand(0.0f, 0.3f), sinf(a)) * frand(12.0f, 30.0f),
-             glm::mix(glm::vec3(0.3f, 0.6f, 1.0f), glm::vec3(0.85f, 0.95f, 1.0f), frand(0.0f, 1.0f)), frand(0.4f, 0.8f), frand(0.015f, 0.03f), true, 2.5f);
+    for (int i = 0; i < 60; ++i) {   // 발밑에서 기운이 나선으로 돌며 밖으로 퍼져 나간다
+        const float a = frand(0.0f, 2.0f * PI), r = frand(2.5f, 5.0f);
+        const glm::vec3 out(cosf(a), 0.0f, sinf(a)), around(-sinf(a), 0.0f, cosf(a));
+        emit(player.pos + out * r + glm::vec3(0, frand(0.2f, 1.5f), 0), (out * 0.6f + around) * frand(8.0f, 16.0f) + glm::vec3(0, frand(0.5f, 3.0f), 0),
+             glm::mix(glm::vec3(0.12f, 0.4f, 1.0f), glm::vec3(0.55f, 0.85f, 1.0f), frand(0.0f, 1.0f)), frand(0.6f, 1.1f), frand(0.06f, 0.12f), false, 2.0f, -0.5f);
     }
-    glow(center, glm::vec3(0.35f, 0.6f, 1.0f) * 2.2f, 20.0f, 0.4f);
+    glow(center, glm::vec3(0.2f, 0.45f, 1.0f) * 1.2f, 20.0f, 0.4f);
 }
 
 float shieldIntersection(glm::vec3 from, glm::vec3 to) {
@@ -328,10 +328,17 @@ float shieldIntersection(glm::vec3 from, glm::vec3 to) {
     float wall;
     if (segmentBlocked(from, to, &wall) && wall <= t) return -1.0f;
     const glm::vec3 hit = glm::mix(from, to, t);
-    blast(5, hit, {0.3f, 0.6f, 1.0f}, {0.9f, 0.97f, 1.0f}, 0.1f, 0.7f, 0.18f);
-    burst(hit, {0.6f, 0.85f, 1.0f}, 22, 11.0f, 0.012f, 0.45f, true, 6.0f);
-    glow(hit, glm::vec3(0.4f, 0.7f, 1.0f) * 4.0f, 6.0f, 0.15f);
-    playSoundAt("harry/block", hit, 0.8f, 0.9f + 0.2f * frand(0.0f, 1.0f));
+    const glm::vec3 inward = glm::normalize(center - hit);   // 총알이 녹아내린다: 쇳물 방울이 흘러내리고 푸른 연기가 감겨 오른다
+    for (int i = 0; i < 9; ++i)
+        emit(hit + randomDir() * 0.08f, inward * frand(0.3f, 1.2f) + randomDir() * 0.4f, glm::mix(glm::vec3(1.0f, 0.45f, 0.1f), glm::vec3(1.0f, 0.75f, 0.4f), frand(0.0f, 1.0f)),
+             frand(0.7f, 1.3f), frand(0.02f, 0.035f), true, 3.0f, 5.0f);
+    for (int i = 0; i < 14; ++i) {
+        const glm::vec3 r = randomDir();
+        emit(hit + r * 0.15f, glm::cross(r, glm::vec3(0, 1, 0)) * frand(0.8f, 2.0f) + glm::vec3(0, frand(0.4f, 1.5f), 0),
+             glm::mix(glm::vec3(0.12f, 0.35f, 1.0f), glm::vec3(0.5f, 0.8f, 1.0f), frand(0.0f, 1.0f)), frand(0.6f, 1.2f), frand(0.05f, 0.1f), false, 2.5f, -1.0f);
+    }
+    glow(hit, glm::vec3(1.0f, 0.5f, 0.2f) * 1.5f, 4.0f, 0.2f);
+    playSoundAt("harry/block", hit, 0.55f, 0.55f + 0.1f * frand(0.0f, 1.0f));
     if (shieldHits.size() >= 4) shieldHits.erase(shieldHits.begin());
     shieldHits.push_back({hit, SHIELD_HIT_TIME});
     return t;
@@ -474,7 +481,7 @@ void update(float dt) {
         fxLights.push_back({bolt.pos, glm::vec3(1.0f, 0.4f, 0.12f) * 3.5f, 7.0f});
     }
     if (charging) fxLights.push_back({muzzle(), CURSE_COLOR * (0.5f + 1.5f * charge / CHARGE_TIME), 4.5f});
-    if (guard > 0.0f) fxLights.push_back({player.pos + glm::vec3(0, 1.5f, 0), glm::vec3(0.3f, 0.55f, 1.0f) * 1.6f * glm::smoothstep(0.0f, 0.17f, guard), 18.0f});
+    if (guard > 0.0f) fxLights.push_back({player.pos + glm::vec3(0, 1.5f, 0), glm::vec3(0.2f, 0.45f, 1.0f) * 0.8f * glm::smoothstep(0.0f, 0.17f, guard), 18.0f});
     // 비행: 눈앞에서 뒤로 스쳐 가는 바람 줄 (속도감)
     if (flight > 0.0f) {
         const glm::vec3 eye = eyePosition(), forward = forwardDir();
@@ -499,15 +506,16 @@ void update(float dt) {
         }
         glow(feet + glm::vec3(0, 2.0f, 0), SILVER_COLOR * 3.0f, 14.0f, 0.5f);
     }
-    if (guardBefore > 0.35f && guard <= 0.35f && guard > 0.0f) {   // 방패가 육각 조각으로 깨져 떨어진다
+    if (guardBefore > 0.35f && guard <= 0.35f && guard > 0.0f) {   // 기운이 소용돌이치며 위로 흩어진다
         const glm::vec3 center = player.pos + glm::vec3(0, 0.9f, 0);
         for (int i = 0; i < 220; ++i) {
             glm::vec3 n = randomDir();
             n.y = fabsf(n.y) * 0.9f - 0.1f;
-            emit(center + glm::normalize(n) * GUARD_RADIUS, glm::normalize(n) * frand(0.5f, 3.0f), glm::mix(glm::vec3(0.3f, 0.6f, 1.0f), glm::vec3(0.85f, 0.95f, 1.0f), frand(0.0f, 1.0f)),
-                 frand(0.6f, 1.2f), frand(0.05f, 0.11f), false, 0.8f, 7.0f);
+            const glm::vec3 at = glm::normalize(n);
+            emit(center + at * GUARD_RADIUS, glm::cross(at, glm::vec3(0, 1, 0)) * frand(2.0f, 5.0f) + glm::vec3(0, frand(1.0f, 4.0f), 0), glm::mix(glm::vec3(0.12f, 0.4f, 1.0f), glm::vec3(0.55f, 0.85f, 1.0f), frand(0.0f, 1.0f)),
+                 frand(0.8f, 1.5f), frand(0.06f, 0.13f), false, 1.2f, -1.5f);
         }
-        playSound("harry/block", 0.9f, 0.6f);
+        playSound("harry/wind", 0.6f, 0.8f);
     }
     if (dt > 0.0f) {
         float turn = player.yaw - lastYaw;
@@ -666,7 +674,6 @@ float noise(vec3 p) {
     return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-float hexDist(vec2 p) { p = abs(p); return max(dot(p, normalize(vec2(1.0, 1.732))), p.x); }
 void main() {
     vec3 N = normalize(vNormal), V = normalize(uEye - vWorld);
     float facing = abs(dot(N, V)), rim = 1.0 - facing;
@@ -682,31 +689,26 @@ void main() {
         }
         frag = vec4(c, uAlpha * (0.45 + 0.55 * rim));
     } else if (uMode == 1) {
-        // 프로테고: 프레넬 테두리 + 구 위 육각 비늘 + 맞은 자리에서 퍼지는 물결
+        // 프로테고: 단단한 막이 아니라 소용돌이치며 올라가는 푸른 기운. 가는 연기 줄기만 보이고 사이는 비어 있다
         vec3 d = normalize(vWorld - uCenter);
-        vec2 s = vec2(atan(d.z, d.x) * 6.0, asin(clamp(d.y, -1.0, 1.0)) * 7.0);
-        vec2 r = vec2(1.0, 1.732), h = r * 0.5;
-        vec2 a = mod(s, r) - h, b = mod(s - h, r) - h;
-        vec2 g = dot(a, a) < dot(b, b) ? a : b;
-        float cell = smoothstep(0.40, 0.49, hexDist(g));
-        vec2 id = s - g;   // 칸 하나의 가운데 (칸마다 다른 난수)
-        float shimmer = noise(d * 5.0 + vec3(uTime * 0.8));
-        float inner = smoothstep(0.15, 0.49, hexDist(g)) * 0.25;   // 칸 안은 가장자리로 갈수록 옅게 차오름
-        float blink = step(0.94, hash(vec3(id, floor(uTime * 6.0))));   // 여기저기 칸이 번쩍
-        float arc = exp(-pow((noise(d * 6.0 + vec3(uTime * 1.3)) - 0.5) * 45.0, 2.0)) * (0.4 + 0.6 * noise(d * 22.0 - vec3(uTime * 5.0)));   // 표면을 기어가는 번개 줄
-        float h01 = d.y * 0.5 + 0.5, front = uSweep * 1.3 - 0.12;
-        float shown = smoothstep(front + 0.03, front - 0.06, h01 + hash(vec3(id, 1.0)) * 0.08);   // 바닥부터 칸이 하나씩 켜진다
-        float sweepLine = exp(-pow((h01 - front) * 16.0, 2.0)) * (0.35 + 0.65 * cell);
-        float ripple = 0.0;
+        float h01 = d.y * 0.5 + 0.5, ang = atan(d.z, d.x);
+        float twist = ang * 2.0 + h01 * 9.0 - uTime * 1.1;   // 위로 갈수록 감기는 나선
+        vec3 q = vec3(cos(twist), sin(twist), h01 * 4.0 - uTime * 0.6) * 2.2;
+        float n = noise(q) * 0.55 + noise(q * 2.3 + vec3(uTime * 0.4)) * 0.3 + noise(q * 5.1 - vec3(uTime)) * 0.15;
+        float wisp = smoothstep(0.52, 0.82, n);                          // 연기 줄기
+        float thread = exp(-pow((n - 0.62) * 28.0, 2.0)) * 0.6;          // 줄기 가장자리의 가는 실
+        float base = mix(1.0, 0.12, smoothstep(0.45, 1.0, h01));          // 바닥이 진하고 위로 갈수록 흩어진다
+        float foot = exp(-pow((h01 - 0.47) * 30.0, 2.0)) * (0.4 + 0.6 * noise(vec3(ang * 6.0, uTime * 2.0, 0.0)));
+        float front = uSweep * 1.15 - 0.05;
+        float shown = smoothstep(front + 0.08, front - 0.08, h01);       // 바닥부터 감아 올라간다
+        float melt = 0.0;
         for (int i = 0; i < 4; ++i) {
             if (uHits[i].w <= 0.0) continue;
-            float dist = distance(vWorld, uHits[i].xyz), age = 1.0 - uHits[i].w;
-            ripple += (exp(-pow((dist - age * 8.0) * 1.3, 2.0)) + exp(-dist * 0.9) * 0.7) * uHits[i].w;
+            float dist = distance(vWorld, uHits[i].xyz);
+            melt += exp(-dist * 0.6) * uHits[i].w;                        // 맞은 자리 기운이 잠깐 짙어진다
         }
-        float glow = 0.04 + 1.1 * pow(rim, 3.0) + cell * (0.3 + 0.5 * shimmer) + inner * (0.5 + shimmer) + blink * (0.7 * cell + 0.2)
-                   + arc * 0.9 + ripple * 1.8 + uPulse * (0.5 + cell);
-        glow = glow * shown + sweepLine * 2.6;
-        frag = vec4(mix(uColor, uEdge, clamp(ripple + rim * 0.4, 0.0, 1.0)) * glow, uAlpha);
+        float glow = ((wisp * 0.55 + thread) * base * (0.7 + 0.3 * pow(rim, 2.0)) + foot * 0.5 + melt * (0.3 + wisp)) * shown + uPulse * wisp * 0.6;
+        frag = vec4(mix(uColor, uEdge, clamp(thread + melt * 0.6, 0.0, 1.0)) * glow, uAlpha);
     } else if (uMode == 4) {
         // 빛 알갱이·불똥·번쩍: 가운데 흰 심지, 가장자리로 부드럽게 사라짐
         float core = pow(facing, 3.0);
@@ -1002,25 +1004,17 @@ void drawEffects() {
         glUniform3fv(fx.center, 1, glm::value_ptr(center));
         glUniform1f(fx.pulse, expf(-(GUARD_TIME - guard) * 5.0f));   // 펼쳐지는 순간 번쩍
         glUniform1f(fx.sweep, glm::smoothstep(0.0f, 0.5f, GUARD_TIME - guard));
-        fxLook(1, {0.25f, 0.55f, 1.0f}, {0.85f, 0.95f, 1.0f}, 0.9f * fade);
+        fxLook(1, {0.12f, 0.4f, 1.0f}, {0.55f, 0.85f, 1.0f}, 1.0f * fade);
         fxDraw(sphereMesh(48, 96), glm::translate(glm::mat4(1), center) * glm::scale(glm::mat4(1), glm::vec3(GUARD_RADIUS * 2.0f * growth)));
         glUniform1f(fx.sweep, 0.0f);
         // 바닥: 방패 둘레 빛 테 + 발밑에서 도는 작은 문양 고리 두 겹
         const glm::vec3 floor = player.pos + glm::vec3(0, 0.04f, 0);
-        fxLook(3, {0.25f, 0.55f, 1.0f}, {0.85f, 0.95f, 1.0f}, 0.7f * fade);
+        fxLook(3, {0.12f, 0.4f, 1.0f}, {0.55f, 0.85f, 1.0f}, 0.35f * fade);
         fxDraw(discMesh(), glm::translate(glm::mat4(1), floor) * glm::scale(glm::mat4(1), glm::vec3(GUARD_RADIUS * 2.0f * growth, 1, GUARD_RADIUS * 2.0f * growth)));
-        fxLook(6, {0.25f, 0.55f, 1.0f}, {0.85f, 0.95f, 1.0f}, 0.55f * fade);
+        fxLook(6, {0.12f, 0.4f, 1.0f}, {0.55f, 0.85f, 1.0f}, 0.3f * fade);
         fxDraw(discMesh(), glm::translate(glm::mat4(1), floor) * glm::rotate(glm::mat4(1), globalTime * 0.8f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(4.5f, 1, 4.5f)));
-        fxLook(3, {0.25f, 0.55f, 1.0f}, {0.85f, 0.95f, 1.0f}, 0.5f * fade);
+        fxLook(3, {0.12f, 0.4f, 1.0f}, {0.55f, 0.85f, 1.0f}, 0.3f * fade);
         fxDraw(discMesh(), glm::translate(glm::mat4(1), floor) * glm::rotate(glm::mat4(1), -globalTime * 1.3f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(3.2f, 1, 3.2f)));
-    }
-    if (protegoCast > 0.0f) {   // 시전: 지팡이 앞에 마법진이 확 펼쳐졌다 사라진다
-        const float t = 1.0f - protegoCast / PROTEGO_CAST_TIME, open = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t), fade = (1.0f - t) * (1.0f - t);
-        const glm::mat4 face = glm::translate(glm::mat4(1), protegoCastPos) * orientTo(protegoCastDir) * glm::rotate(glm::mat4(1), 0.5f * PI, glm::vec3(1, 0, 0));
-        fxLook(6, {0.3f, 0.6f, 1.0f}, {0.9f, 0.97f, 1.0f}, fade);
-        fxDraw(discMesh(), face * glm::rotate(glm::mat4(1), t * 3.0f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(0.4f + 3.2f * open, 1, 0.4f + 3.2f * open)));
-        fxLook(3, {0.3f, 0.6f, 1.0f}, {0.9f, 0.97f, 1.0f}, 0.7f * fade);
-        fxDraw(discMesh(), glm::translate(face, {0, 0.05f, 0}) * glm::rotate(glm::mat4(1), -t * 4.0f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(0.3f + 2.0f * open, 1, 0.3f + 2.0f * open)));
     }
 }
 
