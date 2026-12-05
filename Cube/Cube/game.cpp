@@ -56,10 +56,9 @@ void spawnWave() {
         return false;
     };
     const float R = 23.0f * ROOM_FILL - 3.0f;     // 큰 방에서도 예전 전투 범위 안에 나온다
-    // 섞는 순서 (debugSpawnEnemy 번호, 8 = 파랑 자폭 드론): 사수·돌격병이 둘씩, 나머지 하나씩
-    static const int MIX[] = { 2, 1, 6, 3, 1, 5, 2, 8, 4, 7 };
-    for (int i = 0; i < count; ++i) {
-        const int k = MIX[i % std::size(MIX)];
+    // 방 유형별 적 구성 (roomtypes.cpp. debugSpawnEnemy 번호, 8 = 파랑 자폭 드론)
+    const std::vector<int> kinds = roomWaveKinds(currentCell, wave, count);
+    for (int k : kinds) {
         bool drone = k == 6 || k == 8;
         glm::vec3 spot(0.0f);
         bool found = false;
@@ -91,6 +90,7 @@ void spawnWave() {
         e.strafe = frand(0, 1) < 0.5f ? -1.0f : 1.0f;
         e.alive = true;
         setEnemyKind(e, k);
+        if (k == 1 && roomType(currentCell) == RT_SWARM) e.var = 0;    // 물량전 돌격병은 맨손
         if (drone && !e.drone) { e.drone = true; e.kind = EK_BASIC; }   // 사람형 자리가 없어 드론으로
         enemies.push_back(e);
     }
@@ -368,6 +368,7 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     placeAugmentPickup();
     onEnterRoomTransform();
     onEnterRoomItems();
+    roomTypeEnter();
     bannerText = id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
     bannerT = 2.5f;
 }
@@ -1389,10 +1390,13 @@ void update(float realDt) {
     updateEnemies(worldDt);
     updateBullets(worldDt);
     updateDebris(worldDt);
+    roomTypeUpdate(worldDt);
 
-    // 정해진 웨이브를 다 막으면 방 클리어 → 이 방의 포털이 열린다
+    // 정해진 웨이브를 다 막으면(파쿠르는 링을 다 지나면) 방 클리어 → 이 방의 포털이 열린다
     if (!roomCleared[currentCell] && !player.dead) {
-        if (wave >= ROOM_WAVES && enemies.empty()) {
+        const int waves = roomWaveCount();
+        if (roomUsesRings() ? roomRingsDone() : wave >= waves && enemies.empty()) {
+            for (auto& e : enemies) if (e.alive) killEnemy(e, glm::vec3(0, 1, 0));     // 링을 다 지나면 남은 적은 부서진다
             roomCleared[currentCell] = true;
             recordAugmentClear(currentCell);
             bannerText = "ROOM CLEAR - PORTALS OPEN";
@@ -1401,7 +1405,7 @@ void update(float realDt) {
             bannerText = "ROOM CLEAR - TAKE THE AUGMENT [F]";
             placeAugmentPickup();
             maybeStartEncounter();
-        } else if (wave < ROOM_WAVES && (int)enemies.size() <= WAVE_NEXT_AT) {
+        } else if (wave < waves && (int)enemies.size() <= WAVE_NEXT_AT) {
             waveTimer -= realDt;
             if (waveTimer <= 0.0f) {
                 spawnWave();

@@ -1548,6 +1548,74 @@ void shotScript(int frame, int w, int h) {
         currentCell = priorCell;
         std::cout << "[test] special augment modifiers and run reset"
                   << (configuredEffects && stats.specialAugments == 0 ? " ok\n" : " FAIL\n");
+        step = 30; sf = frame;
+    }
+    // 방 전투 유형 (roomtypes.cpp): 표, 유형별 적 구성, 파쿠르 링 통과 → 클리어, 틱뎀 안전지대
+    const auto rt = [](bool ok, const std::string& label) { std::cout << "[test] room type " << label << (ok ? " ok" : " FAIL") << "\n"; };
+    static glm::vec3 ringC(0.0f), ringN(0.0f, 0.0f, 1.0f);
+    if (phase == 3 && step == 30 && frame == sf + 1) {
+        int n[6] = {};
+        for (int c = 0; c < 27; ++c) ++n[roomType(c)];
+        rt(n[RT_AIR] == 6 && n[RT_SWARM] == 6 && n[RT_SNIPER] == 5 && n[RT_PARKOUR] == 5 && n[RT_TICK] == 4 && roomType(HUB_CELL) == RT_NONE,
+           "table air 6 swarm 6 sniper 5 parkour 5 tick 4");
+        auto cnt = [](const std::vector<int>& v, int k) { return (int)std::count(v.begin(), v.end(), k); };
+        auto sw = roomWaveKinds(3, 1, 12), sn = roomWaveKinds(4, 1, 12), air = roomWaveKinds(9, 1, 12), pk = roomWaveKinds(2, 1, 12);
+        rt(sw.size() >= 30 && cnt(sw, 5) == 1 && cnt(sw, 1) * 2 >= (int)sw.size() - 2 && cnt(sw, 2) + cnt(sw, 3) + cnt(sw, 4) == 0,
+           "swarm mix " + std::to_string(sw.size()));
+        rt(cnt(sn, 4) == 3 && sn.size() <= 6, "sniper mix");
+        rt(cnt(air, 6) + cnt(air, 8) + cnt(air, 4) == (int)air.size() && cnt(air, 6) > cnt(air, 8), "air mix");
+        rt(pk.size() == 3, "parkour mix");
+        roomCleared[2] = false;
+        travelTo(2, glm::vec3(0.0f));       // 파쿠르 (시계태엽)
+        player.hp = 1000; fadeT = 0.0f; bannerT = 0.0f; waveBannerT = 0.0f;
+        int rings = 0;
+        for (glm::vec3 c, nn; roomRing(rings, c, nn);) ++rings;
+        rt(roomUsesRings() && rings >= 4 && roomWaveCount() == 1, "parkour rings placed " + std::to_string(rings));
+        if (roomRing(0, ringC, ringN)) {
+            player.pos = ringC - ringN * 14.0f - glm::vec3(0, 1.6f, 0);
+            player.vel = glm::vec3(0.0f);
+            aimAt(ringC);
+        }
+    }
+    if (phase == 3 && step == 30 && frame == sf + 3) {
+        saveScreenshot(w, h, "shot_room_rings.ppm");
+        // 테 바깥으로 지나가면 안 세고, 링 안으로 지나가면 센다. 다 지나면 다음 프레임에 방이 깨진다
+        auto cross = [](glm::vec3 c, glm::vec3 nn, glm::vec3 off) {
+            player.pos = c + off - nn * 2.0f - glm::vec3(0, 0.9f, 0); roomTypeUpdate(0.016f);
+            player.pos = c + off + nn * 2.0f - glm::vec3(0, 0.9f, 0); roomTypeUpdate(0.016f);
+        };
+        glm::vec3 side = glm::normalize(glm::cross(ringN, glm::vec3(0, 1, 0)) + glm::vec3(0.0001f));
+        cross(ringC, ringN, side * 5.5f);
+        const std::string hud = roomTypeHud();
+        rt(hud.find("RINGS 0/") != std::string::npos, "ring missed outside rim (" + hud + ")");
+        glm::vec3 c, nn;
+        for (int i = 0; roomRing(i, c, nn); ++i) cross(c, nn, glm::vec3(0.0f));
+        rt(roomRingsDone(), "all rings passed");
+        player.vel = glm::vec3(0.0f);
+    }
+    if (phase == 3 && step == 30 && frame == sf + 5) {
+        rt(roomCleared[2], "parkour room cleared by rings");
+        roomCleared[0] = false;
+        travelTo(0, glm::vec3(0.0f));       // 틱뎀 (마크 지옥)
+        player.hp = 3; player.hurtT = 0.0f; fadeT = 0.0f; bannerT = 0.0f;
+        const glm::vec3 z = roomZoneCenter();
+        player.pos = z + glm::vec3(0, 0.05f, 0);
+        roomTypeUpdate(7.0f);               // 들어온 뒤 6초 유예가 지나도 안에 있으면 안 깎인다
+        const int inHp = player.hp;
+        player.pos = z + glm::vec3(30.0f, 0.05f, 0);
+        roomTypeUpdate(3.0f);
+        rt(inHp == 3 && player.hp == 2 && roomTypeWarn(), "tick damage only outside the safe zone");
+        player.hp = 1000;
+        player.pos = z + glm::vec3(0, 0.05f, 0);      // 안전지대를 내려다볼 빈 자리 (지형 속이면 다른 쪽)
+        for (int k = 0; k < 16; ++k) {
+            glm::vec3 p = z + glm::vec3(cosf(k * 0.785f) * (12.0f + k), 7.0f, sinf(k * 0.785f) * (12.0f + k));
+            if (spotIsFree(p, 0.6f) && !segmentBlocked(p + glm::vec3(0, 1.6f, 0), z)) { player.pos = p; break; }
+        }
+        player.vel = glm::vec3(0.0f);
+        aimAt(z);
+    }
+    if (phase == 3 && step == 30 && frame == sf + 7) {
+        saveScreenshot(w, h, "shot_room_zone.ppm");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

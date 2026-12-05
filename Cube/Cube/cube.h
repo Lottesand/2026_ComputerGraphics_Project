@@ -826,6 +826,20 @@ struct RoomDef {
     const char* post = nullptr;         // 방 전용 후처리(합성) 셰이더 ("rooms/room_NN_post.glsl"). nullptr 이면 composite_fragment.glsl
 };
 bool registerRoom(const RoomDef& d);
+// 방 전투 유형 (roomtypes.cpp, DESIGN.md 2절). 레이드는 허브 보스전에만 있어 방 유형에 없다
+enum RoomType { RT_NONE, RT_AIR, RT_SWARM, RT_SNIPER, RT_PARKOUR, RT_TICK };
+RoomType roomType(int cell);
+std::vector<int> roomWaveKinds(int cell, int wave, int baseCount);   // 이번 웨이브의 적 (debugSpawnEnemy 번호)
+void roomTypeEnter();               // 방에 들어온 뒤 (파쿠르 링, 틱뎀 안전지대 자리)
+void roomTypeUpdate(float dt);
+void drawRoomType();
+bool roomUsesRings();               // 링을 놓은 파쿠르 방이면 웨이브 대신 링으로 깬다
+int roomWaveCount();
+bool roomRingsDone();
+std::string roomTypeHud();          // HUD 오른쪽 위 한 줄
+bool roomTypeWarn();                // 틱뎀 안전지대 밖
+bool roomRing(int i, glm::vec3& c, glm::vec3& n);   // 테스트용: i 번째 링 (없으면 false)
+glm::vec3 roomZoneCenter();
 const RoomDef* findRoom(int cell);
 #define REGISTER_ROOM(...) static const bool roomRegistered_ = registerRoom(__VA_ARGS__)
 void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open = false);   // open: 바닥 한 면만 만들고 roomOpen 을 켠다
