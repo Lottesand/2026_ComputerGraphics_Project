@@ -36,6 +36,7 @@ constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 1.65f
 constexpr float GiantLength = 23.0f, GiantDiameter = 1.2f, ShockRadius = 4.3f;   // 거대 봉 지름은 눈높이(1.6 m)보다 낮아야 누운 봉의 길이가 보인다
 constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
 constexpr float SlamSide = 1.4f;      // 봉이 떨어지는 줄을 옆으로 비켜야 누운 봉이 시선과 겹치지 않고 길게 보인다
+constexpr float HitStarTime = 0.16f;
 constexpr float BlowTime = 0.31f, CloneAppear = 0.70f, TrailLife = 0.9f;
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
@@ -55,6 +56,7 @@ float cloneAttack = 0;
 // 연기 뭉치: 근두운 셰이더 공 하나씩. 분신 등장·퇴장, 근두운 출발·꼬리·흩어짐, Q 착지 먼지에 쓴다
 struct Poof { glm::vec3 pos, drift; float age, life, size, seed; bool gold; };
 std::vector<Poof> poofs;
+std::vector<glm::vec4> hitStars;       // 맞은 자리 별빛: xyz 위치, w 남은 시간
 std::vector<glm::vec4> cloudTrail;     // 근두운 금빛 꼬리: xyz 위치, w 찍힌 시각
 void poof(glm::vec3 at, float spread, float size, float life, int count, glm::vec3 drift = glm::vec3(0), bool gold = false) {
     for (int i = 0; i < count && poofs.size() < 220; ++i) {
@@ -98,9 +100,9 @@ glm::vec3 hitLine(glm::vec3 start, glm::vec3 end, float damage, float padding) {
         if (depth < best) { best = depth; nearest = center; }
         damageEnemy(enemy, damage, dir);
         ++lastHits;
-        spawnSparks(center, edge.color, 8, 4.0f);
-        spawnSparks(center - dir * 0.3f, goldGlow.color, 6, 6.0f);
-        poof(center - dir * 0.35f, 0.12f, 0.35f, 0.3f, 2, -dir * 1.2f);
+        spawnSparks(center - dir * 0.3f, goldGlow.color, 8, 6.0f);
+        poof(center - dir * 0.4f, 0.18f, 0.42f, 0.35f, 3, -dir * 1.5f, true);
+        hitStars.push_back(glm::vec4(center - dir * 0.45f, HitStarTime));
     }
     return nearest;
 }
@@ -155,9 +157,11 @@ void release(AbilityKey key) {
     thrustHit = lastHits ? point : thrustEnd;
     if (lastHits) playSound("wukong/hit", 1.0f, 0.85f);
     copyStrike(point, reach, true);
-    spawnSparks(thrustEnd, goldGlow.color, 12, 4.8f);
-    spawnSparks(thrustEnd, edge.color, 10, 8.0f);
-    poof(thrustEnd, 0.15f, 0.45f, 0.4f, 3, -forwardDir() * 1.5f);
+    spawnSparks(thrustHit, goldGlow.color, 14, 6.0f);
+    poof(thrustHit, 0.25f, 0.6f, 0.45f, 5, -forwardDir() * 1.5f, true);
+    const glm::vec3 side = sideOf(flatForward());      // 봉이 뚫고 간 길을 따라 금빛 구름이 양옆으로 갈라진다
+    for (float d = 1.6f; d < glm::distance(thrustStart, thrustHit) - 0.5f; d += 1.7f)
+        poof(thrustStart + forwardDir() * d, 0.08f, 0.32f, 0.4f, 2, side * (rnd() < 0.5f ? -2.0f : 2.0f), true);
     playSound("wukong/extend", 0.9f, glm::mix(1.15f, 0.9f, charge / ChargeTime));
 }
 
@@ -283,6 +287,7 @@ void clearRoom() {
     charging = false;
     poofs.clear();
     cloudTrail.clear();
+    hitStars.clear();
     wasDead = player.dead;
     lastHurtT = player.hurtT;
 }
@@ -299,6 +304,8 @@ void voice() {
 
 void tick(float dt) {
     voice();
+    for (glm::vec4& star : hitStars) star.w -= dt;
+    hitStars.erase(std::remove_if(hitStars.begin(), hitStars.end(), [](const glm::vec4& q) { return q.w <= 0; }), hitStars.end());
     cloudTrail.erase(std::remove_if(cloudTrail.begin(), cloudTrail.end(),
         [](const glm::vec4& q) { return (float)globalTime - q.w > TrailLife; }), cloudTrail.end());
     for (Poof& p : poofs) { p.age += dt; p.pos += p.drift * dt; p.drift *= expf(-2.5f * dt); }
@@ -571,54 +578,58 @@ void cloud(const CloudPass& pass, const glm::mat4& model, float fade) {
 }
 
 // 가산 패스(장면 셰이더) 위에 금빛 막대로 그리는 것들: 근두운 속도선, 분신이 나타날 때 빛기둥
+// LMB 베기 자국이 지나는 곡선 (카메라 공간). u 0 = 오른쪽 위, 1 = 왼쪽 아래
+glm::vec3 slashAt(float u) {
+    const float a = glm::mix(0.95f, -1.15f, u);
+    return glm::vec3(sinf(a) * 1.25f, 0.05f + cosf(a) * 0.35f - 0.45f, -1.55f + 0.25f * fabsf(sinf(a)));
+}
+
+// RMB 모을 때 봉 끝 (카메라 공간, drawHand 와 같은 식에서 화면 흔들림 bob 만 뺐다)
+glm::vec3 chargeTip() {
+    const float ratio = charge / ChargeTime;
+    const glm::vec3 right(0.34f, -0.43f, -0.62f), left(glm::mix(-0.16f, 0.17f, ratio), glm::mix(-0.20f, -0.31f, ratio), -1.0f - 0.13f * ratio);
+    return left + glm::normalize(left - right) * (0.54f + ratio * 1.04f);
+}
+
 void glowLines() {
     const glm::vec3 eye = eyePosition();
     const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
     const auto cam = [&](glm::vec3 p) { return glm::vec3(invView * glm::vec4(p, 1)); };
-    // LMB: 오른쪽 위에서 왼쪽 아래로 쓸고 지나가는 금빛 호. 봉 끝을 따라가며 꼬리가 옅어진다
+    // LMB 베기 자국 가운데의 밝은 심 (몸통은 toonStrokes 의 금빛 구슬)
     if (meleePose > 0) {
         const float progress = 1.0f - meleePose / 0.28f;
-        const auto arcAt = [](float u) {
-            const float a = glm::mix(0.95f, -1.15f, u);
-            return glm::vec3(sinf(a) * 1.25f, 0.05f + cosf(a) * 0.35f - 0.45f, -1.55f + 0.25f * fabsf(sinf(a)));
-        };
-        const float head = glm::smoothstep(0.0f, 0.7f, progress), tail = glm::smoothstep(0.15f, 1.0f, progress);
-        constexpr int Steps = 12;
-        for (int i = 0; i < Steps; ++i) {
-            const float u0 = glm::mix(tail, head, float(i) / Steps), u1 = glm::mix(tail, head, float(i + 1) / Steps);
-            Material arc = goldGlow;
-            arc.color *= (float(i + 1) / Steps) * 3.0f * (1.0f - glm::smoothstep(0.7f, 1.0f, progress));
-            rod(glm::mat4(1), cam(arcAt(u0)), cam(arcAt(u1)), 0.02f + 0.05f * float(i) / Steps, arc);
+        const float head = glm::smoothstep(0.0f, 0.55f, progress), tail = glm::smoothstep(0.2f, 1.0f, progress);
+        for (int i = 0; i < 14; ++i) {
+            const float u0 = glm::mix(tail, head, i / 14.0f), u1 = glm::mix(tail, head, (i + 1) / 14.0f);
+            Material core = goldGlow;
+            core.color = glm::vec3(1.0f, 0.95f, 0.75f) * 2.2f * (1.0f - progress);
+            rod(glm::mat4(1), cam(slashAt(u0)), cam(slashAt(u1)), 0.012f + 0.02f * sinf(PI * (i + 0.5f) / 14.0f), core);
         }
     }
-    // RMB 모으는 중: 봉 끝에 금빛 고리가 돌며 모이고, 다 모이면 깜빡인다
-    if (charging) {
-        const float ratio = charge / ChargeTime, full = ratio >= 1.0f ? 0.5f + 0.5f * sinf((float)globalTime * 30.0f) : 0.0f;
-        // drawHand 의 봉 끝과 같은 식 (화면 흔들림 bob 은 뺀다)
-        const glm::vec3 right(0.34f, -0.43f, -0.62f), left(glm::mix(-0.16f, 0.17f, ratio), glm::mix(-0.20f, -0.31f, ratio), -1.0f - 0.13f * ratio);
-        const glm::vec3 tip = left + glm::normalize(left - right) * (0.54f + ratio * 1.04f);
-        for (int i = 0; i < 8; ++i) {
-            const float a = i * PI / 4 + (float)globalTime * (4.0f + 6.0f * ratio);
-            const float r = glm::mix(0.32f, 0.09f, ratio);
-            Material spark = goldGlow;
-            spark.color *= 0.8f + 1.6f * ratio + 1.5f * full;
-            const glm::vec3 p(cosf(a) * r, sinf(a) * r, 0);
-            rod(glm::mat4(1), cam(tip + p), cam(tip + p * 0.5f + glm::vec3(0, 0, 0.1f)), 0.012f + 0.012f * ratio, spark);
-        }
+    // 다 모은 봉 끝: 빛나는 심이 두근거린다
+    if (charging && charge >= ChargeTime) {
+        Material core = goldGlow;
+        core.color = glm::vec3(1.0f, 0.92f, 0.6f) * (2.0f + 1.5f * sinf((float)globalTime * 30.0f));
+        const glm::vec3 tip = chargeTip();
+        rod(glm::mat4(1), cam(tip - glm::vec3(0, 0, 0.02f)), cam(tip + glm::vec3(0, 0, 0.02f)), 0.16f, core);
     }
-    // RMB 놓은 뒤: 봉이 지나간 자리에 금빛 줄, 끝에 퍼지는 충격 고리
+    // 찌른 직후: 봉이 지나간 길의 밝은 줄
     if (thrustPose > 0) {
         const float t = 1.0f - thrustPose / 0.26f;
         Material beam = goldGlow;
-        beam.color *= 2.2f * (1.0f - t);
-        rod(glm::mat4(1), thrustGrip, clippedEnd(thrustGrip, thrustEnd), 0.05f * (1.0f - t) + 0.01f, beam);
-        const glm::vec3 dir = glm::normalize(thrustEnd - thrustStart);
-        const glm::vec3 x = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0))), y = glm::cross(x, dir);
-        const float radius = 0.25f + 1.8f * t;
-        for (int i = 0; i < 16; ++i) {
-            const float a0 = i * PI / 8, a1 = (i + 1) * PI / 8;
-            rod(glm::mat4(1), thrustHit + (x * cosf(a0) + y * sinf(a0)) * radius,
-                thrustHit + (x * cosf(a1) + y * sinf(a1)) * radius, 0.07f * (1.0f - t) + 0.01f, beam);
+        beam.color = glm::vec3(1.0f, 0.9f, 0.6f) * 2.0f * (1.0f - t);
+        rod(glm::mat4(1), thrustGrip, thrustHit, 0.06f * (1.0f - t) + 0.01f, beam);
+    }
+    // 맞은 자리 별빛: 카메라를 보는 짧은 빛살 8개가 확 퍼졌다 줄어든다
+    const glm::vec3 camRight(invView[0]), camUp(invView[1]);
+    for (const glm::vec4& star : hitStars) {
+        const float t = 1.0f - star.w / HitStarTime, length = 0.25f + 0.55f * sinf(PI * std::min(1.0f, t * 1.4f));
+        Material ray = goldGlow;
+        ray.color = glm::vec3(1.0f, 0.88f, 0.5f) * 2.4f * (1.0f - t);
+        for (int k = 0; k < 8; ++k) {
+            const float a = k * PI / 4 + 0.3f, reach = k % 2 ? 0.6f : 1.0f;
+            const glm::vec3 d = camRight * cosf(a) + camUp * sinf(a);
+            rod(glm::mat4(1), glm::vec3(star) + d * 0.08f, glm::vec3(star) + d * length * reach, 0.05f * (1.0f - t), ray);
         }
     }
     // 근두운 금빛 꼬리: 지나간 자리를 이어 가늘어지며 사라지는 띠 (가운데 굵은 금, 양옆 가는 줄)
@@ -646,11 +657,59 @@ void glowLines() {
     }
 }
 
+// 근두운과 같은 만화풍 금빛 구슬로 그리는 LMB·RMB 효과 (테두리가 있어 밝은 방에서도 보인다)
+void toonStrokes(const CloudPass& pass) {
+    const glm::vec3 eye = eyePosition();
+    const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
+    const auto bead = [&](glm::vec3 viewPos, float size, float seed, int style) {
+        pass.ball(invView * glm::translate(glm::mat4(1), viewPos) * glm::scale(glm::mat4(1), glm::vec3(size)), seed, 1.0f, style);
+    };
+    // LMB: 초승달 모양 베기 자국. 앞머리가 휘두르는 봉 끝을 따라가고, 꼬리부터 가늘어지며 사라진다
+    if (meleePose > 0) {
+        const float progress = 1.0f - meleePose / 0.28f;
+        const float head = glm::smoothstep(0.0f, 0.55f, progress), tail = glm::smoothstep(0.2f, 1.0f, progress);
+        constexpr int Beads = 40;
+        for (int i = 0; i < Beads; ++i) {
+            const float k = (i + 0.5f) / Beads, u = glm::mix(tail, head, k);
+            const float width = sinf(PI * powf(k, 0.7f)) * (1.0f - 0.5f * progress);      // 앞쪽이 두툼한 초승달
+            if (width < 0.05f) continue;
+            bead(slashAt(u), 0.04f + 0.17f * width, 200.0f + i, 1);
+        }
+    }
+    // RMB 모으는 중: 금빛 구름 말림 세 갈래가 봉 끝으로 감겨 들어간다
+    if (charging) {
+        const float ratio = charge / ChargeTime;
+        const glm::vec3 tip = chargeTip();
+        for (int arm = 0; arm < 3; ++arm)
+            for (int k = 0; k < 9; ++k) {
+                const float u = k / 9.0f;
+                const float a = arm * 2.0f * PI / 3 + u * 2.4f + (float)globalTime * (5.0f + 9.0f * ratio);
+                const float r = (0.07f + 0.30f * (1.0f - 0.65f * ratio)) * (1.0f - 0.8f * u);
+                bead(tip + glm::vec3(cosf(a) * r, sinf(a) * r, 0.03f * u), (0.04f + 0.05f * ratio) * (1.0f - 0.6f * u), 300.0f + arm * 9 + k, 2);
+            }
+        bead(tip, 0.04f + 0.10f * ratio, 330.0f, 1);
+    }
+    // RMB 놓은 직후: 맞은 자리에서 금빛 구슬 고리가 퍼진다 (봉 방향에 수직)
+    if (thrustPose > 0) {
+        const float t = 1.0f - thrustPose / 0.26f;
+        const glm::vec3 dir = glm::normalize(thrustEnd - thrustStart);
+        const glm::vec3 x = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0))), y = glm::cross(x, dir);
+        const float radius = 0.3f + 1.2f * glm::smoothstep(0.0f, 1.0f, t);
+        const float size = std::min(0.45f, 0.3f * radius) * powf(1.0f - t, 0.3f);       // 구슬 간격(반지름의 0.16배)보다 굵게 → 끊기지 않는 고리
+        if (size > 0.02f)
+            for (int i = 0; i < 40; ++i) {
+                const float a = i * 2.0f * PI / 40;
+                pass.ball(glm::translate(glm::mat4(1), thrustHit + (x * cosf(a) + y * sinf(a)) * radius) *
+                    glm::scale(glm::mat4(1), glm::vec3(size)), 400.0f + i, 1.0f, i % 2 ? 1 : 2);
+            }
+    }
+}
+
 void drawEffects() {
     if (shadowPass) return;
     glowLines();
     const bool flying = cloudTime > 0;
-    if ((!flying && poofs.empty()) || !cloudShaderReady()) return;
+    if ((!flying && poofs.empty() && meleePose <= 0 && !charging && thrustPose <= 0) || !cloudShaderReady()) return;
     const CloudPass pass;
     if (flying) {       // 거의 불투명한 금빛 구름이 깊이를 먼저 쓰고, 반투명 연기는 그 뒤에
         const float fade = cloudFade();
@@ -662,6 +721,7 @@ void drawEffects() {
         cloud(pass, invView * glm::translate(glm::mat4(1), {0, -1.20f, -0.75f}) * glm::rotate(glm::mat4(1), PI, glm::vec3(0, 1, 0)) *
             glm::scale(glm::mat4(1), glm::vec3(1.3f, 0.7f, 1.0f)), fade);
     }
+    toonStrokes(pass);
     for (const Poof& p : poofs) {
         const float t = p.age / p.life;
         const float size = p.size * (0.45f + 0.55f * (1.0f - (1.0f - t) * (1.0f - t)));
