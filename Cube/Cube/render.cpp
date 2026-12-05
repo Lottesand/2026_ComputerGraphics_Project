@@ -576,6 +576,7 @@ void drawWorld(bool withEffects) {
     drawTrains();
     drawHoles();
     drawAugmentPickup();
+    drawRoomType();
     drawEncounterItem();
     drawYonduArrow();
     if (const AbilityDef* ab = curAbility()) if (ab->drawWorld) ab->drawWorld();
