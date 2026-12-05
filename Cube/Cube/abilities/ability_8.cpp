@@ -12,7 +12,9 @@ constexpr float WATER_PER_M = 1.0f;         // 얼음 길 1 m 에 드는 물
 constexpr float SEG = 0.55f;                // 마디 간격
 constexpr float REACH = 9.0f;               // 조준점 최대 거리 (허공이면 여기에 그린다)
 constexpr float HALF_W = 1.25f;             // 얼음 길 반폭
-constexpr float THICK = 0.30f;
+constexpr float THICK = 0.75f;              // 새 마디 두께 (윗면에서 뒤쪽으로)
+constexpr float PILE_THICK = 2.8f, PILE_HALF_W = 2.1f;   // 한자리에 꾹 누르고 있으면 여기까지 두꺼워진다
+constexpr float PILE_WATER = 7.0f;          // 쌓는 동안 초당 물
 constexpr float ICE_LIFE = 18.0f, MELT = 1.6f;
 constexpr int MAX_NODES = 700;
 constexpr float ICE_WALK = 9.0f, ICE_RUN = 24.0f, RUN_MUL = 8.5f / 5.5f;
@@ -28,7 +30,7 @@ const Material frostGlow{glm::vec3(0.42f, 0.88f, 1.0f), 0.27f, 30.0f, 1.05f, PAT
 const Material water{glm::vec3(0.25f, 0.6f, 0.95f), 1.2f, 120.0f, 0.25f, PAT_CRYSTAL};
 
 // 얼음 길: 획 = 마디 줄. 마디는 윗면 가운데(p), 진행 방향(t), 폭 방향(side), 윗면 법선(n = side × t)
-struct Node { glm::vec3 p, t, side, n; float born; };
+struct Node { glm::vec3 p, t, side, n; float born; float thick = THICK, halfW = HALF_W; };
 struct Stroke { std::vector<Node> nodes; };
 struct ShardShot { glm::vec3 pos, dir; float remaining; };
 struct Chunk { glm::vec3 pos, vel, axis; float size, life, spin; };
@@ -66,6 +68,9 @@ glm::vec3 muzzle(float side) {
 // ---------------------------------------------------------------- 얼음 길
 float nodeAge(const Node& node) { return globalTime - node.born; }
 float melt(const Node& node) { return glm::clamp((ICE_LIFE - nodeAge(node)) / MELT, 0.0f, 1.0f); }
+float widthOf(const Node& node) { return node.halfW * melt(node); }
+// 새 마디는 0.12초 만에 솟아오르고, 녹을 땐 얇아진다
+float thickOf(const Node& node) { return node.thick * (0.4f + 0.6f * melt(node)) * std::min(1.0f, nodeAge(node) / 0.12f + 0.15f); }
 
 int totalNodes() {
     int count = 0;
@@ -128,8 +133,8 @@ void tickDraw(float dt) {
         return;
     }
     // 조준점이 갑자기 튀어도(가까운 벽 → 허공) 길이 끊기지 않게 붓은 초당 45 m 까지만 따라간다
-    glm::vec3 move = (target - brush) * std::min(1.0f, 16.0f * dt);
-    const float most = 45.0f * dt;
+    glm::vec3 move = (target - brush) * std::min(1.0f, 28.0f * dt);
+    const float most = 70.0f * dt;
     if (glm::length(move) > most) move = glm::normalize(move) * most;
     brush += move;
     if (stroke.nodes.empty()) {
@@ -145,6 +150,24 @@ void tickDraw(float dt) {
         addNode(stroke, last + glm::normalize(brush - last) * SEG);
         waterLevel -= SEG * WATER_PER_M;
         if (stroke.nodes.size() % 3 == 0) spawnSparks(stroke.nodes.back().p, frostGlow.color, 3, 2.2f);
+    }
+    // 붓을 거의 멈추고 누르고 있으면 그 근처 얼음이 뒤쪽으로 두꺼워지고 넓어진다 (방벽 쌓기)
+    if (glm::length(move) < 3.0f * dt && waterLevel > 0.0f) {
+        bool grew = false;
+        for (auto& node : stroke.nodes) {
+            const float near = glm::distance(node.p, brush);
+            if (near > 2.4f || melt(node) < 1.0f) continue;
+            const float k = 1.0f - near / 2.4f;
+            const float thick = std::min(PILE_THICK, node.thick + 5.0f * k * dt);
+            const float half = std::min(PILE_HALF_W, node.halfW + 1.8f * k * dt);
+            grew = grew || thick > node.thick || half > node.halfW;
+            node.thick = thick;
+            node.halfW = half;
+        }
+        if (grew) {
+            waterLevel = std::max(0.0f, waterLevel - PILE_WATER * dt);
+            if (fmodf(globalTime, 0.08f) < dt) spawnSparks(brush, frostGlow.color, 4, 3.0f);
+        }
     }
 }
 
@@ -189,7 +212,7 @@ Contact findIce(glm::vec3 pos, float above) {
             c.n = glm::normalize(glm::mix(a.n, b.n, uc));
             c.side = glm::normalize(glm::mix(a.side, b.side, uc));
             c.t = glm::normalize(span);
-            c.halfW = HALF_W * std::min(melt(a), melt(b));
+            c.halfW = std::min(widthOf(a), widthOf(b));
             c.lat = glm::dot(q - c.s, c.side);
             c.h = glm::dot(q - c.s, c.n);
             if (fabsf(c.lat) > c.halfW + 0.2f || c.h < -0.55f || c.h > above) continue;
@@ -253,7 +276,7 @@ float iceBarrier(glm::vec3 start, glm::vec3 end) {
             const glm::vec3 n = glm::normalize(a.n + b.n);
             const float denom = glm::dot(span, n);
             if (fabsf(denom) < 1e-5f) continue;
-            const glm::vec3 plane = (a.p + b.p) * 0.5f - n * (THICK * 0.5f);
+            const glm::vec3 plane = (a.p + b.p) * 0.5f - n * ((thickOf(a) + thickOf(b)) * 0.25f);
             const float at = glm::dot(plane - start, n) / denom;
             if (at < 0.0f || at > 1.0f || at >= best) continue;
             const glm::vec3 x = start + span * at;
@@ -261,7 +284,7 @@ float iceBarrier(glm::vec3 start, glm::vec3 end) {
             const float u = glm::dot(x - a.p, along) / std::max(1e-6f, glm::dot(along, along));
             if (u < 0.0f || u > 1.0f) continue;
             const glm::vec3 side = glm::normalize(glm::mix(a.side, b.side, u));
-            if (fabsf(glm::dot(x - glm::mix(a.p, b.p, u), side)) > HALF_W * std::min(melt(a), melt(b))) continue;
+            if (fabsf(glm::dot(x - glm::mix(a.p, b.p, u), side)) > std::max(widthOf(a), widthOf(b))) continue;
             best = at;
         }
     }
@@ -579,10 +602,9 @@ void buildRibbon() {
         if (nodes.size() < 2) continue;
         const auto corners = [&](size_t i, glm::vec3* out) {
             const Node& n = nodes[i];
-            const float m = melt(n);
             const float ends = (i == 0 || i + 1 == nodes.size()) ? 0.75f : 1.0f;
-            const float w = HALF_W * m * ends * (0.93f + 0.07f * sinf(i * 2.3f));
-            const float d = THICK * (0.4f + 0.6f * m);
+            const float w = widthOf(n) * ends * (0.93f + 0.07f * sinf(i * 2.3f));
+            const float d = thickOf(n) * (0.85f + 0.3f * hash1(n.born * 11.0f + i));      // 아랫면은 울퉁불퉁
             out[0] = n.p + n.side * w;
             out[1] = n.p - n.side * w;
             out[2] = n.p - n.side * (w * 0.8f) - n.n * d;
@@ -631,9 +653,9 @@ template <class F> void forEachEdgeCrystal(F&& draw) {
             for (const float side : {-1.0f, 1.0f}) {
                 const float r = hash1(n.born * 37.0f + side + i);
                 if (r < 0.35f) continue;
-                const glm::vec3 base = n.p + n.side * (side * HALF_W * 0.88f * m) - n.n * 0.08f;
+                const glm::vec3 base = n.p + n.side * (side * widthOf(n) * 0.88f) - n.n * (thickOf(n) * 0.3f);
                 const glm::vec3 dir = glm::normalize(n.side * side * 0.75f + n.n * 0.6f - n.t * (r - 0.6f));
-                const float size = (0.25f + 0.45f * r) * m;
+                const float size = (0.3f + 0.55f * r) * m * (0.8f + 0.35f * n.thick);
                 draw(glm::translate(glm::mat4(1.0f), base) * orientTo(dir) *
                     glm::scale(glm::mat4(1.0f), glm::vec3(size * 0.45f, size * 0.45f, size * 1.4f)));
             }
