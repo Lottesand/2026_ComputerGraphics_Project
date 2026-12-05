@@ -31,7 +31,7 @@ const Material frostGlow{glm::vec3(0.42f, 0.88f, 1.0f), 0.27f, 30.0f, 1.05f, PAT
 // 얼음 길: 획 = 마디 줄. 마디는 윗면 가운데(p), 진행 방향(t), 폭 방향(side), 윗면 법선(n = side × t)
 struct Node { glm::vec3 p, t, side, n; float born; float thick = THICK, halfW = HALF_W; };
 struct Stroke { std::vector<Node> nodes; };
-struct ShardShot { glm::vec3 pos, dir; float remaining; float damageScale = 1.0f; };
+struct ShardShot { glm::vec3 pos, dir; float remaining; float damageScale = 1.0f; float born = 0.0f; };
 struct Chunk { glm::vec3 pos, vel, axis; float size, life, spin; };
 struct Spike { glm::vec3 pos, dir; float size, born; bool puffed = false; };
 struct Puff { glm::vec3 pos, vel; float born, life, size, seed; };   // 차가운 김 한 덩이
@@ -48,7 +48,7 @@ glm::mat3 orientation{1.0f};
 glm::vec3 brush{};
 bool drawing = false, brushSet = false, dryWarned = false;
 float waterLevel = WATER_MAX, drinkT = 0.0f, drinkReady = 0.0f;
-float shardReady = 0.0f, flashReady = 0.0f, shardPose = 0.0f, drawPose = 0.0f;
+float shardReady = 0.0f, flashReady = 0.0f, shardPose = 0.0f, drawPose = 0.0f, flashPose = 0.0f;   // flashPose: Q 두 손 내밀기 남은 초
 // 얼음 타기
 bool riding = false, spaceWas = false;
 float rideSpeed = 0.0f, rideSide = 0.0f, rideDir = 1.0f, detachUntil = 0.0f, skateSpark = 0.0f;
@@ -65,12 +65,26 @@ float rnd() { return (float)rand() / (float)RAND_MAX; }
 // 1인칭 손 자세 (카메라 공간): 오른손(side 1)은 좌클로 그릴 때 앞으로 뻗어 손바닥을 펴고,
 // 왼손은 파편 던질 때 내지르고 물 마실 때 입으로
 struct HandPose { glm::vec3 palm, elbow, face; float push; };
+constexpr float FLASH_POSE = 0.75f;
+float flashQ() {
+    if (flashPose <= 0.0f) return 0.0f;
+    const float t = FLASH_POSE - flashPose;
+    return std::min(1.0f, t / 0.08f) * std::min(1.0f, flashPose / 0.3f);
+}
 HandPose handPose(float side) {
     const float push = side > 0.0f ? drawPose : std::min(1.0f, shardPose * 7.0f);
     HandPose h{glm::vec3(side * (0.30f - 0.12f * push), -0.24f + 0.12f * push, -0.52f - 0.22f * push),
                glm::vec3(side * (0.50f - 0.10f * push), -0.66f + 0.20f * push, -0.18f - 0.12f * push),
                glm::normalize(glm::mix(glm::vec3(-side * 0.8f, -0.3f, -0.6f), glm::vec3(-side * 0.15f, 0.05f, -1.0f), push)), push};
     const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(specialPrep(DRINK_TIME) - drinkT, drinkT) * 5.0f) : 0.0f;
+    // Q: 두 손을 앞으로 확 내밀어 손바닥을 펼친다 (0.08초에 뻗고 끝에서 천천히 거둔다)
+    const float q = flashQ();
+    if (q > 0.0f) {
+        h.palm = glm::mix(h.palm, glm::vec3(side * 0.2f, -0.12f, -0.74f), q);
+        h.elbow = glm::mix(h.elbow, glm::vec3(side * 0.36f, -0.42f, -0.34f), q);
+        h.face = glm::normalize(glm::mix(h.face, glm::vec3(side * 0.12f, 0.08f, -1.0f), q));
+        h.push = std::max(h.push, q);
+    }
     if (side < 0.0f && drinkUp > 0.0f) {
         h.palm = glm::mix(h.palm, glm::vec3(-0.07f, -0.17f, -0.36f), drinkUp);
         h.elbow = glm::mix(h.elbow, glm::vec3(-0.30f, -0.55f, -0.22f), drinkUp);
@@ -447,10 +461,12 @@ void fireShard() {
     for (int i = 0; i < 3; ++i) puff(palm, face * (2.0f + i) + glm::vec3(0, 0.2f * i, 0), 0.12f + 0.03f * i, 0.4f);
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
-    shots.push_back({start, dir, 40.0f});
+    shots.push_back({start, dir, 40.0f, 1.0f, globalTime});
     if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shots.push_back({start, twinShotDirection(dir), 40.0f, 0.5f});
+        shots.push_back({start, twinShotDirection(dir), 40.0f, 0.5f, globalTime});
 }
+
+float shotGrow(const ShardShot& shot) { return std::min(1.0f, 0.35f + (globalTime - shot.born) / 0.08f); }
 
 void tickShots(float dt) {
     for (auto& shot : shots) {
@@ -499,6 +515,7 @@ void flashFreeze() {
     if (globalTime < flashReady) return;
     flashReady = globalTime + specialCooldown(FLASH_COOLDOWN);
     wave = {eyePosition(), forwardDir(), 0.0f, true};
+    flashPose = FLASH_POSE;
     playSound("frozone/wave");
     voiceReady = 0.0f;
     speak("frozone/vo_q");
@@ -533,6 +550,19 @@ void flashFreeze() {
         spikes.push_back({at, tilt, 0.6f + 0.9f * hash1(i * 3.3f), globalTime + distance / 18.0f * 0.52f});
     }
     spawnSparks(wave.origin + wave.dir * 0.7f, frostGlow.color, 24, 4.4f);
+    // 두 손바닥에서 하얀 냉기가 앞으로 소용돌이치며 터진다
+    {
+        const CamBasis b = camBasis();
+        for (const float side : {-1.0f, 1.0f}) {
+            const glm::vec3 palm = camToWorld(b, glm::vec3(side * 0.2f, -0.12f, -0.76f));
+            for (int i = 0; i < 3; ++i) {
+                const float a = i / 3.0f * 2.0f * PI + side;
+                const glm::vec3 ring = b.right * cosf(a) + b.up * sinf(a);
+                puff(palm + wave.dir * 0.6f + ring * 0.1f, wave.dir * (6.0f + 2.0f * rnd()) + ring * 1.8f, 0.2f, 0.45f);
+            }
+            spawnSparks(palm + wave.dir * 0.4f, frostGlow.color, 6, 3.0f);
+        }
+    }
     for (int i = 0; i < 8; ++i) {
         const float side = hash1(i * 4.1f + globalTime) - 0.5f;
         puff(wave.origin + wave.dir * (3.5f + i * 1.8f) - glm::vec3(0, 1.1f, 0), wave.dir * (7.0f - i * 0.5f) + flatRight() * side * 4.0f, 0.7f + 0.15f * i, 1.3f);
@@ -632,7 +662,7 @@ void clearRoom() {
     puffs.clear();
     wave = FrostWave{};
     drawing = riding = false;
-    shardPose = drawPose = drinkT = 0.0f;
+    shardPose = drawPose = drinkT = flashPose = 0.0f;
     orientation = worldOrient;
     loopSet(sprayLoop, "", false, 0.0f);
     loopSet(skateLoop, "", false, 0.0f);
@@ -667,6 +697,7 @@ void tick(float dt) {
     tickIce();
     tickDrink(dt);
     shardPose = std::max(0.0f, shardPose - dt);
+    flashPose = std::max(0.0f, flashPose - dt);
     drawPose += ((drawing ? 1.0f : 0.0f) - drawPose) * std::min(1.0f, 12.0f * dt);
     if (wave.active) {
         wave.age += dt;
@@ -1013,6 +1044,42 @@ const Mesh& crystalMesh() {
     return mesh;
 }
 
+// 두꺼운 고드름 (z -0.5 뭉툭한 밑동 ~ +0.5 날카로운 끝, 반지름 0.5). 마디마다 울퉁불퉁 부풀었다 줄며 끝으로 가늘어진다
+const Mesh& icicleMesh() {
+    static Mesh mesh;
+    static bool built = false;
+    if (built) return mesh;
+    built = true;
+    std::vector<float> v;
+    constexpr int SIDES = 7, RINGS = 6;
+    const float zs[RINGS] = {-0.5f, -0.38f, -0.18f, 0.02f, 0.2f, 0.36f};
+    const float rs[RINGS] = {0.42f, 0.5f, 0.43f, 0.34f, 0.22f, 0.12f};
+    glm::vec3 ring[RINGS][SIDES];
+    for (int k = 0; k < RINGS; ++k)
+        for (int i = 0; i < SIDES; ++i) {
+            const float a = 2.0f * PI * (i + 0.35f * k) / SIDES;
+            const float r = rs[k] * (0.82f + 0.3f * hash1(k * 7.1f + i * 2.3f));
+            ring[k][i] = {cosf(a) * r, sinf(a) * r, zs[k]};
+        }
+    const glm::vec3 tip(0.02f, -0.01f, 0.5f), bottom(0.0f, 0.0f, -0.56f);
+    for (int i = 0; i < SIDES; ++i) {
+        const int j = (i + 1) % SIDES;
+        for (int k = 0; k + 1 < RINGS; ++k) {
+            pushTri(v, ring[k][i], ring[k][j], ring[k + 1][j]);
+            pushTri(v, ring[k][i], ring[k + 1][j], ring[k + 1][i]);
+        }
+        pushTri(v, ring[RINGS - 1][i], ring[RINGS - 1][j], tip);
+        pushTri(v, bottom, ring[0][j], ring[0][i]);
+    }
+    mesh = uploadMesh(v);
+    return mesh;
+}
+glm::mat4 icicleMatrix(glm::vec3 pos, glm::vec3 dir, float grow = 1.0f) {
+    // 날아가며 축을 따라 천천히 돈다
+    return glm::translate(glm::mat4(1.0f), pos) * orientTo(dir) * glm::rotate(glm::mat4(1.0f), globalTime * 6.0f, glm::vec3(0, 0, 1)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.2f, 0.2f, 1.3f) * grow);
+}
+
 // 가시 하나 = 큰 가시 + 밑동 둘레 작은 가시 둘 (조금 늦게 솟는다)
 template <class F> void forEachSpike(F&& draw) {
     int k = 0;
@@ -1133,8 +1200,7 @@ void drawEffects() {
     forEachFrozenCrystal([&](const glm::mat4& m, bool crystal) { if (crystal) pass.draw(crystalMesh(), m, 3, cyan, 1.0f); });
     forEachSpike([&](const glm::mat4& m) { pass.draw(crystalMesh(), m, 3, cyan, 1.0f); });
     for (const auto& c : chunks) pass.draw(tetraMesh, chunkMatrix(c), 3, cyan, 1.0f, {1, 1}, 0.2f);
-    for (const auto& shot : shots)
-        pass.draw(tetraMesh, glm::translate(I, shot.pos) * orientTo(shot.dir) * glm::scale(I, glm::vec3(0.16f, 0.16f, 0.75f)), 3, cyan, 1.0f);
+    for (const auto& shot : shots) pass.draw(icicleMesh(), icicleMatrix(shot.pos, shot.dir, shotGrow(shot)), 3, cyan, 1.0f, {1, 1}, 0.25f);
     glEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
 
@@ -1186,9 +1252,20 @@ void drawEffects() {
             const float glow = std::max(idle, push);
             if (side < 0.0f && drinkT > 0.0f) continue;
             const glm::vec3 at = palmWorld(side);
-            const float size = 0.07f + 0.05f * push;
+            const float size = 0.07f + 0.05f * push + 0.08f * flashQ();
             const glm::mat4 m(glm::vec4(b.right * size, 0), glm::vec4(b.up * size, 0), glm::vec4(b.back, 0), glm::vec4(at, 1));
-            pass.draw(fx.card, m, 6, cyan, glow * 0.7f, {1, 1}, side * 0.3f);
+            pass.draw(fx.card, m, 6, cyan, glow * (0.7f + 0.4f * flashQ()), {1, 1}, side * 0.3f);
+        }
+    }
+    // Q 두 손에서 뻗는 냉기 원뿔: 손바닥에서 좁게 나와 앞으로 넓게 퍼지며 나선으로 감긴다
+    if (const float q = flashQ(); q > 0.0f) {
+        const glm::vec3 fwd = forwardDir();
+        const float reach = 2.0f + 9.0f * std::min(1.0f, (FLASH_POSE - flashPose) / 0.35f);
+        for (const float side : {-1.0f, 1.0f}) {
+            const glm::vec3 from = palmWorld(side);
+            const glm::mat4 m = tubeBetween(from, from + fwd * reach);
+            pass.draw(fx.tube, m, 1, cyan, q, {0.06f, 1.6f}, reach);
+            pass.draw(fx.tube, m, 1, glm::vec3(0.9f, 0.98f, 1.0f), 1.2f * q, {0.04f, 0.6f}, reach * 2.0f);
         }
     }
     if (wave.active) {
@@ -1198,8 +1275,8 @@ void drawEffects() {
             glm::scale(I, glm::vec3(1, 1, length)), 1, cyan, 1.0f - age * 0.8f, {0.2f, length * 0.78f});
     }
     for (const auto& shot : shots) {
-        pass.draw(tetraMesh, glm::translate(I, shot.pos) * orientTo(shot.dir) * glm::scale(I, glm::vec3(0.24f, 0.24f, 0.95f)), 2, cyan, 0.5f);
-        pass.draw(fx.tube, tubeBetween(shot.pos - shot.dir * 2.2f, shot.pos), 1, cyan, 0.7f, {0.02f, 0.14f});
+        pass.draw(icicleMesh(), icicleMatrix(shot.pos, shot.dir, 1.2f * shotGrow(shot)), 2, cyan, 0.12f);      // 둘레 냉기 빛
+        pass.draw(fx.tube, tubeBetween(shot.pos - shot.dir * 3.0f, shot.pos - shot.dir * 0.3f), 1, cyan, 0.8f, {0.03f, 0.22f}, 3.0f);   // 꼬리 김
     }
     // 5) 차가운 김: 카메라를 보는 판 (VP 의 첫 두 행 = 화면 오른쪽·위 방향)
     const glm::vec3 right = glm::normalize(glm::vec3(sceneVP[0][0], sceneVP[1][0], sceneVP[2][0]));
