@@ -4,7 +4,9 @@
 
 namespace {
 constexpr float ROLL_DURATION = 0.60f;
-constexpr float BUMP_DURATION = 0.22f;
+constexpr float BUMP_DURATION = 0.28f;
+constexpr float PUNCH_TIME = 0.24f;    // 주먹 한 번 (뻗기 28% → 거두기)
+constexpr float STRIKE_DELAY = 0.06f;  // 누르고 주먹이 다 뻗는 순간에 맞힌다 (소리·섬광이 동작과 맞게)
 constexpr float PEACE_DURATION = 2.0f;
 constexpr float FINGER_RANGE = 10.0f;
 constexpr float WAVE_RADIUS = 12.0f;
@@ -50,26 +52,36 @@ void hit(Enemy& e, float damage, glm::vec3 dir, float push) {
     }
 }
 
+float strikeAt = -1.0f;   // 주먹이 닿을 시각 (tick 에서 판정)
+
 void punch() {
     if (rush != Rush::None || globalTime < punchReady) return;
     combo = globalTime - punchReady < COMBO_WINDOW ? combo % 3 + 1 : 1;
-    punchT = 0.22f;
-    punchReady = globalTime + (combo == 3 ? 0.38f : 0.25f);
+    punchT = PUNCH_TIME;
+    punchReady = globalTime + (combo == 3 ? 0.40f : 0.26f);
+    strikeAt = globalTime + STRIKE_DELAY;
+    playSound("po/whoosh", 0.8f, combo == 3 ? 0.8f : frand(0.95f, 1.12f));
+}
+
+// 주먹이 다 뻗은 순간: 가까운 적 하나 (3타는 앞 부채꼴 전부)
+void strike() {
     const glm::vec3 start = eyePosition(), direction = forwardDir();
     const bool finisher = combo == 3;
     Enemy* closest = nullptr;
     float nearest = 1e8f;
+    bool any = false;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 target = center(enemy), delta = target - start;
         const float distance = glm::length(delta);
-        if (distance > 3.0f || glm::dot(delta, direction) < distance * 0.65f ||
+        if (distance > 3.2f || glm::dot(delta, direction) < distance * 0.65f ||
             segmentBlocked(start, target)) continue;
         if (finisher) {
             const glm::vec2 f = flatForward();
-            hit(enemy, 0.9f, {f.x, 0.0f, f.y}, 1.5f);
+            hit(enemy, 0.9f, {f.x, 0.0f, f.y}, 1.8f);
             bursts.push_back({target, direction, 0.0f, BurstKind::Finisher});
             spawnSparks(target, gold.color, 18, 5.0f);
+            any = true;
         } else if (distance < nearest) {
             nearest = distance;
             closest = &enemy;
@@ -79,11 +91,14 @@ void punch() {
         damageEnemy(*closest, 0.55f, direction);
         bursts.push_back({center(*closest), direction, 0.0f, BurstKind::Punch});
         spawnSparks(center(*closest), glm::vec3(1.0f, 0.9f, 0.7f), 8, 3.5f);
+        any = true;
     }
     // 3타는 허공에 쳐도 앞으로 기공 파동
-    if (finisher) bursts.push_back({start + direction * 1.4f - glm::vec3(0, 0.15f, 0), direction, 0.0f, BurstKind::Finisher});
-    playSound("po/swing", 0.7f, finisher ? 0.85f : 0.95f + 0.1f * frand(0.0f, 1.0f));
-    if (closest || finisher) playSound("po/hit", finisher ? 1.0f : 0.75f, finisher ? 0.8f : 1.0f);
+    if (finisher) {
+        bursts.push_back({start + direction * 1.4f - glm::vec3(0, 0.15f, 0), direction, 0.0f, BurstKind::Finisher});
+        playSound("po/hit", 0.8f, 0.75f);
+    }
+    if (any) playSound("po/smack", finisher ? 1.0f : 0.8f, finisher ? 0.8f : frand(0.95f, 1.1f));
 }
 
 void beginRush(Rush type, float time) {
@@ -99,7 +114,8 @@ void bellyBump() {
     if (rush != Rush::None || !player.onGround || globalTime < bumpReady) return;
     bumpReady = globalTime + 2.0f;
     beginRush(Rush::Bump, BUMP_DURATION);
-    playSound("po/bump");
+    playSound("po/bounce", 0.9f);
+    playSound("po/whoosh", 0.6f, 0.7f);
     bumpWaveT = BUMP_WAVE_TIME;
     bumpOrigin = player.pos;
     bumpDir = glm::vec3(rushDir.x, 0.0f, rushDir.y);
@@ -143,10 +159,10 @@ void fingerHold() {
     }
     spawnSparks(waveCenter, gold.color, 40, 8.0f);
     playSound("po/finger");
-    say("po/v_fat", 3.6f);
-    playSoundAt("po/boom", waveCenter, 1.0f);
-    playSoundAt("po/swirl", waveCenter, 0.8f);
-    playSoundAt("po/gong", waveCenter, 0.6f, 0.9f);
+    say("po/v_fat", 2.4f);
+    playSoundAt("po/q_impact", waveCenter, 1.0f);
+    playSoundAt("po/boom", waveCenter, 0.6f, 0.8f);
+    playSoundAt("po/q_coil", waveCenter, 0.9f);
 }
 
 void innerPeace() {
@@ -155,7 +171,7 @@ void innerPeace() {
     peaceT = PEACE_DURATION;
     spawnSparks(player.pos + glm::vec3(0, 0.8f, 0), gold.color, 12, 1.6f);
     playSound("po/gong", 0.45f, 1.25f);
-    say("po/v_peace", 3.7f);
+    say("po/v_peace", 3.1f);
 }
 
 void roll() {
@@ -170,12 +186,13 @@ void roll() {
     if (glfwGetKey(gWindow, GLFW_KEY_D) == GLFW_PRESS) wish += right;
     if (glfwGetKey(gWindow, GLFW_KEY_A) == GLFW_PRESS) wish -= right;
     if (glm::length(wish) > 0.01f) rushDir = glm::normalize(wish);
-    playSound("po/roll", 0.8f);
+    playSound("po/tumble", 0.9f);
+    playSound("po/whoosh", 0.5f, 0.6f);
 }
 
 glm::vec2 groundVelocity(float dt, glm::vec2, glm::vec2 adjusted) {
     if (rush == Rush::None || dt <= 0.0f) return adjusted;
-    const float speed = rush == Rush::Roll ? 17.0f : 9.0f;
+    const float speed = rush == Rush::Roll ? 17.0f : 12.0f;
     return rushDir * speed * std::min(1.0f, rushT / dt);
 }
 
@@ -197,6 +214,10 @@ void dragonTick(float before) {
     for (int k = 0; k < 2; ++k) spawnSparks(dragonCoil(frand(0.0f, reveal), progress), gold.color, 1, 1.4f);
     if (progress > 0.7f)
         for (int k = 0; k < 4; ++k) spawnSparks(dragonCoil(frand(0.0f, 1.0f), progress), gold.color, 1, 2.2f);
+    if (before < 0.75f && progress >= 0.75f) {
+        playSoundAt("po/q_finale", waveCenter, 1.0f);
+        playSoundAt("po/gong", waveCenter, 0.55f, 0.9f);
+    }
     if (before < 0.3f && progress >= 0.3f) {
         const glm::vec3 head = dragonCoil(0.0f, progress);
         const glm::vec3 jaw = glm::normalize(head - dragonCoil(0.02f, progress));
@@ -215,7 +236,7 @@ void stopRush() {
 bool wasDead = false;
 float lastHurtT = 0.0f;
 void painVoice() {
-    if (player.dead && !wasDead) { voiceUntil = 0.0f; say("po/death", 1.4f); }
+    if (player.dead && !wasDead) { voiceUntil = 0.0f; say("po/death", 1.85f); }
     else if (!player.dead && player.hurtT > lastHurtT + 0.5f) say(frand(0.0f, 1.0f) < 0.5f ? "po/hurt" : "po/hurt2", 0.9f);
     wasDead = player.dead;
     lastHurtT = player.hurtT;
@@ -223,6 +244,10 @@ void painVoice() {
 
 void tick(float dt) {
     painVoice();
+    if (strikeAt >= 0.0f && globalTime >= strikeAt) {
+        strikeAt = -1.0f;
+        strike();
+    }
     punchT = std::max(0.0f, punchT - dt);
     peaceT = std::max(0.0f, peaceT - dt);
     const float before = waveT > 0.0f ? 1.0f - waveT / WAVE_DURATION : 1.0f;
@@ -257,7 +282,8 @@ void tick(float dt) {
                 if (glm::dot(enemy.pos - to, shoveDir) < 0.0f) shoveDir = -shoveDir;
             }
             hit(enemy, rush == Rush::Roll ? 0.5f : 0.7f, shoveDir, 1.7f);
-            playSoundAt(rush == Rush::Roll ? "po/hit" : "po/bump", enemy.pos, 0.8f, 0.9f);
+            playSoundAt("po/smack", enemy.pos, 0.9f, rush == Rush::Roll ? 1.05f : 0.75f);
+            if (rush == Rush::Bump) playSoundAt("po/bump", enemy.pos, 0.8f, 0.9f);
             bursts.push_back({center(enemy), shoveDir, 0.0f, rush == Rush::Roll ? BurstKind::Punch : BurstKind::Bump});
         }
     }
@@ -280,16 +306,18 @@ void clearActive() {
     stopRush();
     peaceT = waveT = bumpWaveT = 0.0f;
     punchT = 0.0f;
+    strikeAt = -1.0f;
     bursts.clear();
     combo = 0;
 }
 
 void equip() {
     for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll", "po/roar", "po/swirl", "po/boom", "po/hurt", "po/hurt2", "po/death",
-                             "po/v_dragon", "po/v_fat", "po/v_peace"})
+                             "po/v_dragon", "po/v_fat", "po/v_peace",
+                             "po/q_impact", "po/q_coil", "po/q_finale", "po/whoosh", "po/smack", "po/bounce", "po/tumble"})
         preloadSound(name);
     voiceUntil = 0.0f;
-    say("po/v_dragon", 3.7f);
+    say("po/v_dragon", 2.6f);
     clearActive();
 }
 
@@ -441,26 +469,64 @@ glm::mat4 armPose(const glm::mat4& view, glm::vec3 fist, glm::vec3 elbow, glm::v
     return view * basis * glm::scale(glm::mat4(1), {S, mirror ? -S : S, S}) * glm::translate(glm::mat4(1), {-0.38f, 0.0f, 0.0f});
 }
 
+// 주먹 뻗기 곡선 (0 자세 → 1 다 뻗음): 앞 28% 에 확 뻗고 나머지에 천천히 거둔다
+float punchExtend() {
+    if (punchT <= 0.0f) return 0.0f;
+    const float s = 1.0f - punchT / PUNCH_TIME;
+    if (s < 0.28f) { const float t = s / 0.28f; return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t); }
+    return 1.0f - glm::smoothstep(0.28f, 1.0f, s);
+}
+// 배치기 곡선: 처음 30% 에 배를 내밀고 나머지에 돌아온다
+float bumpCurve() {
+    if (rush != Rush::Bump) return 0.0f;
+    const float s = 1.0f - rushT / BUMP_DURATION;
+    return s < 0.3f ? glm::smoothstep(0.0f, 0.3f, s) : 1.0f - glm::smoothstep(0.3f, 1.0f, s);
+}
+// 구르기 진행 0..1
+float rollProgress() { return rush == Rush::Roll ? 1.0f - rushT / ROLL_DURATION : 0.0f; }
+
+// 화면 연출: 구르기는 앞으로 한 바퀴 공중제비, 배치기는 앞으로 쏠림, 주먹은 살짝 반동
+float cameraPitchOffset() {
+    const float roll = rollProgress();
+    if (roll > 0.0f) return -2.0f * PI * glm::smoothstep(0.0f, 1.0f, roll);
+    return -0.10f * bumpCurve() + 0.025f * punchExtend();
+}
+// 시야각 펀치: 주먹은 살짝 당겨 들어가고 (3타는 더), 배치기는 확 넓어진다
+float cameraFov() {
+    const float kick = -(combo == 3 ? 7.0f : 3.5f) * punchExtend() + 16.0f * bumpCurve() + 8.0f * sinf(PI * rollProgress());
+    return fabsf(kick) < 0.01f ? 0.0f : gfx.fov + player.camFov + kick;
+}
+
 void drawHand(const glm::mat4& invView, float bobX, float bobY) {
     const float prayer = glm::smoothstep(0.0f, 0.18f, PEACE_DURATION - peaceT) *
         glm::smoothstep(0.0f, 0.18f, peaceT);
-    const float swing = punchT / 0.22f;
-    const float rolling = rush == Rush::Roll ? 1.0f : 0.0f;
-    const float rollPhase = rolling * (ROLL_DURATION - rushT) * 17.0f;
-    const float bump = rush == Rush::Bump ? sinf(PI * rushT / BUMP_DURATION) : 0.0f;
+    const float ext = punchExtend();
+    const float rolling = rush == Rush::Roll ? glm::smoothstep(0.0f, 0.12f, rollProgress()) * (1.0f - glm::smoothstep(0.85f, 1.0f, rollProgress())) : 0.0f;
+    const float bump = bumpCurve();
     const glm::mat4 view = invView * TRS({bobX * (1.0f - prayer), bobY * (1.0f - prayer), 0}, {1, 1, 1});
     // 털이 까맣게 뭉개지지 않게 조금 밝히고 윤기. 내면의 평화 동안은 금빛
     const Material furMat{glm::mix(glm::vec3(1.0f), glm::vec3(1.35f, 1.15f, 0.75f), prayer * 0.5f), 0.45f, 20.0f, prayer * 0.08f, PAT_MODEL};
     for (int hand = 0; hand < 2; ++hand) {
         const float side = hand == 0 ? -1.0f : 1.0f;
-        const float punch = combo == 3 || hand == combo - 1 ? sinf(PI * swing) : 0.0f;
-        // 쿵푸 자세: 주먹을 얼굴 아래 앞으로 들고, 치면 가운데로 곧게 뻗는다
-        glm::vec3 fist(side * (0.25f - 0.15f * punch), -0.19f + 0.02f * punch, -0.62f - 0.30f * punch - bump * 0.15f);
-        fist = glm::mix(fist, glm::vec3(side * 0.20f, -0.40f + 0.035f * sinf(rollPhase + hand * PI), -0.50f), rolling);
+        const bool striking = combo == 3 || hand == combo - 1;
+        const float punch = striking ? ext : 0.0f;
+        const float chamber = striking ? 0.0f : ext;     // 안 치는 손은 허리로 당긴다
+        // 쿵푸 자세: 주먹을 얼굴 아래 앞으로 들고, 치면 화면 가운데로 곧게 깊이 뻗는다 (3타는 두 주먹이 나란히)
+        const glm::vec3 guard(side * 0.25f, -0.19f, -0.62f);
+        const glm::vec3 jab(side * (combo == 3 ? 0.09f : 0.04f), -0.10f, -1.05f);
+        glm::vec3 fist = glm::mix(guard, jab, punch) + glm::vec3(side * 0.04f, -0.07f, 0.14f) * chamber;
+        glm::vec3 elbow = glm::mix(glm::vec3(side * 0.56f, -0.74f, -0.30f), glm::vec3(side * 0.30f, -0.36f, -0.62f), punch);
+        // 배치기: 두 팔을 양옆 뒤로 활짝 젖힌다 (배를 내미는 자세)
+        fist = glm::mix(fist, glm::vec3(side * 0.62f, -0.50f, -0.30f), bump);
+        elbow = glm::mix(elbow, glm::vec3(side * 0.70f, -0.75f, 0.05f), bump);
+        // 구르기: 두 주먹을 가슴 앞에 웅크려 붙인다
+        fist = glm::mix(fist, glm::vec3(side * 0.13f, -0.28f, -0.40f), rolling);
+        elbow = glm::mix(elbow, glm::vec3(side * 0.42f, -0.55f, -0.18f), rolling);
         fist = glm::mix(fist, glm::vec3(side * 0.075f, -0.22f, -0.58f), prayer);
-        const glm::vec3 elbow(side * (0.56f - 0.2f * punch), -0.74f + 0.2f * punch, -0.30f - 0.3f * punch);
         // 손가락 쪽: 평소 안쪽·뒤 (말아 쥔 손가락이 보인다), 칠 때 아래 (손등·주먹), 합장 때 서로 마주 본다
         glm::vec3 palm = glm::normalize(glm::mix(glm::vec3(-side * 0.7f, 0.1f, 1.0f), glm::vec3(-side * 0.6f, -1.0f, 0.0f), punch));
+        palm = glm::normalize(glm::mix(palm, glm::vec3(-side * 0.2f, -0.3f, -1.0f), bump));
+        palm = glm::normalize(glm::mix(palm, glm::vec3(-side * 0.5f, 0.0f, 1.0f), rolling));
         palm = glm::normalize(glm::mix(palm, glm::vec3(-side, 0.0f, 0.0f), prayer));
         const glm::mat4 pose = armPose(view, fist, elbow, palm, hand == 1);
         drawModel(fistModel(), pose, furMat);
@@ -748,7 +814,7 @@ void drawBurst(const Burst& b) {
 // 주먹 궤적: 휘두르는 동안 손 앞에서 가운데로 휘는 공기 호
 void drawPunchTrail() {
     if (punchT <= 0.0f) return;
-    const float k = 1.0f - punchT / 0.22f, fade = sinf(PI * k);
+    const float k = 1.0f - punchT / PUNCH_TIME, fade = sinf(PI * k);
     const glm::vec3 eye = eyePosition(), f = forwardDir();
     const glm::vec3 r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0))), up = glm::cross(r, f);
     for (int hand = 0; hand < 2; ++hand) {
@@ -937,6 +1003,8 @@ AbilityDef definition() {
     ability.enterRoom = clearActive;
     ability.reset = reset;
     ability.drawHand = drawHand;
+    ability.cameraPitchOffset = cameraPitchOffset;
+    ability.cameraFovOverride = cameraFov;
     ability.drawEffects = drawEffects;
     ability.drawHud = drawHud;
     return ability;
