@@ -37,9 +37,10 @@ const float EYE_H = 1.62f;
 
 const float STEP_H = 0.6f;
 
-const float ENEMY_R = 0.38f;
+const float ENEMY_SIZE = 1.15f;     // 적 몸 크기 배율 (몸 메쉬는 키 1.95 기준으로 만들고 이만큼 키운다)
+const float ENEMY_R = 0.38f * ENEMY_SIZE;
 
-const float ENEMY_H = 1.95f;
+const float ENEMY_H = 1.95f * ENEMY_SIZE;
 
 
 const glm::vec3 SUN_DIR = glm::normalize(glm::vec3(0.5f, 0.55f, 0.65f));

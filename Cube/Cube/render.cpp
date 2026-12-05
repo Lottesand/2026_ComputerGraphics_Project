@@ -262,7 +262,7 @@ glm::mat4 orientTo(glm::vec3 dir) {
 static void drawDrone(const Enemy& e) {
     float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
     glm::vec3 c = e.pos + glm::vec3(0, DRONE_Y + sinf(e.walkT * 2.2f + e.strafe) * 0.12f, 0);
-    glm::mat4 R = glm::rotate(glm::translate(glm::mat4(1.0f), c), e.yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3((0.25f + 0.75f * rise) * enemyScale(e)));
+    glm::mat4 R = glm::rotate(glm::translate(glm::mat4(1.0f), c), e.yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3((0.25f + 0.75f * rise) * enemyScale(e) * ENEMY_SIZE));
     Material skin = e.rusher ? M_RUSHER : M_ENEMY;
     if (e.spawnT < 1.0f) skin.emissive = (1.0f - e.spawnT) * 2.0f;
     bool armed = e.rusher && e.atkT > 0.0f;
