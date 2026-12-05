@@ -146,6 +146,15 @@ void renderHUD(int w, int h) {
         b.rect(cx - t * 0.5f, cy - g - l, t, l, cc);
         b.rect(cx - t * 0.5f, cy + g, t, l, cc);
         b.rect(cx - t * 0.5f, cy - t * 0.5f, t, t, cc);
+        // 열린 포털을 조준하면 조준점 아래에 목적지: "> 12 KINGS ROW"
+        if (!grap.active) if (int to = portalAimCell(); to >= 0) {
+            const RoomDef* rd = findRoom(to);
+            std::string nm = to == HUB_CELL ? "HUB" : (rd && *rd->name ? rd->name : "ROOM");
+            std::string label = "> " + std::to_string(to) + " " + nm;
+            float tw = textWidth(label, 2.0f * ui);
+            b.rect(cx - tw * 0.5f - 8 * ui, cy - 46 * ui, tw + 16 * ui, 26 * ui, glm::vec4(0, 0, 0, 0.6f));     // 밝은 막 위에서도 읽히게
+            drawTextCentered(b, cx, cy - 39 * ui, 2.0f * ui, label, white);
+        }
     }
 
     const AbilityDef* ab = curAbility();
@@ -185,7 +194,7 @@ void renderHUD(int w, int h) {
     std::string ks = "KILLS " + std::to_string(kills);
     drawText(b, w - textWidth(ws, 2.2f * ui) - 24 * ui, h - 40 * ui, 2.2f * ui, ws, white);
     drawText(b, w - textWidth(ks, 1.8f * ui) - 24 * ui, h - 66 * ui, 1.8f * ui, ks, white);
-    drawText(b, 16 * ui, h - 28 * ui, 1.4f * ui, std::to_string((int)fps) + " FPS", glm::vec4(1, 1, 1, 0.5f));
+    drawText(b, 16 * ui, h - 28 * ui, 1.4f * ui, std::to_string((int)fps) + " FPS" + (godMode ? "   GOD" : ""), glm::vec4(1, 1, 1, 0.5f));
 
     if (bannerT > 0.0f && !player.dead && !rotAnimActive)
         drawTextCentered(b, cx, h * 0.68f, 3.4f * ui, bannerText, glm::vec4(0.6f, 1.0f, 1.0f, std::min(1.0f, bannerT)));

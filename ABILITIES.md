@@ -580,6 +580,53 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
   (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.
 
+## 능력 12 치이카와: 생성 에셋 (Meshy + ElevenLabs, 2026-12-05)
+
+원작 덤프 없이 생성 도구로 만들었다. 원본(참고 이미지, GLB, 생성 로그)은 `assets/characters/chiikawa/raw/` (커밋 안 함).
+
+```
+모델  Meshy text-to-image (nano-banana-2-lite, 3 크레딧) → image-to-3d (smart topology meshy-t2, target 4000, 텍스처 meshy-n1 2K, 15 크레딧)
+      python -E tools/bake_model.py <raw>/pole3d/model.glb  --name pole  --out Cube/Cube/assets/characters/chiikawa --tex 512
+      python -E tools/bake_model.py <raw>/grass3d/model.glb --name grass --out Cube/Cube/assets/characters/chiikawa --tex 512
+      python -E tools/bake_model.py <raw>/hachi3d/model.glb --name hachi --out Cube/Cube/assets/characters/chiikawa --tex 1024
+      python -E tools/bake_model.py <raw>/usagi3d/model.glb --name usagi --out Cube/Cube/assets/characters/chiikawa --tex 1024
+소리  Unity AI → ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧)
+      앞 무음 자르기 · 80 Hz 아래 걷기 · 끝 60 ms 페이드 · 봉우리 -1 dBFS → assets/sounds/chiikawa/*.wav (44.1 kHz 모노). 지금 쓰는 AI 소리는 아래 표의 효과음과 `arrive`·`ally_hit` (`call` 은 원작 목소리로 바꿈, AI 원본은 raw/snd/call.wav)
+```
+
+| 에셋 | 삼각형 / 길이 | 프롬프트 (요약 아님, 그대로) |
+|---|---|---|
+| `pole` 토벌봉 | 4,204 | A single cute toy sasumata (Japanese two-pronged capture pole) weapon in Chiikawa anime style: straight smooth pastel pink round pole with a rounded cream white end cap, ending in a U-shaped fork of two curved pink prongs with small blunt white spikes along the inner edges. Chunky, soft, rounded cartoon proportions, flat simple pastel colors, plain white background, whole object visible, lying diagonally, product shot, no hands, no characters, no text. |
+| `grass` 풀 한 포기 | 4,002 | A single small clump of bright green grass weed pulled up from the ground, with a little ball of brown soil and short white roots hanging below, about seven rounded blade leaves fanning upward, cute chunky cartoon Chiikawa anime style, flat simple pastel colors, plain white background, whole object visible, centered, product shot, no hands, no text. |
+| `hop` 폴짝 | 0.28 s | Tiny cute cartoon hop: a soft high-pitched squeaky boing, like a small plush toy bouncing once, short and light, dry, no music |
+| `pluck` 풀 뽑기 | 0.60 s | Cute cartoon pulling a small weed out of soft soil: a quick little pop with crumbly dirt rustle and a tiny leafy swish, short, light, dry, no music |
+| `jab` 찌르기 | 0.21 s | Tiny cute cartoon poke: a short soft plastic toy stick thrust with a small whoosh and a squeaky boop at the end, very short, light, dry, no music |
+| `shove` 밀치기 | 0.41 s | Cute cartoon shove: a small soft whoomp push with a puffy air whoosh and a light rubbery bonk, short, playful, dry, no music |
+| `heal` 회복 끝 | 0.54 s | Cute tiny sparkly heal chime: soft gentle twinkle of two small bell notes rising, magical and warm, short, dry, no music |
+| ~~`call`~~ 합동 토벌 (안 씀, 원작으로 바꿈) | 0.64 s | A tiny cute high-pitched cartoon creature voice shouting a short determined 'Ya!' battle cry, small plush animal, squeaky, adorable, dry, no music |
+| `arrive` 동료 등장·퇴장 | 0.43 s | Cute cartoon poof: a soft puff of air with a light rustling bush sound as a tiny creature pops into view, short, playful, dry, no music |
+| `ally_hit` 동료가 때림 | 0.27 s | Cute cartoon bonk: a small soft rubbery toy stick hitting something with a light boing thud, very short, playful, dry, no music |
+
+- **동료 원작 목소리** (사용자 요청, 2026-12-05): myinstants.com 의 치이카와 클립을 받아 (`raw/voice_src/`, 커밋 안 함) 목소리 부분만 잘라
+  44.1 kHz 모노, 80 Hz 아래 걷기, 봉우리 -1 dBFS. 치이카와 본인의 기합 클립은 무료로 없어서, `call` 은 치이카와가 우는 "이야다" 클립의 앞 "이야!" 부분을 잘라 씀 (10 ms 페이드 인, 60 ms 페이드 아웃).
+
+| 게임 이름 | 원본 (https://www.myinstants.com/media/sounds/…) | 자른 구간 |
+|---|---|---|
+| `yaha1` 우사기 등장 | `haiyaha.mp3` | 0.34–0.98 s |
+| `yaha2` 우사기 등장 | `unayaha_jQIyUnN.mp3` | 0.15–0.82 s |
+| `ura1` 우사기 공격 | `chiikawa-usagi-una.mp3` | 0.04–0.55 s |
+| `hachi1` 하치와레 등장·공격 | `hachiware-oi.mp3` | 0.05–0.45 s (뒤 잡음 자름) |
+| `hachi2` 하치와레 등장·공격 | `hachiware-oi_FYOX2Q7.mp3` | 1.10–1.48 s |
+| `call` 치이카와 Q 기합 | `chiikawa-yada_rNEshQa.mp3` | 0.04–0.75 s |
+
+- 코드: `abilities/ability_12.cpp`. 토벌봉 메쉬는 +Z 가 흰 손잡이, -Z 가 갈래(X 로 벌어짐)라 `poleFit` 행렬로 코드 공간(손잡이 -X, 갈래 +X)에 맞춘다. 1인칭 조명에서 색이 탁해 `modelMaterial(1.35)`.
+  동료(하치와레·우사기)의 봉과 모델 파일이 없을 때는 예전 코드 도형 `pole()` 그대로.
+- 손은 모델 없이 코드 도형: 손가락 없는 둥근 주먹 + 엄지 혹 + 옅은 분홍 바닥 (`palm`).
+- 하치와레 `hachi`·우사기 `usagi`: 사용자가 준 원작 피규어 사진(`raw/hachi_ref/photo.png`, `raw/usagi_ref/photo.png`, 커밋 안 함)을 그대로 Meshy image-to-3d (smart topology meshy-t2, target 5000, meshy-n1, 각 15 크레딧) → `bake_model.py ... --name hachi|usagi --tex 1024`.
+  머리·귀·얼굴·팔다리가 한 덩어리 (5,274 / 5,313 삼각형). 머리 폭을 맞춰 1.15 / 1.45 배. 코드는 봉과 봉을 쥔 손만 더 그린다.
+  처음 만든 공용 흰 몸(`body`, 15 크레딧)은 둘 다 사진 모델로 바뀌어 지웠다.
+- 쓴 크레딧: Meshy 84 (이미지 3×3, 3D 15×5. 하치와레·우사기 사진 생성 30 은 사용자 요청으로 한도 60 초과), Unity AI 26 (소리 2×13).
+
 ## 남은 능력 에셋 계획 — 1 캡틴 · 5 도라에몽 · 8 프로존 (결정 2026-12-04, 다른 PC 에서 이어서)
 
 세 능력 모두 키·동작 코드는 이미 있다 (`ability_1.cpp`, `ability_5.cpp`, `ability_8.cpp`). 남은 일은 원작 에셋(1인칭 손·팔·든 물건, 소리, 이펙트)이다.
