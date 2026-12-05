@@ -580,6 +580,52 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 - 무적 스타 음악: 스트림이 아니라 시퀀스 `smg_ev_mutekistar_a_cnv` 라 `python -E tools/smg_music.py export` 가 원작 악기·타악기 뱅크로 연주해 굽는다
   (`star_bgm.wav` 12초, E 동안 `loopSound`, 끝 0.6초 줄임). 트랙 0 은 화음 정보 트랙이라 끈다. `survey <시퀀스>` 로 명령 확인.
 
+## 능력 10 해리 포터: 생성 에셋 (Meshy 모델 + Unity AI 소리, 2026-12-05)
+
+원작에서 뽑지 않고 생성했다 (마감 때문에, 사용자 결정). 원본 GLB·생성 원본 소리는 `raw/` 라 커밋하지 않는다.
+
+```
+모델 생성   python tools/harry_meshy_gen.py      Meshy text-to-3d smart topology(meshy-t2) → assets/characters/harry/raw/<이름>.glb
+굽기        python tools/harry_bake.py           bake_model.py 로 구운 뒤 1인칭에 쓰기 좋은 자세로 돌려 놓는다 → assets/characters/harry/
+코드        abilities/ability_10.cpp             모델은 loadModel, 불꽃·방패·패트로누스는 코드 안 셰이더 FX_VS/FX_FS (drawEffects, 가산)
+```
+
+| 모델 | Meshy 글 (요약, 원문은 `harry_meshy_gen.py`) | 면 | 텍스처 | 크레딧 | 구운 자세 |
+|---|---|---|---|---|---|
+| `wand` | 곧고 가는 나무 지팡이, 고리 새긴 손잡이 | 1,611 | 없음 (코드 재질 `oak`) | 5 | 손잡이 끝 원점, 끝 -Z, 길이 1 |
+| `arm_r` | 검은 교복 로브 소매(안감 빨강)를 입은 오른 팔뚝, 막대를 쥔 주먹 | 7,728 | 512 (refine) | 15 | 주먹 자리 원점, 쥔 축 -Z, 소매 +Z. 주먹 위 지팡이 토막은 잘라 냄. 왼손은 코드에서 X 뒤집기 |
+| `broom` | 경주용 빗자루, 짙은 마호가니 자루, 금띠로 묶은 자작나무 솔 | 2,228 | 512 (refine) | 15 | 자루 앞 끝 원점, 솔이 +Z, 길이 1 |
+| `stag` | 뿔이 큰 수사슴, 달리는 자세 | 6,519 | 없음 (은빛 셰이더) | 5 | 발 y=0, 머리 +Z, 길이 1 |
+
+Meshy 합계 **40 크레딧** (미리보기 5, refine 10). 다시 뽑은 것 없음.
+
+소리: Unity AI `elevenlabs-sound-effects-v3` (`--param output_format=wav_mono`, 44.1kHz 모노). 모든 글 끝에 같은 꼬리
+"fantasy wizard magic spell sound, cinematic, dry, no reverb". 생성 뒤 앞 무음 자르기, 끝 40ms 페이드, 봉우리 -1 dBFS (바람은 반복이라 자르지 않음).
+7개 합계 약 15 Unity Credits (하나 2~3), 764 KB.
+
+| 소리 | 글 | 길이 | 쓰는 곳 |
+|---|---|---|---|
+| `harry/charge` | magic wand charging up a spell, rising crackling fiery hum building tension | 1.0 | 우클릭 누름 (충전 시작) |
+| `harry/cast` | powerful magic spell blast fired from a wand, sharp whoosh with a crackling red fire burst | 0.8 | 충전 발사 / 좌클릭 스투페파이(작게, 음 높게) |
+| `harry/hit` | magic spell bolt hitting a target, small fiery crackling impact pop | 0.5 | 주문이 적에게 맞음 (3D) |
+| `harry/protego` | magical protective shield barrier bursting open, deep resonant shimmering whoom | 1.4 | E 프로테고 |
+| `harry/block` | projectile deflected by a glowing magical energy shield, glassy shimmering ping | 0.6 | 방패가 총알을 막음 (3D) |
+| `harry/patronus` | bright silver patronus charm burst, sparkling shimmering chimes, ethereal glowing swell | 1.5 | Q 패트로누스 |
+| `harry/wind` | steady wind rushing past the ears while flying fast on a broomstick, airy whoosh (`loop=true`) | 3.0 | 빗자루 비행 동안 `loopSound` |
+| `harry/broom` | magic broomstick kicking off and accelerating into flight, fast rising whoosh swoop with a sparkling magical shimmer | 1.1 | Shift 비행 시작 |
+| `harry/voice_stupefy1~2` | ElevenLabs 음성 (Duke, 젊은 영국 남성) "Stupefy!" | 1.0~1.2 | 충전 발사 (무작위) |
+| `harry/voice_patronum1~2` | "Expecto Patronum!" | 2.0~2.1 | Q 패트로누스 |
+| `harry/voice_protego1~2` | "Protego!" | 0.65 | E 프로테고 |
+
+2차 (2026-12-05): 효과음 7개를 더 마법답게 다시 뽑음. 글 꼬리를 "magical fantasy wizard spell, sparkling twinkling chimes and shimmer layered in, cinematic, clean, dry, no reverb" 로 바꾸고
+반짝임·종소리를 섞음 + 빗자루 출발 소리 추가. Unity AI 8개 약 22 크레딧 (1차 포함 약 37). 주문 외침은 ElevenLabs eleven_v4 로 3줄 × 2테이크 (약 214 ElevenLabs 크레딧),
+imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
+
+이펙트 (`FX_FS`, 가산 블렌딩):
+- 주문 불꽃 (모드 2): 늘인 구 두 겹(바깥 빨강·안쪽 흰노랑), 축을 따라 흐르는 노이즈 두 겹. 지팡이 끝(충전·발사), 스투페파이 탄, 충전 발사 궤적.
+- 프로테고 (모드 1): 반지름 15m 구에 프레넬 테두리 + 육각 비늘 + 펼칠 때 번쩍임, 막은 자리에서 퍼지는 물결 (최근 4개, `uHits`).
+- 패트로누스 (모드 0): 수사슴 모델을 반투명 은빛으로, 가장자리 밝고 몸을 타고 흐르는 빛 띠. 뛰는 동안 은빛 가루(`spawnSparks`).
+- 확인: `x64\Release\Cube.exe --viewshot 10 idle|lmb|q|e|shift`.
 ## 능력 12 치이카와: 생성 에셋 (Meshy + ElevenLabs, 2026-12-05)
 
 원작 덤프 없이 생성 도구로 만들었다. 원본(참고 이미지, GLB, 생성 로그)은 `assets/characters/chiikawa/raw/` (커밋 안 함).
@@ -645,6 +691,22 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   한국어 음성이 게임에 있으면 한국어로 (없으면 영어). 이펙트는 나이아가라 텍스처·메쉬만 가져와 우리 파티클로 다시 짠다 (트레이서·겐지 방식).
 - 원본(뽑은 그대로)은 `out/marvel_rivals/` (커밋 안 함).
 
+#### 진행 (2026-12-05, 브랜치 `ability/1-captain-1205`) — 완료
+- **도구:** FModel 대신 `tools/mr_extract/` (CUE4Parse 1.2.2 콘솔, net10.0). `ext/` 에 Oodle DLL·`marvel_rivals.usmap` 이 있어야 한다 (커밋 안 함).
+  - AES 키 `0x0C263D8C22DCB085894899C3A3796383E9BF9DE0CBFB08C9BF2DEF2E84F29D74` (컨테이너 83 중 82 열림).
+  - 매핑: SpaceDepot/rivals-depot 의 `5.3.2-4159728+++depot_marvel+S11.0_release-Marvel.usmap` (패치 1.1.4159728 와 맞음. 시즌 1 usmap 은 안 맞는다).
+  - `dotnet tools/mr_extract/bin/Release/net10.0/mr_extract.dll list|raw|mesh|tex|json <...>` — 목록·원본·glTF·png·속성 덤프.
+- **모델:** `tools/captain_bake.py` — 캡틴(1022001) 몸 메쉬에서 팔 뼈 무게로 팔·장갑 손만 잘라 손가락을 절차적으로 굽혀(주먹/쥔 손) `arm_r_fist`·`arm_r_grip`·`arm_l_fist` + 텍스처 아틀라스 `arm_tex`,
+  방패 `shield`(VibraniumShield D/N/ORM), 이펙트 `fx_trail.png`(T_Trail_6_701_M)·`fx_hit.png`(T_Flash_17_202_FP_D 2×2) → `assets/characters/captain/` (약 2.6 MB).
+- **소리:** `tools/captain_sounds.py` — Wwise 이벤트 이름(FNV-1)으로 겹(레이어)을 섞어 wav → `sound_convert.py captain` → `assets/sounds/captain/` 21개 (약 1.04 MB).
+  근접·맞음·방패 들기/내리기·막기·던지기·맞힘·회수·튕기기·슬라이드 + 대사(장착·E·Q).
+- **한국어 음성은 게임에 없다** (영어·일본어·중국어) → 영어 대사. 대사는 이름으로만 골랐고 내용은 듣고 확인하지 않았다.
+- **코드:** `ability_1.cpp` — 1인칭 팔·방패를 구운 모델로(손목 기준 `capArm`), 던진 방패도 모델, 궤적 리본·맞힘 섬광은 원작 텍스처로 우리 셰이더(`drawEffects`).
+- **못 한 것:** 원작은 3인칭이라 1인칭 동작 클립이 없다 → 손가락·팔 자세는 절차적. 달리기 소리는 공용 이동 코드라 연결 안 함.
+- **고침 (같은 날):** 팔 yaw·roll 부호가 반대라 팔꿈치가 안쪽·손바닥이 바깥을 향해 덩어리로 보였다 → 팔이 화면 아래 모서리에서 들어오게. 궤적은 텍스처를 T_Trail_6_616_M(띠 단면)으로, 정면으로 날 땐 띠가 선이 되니 지난 자리마다 둥근 빛을 겹치고, 가려진 부분은 옅게 비친다.
+- **고침 2:** 손가락 굽힘 축을 마디마다 다시 구해 첫 마디 뒤로 축이 틀어져 손이 갈고리처럼 펴져 있었다 → 손가락마다 축 하나로, 엄지는 굽힌 검지·중지 둘째 마디 쪽으로 돌려 덮는다(주먹). 위팔 소매는 굽기에서 버리고(KEEP_BEHIND 0), 주먹 내지르기는 팔을 세워 팔꿈치를 화면 밖에 둔다.
+- **피격·사망 신음:** 원작 `vo_10220_breath_got_hit_play`(3개)·`vo_10220_breath_death_play`(2개) → `captain/hurt`·`captain/death`. `capVoice` 가 공용 `player.hurtT`·`player.dead` 를 보고 낸다 (소리 폴더 약 1.24 MB).
+
 ### 5 도라에몽 · 8 프로존: Meshy 로 만들기
 - 입력: 원작 참고 이미지 → 이미지→3D 가 글보다 원작과 닮는다. 참고 이미지는 사용자가 `raw/meshy/doraemon/`, `raw/meshy/frozone/` 에 넣는다 (커밋 안 함).
 - Meshy 쓰는 법은 둘 중 하나: (가) API — 사용자가 환경 변수 `MESHY_API_KEY` 를 직접 넣으면 스크립트(`tools/meshy_gen.py`, 새로 만들 것)가
@@ -658,3 +720,160 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
 2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).
 3. 소리를 `playSound("<이름>/...")` 로 연결한다. 1인칭 화면은 `Cube.exe --viewshot N <동작> [폴더]` 로 숫자·그림 확인.
 4. Release x64 빌드 → 커밋 → 푸시. 이 절에 진행 상황을 적는다.
+
+## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
+
+원작에서 뽑을 게 없어 Meshy·Unity AI 로 만들었다. 원본(GLB·mp3)은 `raw/` (커밋 안 함).
+
+- **주먹 팔** `assets/characters/po/fist` (12.6k 삼각형, 1024 텍스처): 사용자가 준 영화 포 그림(발차기 자세)을 참고로
+  Meshy image-to-image(`gpt-image-2-5-flare`, 12 크레딧) "render ONLY his right forearm with a tightly clenched fist ... soft glossy black fur exactly like the movie ...
+  worn beige cloth bandage wrapped around the wrist ..." → image-to-3d(smart topology 12000, 텍스처 `meshy-n1`, 15 크레딧).
+  굽기 `python -E tools/po_bake.py` (bake_model + 털 텍스처 잡음 흐리기·짙은 회색으로 올리기: 그대로면 검은 덩어리로 뭉개진다).
+  모델 +X 가 팔꿈치 → 주먹, 말아 쥔 손가락이 +Z. `ability_9.cpp` 의 `armPose` 가 팔꿈치 → 주먹 방향으로 세우고 반대 손은 Y 를 뒤집는다.
+  털: `drawFurShells` (털 껍질 셰이더 `FUR_VS/FS`) 가 바탕 모델 위에 법선 방향으로 1.7 cm 까지 10 겹을 더 그려 가닥을 세운다.
+  텍스처가 어두운 곳에만 나고(붕대 제외), 갈색기를 빼 검회색, 뿌리는 어둡고 끝은 밝게, 가장자리 윤기. 손등·팔도 영화처럼 보송하게 보인다.
+  (1차로 만든 편 발바닥 팔 `arm` 은 "영화 같지 않다"는 사용자 의견으로 뺐다. Meshy 이 능력 누적 51 크레딧)
+- **소리** `assets/sounds/po/` (9개, 628 KB → 맞음·죽음 더해 11개): Unity AI `elevenlabs-sound-effects-v3` (한 개 6 크레딧, 모두 36). mp3 → WAV 는 `python -E tools/po_sounds.py`.
+  모든 프롬프트 끝에 "Animated kung fu movie foley, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
+
+| 이름 | 쓰는 곳 | 프롬프트 (앞부분) | 길이 |
+|---|---|---|---|
+| `swing` | 주먹 (매번) | Fast martial arts fist swipe whoosh through the air, short airy swish. | 0.5 |
+| `hit` | 주먹 맞힘·3타, 구르기에 맞은 적 (3D) | Heavy cartoon kung fu punch impact on a body, meaty thump with a soft cloth slap. | 0.5 |
+| `bump` | 배치기 시작, 배치기에 맞은 적 (3D) | Big round panda belly bump, bouncy rubbery boing with a deep soft thud. | 0.8 |
+| `gong` | 우시 손가락 파동 (3D), 내면의 평화 (작게, 높게) | Single large Chinese gong strike, bright attack and shimmering metallic ring that fades out. | 1.5 |
+| `finger` | 우시 손가락 "띵" | Tiny crisp magical finger flick ting, a small high bell-like ping with a sparkle. | 0.6 |
+| `roll` | 구르기 | Heavy furry body tumbling roll across a wooden floor, soft rumbling thuds and a fabric swoosh. | 1.0 |
+| `boom` | 우시 손가락 파동 시작 (3D, 과녁) | Huge magical kung fu energy impact, deep sub boom with a bright golden shockwave burst and crackle. | 1.2 |
+| `swirl` | 용이 감아 오르기 시작 (3D, 과녁) | Swirling magical golden wind spiraling upward fast, sparkling whoosh with shimmering chimes. | 1.2 |
+| `roar` | 용 포효 (진행 0.3, 3D, 용 머리) | Majestic Chinese golden dragon roar, deep throaty growl rising into a bright resonant roar with a fiery breath hiss. | 1.5 |
+
+(`boom`·`swirl`·`roar` 3개는 프롬프트 끝을 "Epic fantasy movie sound design, powerful and clean, no music, no voice." 로 바꿨다. 18 크레딧.)
+
+- **황금 용 (Q)** `assets/characters/po/dragon` (9.6k 삼각형): Unity AI `gpt-image-2-6-flare` 2048×768 (6 크레딧)
+  "Side view of a long Chinese imperial dragon (lung), body stretched out completely STRAIGHT and horizontal like a long snake, head on the right ... made of polished gold, stylized 3D render, plain white background ..."
+  → `model3d-tripo3-1` 이미지→3D (39 크레딧) → `python -E tools/bake_model.py raw/dragon/dragon.glb --name dragon --out Cube/Cube/assets/characters/po` (노멀맵은 512 로 줄임).
+  몸을 곧게 편 모델(+X 머리)을 `ability_9.cpp` 의 `DRAGON_VS` 가 x 를 나선 경로 매개변수로 바꿔 과녁을 감아 오르게 구부린다 (경로 48점을 CPU 에서 계산).
+  이펙트: 시작 섬광 공, 바닥에 퍼지는 충격파 고리, 몸을 따라 흩날리는 금가루, 포효 때 입에서 불꽃, 끝무렵 몸 전체 금가루 (`dragonTick`). 경로는 `dragonCoil` 하나를 같이 쓴다.
+  금 텍스처 + 반사광 + 가장자리 빛 + 머리→꼬리로 흐르는 기운 띠, 머리부터 나타나 꼬리부터 금가루로 흩어진다. 과녁이 가까우면 똬리를 줄인다.
+  둘레 고리는 발광 셰이더(`GLOW_VS/FS`, `drawEffects` 반투명 패스). 주의: `drawWorld` 에서 자기 셰이더로 그리면 화면에 안 남는다 → 이펙트는 `drawEffects` 에.
+- **나머지 스킬 이펙트** (모두 `drawEffects` 의 발광 획 `energyStroke`/`glowArc`, 새 에셋 없음):
+  주먹(LMB) 맞은 자리 섬광 + 카메라를 향한 충격파 고리 + 방사 빛줄기 (`Burst`), 3타는 크고 금빛·허공에도 기공 파동, 휘두를 때 공기 궤적.
+  배치기(RMB) 배 앞으로 퍼지는 반원 공기 충격파 세 겹 + 맞은 적 충격파. 배치기·구르기 동안 발밑 흙먼지.
+  내면의 평화(E) 발밑에서 도는 금빛 연꽃 (꽃잎 8, 원 2겹) + 몸을 휘감아 오르는 빛줄기 6 + 떠오르는 금빛 티끌 (예전 노란 공 오라는 뺌).
+  구르기(Shift) 몸을 앞으로 감싸 도는 바람 고리 3.
+- **맞음·죽음 소리** `po/hurt` (0.7초), `po/death` (2.2초): Unity AI `elevenlabs-sound-effects-v3` (6+6 크레딧).
+  "Cartoon chubby bear character short comedic grunt 'oof', bouncy soft belly bump. Family animation style, clean, no music."
+  "Cartoon chubby bear character dizzy comedic long sigh 'ohhh' fading out, then a soft heavy flop onto a wooden floor. Family animation style, clean, no music."
+  ("panda ... gets punched" 문구는 콘텐츠 필터에 막혀 과금 없이 거절됨). `player.hurtT`·`player.dead` 를 보고 튼다 (`painVoice`, 능력 3 과 같은 방식).
+- Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 + 맞음·죽음 12 = 111 크레딧.
+## 능력 11 배틀그라운드: Meshy·Unity AI 로 만든 1인칭 에셋 (2026-12-05)
+
+게임 쪽은 Kar98k(볼트액션 5발)라서 소총은 M416 대신 **Kar98k + 8배율 조준경**으로 만들었다.
+
+```
+참고 이미지   Meshy text-to-image nano-banana-2-1 (장당 4)      → assets/characters/pubg/raw/img_*/  (커밋 안 함)
+3D           Meshy image-to-3d smart-topology meshy-t2 + texture meshy-n1 (개당 15) → raw/<이름>.glb
+굽기          python -E tools/bake_model.py <glb> --out Cube/Cube/assets/characters/pubg --tex 512 --size 1 1 1
+소리          Unity AI ElevenLabs Sound Effects V3 (wav_mono, 개당 2) → assets/sounds/pubg/raw/ → python -E tools/pubg_sounds.py
+코드          abilities/ability_11.cpp (drawArm: 오른팔 모델을 x 로 뒤집어 왼팔, drawGrenade, 구급상자·총은 drawModel)
+```
+
+| 모델 | 삼각형 | 이미지 프롬프트 (요약) |
+|---|---|---|
+| arm | 6.4k | 군인 오른 팔뚝, 올리브 야전 상의 소매, 검은 반장갑, 주먹 쥔 손, 옆모습 |
+| rifle | 20.5k | (2차) 배그 Kar98k, 중간 갈색 호두나무 결, 검게 그을린 총열·기관부, 오른쪽 둥근 노리쇠 손잡이, 링 두 개로 단 검은 8배율 조준경, 가죽 멜빵, 오른쪽 옆모습, 16:9 화면 가득. 이미지 nano-banana-2 (6), 3D meshy-t2.5 + 텍스처 meshy-7 4K (15). 굽기 --tex 2048, 노멀은 1024 로 줄임 |
+| grenade | 3.2k | M67 세열 수류탄, 올리브 몸통, 안전손잡이·핀 고리 |
+| medkit | 2.8k | 흰 플라스틱 구급상자, 앞면 빨간 십자, 손잡이 |
+
+모델 방향 (굽고 난 뒤): 소총은 총구 -X·조준경 위, 팔은 주먹 -X·소매 +X, 구급상자는 십자 +Z.
+크레딧: Meshy 97 (이미지 4×4 + 3D 4×15, 소총 다시 뽑기 6+15), Unity AI 18 (9×2). 1차 소총(meshy-t2, 텍스처가 어두움)은 버렸다.
+
+| 소리 | 엔진 이름 | 출처·프롬프트 (AI 소리는 뒤에 공통 "single dry close-up sound effect, no music, no reverb tail") |
+|---|---|---|
+| 사격 | `pubg/shot` | **배그 원본**: pubg.wiki.gg `Regular_Kar_Shot.ogg` 0.72s 부터 1.6초 (게임에서 뽑은 Kar98k 발사음) |
+| 노리쇠 | `pubg/bolt` | **배그 원본**: pubg.wiki.gg `M24-reload.ogg` 의 노리쇠 열기(1.25~1.75s)와 닫기(4.35~4.78s)를 이어 붙임 |
+| 재장전 | `pubg/reload` | **배그 원본**: 같은 `M24-reload.ogg` 의 열기·탄 넣기 3번·닫기를 이어 1.4초로 줄임 (원본 6.4초) |
+| 핀 뽑기 | `pubg/pin` | hand grenade safety pin pulled out with metallic ping and spoon lever click |
+| 폭발 | `pubg/explode` | frag grenade explosion, loud deep blast with debris |
+| 구급상자 | `pubg/heal` | opening a first aid kit and wrapping a bandage, plastic case clasps and fabric rustle |
+| 길리 | `pubg/cloak` | ghillie suit fabric and leaves rustling as soldier crouches |
+
+배그 원본 ogg 는 위키가 자동 다운로드를 막아 브라우저로 받아 `assets/sounds/pubg/raw/web/` 에 둔다 (커밋 안 함). 사격·노리쇠·재장전의 처음 AI 소리(shot1~3 등)는 버렸다. 핀·폭발·구급상자·길리는 원본을 못 구해 AI 소리 그대로. 변환: `python -E tools/pubg_sounds.py` (soundfile 필요).
+
+이펙트: 총구 불꽃은 빛나는 덩어리 + 총구 자리 불티(`spawnSparks`), 길리 은신은 HUD 에서 화면 아래·옆 가장자리 풀잎 120개가 흔들리고 옅은 녹색이 깔린다.
+
+1인칭 소총 배치는 배그 PC 1인칭 Kar98k 화면(IMFDB "PUBG: Battlegrounds" 문서의 1인칭·조준·재장전 사진)을 보고 맞췄다:
+총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래·오른쪽에 오고, 개머리는 화면 오른쪽 아래 끝으로 빠진다.
+왼손은 총열 아래 나무 덮개, 오른손은 개머리 목을 쥐고 노리쇠 때 오른쪽 위 손잡이로 올라가 당긴다. 재장전 때는 총을 오른쪽으로 크게 눕힌다.
+손은 총 기준 좌표(`onRifle`)에 붙어 반동·노리쇠·재장전을 따라간다. 2차 소총은 텍스처가 밝아져 색은 1.2배만 올린다. 조준경 축은 총 기준 x -0.0095, y 0.167, 접안렌즈 z 0.114 (조준 때 눈앞 0.22).
+## 능력 13 손오공: 생성 에셋 (Meshy + Unity AI, 2026-12-05)
+
+```
+생성 (git 밖)   Cube/Cube/assets/characters/wukong/raw/  참조 그림 img_*/, Meshy GLB arm.glb·staff.glb
+                Cube/Cube/assets/sounds/wukong/raw/      Unity AI 원본 WAV + .unityai.json (프롬프트·작업 ID)
+굽기            python -E tools/wukong_bake.py  → assets/characters/wukong/ (약 3 MB), assets/sounds/wukong/ (0.4 MB)
+코드            abilities/ability_13.cpp  arm() 팔, staff() 여의봉, 분신 body, 근두운은 자기 셰이더 CLOUD_VS/CLOUD_FS
+```
+
+- **팔** `arm`: 오른팔 하나(1만 삼각형). 팔꿈치 원점, 주먹 가운데가 -Z 1 이라 코드는 팔꿈치·주먹 두 점만 준다. 왼팔은 X 를 뒤집어 그린다
+  (`glFrontFace(GL_CW)`).
+- **분신** `body`: 손오공 전신(1.5만 삼각형). 발바닥 0, 깃털 끝까지 키 1 로 굽고 코드에서 2.25 배 (깃털 빼고 약 1.8 m).
+  나타날 때 0.6 → 1 배로 커지고, 칠 때 앞으로 내딛는다. 봉은 여의봉 모델을 그대로 쓴다.
+- **근두운** (모델 없음): 촘촘한 공 11개를 자기 셰이더로 반투명 패스(`drawEffects`)에 그린다. 정점은 fbm 노이즈로 부풀어 꿈틀대고,
+  조각은 흐르는 결이 있는 흰 몸통(아래는 보랏빛 그늘) + 금빛 테두리·결, 가장자리는 노이즈로 녹아 투명해진다.
+  장면 노출이 높아 조명 없는 색에 0.45 를 곱한다 (안 그러면 하얗게 날아간다).
+- **여의봉** `staff_cap`(금테 한쪽, 1.9천 삼각형) + `staff_shaft`(붉은 몸통, 340 삼각형). 금테는 지름에 맞춰 그대로 키우고 몸통만 늘여서,
+  찌르기 15 m·거대 봉 23 m 에서도 금테 모양이 유지된다. 금테 길이 `CapLength` 는 굽기 마지막 줄 값.
+- **Q 거대 봉**: 지름 1.2 m (눈높이 1.6 m 아래라야 누운 봉 윗면이 보인다), 떨어지는 줄은 플레이어 앞 1.4 m 옆 (`SlamSide`).
+  시선과 같은 줄에 누우면 앞 금테 끝만 공처럼 보였다. 거대 봉의 금테는 길이의 8 % 로 납작하게 그린다.
+- **분신 동작**: 리깅 없이 몸 전체를 움직인다. 칠 때 적 쪽으로 돌아서고, 앞으로 내딛으며 0.22 rad 숙인다.
+- 장면 셰이더의 반사광이 흰색이라 Meshy 금색이 은색처럼 바래서, 코드에서 색조를 곱한다 (`armMat`·`capMat`·`shaftMat`).
+
+Meshy (쓴 크레딧 57 / 한도 100):
+
+| 단계 | 설정 | 크레딧 |
+|---|---|---|
+| 참조 그림 3장 | text-to-image `nano-banana-2-1`, 봉·팔 16:9, 전신 3:4 | 4 + 4 + 4 |
+| 이미지→3D 3개 | smart-topology `meshy-t2.5`, 봉 4천·팔 1만·전신 1.5만 삼각형, 기본 텍스처 | 15 + 15 + 15 |
+
+- 봉 그림 프롬프트: "Game prop: the Monkey King Sun Wukong's magic staff (Ruyi Jingu Bang). One long straight perfectly cylindrical staff lying horizontally
+  across the whole frame, both ends fully visible. Deep crimson red lacquered shaft, smooth, uniform thickness. At each end a wide ornate polished gold
+  metal band with engraved cloud patterns and a rounded gold cap. Single object, isolated on a plain white background, soft even studio lighting,
+  stylized realistic game asset render."
+- 팔 그림 프롬프트: "Game asset for a first-person view: the RIGHT forearm and hand of the Monkey King Sun Wukong, from the elbow to the fist only,
+  pointing horizontally to the left. Golden-brown short fur on the skin, a hand with monkey-like tan skin closed in a tight hollow fist as if gripping
+  a staff. Over the forearm an ornate Chinese armored bracer gauntlet: polished gold plates with engraved cloud patterns, red lacquer trim and a red
+  silk cord wrapped around the wrist. Single object, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+- 전신 그림 프롬프트: "Full body game character: Sun Wukong the Monkey King, standing upright facing the viewer in a confident martial-arts
+  ready stance, feet apart, both fists held in front of the waist, holding no weapon. Golden-brown monkey fur, tan monkey face with golden eyes, a golden
+  circlet headband with two long red-tipped phoenix feathers. Golden ornate chest armor with engraved cloud patterns and red lacquer trim, red silk sash
+  and short red cape, ornate gold bracers with red silk cords on both forearms, tiger-skin kilt over red trousers, black cloud-stepping boots. Whole
+  figure visible from head to toe, single character, isolated on a plain white background, soft even studio lighting, stylized realistic game asset render."
+  그림 `01a2426b-1110-7533-8e79-66f7d1b9f34c`, 3D `01a2426d-df28-75a0-974b-0a9c13e91dd0`.
+- 작업 ID: 그림 `01a2425e-3853-7199-b049-3cfeb7d81c68`(봉), `01a2425e-3d6a-766c-ade4-f27d1117b0c8`(팔) / 3D `01a2425e-d525-735a-83a1-ece61500e694`(봉),
+  `01a2425e-dbfd-71f5-a809-1542fd9747fb`(팔). 다시 받기: `meshy image-to-3d get <ID> -o raw/<이름>.glb`.
+
+소리: Unity AI `elevenlabs-sound-effects-v3` (ElevenLabs SFX v3), 1개 2 크레딧 × 12 = 24 (한도 300. 이름 "The Monkey King" 을 넣은 프롬프트 2개는 필터에 막혀 과금 없음). 모든 프롬프트 끝에 같은 꼬리
+"Stylized fantasy martial-arts action game sound effect, punchy and clean, dry, no reverb, no music, no voice." 를 붙였다.
+
+| 파일 | 길이 | 프롬프트 앞부분 | 쓰는 곳 |
+|---|---|---|---|
+| `wukong/swing` | 0.66 s | A fast whoosh of a heavy wooden staff swung hard through the air, sharp swish. | LMB 휘두르기 (음높이 ±8 %) |
+| `wukong/extend` | 0.70 s | A magic staff shooting out and stretching very fast: rising metallic shing and magical zing ending in a sharp thrust. | RMB 놓을 때 (모은 만큼 낮게), Q 시작 (0.6 배 음높이) |
+| `wukong/slam` | 1.55 s | A gigantic iron pillar slamming down onto stone ground: deep earth-shaking boom, rumble and cracking rock debris. | Q 내려찍기 닿는 순간 |
+| `wukong/clone` | 0.69 s | A magical poof: a puff of smoke bursting with a sparkly shimmer as copies of a warrior appear. | E 분신 나올 때 |
+| `wukong/cloud` | 0.99 s | A magic flying cloud taking off: an airy rising whoosh of rushing wind. | Shift 근두운 |
+| `wukong/blow` | 0.46 s | A quick sharp breath blowing on a pinch of hair, a soft airy whoosh that turns into a rising magical golden shimmer of chimes. | E 털을 부는 순간 |
+| `wukong/vanish` | 0.74 s | Clones vanishing: a soft reversed smoke puff that sucks inward with a fading sparkly shimmer. | 분신 사라질 때 |
+| `wukong/hit` | 0.40 s | A heavy wooden staff with gold metal caps striking an armored enemy: a solid punchy thwack with a short metallic ring. | LMB·RMB 가 적을 맞혔을 때 한 번 |
+| `wukong/hurt` (hurt1, hurt2 중 무작위) | 0.60 / 0.49 s | A heroic monkey warrior taking a blow: a gruff short 'hngh' pain grunt with a brief monkey chatter yelp. / A heroic monkey warrior getting hit: a short sharp pained grunt mixed with a quick angry monkey screech. | 맞을 때 (`player.hurtT` 가 뛰면) |
+| `wukong/death` | 1.46 s | A heroic monkey warrior defeated: a long anguished warrior cry turning into a fading monkey wail, ending with a soft magical golden shimmer dissolving away. | 죽을 때 (`player.dead`) |
+| `wukong/land` | 0.59 s | A fluffy magic cloud landing: a soft thick cushiony puff of air and dust with a gentle low thump. | 근두운이 다 타서 흩어질 때 |
+
+**이펙트** (2026-12-05 추가): 연기 뭉치 `Poof` 는 근두운 셰이더 공 하나씩이다 (나이에 따라 부풀고 옅어진다).
+분신 등장 (금빛 기둥, 연기 7+6 뭉치, 금 불꽃), 털이 날아가는 길의 금가루, 입김, 분신 퇴장 (줄어들며 연기),
+LMB 금빛 호(봉 끝을 따라 쓸고 꼬리가 옅어진다), RMB 모으는 동안 봉 끝에서 도는 금빛 고리(다 모이면 깜빡임), 놓은 뒤 금빛 줄과
+맞은 자리에서 퍼지는 충격 고리, 맞은 적마다 금 불꽃·작은 연기, 근두운 출발 연기, 구름 꼬리 연기, 다 타면 흩어지는 연기, 근두운 1인칭 속도선 22줄 (가산 패스의 막대), Q 착지선의 먼지. 눈 1.2~3 m 안의 연기는 옅게 그려 화면을 덮지 않는다.
+
+못 한 것: 1인칭 팔은 주먹 하나 모양뿐이다 (털 쥐는 손·편 손 없음). 분신 몸은 리깅이 없어 서 있는 자세 하나로 움직인다.

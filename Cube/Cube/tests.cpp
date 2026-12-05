@@ -1404,7 +1404,7 @@ void shotScript(int frame, int w, int h) {
 
 
 // --viewshot <능력 번호> <동작> [출력 폴더]: 능력을 장착하고 앞에 적을 세운 뒤 동작을 눌러 1인칭 화면을 몇 장 남긴다 (손·효과 확인용)
-// 동작: idle, lmb, rmb, q, e, e3 (E 세 번 = 3타), shift. 누른 뒤 0.1 / 0.2 / 0.35 초에 viewshot_<N>_<동작>_<k>.ppm
+// 동작: idle, lmb, rmb, rmbhold (누른 채), q, e, e3 (E 세 번 = 3타), shift. 누른 뒤 0.1 / 0.2 / 0.35 초에 viewshot_<N>_<동작>_<k>.ppm
 bool viewshotStep(int w, int h, int ability, const std::string& action, const std::string& dir) {
     static double pressAt = -1.0, start = -1.0;
     static int saved = 0, presses = 0;
@@ -1434,11 +1434,11 @@ bool viewshotStep(int w, int h, int ability, const std::string& action, const st
     for (size_t i = 0; i < enemies.size() && i < spots.size(); ++i) { enemies[i].pos.x = spots[i].x; enemies[i].pos.z = spots[i].y; }
     for (auto& e : enemies) { e.shootCd = e.atkCd = 1000.0f; if (action == "q") e.windLiftUntil = (float)globalTime + 5.0f; }
     const int needed = action == "e3" ? 3 : 1;
-    const AbilityKey key = action == "rmb" ? AK_RMB : action == "q" ? AK_Q : action == "shift" ? AK_SHIFT :
+    const AbilityKey key = action == "rmb" || action == "rmbhold" ? AK_RMB : action == "q" ? AK_Q : action == "shift" ? AK_SHIFT :
         action == "e" || action == "e3" ? AK_E : AK_LMB;
     if (action != "idle" && presses < needed && now - start > 1.0 + 0.8 * presses) {
         abilityKey(key, true);
-        abilityKey(key, false);
+        if (action != "rmbhold") abilityKey(key, false);   // rmbhold: 우클릭을 누른 채로 (충전 화면)
         if (++presses == needed) pressAt = now;
     }
     if (action == "idle" && pressAt < 0.0 && now - start > 1.0) pressAt = now;

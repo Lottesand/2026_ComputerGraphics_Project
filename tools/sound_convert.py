@@ -133,6 +133,15 @@ SOUNDS = [
     ("yasuo",  "vo_r",       "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoR_cast3D", dict(VO, n=3)),
     ("yasuo",  "vo_attack",  "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_YasuoBasicAttack_cast3D", dict(VO, n=4, max=1.5)),
     ("yasuo",  "vo_kill",    "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Attack2DGeneral", dict(VO, n=6, max=6.0)),
+    # 캡틴 아메리카: 마블 라이벌즈 Wwise 이벤트를 tools/captain_sounds.py 가 겹대로 섞어 둔 wav (대사는 영어, 게임에 한국어 음성 없음)
+] + [("captain", n, f"marvel_rivals/wav/{n}[0-9].wav", o) for n, o in [
+    ("punch", dict(n=1, max=0.4)), ("punch_b", dict(n=1, max=0.4)), ("punch_hit", dict(n=2, max=0.5)),
+    ("guard_up", dict(max=0.6)), ("guard_down", dict(max=0.5)), ("block", dict(n=2, max=0.5)),
+    ("throw", dict(n=1, max=0.7)), ("shield_hit", dict(n=2, max=0.5)), ("catch", dict(max=0.5)),
+    ("rico", dict(max=1.0)), ("sprint", dict(max=0.6)), ("slide", dict(max=0.7)),
+    ("vo_equip", dict(VO, n=2)), ("vo_throw", dict(VO, n=2)), ("vo_rico", dict(VO, n=2)),
+    ("hurt", dict(VO, n=3, max=1.2)), ("death", dict(VO, n=2)),
+]] + [
     ("yasuo",  "vo_equip",   "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Move2DStandard", dict(VO, n=6, max=6.0)),
     ("yasuo",  "vo_death",   "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Death3D", dict(VO, n=4, max=6.0)),
 ]

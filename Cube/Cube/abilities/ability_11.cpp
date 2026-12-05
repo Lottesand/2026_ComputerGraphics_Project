@@ -7,12 +7,9 @@ constexpr float CLOAK_TIME = 4.0f, FUSE = 3.0f, PIN_HOLD = 0.5f, HEAL_TIME = 2.0
 constexpr float BLAST = 6.0f, BURST_TIME = 1.12f, FLASH_TIME = 0.12f;
 constexpr float ZOOM_IN = 0.30f, ZOOM_OUT = 0.24f;
 constexpr glm::vec3 blastColor(1.0f, 0.46f, 0.12f);
-const Material wood{{0.24f, 0.105f, 0.045f}, 0.2f, 24.0f, 0.0f, PAT_BRUSHED};
-const Material metal{{0.10f, 0.12f, 0.14f}, 0.35f, 33.0f, 0.0f, PAT_BRUSHED};
-const Material skin{{0.74f, 0.48f, 0.34f}, 0.17f, 22.0f, 0.0f, PAT_PLAIN};
-const Material fabric{{0.26f, 0.27f, 0.21f}, 0.04f, 11.0f, 0.0f, PAT_PLAIN};
-const Material med{{0.78f, 0.78f, 0.70f}, 0.03f, 8.0f, 0.0f, PAT_PLAIN};
-const Material crossColor{{0.66f, 0.08f, 0.055f}, 0.04f, 8.0f, 0.0f, PAT_PLAIN};
+// 1인칭 모델: Meshy 이미지→3D (tools/bake_model.py 로 한 변 1 에 맞춤), 소리: Unity AI (tools/pubg_sounds.py). ABILITIES.md "능력 11"
+const char* DIR = "assets/characters/pubg/";
+constexpr float ARM_SIZE = 0.42f, ARM_THICK = 2.3f;   // 배그 팔처럼 굵게 (길이는 그대로, 둘레만)
 
 enum class Throwable { None, Held, Armed, Thrown };
 Throwable grenade = Throwable::None;
@@ -38,6 +35,7 @@ void cloak() {
     if (globalTime < cloakReady) return;
     cloakUntil = globalTime + CLOAK_TIME;
     cloakReady = globalTime + 15.0f;
+    playSound("pubg/cloak", 0.8f);
     for (auto& enemy : enemies) { enemy.aimT = 0.0f; enemy.atkT = 0.0f; }
 }
 
@@ -45,6 +43,7 @@ void arm() {
     grenade = Throwable::Armed;
     fuse = FUSE;
     pinHeld = false;
+    playSound("pubg/pin", 0.8f);
 }
 
 void grenadeKey() {
@@ -72,6 +71,7 @@ void throwGrenade() {
 void reload() {
     if (ammo == CAPACITY || holdingGrenade() || usingKit() || boltT > 0 || reloadT > 0) return;
     reloadT = 1.75f;
+    playSound("pubg/reload", 0.8f);
 }
 
 void primary() {
@@ -82,8 +82,11 @@ void primary() {
     --ammo;
     boltT = 0.86f;
     flashT = FLASH_TIME;
+    playSound("pubg/shot", 1.0f, 0.96f + 0.08f * (rand() / (float)RAND_MAX));
     const glm::vec3 eye = eyePosition();
     const glm::vec3 right(cosf(player.yaw), 0, sinf(player.yaw));
+    // 총구 불티 (엉덩이 사격 때 총구 자리, 조준 중엔 화면 가운데 아래)
+    if (zoom < 0.99f) spawnSparks(eye + forwardDir() * 1.0f + right * 0.24f * (1.0f - aimBlend()) - glm::vec3(0, 0.14f, 0), {1.0f, 0.72f, 0.3f}, 6, 1.4f);
     const float sway = aim ? 0.0f : sinf(globalTime * 31.0f) * 0.018f;
     const glm::vec3 dir = glm::normalize(forwardDir() + right * sway);
     glm::vec3 end = eye + dir * 130.0f;
@@ -115,6 +118,7 @@ void startHeal() {
     healStart = player.pos;
     hitAt = player.hurtT;
     healT = HEAL_TIME;
+    playSound("pubg/heal", 0.8f);
 }
 
 void release(AbilityKey key) {
@@ -128,6 +132,7 @@ void detonate(glm::vec3 pos) {
     grenade = Throwable::None;
     burstPos = pos;
     burstT = BURST_TIME;
+    playSoundAt("pubg/explode", pos, 1.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemy.pos + glm::vec3(0, 0.7f, 0), delta = center - pos;
@@ -143,7 +148,10 @@ void detonate(glm::vec3 pos) {
 void tick(float dt) {
     zoom = aim ? std::min(1.0f, zoom + dt / ZOOM_IN) : std::max(0.0f, zoom - dt / ZOOM_OUT);
     flashT = std::max(0.0f, flashT - dt);
-    if (boltT > 0.0f) boltT = std::max(0.0f, boltT - dt);
+    if (boltT > 0.0f) {
+        if (boltT > 0.62f && boltT - dt <= 0.62f) playSound("pubg/bolt", 0.7f);
+        boltT = std::max(0.0f, boltT - dt);
+    }
     if (reloadT > 0.0f && (reloadT -= dt) <= 0.0f) ammo = CAPACITY;
     burstT = std::max(0.0f, burstT - dt);
     if (usingKit()) {
@@ -194,27 +202,6 @@ void reset() {
     clearActive();
     ammo = CAPACITY;
     cloakReady = healReady = grenadeReady = 0.0f;
-}
-
-const Mesh& rifleTube() {
-    static const Mesh mesh = [] {
-        std::vector<float> data;
-        constexpr int sides = 16;
-        for (int i = 0; i < sides; ++i) {
-            const float a = 2.0f * PI * i / sides, b = 2.0f * PI * (i + 1) / sides;
-            const glm::vec3 n0(cosf(a), sinf(a), 0), n1(cosf(b), sinf(b), 0);
-            const glm::vec3 p0 = n0 * 0.5f - glm::vec3(0, 0, 0.5f);
-            const glm::vec3 p1 = n1 * 0.5f - glm::vec3(0, 0, 0.5f);
-            const glm::vec3 p2 = p1 + glm::vec3(0, 0, 1), p3 = p0 + glm::vec3(0, 0, 1);
-            pushVert(data, p0, n0); pushVert(data, p1, n1); pushVert(data, p2, n1);
-            pushVert(data, p0, n0); pushVert(data, p2, n1); pushVert(data, p3, n0);
-            const glm::vec3 back(0, 0, -1), front(0, 0, 1);
-            pushVert(data, back * 0.5f, back); pushVert(data, p1, back); pushVert(data, p0, back);
-            pushVert(data, front * 0.5f, front); pushVert(data, p3, front); pushVert(data, p2, front);
-        }
-        return uploadMesh(data);
-    }();
-    return mesh;
 }
 
 const Mesh& roundedMesh() {
@@ -279,57 +266,32 @@ const std::array<Mesh, 3>& ghillieFibers() {
     return meshes;
 }
 
-void drawSleeve(const glm::mat4& view, glm::vec3 elbow, glm::vec3 wrist, float width) {
-    const glm::vec3 direction = wrist - elbow;
-    const glm::mat4 pose = glm::translate(view, (elbow + wrist) * 0.5f) * orientTo(glm::normalize(direction));
-    const auto shell = pose * TRS({}, {width, width * 0.88f, glm::length(direction) + 0.08f});
-    drawMesh(roundedMesh(), shell, fabric);
+Model* part(const char* name) { return loadModel(DIR, name, true); }
+
+// 장갑 낀 팔 (오른팔 모델, side -1 이면 좌우 뒤집어 왼팔). 주먹 가운데가 held, 팔뚝은 elbow 쪽으로
+void drawArm(const glm::mat4& view, glm::vec3 elbow, glm::vec3 held, float side, float roll = 0.0f) {
+    const glm::mat4 arm = glm::translate(view, held) * orientTo(held - elbow)
+        * glm::rotate(glm::mat4(1), roll * side, {0, 0, 1});
+    // 굽힌 모델: 주먹 -X (x = -0.42), 소매 끝 +X → 주먹이 원점, 소매가 -Z
+    // 모델 팔은 0.4m 라 짧다: 같은 팔을 0.6 만큼 뒤에 하나 더 그려 소매를 화면 밖까지 잇는다 (뒤 주먹은 앞 소매 속에 묻힌다)
+    for (int k = 0; k < 2; ++k)
+        drawModel(part("arm"), arm * glm::scale(glm::mat4(1), glm::vec3(side, 1.0f, 1.0f) * ARM_SIZE * glm::vec3(glm::vec2(ARM_THICK * (1.0f - 0.12f * k)), 1.0f))
+            * glm::translate(glm::mat4(1), {0, 0, -0.42f - 0.6f * k}) * glm::rotate(glm::mat4(1), PI * 0.5f, {0, 1, 0}),
+            modelMaterial(glm::vec3(1.35f)));   // 어두운 방에서도 소매·장갑이 보이게
     if (!hidden()) return;
     const Material fiber[3] = {
         {{0.28f, 0.32f, 0.18f}, 0.02f, 10.0f, 0.0f, PAT_PLAIN},
         {{0.39f, 0.41f, 0.25f}, 0.02f, 10.0f, 0.0f, PAT_PLAIN},
         {{0.45f, 0.41f, 0.28f}, 0.02f, 10.0f, 0.0f, PAT_PLAIN}
     };
-    const auto sway = glm::rotate(shell, sinf(globalTime * 5.0f + wrist.x * 6.0f) * 0.11f, {0, 0, 1});
-    for (int i = 0; i < 3; ++i) drawMesh(ghillieFibers()[i], sway, fiber[i]);
+    const glm::mat4 sleeve = glm::rotate(arm * TRS({0, 0, -0.55f * ARM_SIZE}, glm::vec3(0.40f * ARM_THICK / 1.3f, 0.38f * ARM_THICK / 1.3f, 0.75f) * ARM_SIZE),
+        sinf(globalTime * 5.0f + held.x * 6.0f) * 0.11f, {0, 0, 1});
+    for (int i = 0; i < 3; ++i) drawMesh(ghillieFibers()[i], sleeve, fiber[i]);
 }
 
-void drawGrip(const glm::mat4& view, glm::vec3 elbow, glm::vec3 wrist,
-    glm::vec3 held, float side, bool reaching = false) {
-    drawSleeve(view, elbow, wrist, 0.145f);
-    const glm::vec3 delta = held - wrist;
-    const glm::vec3 along = glm::normalize(delta);
-    const glm::mat4 hand = glm::translate(view, held) * orientTo(along);
-    roundedLink(view, wrist, held, 0.077f, skin);
-    rounded(hand, {0, -0.029f, -0.019f}, {0.107f, 0.072f, 0.117f}, skin);
-    for (int i = 0; i < 4; ++i) {
-        const float x = side * (-0.036f + i * 0.024f);
-        const glm::vec3 knuckle(x, -0.022f, 0.025f);
-        const glm::vec3 bend(x, reaching ? -0.021f : 0.020f, reaching ? 0.086f : 0.051f);
-        const glm::vec3 tip(x, reaching ? -0.040f : 0.040f, reaching ? 0.104f : 0.012f);
-        roundedLink(hand, knuckle, bend, 0.025f, skin);
-        roundedLink(hand, bend, tip, 0.021f, skin);
-    }
-    roundedLink(hand, {-side * 0.042f, -0.038f, -0.015f}, {-side * 0.069f, 0.014f, 0.026f}, 0.034f, skin);
-}
-
-void drawGrenade(const glm::mat4& pose, bool withPin) {
-    const Material shell{{0.23f, 0.26f, 0.115f}, 0.23f, 23.0f, 0.0f, PAT_BRUSHED};
-    const Material band{{0.54f, 0.44f, 0.16f}, 0.09f, 19.0f, 0.0f, PAT_PLAIN};
-    rounded(pose, {}, {0.144f, 0.14f, 0.137f}, shell);
-    drawMesh(rifleTube(), pose * glm::rotate(TRS({}, {1, 1, 1}), PI * 0.5f, {1, 0, 0})
-        * glm::scale(glm::mat4(1), {0.143f, 0.137f, 0.017f}), band);
-    drawPart(pose * TRS({0, 0.074f, 0}, {0.057f, 0.037f, 0.052f}), metal);
-    drawPart(glm::rotate(glm::translate(pose, {0.057f, 0.022f, 0}), -0.26f, {0, 0, 1})
-        * glm::scale(glm::mat4(1), {0.015f, 0.134f, 0.035f}), metal);
-    if (!withPin) return;
-    for (int i = 0; i < 12; ++i) {
-        const auto ringPoint = [](int j) {
-            const float a = PI * 2.0f * j / 12.0f;
-            return glm::vec3(-0.055f + 0.023f * cosf(a), 0.061f + 0.023f * sinf(a), 0.035f);
-        };
-        roundedLink(pose, ringPoint(i), ringPoint(i + 1), 0.006f, metal);
-    }
+// 세열 수류탄: 높이 1 모델을 size 높이로, 가운데가 원점
+void drawGrenade(const glm::mat4& pose, float size) {
+    drawModel(part("grenade"), pose * glm::scale(glm::mat4(1), glm::vec3(size)), modelMaterial());
 }
 
 void drawMuzzleFlash(const glm::mat4& pose, glm::vec3 origin) {
@@ -350,63 +312,57 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     if (zoom >= 0.99f) return;
     const float ads = aimBlend();
     const glm::mat4 view = glm::translate(invView, {bx * 0.7f, by * 0.7f, 0});
-    const auto part = [&](glm::vec3 pos, glm::vec3 size, const Material& material) {
-        drawPart(view * TRS(pos, size), material);
-    };
     if (usingKit()) {
-        drawGrip(view, {0.50f, -0.56f, -0.37f}, {0.33f, -0.38f, -0.55f}, {0.27f, -0.28f, -0.62f}, 1.0f);
-        drawGrip(view, {-0.39f, -0.57f, -0.41f}, {0.01f, -0.38f, -0.56f}, {0.09f, -0.29f, -0.65f}, -1.0f);
-        part({0.19f, -0.23f, -0.65f}, {0.23f, 0.16f, 0.13f}, med);
-        part({0.19f, -0.23f, -0.58f}, {0.03f, 0.11f, 0.01f}, crossColor);
-        part({0.19f, -0.23f, -0.58f}, {0.12f, 0.03f, 0.01f}, crossColor);
+        // 구급상자를 두 손으로 앞에 들고, 쓰는 동안 조금씩 흔든다
+        const float k = 1.0f - healT / HEAL_TIME;
+        const glm::vec3 kit(0.10f, -0.21f + 0.015f * sinf(k * 18.0f), -0.58f);
+        drawModel(part("medkit"), glm::rotate(glm::translate(view, kit), 0.25f, {0, 1, 0})
+            * glm::scale(glm::mat4(1), glm::vec3(0.24f)), modelMaterial());
+        drawArm(view, {0.58f, -0.66f, -0.24f}, kit + glm::vec3(0.21f, 0.0f, -0.02f), 1.0f, 1.4f);
+        drawArm(view, {-0.48f, -0.66f, -0.24f}, kit + glm::vec3(-0.21f, 0.0f, 0.02f), -1.0f, 1.4f);
         return;
     }
     if (holdingGrenade()) {
         const glm::vec3 center(0.265f, -0.28f, -0.72f);
-        drawGrip(view, {0.56f, -0.58f, -0.37f}, {0.35f, -0.39f, -0.61f},
-            center + glm::vec3(0.035f, -0.033f, 0.009f), 1.0f);
+        drawGrenade(glm::rotate(glm::translate(view, center), -0.18f, {0, 0, 1}), 0.2f);
+        drawArm(view, {0.56f, -0.58f, -0.37f}, center + glm::vec3(0.035f, -0.075f, 0.03f), 1.0f, 0.3f);
         const float pull = pinHeld ? glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f) : 0.0f;
-        drawGrip(view, {-0.48f, -0.58f, -0.37f}, {-0.18f, -0.35f, -0.58f},
-            glm::mix(glm::vec3(-0.05f, -0.28f, -0.70f), center + glm::vec3(-0.12f, 0.05f, 0.01f), pull),
-            -1.0f, true);
-        const glm::mat4 prop = glm::rotate(glm::translate(view, center), -0.18f, {0, 0, 1});
-        drawGrenade(prop, grenade == Throwable::Held);
+        drawArm(view, {-0.48f, -0.58f, -0.37f},
+            glm::mix(glm::vec3(-0.05f, -0.30f, -0.70f), center + glm::vec3(-0.09f, 0.05f, 0.01f), pull), -1.0f);
         return;
     }
-    const float lift = reloadT > 0 ? -0.13f * sinf(PI * reloadT / 1.75f) : 0.0f;
-    const float kick = 0.09f * glm::smoothstep(0.62f, 0.86f, boltT);
-    const glm::vec3 shift(-0.30f * ads, 0.205f * ads + lift, kick);
-    const auto rifle = glm::translate(view, glm::vec3(0.30f, -0.37f, -0.70f) + shift)
-        * glm::rotate(glm::mat4(1), -0.095f * (1.0f - ads), {0, 1, 0});
-    const auto shape = [&](glm::vec3 pos, glm::vec3 size, const Material& material, bool round) {
-        drawMesh(round ? rifleTube() : cubeMesh, rifle * TRS(pos, size), material);
-    };
-    const Material lens{{0.052f, 0.079f, 0.082f}, 0.52f, 50.0f, 0.0f, PAT_PLAIN};
-    shape({0, -0.025f, 0.16f}, {0.117f, 0.155f, 0.42f}, wood, false);
-    shape({0, 0.018f, -0.29f}, {0.096f, 0.087f, 0.53f}, wood, false);
-    shape({0, 0.060f, -0.46f}, {0.041f, 0.041f, 0.63f}, metal, true);
-    shape({0, 0.078f, 0.094f}, {0.095f, 0.073f, 0.23f}, metal, false);
-    for (float z : {-0.048f, 0.13f})
-        shape({0, 0.123f, z}, {0.067f, 0.079f, 0.038f}, metal, false);
-    shape({0, 0.166f, 0.045f}, {0.069f, 0.069f, 0.34f}, metal, true);
-    shape({0, 0.166f, 0.213f}, {0.104f, 0.104f, 0.073f}, metal, true);
-    shape({0, 0.166f, 0.251f}, {0.085f, 0.085f, 0.005f}, lens, true);
-    shape({0, 0.166f, -0.146f}, {0.086f, 0.086f, 0.067f}, metal, true);
-    shape({0, 0.215f, 0.04f}, {0.054f, 0.038f, 0.054f}, metal, false);
-    const float boltMove = boltT > 0.0f ? 0.11f * sinf(PI * boltT / 0.86f) : 0.0f;
-    shape({0.054f, 0.066f + boltMove * 0.28f, 0.091f + boltMove}, {0.081f, 0.035f, 0.037f}, metal, false);
-    drawGrip(view, {0.56f, -0.63f, -0.34f}, glm::vec3(0.40f, -0.47f, -0.48f) + shift,
-        glm::vec3(0.334f, -0.399f, -0.53f + boltMove) + shift, 1.0f);
-    drawGrip(view, {-0.23f, -0.67f, -0.43f}, glm::vec3(0.13f, -0.50f, -0.86f) + shift,
-        glm::vec3(0.249f, -0.388f, -0.94f) + shift, -1.0f);
-    drawMuzzleFlash(rifle, {0, 0.060f, -0.78f});
+    // 배그 1인칭처럼: 총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래, 개머리 쪽은 화면 오른쪽 아래 끝
+    const float reloadK = reloadT > 0 ? sinf(PI * reloadT / 1.75f) : 0.0f;
+    const float kick = 0.07f * glm::smoothstep(0.62f, 0.86f, boltT);
+    const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
+    const float hip = 1.0f - ads;
+    // 조준: 조준경 축(총 기준 x -0.0095, y 0.167)이 눈높이로, 접안렌즈(z 0.114)가 눈앞 0.22 에 오게
+    const glm::vec3 shift(-0.0755f * ads, 0.083f * ads - 0.06f * reloadK, kick + 0.226f * ads);
+    // 노리쇠 때 총을 앞·아래로 조금 내밀어, 손잡이를 당기는 오른손이 카메라에 너무 붙지 않게
+    const glm::vec3 boltPush = glm::vec3(0.0f, -0.04f, -0.12f) * boltMove * hip;
+    // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
+    const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.25f, -0.56f) + shift + boltPush)
+        * glm::rotate(glm::mat4(1), 0.035f * hip, {0, 1, 0})
+        * glm::rotate(glm::mat4(1), 0.03f * hip - 0.06f * kick / 0.07f, {1, 0, 0})
+        * glm::rotate(glm::mat4(1), -(0.22f * boltMove + 0.55f * reloadK) * hip, {0, 0, 1});
+    const glm::mat4 rifle = view * local;
+    const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
+    // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 높이·폭은 1.2 배 더 굵게, 조준경 축(모델 y 0.087)을 y 0.167 에
+    drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.167f - 0.087f * 1.35f * 1.2f, -0.17f})
+        * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f, 1.35f * 1.2f, 1.35f * 1.2f)), modelMaterial(glm::vec3(1.2f)));   // 허브 조명이 어두워 나무색이 살게 조금 밝게
+    // 오른손: 개머리 목을 쥐고, 노리쇠를 당길 때는 오른쪽 위 노리쇠 손잡이로 올라가 뒤로 당긴다
+    const glm::vec3 grip = glm::mix(glm::vec3(0.0f, -0.07f, 0.04f), glm::vec3(0.06f, 0.04f, 0.0f), glm::min(1.0f, boltMove * 1.6f))
+        + glm::vec3(0, 0, 0.03f * boltMove);
+    drawArm(view, {0.50f, -0.80f, -0.26f}, onRifle(grip), 1.0f, 0.6f);
+    // 왼손: 총열 아래 나무 덮개를 받친다
+    drawArm(view, {-0.30f, -0.66f, -0.52f}, onRifle({0.0f, -0.05f, -0.58f}), -1.0f, 0.5f);
+    drawMuzzleFlash(rifle, {0, 0.07f, -0.86f});
 }
-
 
 void drawWorld() {
     if (shadowPass) return;
     if (grenade == Throwable::Thrown)
-        drawGrenade(glm::rotate(glm::translate(glm::mat4(1), grenadePos), fuse * 5.0f, {1, 0, 0}), false);
+        drawGrenade(glm::rotate(glm::translate(glm::mat4(1), grenadePos), fuse * 5.0f, {1, 0, 0}), 0.22f);
     if (burstT <= 0.0f) return;
     const float t = 1.0f - burstT / BURST_TIME;
     const glm::mat4 origin = glm::translate(glm::mat4(1), burstPos);
@@ -449,7 +405,7 @@ void drawWorld() {
 
 void drawHud(Batch2D& b, int w, int h) {
     const float ui = h / 480.0f, x = w * 0.5f, y = h * 0.5f;
-    const float scopeFade = glm::smoothstep(0.20f, 0.95f, zoom);
+    const float scopeFade = glm::smoothstep(0.75f, 1.0f, zoom);   // 총의 조준경이 눈앞까지 올라온 뒤 확대 화면으로
     if (scopeFade > 0.0f) {
         const glm::vec2 center(x, y);
         const float r = h * 0.35f;
@@ -488,6 +444,28 @@ void drawHud(Batch2D& b, int w, int h) {
             const glm::vec2 radial(cosf(a), sinf(a)), side(-radial.y, radial.x);
             const float length = h * (0.065f + 0.032f * (i % 3)) * f;
             b.tri(core - side * length * 0.23f, core + radial * length, core + side * length * 0.23f, flame);
+        }
+    }
+    if (hidden() && scopeFade < 1.0f) {
+        // 길리 은신 화면: 아래와 옆 가장자리에 흔들리는 풀잎 다발, 옅은 녹색 기운. 켜질 때·꺼질 때 0.3초 동안 번진다
+        const float now = static_cast<float>(globalTime);
+        const float fade = std::min({1.0f, (cloakUntil - now) * 3.0f, (now - cloakUntil + CLOAK_TIME) * 3.0f}) * (1.0f - scopeFade);
+        b.rect(0, 0, static_cast<float>(w), static_cast<float>(h), {0.10f, 0.17f, 0.05f, 0.10f * fade});
+        const glm::vec3 shade[3] = {{0.16f, 0.21f, 0.08f}, {0.27f, 0.31f, 0.14f}, {0.36f, 0.33f, 0.18f}};
+        for (int i = 0; i < 120; ++i) {
+            const float t = glm::fract(i * 0.618034f), r = glm::fract(i * 0.754878f);
+            // 둘레를 아래 60%, 양옆 아래쪽 20%씩으로 나눈다
+            glm::vec2 base, in;
+            if (t < 0.6f) { base = {w * t / 0.6f, 0.0f}; in = {0, 1}; }
+            else if (t < 0.8f) { base = {0.0f, h * 0.55f * (t - 0.6f) / 0.2f}; in = {1, 0}; }
+            else { base = {static_cast<float>(w), h * 0.55f * (t - 0.8f) / 0.2f}; in = {-1, 0}; }
+            const glm::vec2 side(in.y, -in.x);
+            const float corner = 1.0f - std::min(base.x / w, 1.0f - base.x / w) * 2.0f;
+            const float len = h * (0.05f + 0.11f * r) * (0.7f + 0.8f * corner) * fade;
+            const float sway = sinf(now * 2.3f + i * 1.7f) * 0.18f + (r - 0.5f) * 0.7f;
+            const glm::vec2 tip = base + (in + side * sway) * len;
+            const float half = h * (0.006f + 0.008f * r);
+            b.tri(base - side * half, base + side * half, tip, glm::vec4(shade[i % 3], 0.92f * fade));
         }
     }
     const glm::vec4 white(0.88f, 0.92f, 0.84f, 1.0f);
