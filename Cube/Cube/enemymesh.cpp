@@ -25,11 +25,16 @@ void vert(std::vector<float>& d, glm::vec3 p, glm::vec3 n, glm::vec3 sn) {
     d.insert(d.end(), { p.x, p.y, p.z, n.x, n.y, n.z, sn.x, sn.y, sn.z });
 }
 
-void tri(std::vector<float>& d, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 sa, glm::vec3 sb, glm::vec3 sc) {
+// 몸 메쉬만 면 법선 길이에 금 선 자리를 싣는다: 길이 1.5 + 0.5 * tag. 한 면 안에서 세 법선이 평행하니 보간한 길이가
+// 무게중심 좌표대로 정확히 섞이고, 셰이더(PAT_FACET)는 tag 가 0 인 두 꼭짓점을 잇는 모서리에 가는 선을 긋는다
+bool seamTags = false;
+
+void tri(std::vector<float>& d, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 sa, glm::vec3 sb, glm::vec3 sc, glm::vec3 tag = glm::vec3(0.0f)) {
     glm::vec3 n = glm::cross(b - a, c - a);
     if (glm::length(n) < 1e-9f) return;
     n = glm::normalize(n);
-    vert(d, a, n, sa); vert(d, b, n, sb); vert(d, c, n, sc);
+    glm::vec3 k = seamTags ? 1.5f + 0.5f * tag : glm::vec3(1.0f);
+    vert(d, a, n * k.x, sa); vert(d, b, n * k.y, sb); vert(d, c, n * k.z, sc);
 }
 
 // 고리를 아래에서 위로 쌓아 옆면을 잇고 위아래를 막는다. 꼭짓점을 조금씩 흔들어 면마다 각도가 달라지게
@@ -50,15 +55,15 @@ void loft(std::vector<float>& d, const std::vector<Ring>& rings, int sides, floa
     for (size_t i = 0; i + 1 < rings.size(); ++i)
         for (int s = 0; s < sides; ++s) {
             int t = (s + 1) % sides;
-            tri(d, P[i][s], P[i + 1][s], P[i + 1][t], sm(i, s), sm(i + 1, s), sm(i + 1, t));
-            tri(d, P[i][s], P[i + 1][t], P[i][t], sm(i, s), sm(i + 1, t), sm(i, t));
+            tri(d, P[i][s], P[i + 1][s], P[i + 1][t], sm(i, s), sm(i + 1, s), sm(i + 1, t), { 0, 0, 1 });     // 세로 모서리
+            tri(d, P[i][s], P[i + 1][t], P[i][t], sm(i, s), sm(i + 1, t), sm(i, t), { 0, 1, 0 });           // 고리 모서리 (대각선엔 선 없음)
         }
     size_t L = rings.size() - 1;
     glm::vec3 c0(0.0f, rings[0].y, rings[0].cz), c1(0.0f, rings[L].y, rings[L].cz);
     for (int s = 0; s < sides; ++s) {
         int t = (s + 1) % sides;
-        tri(d, c0, P[0][s], P[0][t], glm::vec3(0, -1, 0), sm(0, s), sm(0, t));
-        tri(d, c1, P[L][t], P[L][s], glm::vec3(0, 1, 0), sm(L, t), sm(L, s));
+        tri(d, c0, P[0][s], P[0][t], glm::vec3(0, -1, 0), sm(0, s), sm(0, t), { 1, 0, 0 });
+        tri(d, c1, P[L][t], P[L][s], glm::vec3(0, 1, 0), sm(L, t), sm(L, s), { 1, 0, 0 });
     }
 }
 }
@@ -67,6 +72,7 @@ void buildEnemyMeshes() {
     // 관절 좌표계: 팔다리는 원점(관절)에서 -Y 로 뻗고, 몸통·머리는 원점(허리·목)에서 +Y 로. 앞 = +Z
     // 짝(왼·오른)은 같은 메쉬를 짝수 칸에 하나만 만든다 (인스턴싱으로 같이 묶인다)
     std::vector<float> m[EP_COUNT];
+    seamTags = true;
     // 슈퍼핫 포스터 비율: 넓은 어깨와 승모근 경사, 두꺼운 가슴, 잘록한 허리, 길쭉하고 작은 머리, 큰 손.
     // 변을 7~8 개로 늘리고 꼭짓점을 흔들어(jitter) 크기가 제각각인 삼각형 면으로 깨지게 한다
     // 골반: 허리(0) → 엉덩이 → 가랑이
@@ -92,6 +98,7 @@ void buildEnemyMeshes() {
     std::vector<float> drone;
     loft(drone, { { -0.4f, 0.03f, 0.03f, 0.0f }, { -0.1f, 0.44f, 0.44f, 0.0f }, { 0.08f, 0.4f, 0.4f, 0.0f }, { 0.32f, 0.04f, 0.04f, 0.0f } }, 4, 0.02f);
     droneBodyMesh = uploadMesh(drone);
+    seamTags = false;     // 무기는 금 선 없이
     // 무기 (원점 = 손잡이, +Y 로 뻗음): 칼날, 방패(가로 판, 앞 = +Z), 수류탄, 병
     std::vector<float> blade, shield, grenade, bottle;
     loft(blade, { { 0.0f, 0.018f, 0.018f, 0.0f }, { 0.11f, 0.018f, 0.018f, 0.0f }, { 0.12f, 0.055f, 0.012f, 0.0f },
