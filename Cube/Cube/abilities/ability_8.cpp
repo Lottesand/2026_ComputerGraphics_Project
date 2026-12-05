@@ -31,7 +31,8 @@ struct Node { glm::vec3 p, t, side, n; float born; float thick = THICK, halfW = 
 struct Stroke { std::vector<Node> nodes; };
 struct ShardShot { glm::vec3 pos, dir; float remaining; };
 struct Chunk { glm::vec3 pos, vel, axis; float size, life, spin; };
-struct Spike { glm::vec3 pos, dir; float size, born; };
+struct Spike { glm::vec3 pos, dir; float size, born; bool puffed = false; };
+struct Puff { glm::vec3 pos, vel; float born, life, size, seed; };   // 차가운 김 한 덩이
 struct FrostWave { glm::vec3 origin{}, dir{}; float age = 0.0f; bool active = false; };
 struct Contact { bool ok = false; glm::vec3 s, t, side, n; float lat = 0, h = 0, halfW = HALF_W; };
 
@@ -39,6 +40,7 @@ std::vector<Stroke> strokes;
 std::vector<ShardShot> shots;
 std::vector<Chunk> chunks;
 std::vector<Spike> spikes;
+std::vector<Puff> puffs;
 FrostWave wave;
 glm::mat3 orientation{1.0f};
 glm::vec3 brush{};
@@ -63,6 +65,19 @@ glm::vec3 muzzle(float side) {
 }
 
 void freeze(Enemy& enemy, float seconds);
+
+// 차가운 김: 얼음이 생기는 자리에서 하얗게 피어 바닥으로 깔린다 (언리얼 얼음 마법의 cold vapor)
+void puff(glm::vec3 p, glm::vec3 vel, float size, float life = 1.3f) {
+    if (puffs.size() >= 260) puffs.erase(puffs.begin());
+    puffs.push_back({p, vel, globalTime, life, size, hash1(globalTime * 3.7f + p.x * 1.31f + p.z * 0.71f + (float)puffs.size())});
+}
+void puffBurst(glm::vec3 p, int n, float speed, float size) {
+    for (int i = 0; i < n; ++i) {
+        const float a = hash1(globalTime * 5.1f + i * 1.93f) * 2.0f * PI, u = hash1(i * 7.3f + globalTime * 1.7f);
+        const glm::vec3 out(cosf(a), 0.0f, sinf(a));
+        puff(p + out * (0.25f * size) + glm::vec3(0, u * 0.3f, 0), out * speed * (0.5f + u) + glm::vec3(0, 0.6f * u, 0), size * (0.7f + 0.6f * u));
+    }
+}
 
 // ---------------------------------------------------------------- 얼음 길
 float nodeAge(const Node& node) { return globalTime - node.born; }
@@ -149,6 +164,7 @@ void tickDraw(float dt) {
         addNode(stroke, last + glm::normalize(brush - last) * SEG);
         waterLevel -= SEG * WATER_PER_M;
         if (stroke.nodes.size() % 3 == 0) spawnSparks(stroke.nodes.back().p, frostGlow.color, 3, 2.2f);
+        if (stroke.nodes.size() % 2 == 0) puff(stroke.nodes.back().p, stroke.nodes.back().n * 0.5f, 0.75f, 1.1f);
     }
     // 냉기 줄기 가까이(손 → 붓) 있는 적은 서리가 쌓여 0.5초면 언다
     const glm::vec3 hand = muzzle(1.0f);
@@ -180,7 +196,7 @@ void tickDraw(float dt) {
         }
         if (grew) {
             waterLevel = std::max(0.0f, waterLevel - PILE_WATER * dt);
-            if (fmodf(globalTime, 0.08f) < dt) spawnSparks(brush, frostGlow.color, 4, 3.0f);
+            if (fmodf(globalTime, 0.08f) < dt) { spawnSparks(brush, frostGlow.color, 4, 3.0f); puffBurst(brush, 1, 1.2f, 0.9f); }
         }
     }
 }
@@ -344,6 +360,7 @@ void freeze(Enemy& enemy, float seconds) {
     enemy.frost = 0.0f;
     enemy.frozenUntil = std::max(enemy.frozenUntil, globalTime + seconds);
     spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), frostGlow.color, 18, 4.4f);
+    puffBurst(enemy.pos + glm::vec3(0, 0.5f, 0), 6, 1.4f, 0.9f);
 }
 
 void shatter(Enemy& enemy, glm::vec3 dir) {
@@ -356,6 +373,7 @@ void shatter(Enemy& enemy, glm::vec3 dir) {
             0.12f + 0.2f * hash1(i * 5.7f), 1.6f, 6.0f + 6.0f * up});
     }
     spawnSparks(center, frostGlow.color, 30, 6.5f);
+    puffBurst(center, 10, 2.6f, 1.1f);
     enemy.frozenUntil = 0.0f;
     damageEnemy(enemy, 1.25f, dir);
 }
@@ -400,6 +418,7 @@ void tickShots(float dt) {
             shot.remaining = 0.0f;
         } else if (wall) {
             spawnSparks(end, frostGlow.color, 10, 3.5f);
+            puffBurst(end, 2, 1.0f, 0.5f);
             shot.remaining = 0.0f;
         } else {
             shot.pos = end;
@@ -445,6 +464,10 @@ void flashFreeze() {
         spikes.push_back({at, tilt, 0.6f + 0.9f * hash1(i * 3.3f), globalTime + distance / 18.0f * 0.52f});
     }
     spawnSparks(wave.origin + wave.dir * 0.7f, frostGlow.color, 24, 4.4f);
+    for (int i = 0; i < 8; ++i) {
+        const float side = hash1(i * 4.1f + globalTime) - 0.5f;
+        puff(wave.origin + wave.dir * (3.5f + i * 1.8f) - glm::vec3(0, 1.1f, 0), wave.dir * (7.0f - i * 0.5f) + flatRight() * side * 4.0f, 0.7f + 0.15f * i, 1.3f);
+    }
 }
 
 void drink() {
@@ -479,6 +502,14 @@ void tickChunks(float dt) {
         }
     }
     chunks.erase(std::remove_if(chunks.begin(), chunks.end(), [](const Chunk& c) { return c.life <= 0.0f; }), chunks.end());
+    for (auto& s : spikes)
+        if (!s.puffed && globalTime >= s.born) { s.puffed = true; puffBurst(s.pos, 2, 1.3f, 0.6f + 0.3f * s.size); }
+    for (auto& p : puffs) {
+        p.vel *= expf(-1.6f * dt);
+        p.vel.y -= 0.35f * dt;          // 찬 김은 천천히 가라앉는다
+        p.pos += p.vel * dt;
+    }
+    puffs.erase(std::remove_if(puffs.begin(), puffs.end(), [](const Puff& p) { return globalTime - p.born > p.life; }), puffs.end());
     spikes.erase(std::remove_if(spikes.begin(), spikes.end(),
         [](const Spike& s) { return globalTime - s.born > 2.6f; }), spikes.end());
 }
@@ -496,6 +527,7 @@ void clearRoom() {
     shots.clear();
     chunks.clear();
     spikes.clear();
+    puffs.clear();
     wave = FrostWave{};
     drawing = riding = false;
     shardPose = drawPose = drinkT = 0.0f;
@@ -524,6 +556,7 @@ void tick(float dt) {
         if (skateSpark <= 0.0f && glm::length(player.vel) > 6.0f) {
             skateSpark = 0.05f;
             spawnSparks(player.pos, glm::vec3(0.85f, 0.95f, 1.0f), 2, 2.0f);
+            puff(player.pos + glm::vec3(0, 0.15f, 0), -player.vel * 0.08f, 0.55f, 0.8f);
         }
     }
     tickShots(dt);
@@ -535,11 +568,13 @@ void tick(float dt) {
 const char* FX_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aData;
 uniform mat4 uModel, uVP;
 uniform vec2 uTaper;
-out vec3 vPos, vNormal, vObj;
+out vec3 vPos, vNormal, vObj, vData;
 void main() {
     vObj = aPos;
+    vData = aData;
     vec3 p = vec3(aPos.xy * mix(uTaper.x, uTaper.y, clamp(aPos.z, 0.0, 1.0)), aPos.z);
     vec4 w = uModel * vec4(p, 1.0);
     vPos = w.xyz;
@@ -548,9 +583,12 @@ void main() {
 }
 )";
 const char* FX_FS = R"(#version 330 core
-in vec3 vPos, vNormal, vObj;
+in vec3 vPos, vNormal, vObj, vData;
 uniform vec3 uEye, uColor;
-uniform float uTime, uFade;
+uniform float uTime, uFade, uFresh;
+uniform mat4 uVP;
+uniform sampler2D uScene;      // 불투명 장면 복사본 (굴절용)
+uniform vec2 uScreen;
 uniform int uMode;
 out vec4 frag;
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -585,14 +623,74 @@ void main() {
         float a = pow(facing, 1.6) * smoothstep(0.25, 0.75, flow) * ends;
         vec3 col = mix(uColor, vec3(1.0), flow * 0.6);
         frag = vec4(col * 0.55, a * uFade);
-    } else {
+    } else if (uMode == 2) {
         // 빛나는 결정 (파편 등)
         frag = vec4(uColor * (0.5 + fres * 1.5) * 0.7, uFade);
+    } else if (uMode == 3) {
+        // 단단한 얼음 (언리얼 얼음 재질처럼): 뒤 장면을 굴절해 비추고(색수차), 두께만큼 푸르게 흡수,
+        // 안쪽 균열·기포 층을 시차로 겹쳐 깊이감, 겉엔 서리 얼룩, 날카로운 반사광과 반짝임, 가장자리 빛
+        float settled = vData.r, meltK = vData.g;
+        float fresh = clamp(1.0 - settled + uFresh, 0.0, 1.0);
+        vec4 a = uVP * vec4(vPos, 1.0), b = uVP * vec4(vPos + N * 0.3, 1.0);
+        vec2 dir = b.xy / b.w - a.xy / a.w;
+        dir *= min(1.0, 0.09 / max(length(dir), 1e-4));
+        vec2 wob = vec2(fbm(vPos * 2.1 + 3.1), fbm(vPos * 2.1 + 8.7)) - 0.5;
+        vec2 off = -dir * (0.55 + 0.6 * (1.0 - facing)) + wob * 0.035;
+        vec2 uv = gl_FragCoord.xy / uScreen;
+        vec3 refr = vec3(texture(uScene, uv + off).r, texture(uScene, uv + off * 1.07).g, texture(uScene, uv + off * 1.14).b);
+        float thick = 0.35 + 0.65 * (1.0 - facing);
+        vec3 body = refr * mix(vec3(0.62, 0.9, 1.0), vec3(0.1, 0.42, 0.7), thick) + vec3(0.02, 0.09, 0.16) * thick;
+        vec3 inner = vec3(0.0);
+        for (int i = 1; i <= 3; ++i) {
+            vec3 q = vPos - V * (0.16 * float(i));
+            float c = fbm(q * 1.4 + float(i) * 7.3);
+            float crack = 1.0 - smoothstep(0.0, 0.03, abs(c - 0.5));
+            float bubble = step(0.988, hash(floor(q * 16.0)));
+            inner += (vec3(0.7, 0.93, 1.0) * crack * 0.55 + vec3(0.9) * bubble * 0.35) / float(i);
+        }
+        float frost = (smoothstep(0.55, 0.8, fbm(vPos * 3.3)) * 0.3 + fresh * 0.8) * (0.4 + 0.6 * meltK);
+        vec3 L = normalize(vec3(0.35, 0.85, 0.4));
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 140.0) * 3.0;
+        float F = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+        vec3 sky = mix(vec3(0.5, 0.66, 0.82), vec3(0.95, 0.98, 1.0), N.y * 0.5 + 0.5);
+        vec3 col = mix(body + inner, sky, F * 0.55);
+        col = mix(col, vec3(0.9, 0.97, 1.0) * (0.65 + 0.45 * max(dot(N, L), 0.0)), clamp(frost, 0.0, 0.7));
+        col += vec3(0.4, 0.85, 1.0) * pow(1.0 - facing, 3.0) * 0.55 + spec;
+        float g = hash(floor(vPos * 11.0));
+        col += vec3(1.0) * step(0.982, g) * pow(0.5 + 0.5 * sin(uTime * 5.0 + g * 60.0), 10.0) * 3.5;
+        frag = vec4(col, 1.0);
+    } else if (uMode == 4) {
+        // 차가운 김 한 덩이 (카메라를 보는 판)
+        float r = length(vObj.xy);
+        float n = fbm(vec3(vObj.xy * 1.7 + uFresh * 17.0, uTime * 0.45 + uFresh * 5.0));
+        float a = (1.0 - smoothstep(0.25, 1.0, r)) * smoothstep(0.3, 0.75, n + 0.3 * (1.0 - r));
+        frag = vec4(mix(uColor, vec3(1.0), n * 0.6) * 0.32, a * uFade);
+    } else {
+        // 바닥 서리: 가운데서 결정 가지를 뻗으며 번지고, 가장자리는 노이즈로 녹아든다 (uFade = 번진 정도)
+        vec2 q = vObj.xy;
+        float r = length(q), ang = atan(q.y, q.x);
+        float n = fbm(vec3(q * 3.0, uFresh * 9.0));
+        float edge = r + (n - 0.5) * 0.4;
+        float mask = 1.0 - smoothstep(uFade - 0.12, uFade, edge);
+        float branch = pow(abs(cos(ang * 3.0 + n * 4.0)), 24.0) * (1.0 - r);
+        float cells = smoothstep(0.47, 0.53, fbm(vec3(q * 8.0, uFresh * 4.0)));
+        float crack = 1.0 - smoothstep(0.0, 0.035, abs(fbm(vec3(q * 4.5, uFresh * 3.0 + 1.0)) - 0.5));
+        float rim = smoothstep(uFade - 0.25, uFade - 0.06, edge) * mask;
+        float a = mask * (0.12 + 0.25 * cells + 0.55 * crack + 0.7 * branch) + rim * 0.7;
+        frag = vec4(mix(uColor, vec3(1.0), 0.5) * a, 1.0);
     }
 }
 )";
 
-struct FxGpu { bool tried = false; GLuint prog = 0; Mesh tube; GLint model, vp, taper, eye, color, time, fade, mode; } fx;
+struct FxGpu {
+    bool tried = false;
+    GLuint prog = 0, copyTex = 0, copyFbo = 0;
+    int w = 0, h = 0;
+    Mesh tube, card;
+    GLint model, vp, taper, eye, color, time, fade, mode, fresh, scene, screen;
+} fx;
+constexpr int SCENE_UNIT = 12;
 Mesh ribbon;
 bool ribbonReady = false;
 float ribbonBuiltAt = -1.0f;
@@ -615,6 +713,13 @@ bool fxReady() {
     const auto loc = [](const char* n) { return glGetUniformLocation(fx.prog, n); };
     fx.model = loc("uModel"); fx.vp = loc("uVP"); fx.taper = loc("uTaper"); fx.eye = loc("uEye");
     fx.color = loc("uColor"); fx.time = loc("uTime"); fx.fade = loc("uFade"); fx.mode = loc("uMode");
+    fx.fresh = loc("uFresh"); fx.scene = loc("uScene"); fx.screen = loc("uScreen");
+    // 판: xy -1~1, 법선 +z (김·바닥 서리)
+    std::vector<float> c;
+    const glm::vec3 z(0, 0, 1);
+    pushVert(c, {-1, -1, 0}, z); pushVert(c, {1, -1, 0}, z); pushVert(c, {1, 1, 0}, z);
+    pushVert(c, {-1, -1, 0}, z); pushVert(c, {1, 1, 0}, z); pushVert(c, {-1, 1, 0}, z);
+    fx.card = uploadMesh(c);
     // 관: z 0~1, 반지름 1 (셰이더가 uTaper 로 양 끝 반지름을 준다)
     std::vector<float> v;
     constexpr int rings = 12, sides = 18;
@@ -632,8 +737,10 @@ bool fxReady() {
     return true;
 }
 
+glm::vec3 vertData{1.0f};      // 꼭짓점 색 자리에 싣는 값: (굳은 정도 0 갓 생김~1, 녹은 정도, -)
 void tri(std::vector<float>& v, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 na, glm::vec3 nb, glm::vec3 nc) {
-    pushVert(v, a, na); pushVert(v, b, nb); pushVert(v, c, nc);
+    for (const auto& [p, n] : {std::pair{a, na}, std::pair{b, nb}, std::pair{c, nc}})
+        v.insert(v.end(), {p.x, p.y, p.z, n.x, n.y, n.z, vertData.x, vertData.y, vertData.z});
 }
 void quad(std::vector<float>& v, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 na, glm::vec3 nb) {
     // a-b 가 앞 마디, d-c 가 뒤 마디 (na: 앞 법선, nb: 뒤 법선)
@@ -665,6 +772,7 @@ void buildRibbon() {
             corners(i + 1, b);
             const Node& na = nodes[i];
             const Node& nb = nodes[i + 1];
+            vertData = {std::min(1.0f, nodeAge(nb) / 0.7f), melt(nb), 1.0f};
             quad(v, a[0], a[1], b[1], b[0], na.n, nb.n);                         // 윗면
             quad(v, a[2], a[3], b[3], b[2], -na.n, -nb.n);                       // 아랫면
             const glm::vec3 sa = glm::normalize(na.side - na.n * 0.3f), sb = glm::normalize(nb.side - nb.n * 0.3f);
@@ -678,10 +786,12 @@ void buildRibbon() {
             glm::vec3 c[4];
             corners(i, c);
             const glm::vec3 n = nodes[i].t * (end == 0 ? -1.0f : 1.0f);
+            vertData = {std::min(1.0f, nodeAge(nodes[i]) / 0.7f), melt(nodes[i]), 1.0f};
             tri(v, c[0], c[1], c[2], n, n, n);
             tri(v, c[0], c[2], c[3], n, n, n);
         }
     }
+    vertData = glm::vec3(1.0f);
     if (v.empty()) v.assign(9, 0.0f);
     if (!ribbonReady) { ribbon = uploadMesh(v); ribbonReady = true; }
     else {
@@ -737,29 +847,74 @@ template <class F> void forEachFrozenCrystal(F&& draw) {
 float spikeGrow(const Spike& s) {
     const float age = globalTime - s.born;
     if (age < 0.0f) return 0.0f;
-    return std::min(1.0f, age * 7.0f) * std::min(1.0f, (2.6f - age) * 2.5f);
+    const float t = std::min(1.0f, age * 6.0f);
+    return (t + 0.25f * sinf(t * PI)) * std::min(1.0f, (2.6f - age) * 2.5f);
 }
 
+// 육각 기둥 + 뾰족한 끝 결정 (tetraMesh 처럼 z -0.5~0.5, 반지름 0.5). 면마다 평평한 법선이라 깎은 얼음처럼 빛난다
+const Mesh& crystalMesh() {
+    static Mesh mesh;
+    static bool built = false;
+    if (built) return mesh;
+    built = true;
+    std::vector<float> v;
+    constexpr int SIDES = 6;
+    glm::vec3 ring[SIDES], top[SIDES];
+    for (int i = 0; i < SIDES; ++i) {
+        const float a = 2.0f * PI * i / SIDES, r = 0.5f * (0.82f + 0.18f * hash1(i * 3.7f + 1.0f));
+        ring[i] = {cosf(a) * r, sinf(a) * r, -0.5f};
+        top[i] = {cosf(a) * r * 0.92f, sinf(a) * r * 0.92f, 0.15f + 0.08f * hash1(i * 1.3f)};
+    }
+    const glm::vec3 tip(0.04f, -0.03f, 0.5f), bottom(0, 0, -0.5f);
+    for (int i = 0; i < SIDES; ++i) {
+        const int j = (i + 1) % SIDES;
+        pushTri(v, ring[i], ring[j], top[j]);
+        pushTri(v, ring[i], top[j], top[i]);
+        pushTri(v, top[i], top[j], tip);
+        pushTri(v, bottom, ring[j], ring[i]);
+    }
+    mesh = uploadMesh(v);
+    return mesh;
+}
+
+// 가시 하나 = 큰 가시 + 밑동 둘레 작은 가시 둘 (조금 늦게 솟는다)
+template <class F> void forEachSpike(F&& draw) {
+    int k = 0;
+    for (const auto& s : spikes) {
+        ++k;
+        for (int j = 0; j < 3; ++j) {
+            Spike part = s;
+            float size = s.size;
+            glm::vec3 dir = s.dir;
+            if (j > 0) {
+                const float a = hash1(k * 5.3f + j) * 2.0f * PI;
+                const glm::vec3 out(cosf(a), 0.0f, sinf(a));
+                part.pos += out * (0.35f * s.size);
+                part.born += 0.06f * j;
+                dir = glm::normalize(s.dir + out * 0.7f);
+                size *= 0.45f + 0.15f * j;
+            }
+            const float g = spikeGrow(part);
+            if (g > 0.01f) draw(glm::translate(glm::mat4(1.0f), part.pos) * orientTo(dir) *
+                glm::scale(glm::mat4(1.0f), glm::vec3(0.5f, 0.5f, 2.2f) * size * g));
+        }
+    }
+}
+
+glm::mat4 chunkMatrix(const Chunk& c) {
+    return glm::translate(glm::mat4(1.0f), c.pos) * glm::rotate(glm::mat4(1.0f), c.spin * (1.6f - c.life), c.axis) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.8f, 0.8f, 1.7f) * c.size * std::min(1.0f, c.life * 2.0f));
+}
+
+// 얼음은 반투명 패스에서 굴절 셰이더로 그린다. 여기(불투명 패스)는 그림자만 드리운다
 void drawWorld() {
+    if (!shadowPass) return;
     buildRibbon();
     drawMesh(ribbon, glm::mat4(1.0f), ice);
-    forEachEdgeCrystal([](const glm::mat4& m) { drawMesh(tetraMesh, m, ice); });
-    forEachFrozenCrystal([](const glm::mat4& m, bool crystal) { drawMesh(crystal ? tetraMesh : cubeMesh, m, crystal ? ice : frostGlow); });
-    for (const auto& s : spikes) {
-        const float g = spikeGrow(s);
-        if (g <= 0.01f) continue;
-        drawMesh(tetraMesh, glm::translate(glm::mat4(1.0f), s.pos) * orientTo(s.dir) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.5f, 0.5f, 2.2f) * s.size * g), iceDeep);
-    }
-    for (const auto& c : chunks) {
-        const glm::mat4 m = glm::translate(glm::mat4(1.0f), c.pos) * glm::rotate(glm::mat4(1.0f), c.spin * (1.6f - c.life), c.axis) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(c.size * std::min(1.0f, c.life * 2.0f)));
-        drawMesh(cubeMesh, m, ice);
-    }
-    if (shadowPass) return;
-    for (const auto& shot : shots)
-        drawMesh(tetraMesh, glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.16f, 0.16f, 0.75f)), ice);
+    forEachEdgeCrystal([](const glm::mat4& m) { drawMesh(crystalMesh(), m, ice); });
+    forEachFrozenCrystal([](const glm::mat4& m, bool crystal) { if (crystal) drawMesh(crystalMesh(), m, ice); });
+    forEachSpike([](const glm::mat4& m) { drawMesh(crystalMesh(), m, iceDeep); });
+    for (const auto& c : chunks) drawMesh(tetraMesh, chunkMatrix(c), ice);
 }
 
 struct FxPass {
@@ -773,8 +928,9 @@ struct FxPass {
         glEnable(GL_POLYGON_OFFSET_FILL);       // 얼음 판 위에 같은 면을 겹쳐 그려도 깊이에 지지 않게
         glPolygonOffset(-1.0f, -2.0f);
     }
-    void draw(const Mesh& mesh, const glm::mat4& m, int mode, glm::vec3 color, float fade, glm::vec2 taper = {1, 1}) const {
+    void draw(const Mesh& mesh, const glm::mat4& m, int mode, glm::vec3 color, float fade, glm::vec2 taper = {1, 1}, float fresh = 0.0f) const {
         glUniformMatrix4fv(fx.model, 1, GL_FALSE, glm::value_ptr(m));
+        glUniform1f(fx.fresh, fresh);
         glUniform1i(fx.mode, mode);
         glUniform3fv(fx.color, 1, glm::value_ptr(color));
         glUniform1f(fx.fade, fade);
@@ -794,18 +950,82 @@ glm::mat4 tubeBetween(glm::vec3 a, glm::vec3 b) {
     return glm::translate(glm::mat4(1.0f), a) * orientTo(span) * glm::scale(glm::mat4(1.0f), glm::vec3(1, 1, glm::length(span)));
 }
 
+// 불투명 장면을 복사해 둔다: 얼음이 그 뒤를 굴절해 비춘다
+void copyScene() {
+    GLint fbo = 0, view[4];
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+    glGetIntegerv(GL_VIEWPORT, view);
+    const int w = std::max(1, view[2]), h = std::max(1, view[3]);
+    if (w != fx.w || h != fx.h) {
+        if (!fx.copyTex) { glGenTextures(1, &fx.copyTex); glGenFramebuffers(1, &fx.copyFbo); }
+        glBindTexture(GL_TEXTURE_2D, fx.copyTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, fx.copyFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fx.copyTex, 0);
+        fx.w = w;
+        fx.h = h;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    if (fbo) glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fx.copyFbo);
+    glBlitFramebuffer(view[0], view[1], view[0] + w, view[1] + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glActiveTexture(GL_TEXTURE0 + SCENE_UNIT);
+    glBindTexture(GL_TEXTURE_2D, fx.copyTex);
+    glActiveTexture(GL_TEXTURE0);
+}
+
 void drawEffects() {
     if (!fxReady()) return;
+    buildRibbon();
+    copyScene();
     const FxPass pass;
     const glm::vec3 cyan(0.45f, 0.85f, 1.0f);
-    if (ribbonReady && ribbon.count > 3) pass.draw(ribbon, glm::mat4(1.0f), 0, cyan, 1.0f);
-    forEachEdgeCrystal([&](const glm::mat4& m) { pass.draw(tetraMesh, m, 0, cyan, 0.8f); });
-    forEachFrozenCrystal([&](const glm::mat4& m, bool crystal) { if (crystal) pass.draw(tetraMesh, m, 0, cyan, 1.0f); });
+    const glm::mat4 I(1.0f);
+
+    // 1) 단단한 얼음: 블렌딩 없이 깊이를 쓰며 굴절 재질로
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glUniform1i(fx.scene, SCENE_UNIT);
+    glUniform2f(fx.screen, (float)fx.w, (float)fx.h);
+    if (ribbonReady && ribbon.count > 3) pass.draw(ribbon, I, 3, cyan, 1.0f);
+    forEachEdgeCrystal([&](const glm::mat4& m) { pass.draw(crystalMesh(), m, 3, cyan, 1.0f); });
+    forEachFrozenCrystal([&](const glm::mat4& m, bool crystal) { if (crystal) pass.draw(crystalMesh(), m, 3, cyan, 1.0f); });
+    forEachSpike([&](const glm::mat4& m) { pass.draw(crystalMesh(), m, 3, cyan, 1.0f); });
+    for (const auto& c : chunks) pass.draw(tetraMesh, chunkMatrix(c), 3, cyan, 1.0f, {1, 1}, 0.2f);
+    for (const auto& shot : shots)
+        pass.draw(tetraMesh, glm::translate(I, shot.pos) * orientTo(shot.dir) * glm::scale(I, glm::vec3(0.16f, 0.16f, 0.75f)), 3, cyan, 1.0f);
+    glEnable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+
+    // 2) 바닥 서리: 얼린 적과 가시 밑동에서 번진다
+    const auto frostDecal = [&](glm::vec3 at, float radius, float spread, float alpha, float seed) {
+        pass.draw(fx.card, glm::translate(I, at + glm::vec3(0, 0.04f, 0)) * glm::rotate(I, -PI * 0.5f, glm::vec3(1, 0, 0)) *
+            glm::scale(I, glm::vec3(radius, radius, 1.0f)), 5, cyan * (0.55f * alpha), glm::clamp(spread, 0.0f, 1.05f), {1, 1}, seed);
+    };
+    int k = 0;
+    for (const auto& enemy : enemies) {
+        ++k;
+        if (!enemy.alive || enemy.frozenUntil <= globalTime) continue;
+        const float left = enemy.frozenUntil - globalTime;
+        frostDecal(enemy.pos, 1.9f, (3.4f - left) * 3.0f, std::min(1.0f, left * 2.0f), k * 0.37f);
+    }
+    k = 0;
+    for (const auto& s : spikes) {
+        const float age = globalTime - s.born;
+        ++k;
+        if (age > 0.0f) frostDecal(s.pos, 1.4f * s.size + 0.4f, age * 4.0f, std::min(1.0f, (2.6f - age) * 1.5f), k * 0.61f);
+    }
+    // 3) 얼린 적을 감싼 얼음 껍질 빛
     for (const auto& enemy : enemies)
         if (enemy.alive && enemy.frozenUntil > globalTime)
-            pass.draw(fx.tube, glm::translate(glm::mat4(1.0f), enemy.pos) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(0.62f, 0.62f, 2.0f)), 0, cyan, 0.9f, {1.0f, 0.75f});
-    // 손에서 붓 자리로 뿜는 냉기 줄기
+            pass.draw(fx.tube, glm::translate(I, enemy.pos) * glm::rotate(I, -PI * 0.5f, glm::vec3(1, 0, 0)) *
+                glm::scale(I, glm::vec3(0.62f, 0.62f, 2.0f)), 0, cyan, 0.9f, {1.0f, 0.75f});
+    // 4) 손에서 붓 자리로 뿜는 냉기 줄기
     if (drawing && brushSet && drawPose > 0.2f) {
         const glm::vec3 from = muzzle(1.0f);
         if (glm::distance(from, brush) > 0.3f) {
@@ -816,18 +1036,22 @@ void drawEffects() {
     if (wave.active) {
         const float age = wave.age / 0.52f;
         const float length = 18.0f * age + 0.5f;
-        pass.draw(fx.tube, glm::translate(glm::mat4(1.0f), wave.origin) * orientTo(wave.dir) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(1, 1, length)), 1, cyan, 1.0f - age * 0.8f, {0.2f, length * 0.78f});
-    }
-    for (const auto& s : spikes) {
-        const float g = spikeGrow(s);
-        if (g > 0.01f) pass.draw(tetraMesh, glm::translate(glm::mat4(1.0f), s.pos) * orientTo(s.dir) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.5f, 0.5f, 2.2f) * s.size * g), 0, cyan, 1.0f);
+        pass.draw(fx.tube, glm::translate(I, wave.origin) * orientTo(wave.dir) *
+            glm::scale(I, glm::vec3(1, 1, length)), 1, cyan, 1.0f - age * 0.8f, {0.2f, length * 0.78f});
     }
     for (const auto& shot : shots) {
-        pass.draw(tetraMesh, glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.2f, 0.2f, 0.85f)), 2, cyan, 1.0f);
+        pass.draw(tetraMesh, glm::translate(I, shot.pos) * orientTo(shot.dir) * glm::scale(I, glm::vec3(0.24f, 0.24f, 0.95f)), 2, cyan, 0.5f);
         pass.draw(fx.tube, tubeBetween(shot.pos - shot.dir * 2.2f, shot.pos), 1, cyan, 0.7f, {0.02f, 0.14f});
+    }
+    // 5) 차가운 김: 카메라를 보는 판 (VP 의 첫 두 행 = 화면 오른쪽·위 방향)
+    const glm::vec3 right = glm::normalize(glm::vec3(sceneVP[0][0], sceneVP[1][0], sceneVP[2][0]));
+    const glm::vec3 up = glm::normalize(glm::vec3(sceneVP[0][1], sceneVP[1][1], sceneVP[2][1]));
+    const glm::vec3 back = glm::cross(right, up);
+    for (const auto& p : puffs) {
+        const float age = globalTime - p.born, life = age / p.life;
+        const float size = p.size * (0.6f + 0.9f * life);
+        const glm::mat4 m(glm::vec4(right * size, 0), glm::vec4(up * size, 0), glm::vec4(back, 0), glm::vec4(p.pos, 1));
+        pass.draw(fx.card, m, 4, glm::vec3(0.7f, 0.9f, 1.0f), std::min(1.0f, age * 6.0f) * powf(1.0f - life, 1.5f) * 0.55f, {1, 1}, p.seed);
     }
 }
 
