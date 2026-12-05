@@ -391,7 +391,7 @@ void shotScript(int frame, int w, int h) {
         spawn({0, 0, -4});
         abilityKey(AK_LMB, true);
         abilityUpdate(0.23f);
-        check(fabsf(enemies.front().hp - 0.22f) < 0.001f, "faster fireball hits for boosted damage");
+        check(fabsf(enemies.front().hp - 0.064f) < 0.001f, "faster fireball hits for boosted damage");
 
         enemies.clear();
         spawn({0, 0, 0});
@@ -1323,7 +1323,7 @@ void shotScript(int frame, int w, int h) {
         const AbilityDef* harry = curAbility();
         harryCheck(harry && harry->id == 10 && std::size(invSlots) == 8, "slot ten equips on eight-slot wheel");
         if (harry && harry->id == 10) {
-            addEnemy({3.0f, 0.0f, -40.0f});
+            addEnemy({12.0f, 0.0f, -20.0f});
             enemies.front().hp = 10.0f;
             enemies.front().shootCd = 0.0f;
             abilityKey(AK_RMB, true);
@@ -1334,11 +1334,8 @@ void shotScript(int frame, int w, int h) {
             abilityUpdate(0.34f);
             const bool heldUntilRelease = enemies.front().hp == 10.0f;
             abilityKey(AK_RMB, false);
-            abilityUpdate(0.15f);
-            const bool hasFlightTime = enemies.front().hp == 10.0f;
-            abilityUpdate(0.85f);
-            harryCheck(heldUntilRelease && hasFlightTime && enemies.front().hp < 9.0f && enemies.front().shootCd >= 1.4f,
-                "charge homes toward an off-axis target and delays enemy fire");
+            harryCheck(heldUntilRelease && enemies.front().hp < 9.0f && enemies.front().shootCd >= 1.4f,
+                "charged curved beam hits a wide off-axis target immediately");
             enemies.clear();
             addEnemy({0.0f, 0.0f, -5.0f});
             abilityKey(AK_LMB, true);

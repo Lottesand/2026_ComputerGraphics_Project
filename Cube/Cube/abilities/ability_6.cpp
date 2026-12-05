@@ -21,7 +21,7 @@ constexpr float WALL_HEIGHT = 3.5f;
 constexpr float FINISH_TIME = 0.36f;
 constexpr float FINISH_COOLDOWN = 12.0f;
 constexpr float DASH_MOTION = 0.22f;
-constexpr float DASH_TARGET_COOLDOWN = 2.0f;
+constexpr float DASH_TARGET_COOLDOWN = 4.5f;
 constexpr float DASH_RANGE = 16.2f;
 
 const Material bladeSteel{ glm::vec3(0.58f, 0.72f, 0.79f), 0.86f, 58.0f, 0.0f, PAT_BRUSHED };

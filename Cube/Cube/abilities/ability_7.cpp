@@ -39,7 +39,7 @@ constexpr float ARM_PITCH = 0.50f, ARM_YAW = 0.30f, ARM_ROLL = 0.35f, ARM_SCALE 
 const Material ember{glm::vec3(1.0f, 0.42f, 0.06f), 0.24f, 19.0f, 1.8f, PAT_PLAIN};
 
 enum class Pound { None, Roll, Drop };
-struct Fireball { glm::vec3 pos, vel; float life; int bounces; int fx; float damage = 0.78f; };
+struct Fireball { glm::vec3 pos, vel; float life; int bounces; int fx; float damage = 0.936f; };
 
 std::vector<Fireball> fireballs;
 Pound pound = Pound::None;
@@ -621,7 +621,10 @@ float growthAmount(float progress) { return glm::smoothstep(0.0f, MEGA_GROW_TIME
 float megaAmount() { return growthAmount(growth) * glm::smoothstep(0.0f, MEGA_SHRINK_TIME, megaTime); }
 float bodyScale() { return glm::mix(1.0f, MEGA_SCALE, megaAmount()); }
 float jumpMul() { return 1.37f; }
-float moveMul() { return starTime > 0.0f ? 2.28f : 1.0f; }
+float moveMul() {
+    const float megaSpeed = bodyScale() > 1.01f ? 1.30f : 1.0f;
+    return megaSpeed * (starTime > 0.0f ? 2.28f : 1.0f);
+}
 
 glm::vec3 flatForward() { return {sinf(player.yaw), 0.0f, -cosf(player.yaw)}; }
 

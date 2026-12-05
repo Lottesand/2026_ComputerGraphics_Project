@@ -277,7 +277,11 @@ static void capUpdate(float dt) {
     }
     if (cap.guarding != wasGuarding) playSound(cap.guarding ? "captain/guard_up" : "captain/guard_down", 0.8f);
     static float lastSlide = 0.0f;
-    if (slideT > 0.0f && lastSlide <= 0.0f) playSound("captain/slide", 0.8f);   // Shift 착지 슬라이드 시작
+    if (slideT > 0.0f && lastSlide <= 0.0f) {
+        slideT = 0.85f;
+        slideVel *= 1.30f;
+        playSound("captain/slide", 0.8f);
+    }
     lastSlide = slideT;
     if (abilityHeld(AK_LMB)) capMelee();
     updateShield(dt);

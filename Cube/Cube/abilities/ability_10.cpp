@@ -1,7 +1,6 @@
 #include "cube.h"
 #include "cooldown_hud.h"
 #include "../special_augments.h"
-#include <deque>
 #include <map>
 
 namespace {
@@ -10,8 +9,7 @@ constexpr float FLIGHT_TIME = 6.0f;
 constexpr float STAG_SPEED = 32.0f;
 constexpr float STAG_WAVE_RADIUS = 4.0f;
 constexpr float STAG_WAVE_TIME = 0.46f;
-constexpr float PRECISION_SPEED = 48.0f;
-constexpr float PRECISION_LAUNCH_TIME = 0.045f;
+constexpr float BEAM_TIME = 0.30f;
 constexpr float STAG_SEARCH_RADIUS = 24.0f;
 constexpr float STAG_DURATION = 3.6f;
 constexpr float STAG_FADE_TIME = 0.65f;
@@ -29,12 +27,12 @@ const Material blue{{0.20f, 0.58f, 1.0f}, 0.0f, 8.0f, 1.1f, PAT_PLAIN};
 struct Bolt {
     glm::vec3 pos, direction;
     float remaining;
-    bool charged = false;
     float age = 0.0f;
-    std::deque<glm::vec3> trail{};
     float damageScale = 1.0f;
 };
 std::vector<Bolt> bolts;
+struct CurseBeam { std::vector<glm::vec3> points; glm::vec3 launchDir; float time = BEAM_TIME; };
+std::vector<CurseBeam> curseBeams;
 struct StagWave { glm::vec3 center; float time; };
 std::vector<StagWave> stagWaves;
 bool charging = false, stagBlocked = true;
@@ -170,7 +168,7 @@ Enemy* firstHit(glm::vec3 from, glm::vec3 to) {
 
 const Enemy* spellTarget(glm::vec3 from, glm::vec3 direction, float range) {
     const Enemy* target = nullptr;
-    float best = 0.60f;
+    float best = 0.42f;
     for (const auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
@@ -214,7 +212,7 @@ void stupefy() {
         const glm::vec3 shot = glm::normalize(travel);
         bolts.push_back({start, shot, 55.0f});
         if (hasSpecialAugment(SpecialAugment::TwinShot))
-            bolts.push_back({start, twinShotDirection(shot), 55.0f, false, 0.0f, {}, 0.5f});
+            bolts.push_back({start, twinShotDirection(shot), 55.0f, 0.0f, 0.5f});
     }
     playSound("harry/cast", 0.5f, 1.15f + 0.1f * frand(0.0f, 1.0f));
     if (globalTime >= voiceReady) {
@@ -234,6 +232,38 @@ void beginPrecision() {
     playSound("harry/charge", 0.7f);
 }
 
+void castCurseBeam(glm::vec3 from, glm::vec3 dir, float damageScale) {
+    CurseBeam beam{{from}, dir};
+    glm::vec3 end = from + dir * PRECISION_RANGE;
+    int segments = 1;
+    if (const Enemy* target = spellTarget(from, dir, PRECISION_RANGE)) {
+        end = target->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
+        segments = 24;
+    }
+    const float controlReach = glm::clamp(glm::distance(from, end) * 0.32f, 0.5f, 12.0f);
+    const glm::vec3 control = from + dir * controlReach;
+    for (int i = 1; i <= segments; ++i) {
+        const float t = float(i) / float(segments);
+        const glm::vec3 previous = beam.points.back();
+        const glm::vec3 desired = glm::mix(glm::mix(from, control, t), glm::mix(control, end, t), t);
+        const glm::vec3 next = clipToWall(previous, desired);
+        if (glm::distance(previous, next) < 0.001f) break;
+        if (Enemy* hit = firstHit(previous, next)) {
+            const glm::vec3 center = hit->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
+            beam.points.push_back(clipToWall(previous, center));
+            hit->aimT = 0.0f;
+            hit->shootCd = std::max(hit->shootCd, 1.4f);
+            hurt(*hit, 1.6f * damageScale, glm::normalize(next - previous), CURSE_COLOR, CURSE_CORE);
+            explode(center, CURSE_COLOR, CURSE_CORE, 1.6f, 46);
+            playSoundAt("harry/hit", center, 0.9f, 0.85f);
+            break;
+        }
+        beam.points.push_back(next);
+        if (glm::distance(next, desired) > 0.001f) break;
+    }
+    curseBeams.push_back(std::move(beam));
+}
+
 void releaseSpell(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
     charging = false;
@@ -246,9 +276,8 @@ void releaseSpell(AbilityKey key) {
     const glm::vec3 eye = eyePosition(), dir = forwardDir();
     const glm::vec3 start = clipToWall(eye, muzzle());
     const glm::vec3 direction = glm::normalize(eye + dir * PRECISION_RANGE - start);
-    bolts.push_back({start, direction, PRECISION_RANGE, true});
-    if (hasSpecialAugment(SpecialAugment::TwinShot))
-        bolts.push_back({start, twinShotDirection(direction), PRECISION_RANGE, true, 0.0f, {}, 0.5f});
+    castCurseBeam(start, direction, 1.0f);
+    if (hasSpecialAugment(SpecialAugment::TwinShot)) castCurseBeam(start, twinShotDirection(direction), 0.5f);
     explode(start, CURSE_COLOR, CURSE_CORE, 0.6f, 16);
 }
 
@@ -516,42 +545,23 @@ void update(float dt) {
         else flight -= dt;
     }
     for (auto& bolt : bolts) {
-        for (float remaining = dt; remaining > 0.0f && bolt.remaining > 0.0f;) {
-            const float step = bolt.charged ? std::min(remaining, 1.0f / 90.0f) : remaining;
-            remaining -= step;
-            bolt.age += step;
-            if (bolt.charged) {
-                if (bolt.age >= PRECISION_LAUNCH_TIME) {
-                    if (const Enemy* target = spellTarget(bolt.pos, bolt.direction, bolt.remaining)) {
-                        const glm::vec3 delta = target->pos + glm::vec3(0, ENEMY_H * 0.53f, 0) - bolt.pos;
-                        bolt.direction = glm::normalize(glm::mix(bolt.direction, glm::normalize(delta), step * 7.0f));
-                    }
-                }
-                if (bolt.trail.empty() || glm::distance(bolt.trail.back(), bolt.pos) >= 0.45f) {
-                    bolt.trail.push_back(bolt.pos);
-                    if (bolt.trail.size() > 16) bolt.trail.pop_front();
-                }
-            }
-            const float distance = std::min((bolt.charged ? PRECISION_SPEED : 78.0f) * step, bolt.remaining);
-            const glm::vec3 intended = bolt.pos + bolt.direction * distance;
-            const glm::vec3 end = clipToWall(bolt.pos, intended);
-            if (Enemy* enemy = firstHit(bolt.pos, end)) {
-                const glm::vec3 center = enemy->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
-                spawnSparks(center, red.color, bolt.charged ? 26 : 8, bolt.charged ? 5.5f : 2.8f);
-                playSoundAt("harry/hit", center, bolt.charged ? 0.9f : 0.6f, bolt.charged ? 0.85f : 1.1f);
-                if (bolt.charged) {
-                    explode(center, CURSE_COLOR, CURSE_CORE, 1.6f, 46);
-                    enemy->aimT = 0.0f;
-                    enemy->shootCd = std::max(enemy->shootCd, 1.4f);
-                }
-                hurt(*enemy, (bolt.charged ? 1.6f : 0.6f) * bolt.damageScale, bolt.direction, bolt.charged ? CURSE_COLOR : red.color, bolt.charged ? CURSE_CORE : red.color);
-                bolt.remaining = 0.0f;
-            } else {
-                bolt.pos = end;
-                bolt.remaining = glm::distance(end, intended) > 0.001f ? 0.0f : bolt.remaining - distance;
-            }
+        bolt.age += dt;
+        const float distance = std::min(78.0f * dt, bolt.remaining);
+        if (distance <= 0.0f) continue;
+        const glm::vec3 intended = bolt.pos + bolt.direction * distance;
+        const glm::vec3 end = clipToWall(bolt.pos, intended);
+        if (Enemy* enemy = firstHit(bolt.pos, end)) {
+            const glm::vec3 center = enemy->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
+            playSoundAt("harry/hit", center, 0.6f, 1.1f);
+            hurt(*enemy, 0.6f * bolt.damageScale, bolt.direction, red.color, red.color);
+            bolt.remaining = 0.0f;
+        } else {
+            bolt.pos = end;
+            bolt.remaining = glm::distance(end, intended) > 0.001f ? 0.0f : bolt.remaining - distance;
         }
     }
+    for (auto& beam : curseBeams) beam.time -= dt;
+    std::erase_if(curseBeams, [](const CurseBeam& beam) { return beam.time <= 0.0f; });
     std::erase_if(bolts, [](const Bolt& bolt) { return bolt.remaining <= 0.0f; });
 }
 
@@ -562,6 +572,7 @@ void clearActive() {
     stagTime = stagDuration + STAG_FADE_TIME;
     stagBlocked = true;
     bolts.clear();
+    curseBeams.clear();
     stagWaves.clear();
     shieldHits.clear();
     motes.clear();
@@ -915,21 +926,24 @@ void drawEffects() {
     if (!fxReady()) return;
     FxScope scope(eyePosition(), false);
     for (const auto& bolt : bolts) {
-        const float head = bolt.charged ? 0.7f : std::min(0.7f, bolt.age * 78.0f);
-        spellFlame(bolt.pos - bolt.direction * head, bolt.direction, head, bolt.charged ? 0.36f : 0.11f, 1.0f, bolt.charged ? CURSE : FIRE);
-        if (!bolt.charged) {
-            const float tailStart = std::min(3.2f, bolt.age * 78.0f);
-            spellFlame(bolt.pos - bolt.direction * tailStart, bolt.direction, tailStart - 0.5f, 0.07f, 0.55f);
-            continue;
+        const float head = std::min(0.7f, bolt.age * 78.0f);
+        spellFlame(bolt.pos - bolt.direction * head, bolt.direction, head, 0.11f, 1.0f);
+        const float tailStart = std::min(3.2f, bolt.age * 78.0f);
+        spellFlame(bolt.pos - bolt.direction * tailStart, bolt.direction, tailStart - 0.5f, 0.07f, 0.55f);
+    }
+    for (const auto& beam : curseBeams) {
+        const float fade = beam.time / BEAM_TIME;
+        for (size_t i = 1; i < beam.points.size(); ++i) {
+            const glm::vec3 delta = beam.points[i] - beam.points[i - 1];
+            const float span = glm::length(delta);
+            if (span > 0.001f)
+                spellFlame(beam.points[i - 1], delta / span, span + 0.04f, 0.23f, fade, CURSE);
         }
-        for (size_t i = 0; i < bolt.trail.size(); ++i) {
-            const glm::vec3 next = i + 1 < bolt.trail.size() ? bolt.trail[i + 1] : bolt.pos;
-            const glm::vec3 delta = next - bolt.trail[i];
-            const float length = glm::length(delta);
-            const float strength = float(i + 1) / float(bolt.trail.size());
-            if (length > 0.001f)
-                spellFlame(bolt.trail[i], delta / length, length, 0.20f * strength, strength, CURSE);
-        }
+        const glm::mat4 face = glm::translate(glm::mat4(1), beam.points.front() + beam.launchDir * 0.35f) *
+            orientTo(beam.launchDir) * glm::rotate(glm::mat4(1), 0.5f * PI, glm::vec3(1, 0, 0));
+        fxLook(6, CURSE_COLOR, CURSE_CORE, fade);
+        const float diameter = glm::mix(1.55f, 0.8f, fade);
+        fxDraw(discMesh(), face * glm::scale(glm::mat4(1), glm::vec3(diameter, 1, diameter)));
     }
     // 패트로누스 충격파: 바닥의 얇은 빛 고리 + 조금 늦게 퍼지는 허리 높이 고리
     for (const auto& wave : stagWaves) {

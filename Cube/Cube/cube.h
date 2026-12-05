@@ -115,6 +115,7 @@ struct Enemy {
     glm::vec3 vel;          // 지난 프레임에 움직인 속도 (욘두 화살이 앞질러 겨눌 때)
     float atkT, atkCd;      // 내려치기 준비 남은 시간(팔을 든 상태), 다음 공격까지
     unsigned patronusHit = 0;
+    unsigned genjiWaveTargetId = 0;
     glm::vec3 avoidFrom{};
     float avoidUntil = 0.0f;
     float enlargedUntil = 0.0f;
