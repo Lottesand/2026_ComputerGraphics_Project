@@ -146,6 +146,23 @@ void puffBurst(glm::vec3 p, int n, float speed, float size) {
     }
 }
 
+// 얼음 기운: 아주 작은 빛 알갱이 수백 개 (손에서 뿜는 냉기, 얼음탄 꼬리, Q 분사). 막대 대신 이걸로 흐름을 보인다
+struct Mote { glm::vec3 pos, vel; float born, life, size, twinkle; };
+std::vector<Mote> motes;
+void mote(glm::vec3 p, glm::vec3 vel, float size, float life) {
+    if (motes.size() < 1600) motes.push_back({p, vel, globalTime, life, size, rnd()});
+}
+glm::vec3 randUnit() {
+    const glm::vec3 r(rnd() - 0.5f, rnd() - 0.5f, rnd() - 0.5f);
+    return glm::length(r) > 1e-3f ? glm::normalize(r) : glm::vec3(0, 1, 0);
+}
+// p 에서 dir 쪽으로 퍼지는 알갱이 n 개 (spread = 옆으로 퍼지는 속도)
+void moteBurst(glm::vec3 p, glm::vec3 dir, int n, float speed, float spread, float life) {
+    for (int i = 0; i < n; ++i)
+        mote(p + randUnit() * 0.05f, dir * (speed * (0.5f + 0.7f * rnd())) + randUnit() * (spread * rnd()),
+             0.012f + 0.03f * rnd(), life * (0.6f + 0.6f * rnd()));
+}
+
 // ---------------------------------------------------------------- 얼음 길
 float nodeAge(const Node& node) { return globalTime - node.born; }
 float melt(const Node& node) { return glm::clamp((specialDuration(ICE_LIFE) - nodeAge(node)) / MELT, 0.0f, 1.0f); }
@@ -429,7 +446,7 @@ void freeze(Enemy& enemy, float seconds) {
     enemy.frost = 0.0f;
     enemy.frozenUntil = std::max(enemy.frozenUntil, globalTime + seconds);
     spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), frostGlow.color, 18, 4.4f);
-    puffBurst(enemy.pos + glm::vec3(0, 0.5f, 0), 6, 1.4f, 0.9f);
+    puffBurst(enemy.pos + glm::vec3(0, 0.5f, 0), 2, 1.4f, 0.9f);
     if (freezeWait <= 0.0f) { playSoundAt("frozone/freeze", enemy.pos, 0.9f, 0.95f + 0.1f * rnd()); freezeWait = 0.12f; }
     if (rnd() < 0.25f) speak("frozone/vo_freeze");
 }
@@ -458,7 +475,8 @@ void fireShard() {
     // 던지는 왼손에서 냉기가 확 터진다
     glm::vec3 face;
     const glm::vec3 palm = palmWorld(-1.0f, &face);
-    for (int i = 0; i < 3; ++i) puff(palm, face * (2.0f + i) + glm::vec3(0, 0.2f * i, 0), 0.12f + 0.03f * i, 0.4f);
+    puff(palm + face * 0.2f, face * 2.5f, 0.12f, 0.35f);
+    moteBurst(palm, face, 30, 9.0f, 2.5f, 0.35f);
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
     shots.push_back({start, dir, 40.0f, 1.0f, globalTime});
@@ -469,7 +487,15 @@ void fireShard() {
 float shotGrow(const ShardShot& shot) { return std::min(1.0f, 0.35f + (globalTime - shot.born) / 0.08f); }
 
 void tickShots(float dt) {
+    static float trailAcc = 0.0f;
+    trailAcc += 260.0f * dt;
+    const int trail = (int)trailAcc;
+    trailAcc -= trail;
     for (auto& shot : shots) {
+        // 꼬리: 지나간 자리에 얼음 알갱이가 흩어지며 남는다
+        for (int i = 0; i < trail; ++i)
+            mote(shot.pos - shot.dir * (0.3f + 0.9f * rnd()) + randUnit() * (0.06f + 0.06f * rnd()),
+                 shot.dir * (3.0f * rnd()) + randUnit() * 1.0f, 0.012f + 0.025f * rnd(), 0.25f + 0.3f * rnd());
         const float step = std::min(shot.remaining, 64.0f * dt);
         if (step <= 0.0f) continue;
         glm::vec3 end = shot.pos + shot.dir * step;
@@ -549,23 +575,18 @@ void flashFreeze() {
             glm::vec3(hash1(i + 9.1f) - 0.5f, 0, hash1(i + 4.3f) - 0.5f) * 0.5f);
         spikes.push_back({at, tilt, 0.6f + 0.9f * hash1(i * 3.3f), globalTime + distance / 18.0f * 0.52f});
     }
-    spawnSparks(wave.origin + wave.dir * 0.7f, frostGlow.color, 24, 4.4f);
+    spawnSparks(wave.origin + wave.dir * 4.0f, frostGlow.color, 10, 4.4f);     // 눈앞에 두면 크게 번져 화면을 가린다
     // 두 손바닥에서 하얀 냉기가 앞으로 소용돌이치며 터진다
     {
         const CamBasis b = camBasis();
         for (const float side : {-1.0f, 1.0f}) {
             const glm::vec3 palm = camToWorld(b, glm::vec3(side * 0.2f, -0.12f, -0.76f));
-            for (int i = 0; i < 3; ++i) {
-                const float a = i / 3.0f * 2.0f * PI + side;
-                const glm::vec3 ring = b.right * cosf(a) + b.up * sinf(a);
-                puff(palm + wave.dir * 0.6f + ring * 0.1f, wave.dir * (6.0f + 2.0f * rnd()) + ring * 1.8f, 0.2f, 0.45f);
-            }
-            spawnSparks(palm + wave.dir * 0.4f, frostGlow.color, 6, 3.0f);
+            moteBurst(palm + wave.dir * 0.15f, wave.dir, 110, 22.0f, 5.0f, 0.55f);
         }
     }
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 3; ++i) {
         const float side = hash1(i * 4.1f + globalTime) - 0.5f;
-        puff(wave.origin + wave.dir * (3.5f + i * 1.8f) - glm::vec3(0, 1.1f, 0), wave.dir * (7.0f - i * 0.5f) + flatRight() * side * 4.0f, 0.7f + 0.15f * i, 1.3f);
+        puff(wave.origin + wave.dir * (5.0f + i * 4.0f) - glm::vec3(0, 1.1f, 0), wave.dir * (6.0f - i) + flatRight() * side * 4.0f, 0.8f + 0.2f * i, 1.1f);
     }
 }
 
@@ -605,7 +626,16 @@ void tickChunks(float dt) {
     }
     chunks.erase(std::remove_if(chunks.begin(), chunks.end(), [](const Chunk& c) { return c.life <= 0.0f; }), chunks.end());
     for (auto& s : spikes)
-        if (!s.puffed && globalTime >= s.born) { s.puffed = true; puffBurst(s.pos, 2, 1.3f, 0.6f + 0.3f * s.size); }
+        if (!s.puffed && globalTime >= s.born) {
+            s.puffed = true;
+            if (hash1(s.size * 31.7f) < 0.3f) puffBurst(s.pos, 1, 1.3f, 0.6f + 0.3f * s.size);     // 가시 세 개 중 하나만 김
+            moteBurst(s.pos + glm::vec3(0, 0.2f, 0), glm::vec3(0, 1, 0), 8, 2.5f, 2.0f, 0.6f);
+        }
+    for (auto& m : motes) {
+        m.vel *= expf(-0.6f * dt);
+        m.pos += m.vel * dt;
+    }
+    motes.erase(std::remove_if(motes.begin(), motes.end(), [](const Mote& m) { return globalTime - m.born > m.life; }), motes.end());
     for (auto& p : puffs) {
         p.vel *= expf(-1.6f * dt);
         p.vel.y -= 0.35f * dt;          // 찬 김은 천천히 가라앉는다
@@ -621,8 +651,9 @@ float handFxWait = 0.0f, idleWispWait = 0.0f;
 void tickHandFx(float dt) {
     handFxWait -= dt;
     idleWispWait -= dt;
-    if (drawing && brushSet && drawPose > 0.3f && handFxWait <= 0.0f) {
-        handFxWait = 0.025f;
+    // 냉기 줄기 = 손바닥에서 붓 자리로 쏟아지는 작은 얼음 알갱이 (나선으로 감기고, 일부는 굵은 서리 가루로 옆으로 흩어진다)
+    static float streamAcc = 0.0f;
+    if (drawing && brushSet && drawPose > 0.3f) {
         const glm::vec3 at = palmWorld(1.0f);
         const float len = glm::distance(at, brush);
         if (len > 0.3f) {
@@ -630,12 +661,22 @@ void tickHandFx(float dt) {
             glm::vec3 side = glm::cross(dir, glm::vec3(0, 1, 0));
             side = glm::length(side) < 0.1f ? glm::vec3(1, 0, 0) : glm::normalize(side);
             const glm::vec3 up = glm::cross(side, dir);
-            const float a = globalTime * 18.0f;
-            const glm::vec3 spin = side * cosf(a) + up * sinf(a);
-            puff(at + dir * 0.15f + spin * 0.06f, dir * 5.0f + spin * 1.4f, 0.16f, 0.45f);
-            spawnSparks(at + dir * (0.3f + rnd() * len * 0.8f), glm::vec3(0.8f, 0.95f, 1.0f), 1, 0.8f);
-            if (rnd() < 0.5f) spawnSparks(at + dir * 0.1f, frostGlow.color, 1, 1.2f);
+            streamAcc += 520.0f * dt;
+            for (; streamAcc >= 1.0f; streamAcc -= 1.0f) {
+                const float a = globalTime * 14.0f + rnd() * 2.2f;
+                const glm::vec3 spin = side * cosf(a) + up * sinf(a);
+                const bool dust = rnd() < 0.18f;
+                const float speed = dust ? 4.0f + 3.0f * rnd() : 15.0f + 7.0f * rnd();
+                const glm::vec3 vel = dir * speed + spin * (dust ? 2.6f : 1.1f) + glm::cross(dir, spin) * 2.0f + randUnit() * 0.4f;
+                const float life = dust ? 0.45f + 0.35f * rnd() : std::min(0.75f, len / (speed * 0.85f)) * (0.85f + 0.25f * rnd());
+                mote(at + spin * (0.02f + 0.05f * rnd()) + dir * 0.04f, vel, dust ? 0.03f + 0.03f * rnd() : 0.01f + 0.018f * rnd(), life);
+            }
         }
+    } else streamAcc = 0.0f;
+    if (drawing && brushSet && drawPose > 0.3f && handFxWait <= 0.0f) {
+        handFxWait = 0.08f;
+        const glm::vec3 at = palmWorld(1.0f);
+        spawnSparks(glm::mix(at, brush, 0.2f + 0.7f * rnd()), glm::vec3(0.8f, 0.95f, 1.0f), 1, 0.8f);
     }
     if (idleWispWait <= 0.0f) {
         idleWispWait = 0.35f;
@@ -660,6 +701,7 @@ void clearRoom() {
     chunks.clear();
     spikes.clear();
     puffs.clear();
+    motes.clear();
     wave = FrostWave{};
     drawing = riding = false;
     shardPose = drawPose = drinkT = flashPose = 0.0f;
@@ -823,6 +865,12 @@ void main() {
         float n = fbm(vec3(vObj.xy * 1.7 + uFresh * 17.0, uTime * 0.45 + uFresh * 5.0));
         float a = (1.0 - smoothstep(0.25, 1.0, r)) * smoothstep(0.3, 0.75, n + 0.3 * (1.0 - r));
         frag = vec4(mix(uColor, vec3(1.0), n * 0.6) * 0.32, a * uFade);
+    } else if (uMode == 7) {
+        // 얼음 알갱이: 하얀 점 + 푸른 번짐 (vData = 판 안 좌표 xy, 세기)
+        float r = length(vData.xy);
+        float core = exp(-r * r * 14.0), halo = exp(-r * r * 3.5) * 0.3;
+        float a = (core + halo) * (1.0 - smoothstep(0.8, 1.0, r)) * vData.z;
+        frag = vec4(mix(uColor, vec3(1.0), core * 0.75) * a * uFade, 1.0);
     } else if (uMode == 6) {
         // 손바닥 냉기 빛: 하얀 속 + 푸른 번짐 + 천천히 도는 여섯 가닥 서리 별, 김처럼 일렁인다
         vec2 q = vObj.xy;
@@ -1228,21 +1276,6 @@ void drawEffects() {
             pass.draw(fx.tube, glm::translate(I, enemy.pos) * glm::rotate(I, -PI * 0.5f, glm::vec3(1, 0, 0)) *
                 glm::scale(I, glm::vec3(0.62f, 0.62f, 2.0f)), 0, cyan, 0.9f, {1.0f, 0.75f});
     // 4) 손에서 붓 자리로 뿜는 냉기 줄기
-    // 영화처럼: 손바닥에서 하얀 냉기가 나선으로 감기며 뿜어져 나가고, 끝으로 갈수록 퍼진다
-    if (drawing && brushSet && drawPose > 0.2f) {
-        const glm::vec3 from = palmWorld(1.0f);
-        const float len = glm::distance(from, brush);
-        if (len > 0.3f) {
-            const glm::mat4 m = tubeBetween(from, brush);
-            pass.draw(fx.tube, m, 1, cyan, drawPose, {0.05f, 0.8f}, len);                     // 바깥 안개
-            pass.draw(fx.tube, m, 1, glm::vec3(0.85f, 0.97f, 1.0f), drawPose, {0.04f, 0.35f}, len * 1.7f);   // 안쪽 하얀 줄기
-            // 손바닥 바로 앞: 하얗게 확 퍼지는 분사 (영화에서 손을 내밀면 하얀 냉기가 터져 나오는 자리)
-            const float burst = std::min(len, 1.1f);
-            const glm::mat4 nozzle = tubeBetween(from, from + (brush - from) * (burst / len));
-            pass.draw(fx.tube, nozzle, 1, glm::vec3(0.9f, 0.98f, 1.0f), 1.3f * drawPose, {0.05f, 0.3f}, burst * 4.0f);
-            pass.draw(fx.tube, m, 2, glm::vec3(0.6f, 0.95f, 1.0f), 0.3f * drawPose, {0.015f, 0.08f});
-        }
-    }
     // 손바닥 냉기 빛 (손 모델에 가려 손가락 둘레로 번져 보인다)
     {
         const CamBasis b = camBasis();
@@ -1276,7 +1309,31 @@ void drawEffects() {
     }
     for (const auto& shot : shots) {
         pass.draw(icicleMesh(), icicleMatrix(shot.pos, shot.dir, 1.2f * shotGrow(shot)), 2, cyan, 0.12f);      // 둘레 냉기 빛
-        pass.draw(fx.tube, tubeBetween(shot.pos - shot.dir * 3.0f, shot.pos - shot.dir * 0.3f), 1, cyan, 0.8f, {0.03f, 0.22f}, 3.0f);   // 꼬리 김
+    }
+    // 얼음 알갱이: 한 메쉬로 모아 한 번에 (꼭짓점 색 자리에 판 안 좌표와 세기)
+    if (!motes.empty()) {
+        const CamBasis b = camBasis();
+        std::vector<float> v;
+        v.reserve(motes.size() * 54);
+        for (const auto& m : motes) {
+            const float age = globalTime - m.born, t = age / m.life;
+            const float alpha = std::min(1.0f, age * 25.0f) * powf(1.0f - t, 1.3f) * (0.6f + 0.4f * sinf(globalTime * 30.0f + m.twinkle * 60.0f));
+            const glm::vec3 r = b.right * m.size, u = b.up * m.size;
+            const glm::vec3 c[4] = {m.pos - r - u, m.pos + r - u, m.pos + r + u, m.pos - r + u};
+            const float uv[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            for (const int k : {0, 1, 2, 0, 2, 3})
+                v.insert(v.end(), {c[k].x, c[k].y, c[k].z, b.back.x, b.back.y, b.back.z, uv[k][0], uv[k][1], alpha});
+        }
+        static Mesh moteMesh;
+        static bool moteReady = false;
+        if (!moteReady) { moteMesh = uploadMesh(v); moteReady = true; }
+        else {
+            glBindBuffer(GL_ARRAY_BUFFER, moteMesh.vbo);
+            glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_DYNAMIC_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            moteMesh.count = (GLsizei)(v.size() / 9);
+        }
+        pass.draw(moteMesh, I, 7, glm::vec3(0.55f, 0.88f, 1.0f), 1.0f);
     }
     // 5) 차가운 김: 카메라를 보는 판 (VP 의 첫 두 행 = 화면 오른쪽·위 방향)
     const glm::vec3 right = glm::normalize(glm::vec3(sceneVP[0][0], sceneVP[1][0], sceneVP[2][0]));
