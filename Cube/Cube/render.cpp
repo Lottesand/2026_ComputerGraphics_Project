@@ -83,6 +83,7 @@ void createTargets(int w, int h) {
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
+bool enemySeams = true;
 std::vector<Batch> batches;     // 상자, 사면체 파편, 적 몸 부위
 GLuint instVbo = 0;
 bool batching = false;
@@ -445,6 +446,7 @@ void drawPortals(int fw, int fh) {
     glUniform1f(U(prog, "open"), open ? 1.0f : 0.0f);
     glUniform1f(U(prog, "flash"), flash);
     glUniform1f(U(prog, "time"), globalTime);
+    glUniform1i(U(prog, "enemySeams"), enemySeams);
     bool wall = !(roomOpen || portalCustom());
     for (const auto& D : FACE_DIRS) {
         int to = portalTarget(D);
