@@ -62,6 +62,39 @@ glm::vec3 flatRight() { return {cosf(player.yaw), 0.0f, sinf(player.yaw)}; }
 float hash1(float x) { return glm::fract(sinf(x * 12.9898f) * 43758.5453f); }
 float rnd() { return (float)rand() / (float)RAND_MAX; }
 
+// 1인칭 손 자세 (카메라 공간): 오른손(side 1)은 좌클로 그릴 때 앞으로 뻗어 손바닥을 펴고,
+// 왼손은 파편 던질 때 내지르고 물 마실 때 입으로
+struct HandPose { glm::vec3 palm, elbow, face; float push; };
+HandPose handPose(float side) {
+    const float push = side > 0.0f ? drawPose : std::min(1.0f, shardPose * 7.0f);
+    HandPose h{glm::vec3(side * (0.30f - 0.12f * push), -0.24f + 0.12f * push, -0.52f - 0.22f * push),
+               glm::vec3(side * (0.50f - 0.10f * push), -0.66f + 0.20f * push, -0.18f - 0.12f * push),
+               glm::normalize(glm::mix(glm::vec3(-side * 0.8f, -0.3f, -0.6f), glm::vec3(-side * 0.15f, 0.05f, -1.0f), push)), push};
+    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(specialPrep(DRINK_TIME) - drinkT, drinkT) * 5.0f) : 0.0f;
+    if (side < 0.0f && drinkUp > 0.0f) {
+        h.palm = glm::mix(h.palm, glm::vec3(-0.07f, -0.17f, -0.36f), drinkUp);
+        h.elbow = glm::mix(h.elbow, glm::vec3(-0.30f, -0.55f, -0.22f), drinkUp);
+        h.face = glm::normalize(glm::mix(h.face, glm::vec3(1.0f, 0.0f, 0.2f), drinkUp));
+    }
+    return h;
+}
+// 카메라 공간 → 세계 (sceneVP 의 첫 두 행 = 화면 오른쪽·위)
+struct CamBasis { glm::vec3 right, up, back; };
+CamBasis camBasis() {
+    const glm::vec3 right = glm::normalize(glm::vec3(sceneVP[0][0], sceneVP[1][0], sceneVP[2][0]));
+    const glm::vec3 up = glm::normalize(glm::vec3(sceneVP[0][1], sceneVP[1][1], sceneVP[2][1]));
+    return {right, up, glm::cross(right, up)};
+}
+glm::vec3 camToWorld(const CamBasis& b, glm::vec3 c) { return eyePosition() + b.right * c.x + b.up * c.y + b.back * c.z; }
+glm::vec3 camDirToWorld(const CamBasis& b, glm::vec3 c) { return b.right * c.x + b.up * c.y + b.back * c.z; }
+// 손바닥 앞 (냉기가 나오는 자리), 세계 좌표
+glm::vec3 palmWorld(float side, glm::vec3* face = nullptr) {
+    const HandPose h = handPose(side);
+    const CamBasis b = camBasis();
+    if (face) *face = glm::normalize(camDirToWorld(b, h.face));
+    return camToWorld(b, h.palm + h.face * 0.02f);
+}
+
 glm::vec3 muzzle(float side) {
     const glm::vec3 dir = forwardDir(), right = flatRight();
     const glm::vec3 eye = eyePosition();
@@ -408,6 +441,10 @@ void fireShard() {
     shardReady = globalTime + SHARD_COOLDOWN;
     shardPose = 0.19f;
     playSound("frozone/shard", 0.75f, 0.92f + 0.16f * rnd());
+    // 던지는 왼손에서 냉기가 확 터진다
+    glm::vec3 face;
+    const glm::vec3 palm = palmWorld(-1.0f, &face);
+    for (int i = 0; i < 3; ++i) puff(palm, face * (2.0f + i) + glm::vec3(0, 0.2f * i, 0), 0.12f + 0.03f * i, 0.4f);
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
     shots.push_back({start, dir, 40.0f});
@@ -549,6 +586,36 @@ void tickChunks(float dt) {
         [](const Spike& s) { return globalTime - s.born > 2.6f; }), spikes.end());
 }
 
+// 손에서 나는 입자: 뿜는 동안 손바닥에서 나선으로 감겨 나가는 김과 얼음 가루, 쉴 때도 찬 김이 조금씩 흘러내린다
+float handFxWait = 0.0f, idleWispWait = 0.0f;
+void tickHandFx(float dt) {
+    handFxWait -= dt;
+    idleWispWait -= dt;
+    if (drawing && brushSet && drawPose > 0.3f && handFxWait <= 0.0f) {
+        handFxWait = 0.025f;
+        const glm::vec3 at = palmWorld(1.0f);
+        const float len = glm::distance(at, brush);
+        if (len > 0.3f) {
+            const glm::vec3 dir = (brush - at) / len;
+            glm::vec3 side = glm::cross(dir, glm::vec3(0, 1, 0));
+            side = glm::length(side) < 0.1f ? glm::vec3(1, 0, 0) : glm::normalize(side);
+            const glm::vec3 up = glm::cross(side, dir);
+            const float a = globalTime * 18.0f;
+            const glm::vec3 spin = side * cosf(a) + up * sinf(a);
+            puff(at + dir * 0.15f + spin * 0.06f, dir * 5.0f + spin * 1.4f, 0.16f, 0.45f);
+            spawnSparks(at + dir * (0.3f + rnd() * len * 0.8f), glm::vec3(0.8f, 0.95f, 1.0f), 1, 0.8f);
+            if (rnd() < 0.5f) spawnSparks(at + dir * 0.1f, frostGlow.color, 1, 1.2f);
+        }
+    }
+    if (idleWispWait <= 0.0f) {
+        idleWispWait = 0.35f;
+        for (const float side : {-1.0f, 1.0f}) {
+            if (side < 0.0f && drinkT > 0.0f) continue;
+            puff(palmWorld(side), glm::vec3((rnd() - 0.5f) * 0.2f, -0.25f, (rnd() - 0.5f) * 0.2f), 0.07f, 0.9f);
+        }
+    }
+}
+
 void noop() {}
 
 void release(AbilityKey key) {
@@ -617,6 +684,7 @@ void tick(float dt) {
     tickChunks(dt);
     pushEnemies();
     tickSound(dt);
+    tickHandFx(dt);
 }
 
 // ---------------------------------------------------------------- 그리기
@@ -675,8 +743,11 @@ void main() {
         float z = clamp(vObj.z, 0.0, 1.0);
         float flow = fbm(vec3(vObj.xy * 2.2, vObj.z * 5.0 - uTime * 6.0));
         float ends = smoothstep(0.0, 0.08, z) * (1.0 - smoothstep(0.82, 1.0, z));
-        float a = pow(facing, 1.6) * smoothstep(0.25, 0.75, flow) * ends;
-        vec3 col = mix(uColor, vec3(1.0), flow * 0.6);
+        // uFresh = 관 길이(m) 이면 축을 감고 도는 나선 띠를 더한다 (손에서 뿜는 냉기가 소용돌이치며 나간다)
+        float ang = atan(vObj.y, vObj.x);
+        float swirl = uFresh > 0.0 ? pow(0.5 + 0.5 * sin(ang * 2.0 - z * uFresh * 3.2 + uTime * 16.0), 3.0) : 0.0;
+        float a = pow(facing, 1.6) * smoothstep(0.25, 0.75, flow + swirl * 0.3) * ends;
+        vec3 col = mix(uColor, vec3(1.0), clamp(flow * 0.6 + swirl * 0.45, 0.0, 1.0));
         frag = vec4(col * 0.55, a * uFade);
     } else if (uMode == 2) {
         // 빛나는 결정 (파편 등)
@@ -721,6 +792,16 @@ void main() {
         float n = fbm(vec3(vObj.xy * 1.7 + uFresh * 17.0, uTime * 0.45 + uFresh * 5.0));
         float a = (1.0 - smoothstep(0.25, 1.0, r)) * smoothstep(0.3, 0.75, n + 0.3 * (1.0 - r));
         frag = vec4(mix(uColor, vec3(1.0), n * 0.6) * 0.32, a * uFade);
+    } else if (uMode == 6) {
+        // 손바닥 냉기 빛: 하얀 속 + 푸른 번짐 + 천천히 도는 여섯 가닥 서리 별, 김처럼 일렁인다
+        vec2 q = vObj.xy;
+        float r = length(q), ang = atan(q.y, q.x) + uTime * 0.8 + uFresh * 6.0;
+        float core = exp(-r * r * 10.0);
+        float halo = exp(-r * 3.4) * 0.45;
+        float rays = pow(abs(cos(ang * 3.0)), 40.0) * (1.0 - smoothstep(0.1, 0.9, r)) * 0.55;
+        float wisp = fbm(vec3(q * 2.5, uTime * 1.3 + uFresh * 7.0));
+        float a = (core * 1.3 + halo + rays) * (0.65 + 0.7 * wisp) * (1.0 - smoothstep(0.7, 1.0, r));
+        frag = vec4(mix(uColor, vec3(1.0), core * 0.8) * a * uFade, 1.0);
     } else {
         // 바닥 서리: 가운데서 결정 가지를 뻗으며 번지고, 가장자리는 노이즈로 녹아든다 (uFade = 번진 정도)
         vec2 q = vObj.xy;
@@ -1081,11 +1162,33 @@ void drawEffects() {
             pass.draw(fx.tube, glm::translate(I, enemy.pos) * glm::rotate(I, -PI * 0.5f, glm::vec3(1, 0, 0)) *
                 glm::scale(I, glm::vec3(0.62f, 0.62f, 2.0f)), 0, cyan, 0.9f, {1.0f, 0.75f});
     // 4) 손에서 붓 자리로 뿜는 냉기 줄기
+    // 영화처럼: 손바닥에서 하얀 냉기가 나선으로 감기며 뿜어져 나가고, 끝으로 갈수록 퍼진다
     if (drawing && brushSet && drawPose > 0.2f) {
-        const glm::vec3 from = muzzle(1.0f);
-        if (glm::distance(from, brush) > 0.3f) {
-            pass.draw(fx.tube, tubeBetween(from, brush), 1, cyan, drawPose, {0.06f, 0.75f});
-            pass.draw(fx.tube, tubeBetween(from, brush), 2, glm::vec3(0.6f, 0.95f, 1.0f), 0.25f * drawPose, {0.02f, 0.12f});
+        const glm::vec3 from = palmWorld(1.0f);
+        const float len = glm::distance(from, brush);
+        if (len > 0.3f) {
+            const glm::mat4 m = tubeBetween(from, brush);
+            pass.draw(fx.tube, m, 1, cyan, drawPose, {0.05f, 0.8f}, len);                     // 바깥 안개
+            pass.draw(fx.tube, m, 1, glm::vec3(0.85f, 0.97f, 1.0f), drawPose, {0.04f, 0.35f}, len * 1.7f);   // 안쪽 하얀 줄기
+            // 손바닥 바로 앞: 하얗게 확 퍼지는 분사 (영화에서 손을 내밀면 하얀 냉기가 터져 나오는 자리)
+            const float burst = std::min(len, 1.1f);
+            const glm::mat4 nozzle = tubeBetween(from, from + (brush - from) * (burst / len));
+            pass.draw(fx.tube, nozzle, 1, glm::vec3(0.9f, 0.98f, 1.0f), 1.3f * drawPose, {0.05f, 0.3f}, burst * 4.0f);
+            pass.draw(fx.tube, m, 2, glm::vec3(0.6f, 0.95f, 1.0f), 0.3f * drawPose, {0.015f, 0.08f});
+        }
+    }
+    // 손바닥 냉기 빛 (손 모델에 가려 손가락 둘레로 번져 보인다)
+    {
+        const CamBasis b = camBasis();
+        for (const float side : {-1.0f, 1.0f}) {
+            const float push = handPose(side).push;
+            const float idle = 0.1f + 0.04f * sinf(globalTime * 3.1f + side);        // 쉬고 있어도 손에 냉기가 살짝 감돈다
+            const float glow = std::max(idle, push);
+            if (side < 0.0f && drinkT > 0.0f) continue;
+            const glm::vec3 at = palmWorld(side);
+            const float size = 0.07f + 0.05f * push;
+            const glm::mat4 m(glm::vec4(b.right * size, 0), glm::vec4(b.up * size, 0), glm::vec4(b.back, 0), glm::vec4(at, 1));
+            pass.draw(fx.card, m, 6, cyan, glow * 0.7f, {1, 1}, side * 0.3f);
         }
     }
     if (wave.active) {
@@ -1136,25 +1239,18 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(specialPrep(DRINK_TIME) - drinkT, drinkT) * 5.0f) : 0.0f;
     const Material skin{glm::vec3(1.0f), 0.5f, 40.0f, 0.0f, PAT_MODEL};
     for (const float side : {-1.0f, 1.0f}) {
-        // 오른손: 좌클로 그릴 때 앞으로 뻗어 손바닥을 편다. 왼손: 파편 던질 때 내지르고, 물 마실 때 입으로
-        const float push = side > 0.0f ? drawPose : std::min(1.0f, shardPose * 7.0f);
-        glm::vec3 palm(side * (0.30f - 0.12f * push), -0.24f + 0.12f * push, -0.52f - 0.22f * push);
-        glm::vec3 elbow(side * (0.50f - 0.10f * push), -0.66f + 0.20f * push, -0.18f - 0.12f * push);
-        glm::vec3 face = glm::normalize(glm::mix(glm::vec3(-side * 0.8f, -0.3f, -0.6f), glm::vec3(-side * 0.15f, 0.05f, -1.0f), push));
-        if (side < 0.0f && drinkUp > 0.0f) {
-            palm = glm::mix(palm, glm::vec3(-0.07f, -0.17f, -0.36f), drinkUp);
-            elbow = glm::mix(elbow, glm::vec3(-0.30f, -0.55f, -0.22f), drinkUp);
-            face = glm::normalize(glm::mix(face, glm::vec3(1.0f, 0.0f, 0.2f), drinkUp));
-        }
-        const glm::mat4 pose = armPose(view, palm, elbow, face, side < 0.0f);
-        if (const Model* model = armModel()) drawModel(model, pose, skin);
+        const HandPose h = handPose(side);
+        // 냉기를 쓰는 손은 장갑에 서리가 앉아 푸르스름해진다
+        Material glove = skin;
+        glove.color = glm::mix(glm::vec3(1.0f), glm::vec3(0.82f, 0.94f, 1.12f), h.push * 0.8f);
+        const glm::mat4 pose = armPose(view, h.palm, h.elbow, h.face, side < 0.0f);
+        if (const Model* model = armModel()) drawModel(model, pose, glove);
         if (side < 0.0f && drinkUp > 0.0f) {
             // 종이컵: 손바닥 앞에 세워 들고, 마실수록 입 쪽으로 기울인다
-            const glm::mat4 cup = glm::translate(view, palm + face * 0.045f + glm::vec3(0.0f, 0.02f, 0.0f)) *
+            const glm::mat4 cup = glm::translate(view, h.palm + h.face * 0.045f + glm::vec3(0.0f, 0.02f, 0.0f)) *
                 glm::rotate(glm::mat4(1.0f), 0.7f * drinkUp, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.1f));
             if (const Model* model = cupModel()) drawModel(model, cup, skin);
         }
-        if (push > 0.01f) drawMesh(tetraMesh, glm::translate(view, palm + face * 0.08f) * TRS({}, glm::vec3(0.06f + 0.04f * push)), frostGlow);
     }
 }
 
