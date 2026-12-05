@@ -657,4 +657,12 @@ worktree 에서 돌려도 메인 체크아웃의 `ext/`, `out/` 을 알아서 �
   "Cartoon chubby bear character short comedic grunt 'oof', bouncy soft belly bump. Family animation style, clean, no music."
   "Cartoon chubby bear character dizzy comedic long sigh 'ohhh' fading out, then a soft heavy flop onto a wooden floor. Family animation style, clean, no music."
   ("panda ... gets punched" 문구는 콘텐츠 필터에 막혀 과금 없이 거절됨). `player.hurtT`·`player.dead` 를 보고 튼다 (`painVoice`, 능력 3 과 같은 방식).
+- **포 한국어 더빙 음성** (사용자 결정 2026-12-05: 원작 애니메이션 한국어 더빙에서): 유튜브 클립 오디오를 `yt-dlp` 로 받아
+  (`raw/sounds/po/dub/`, 커밋 안 함: L7yYGbRjsHI "Kung Fu Panda - Po vs Tai Lung [Korean]", 8CWdgXNLPtI "[쿵푸팬더2] 포와 셴의 마지막 대결")
+  `faster-whisper` small 로 자막을 달아 위치를 찾고 `tools/po_sounds.py` 의 `DUB` 표(초 단위)로 자른다.
+  장착 "내가 용의 전사다", Q "근데, 난 짱 뚱보 팬더야!", E "평정심… 평정심…", 맞음 "아이징!"/"아우!", 죽음 "으아아악!".
+  대사끼리는 `say()` 로 겹치지 않게. 맞음·죽음은 위의 AI 소리를 이것으로 바꿨다 (AI mp3 는 raw 에만).
+  주의: 짧은 기합은 자막만으로 골라 포 목소리인지 귀로 확인하지 않았다. 배경음악이 섞여 있다.
+- **이펙트 강화 (LMB·RMB·E·Shift)**: 타격 섬광·고리 크게 + 늦게 퍼지는 메아리 고리, 3타 바닥 충격파, 주먹 앞으로 나가는 권풍 고리 3,
+  배치기 공기파 5겹 + 세로 충격파 원반 + 발밑 먼지 고리, E 기운 파동·빛기둥 12·머리 위 후광·빛줄기 8, 구르기 바람 고리 5 + 뒤로 끌리는 속도선.
 - Unity AI 이 능력 누적: 소리 36 + 18 + 용 45 + 맞음·죽음 12 = 111 크레딧.

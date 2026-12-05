@@ -12,8 +12,16 @@ sys.path.insert(0, os.path.dirname(__file__))
 from sound_convert import process, write_wav, OUT_DIR, REPO
 
 SRC = os.path.join(REPO, "raw", "sounds", "po")
+# 포 한국어 더빙 대사: 유튜브 클립 오디오(yt-dlp, raw/sounds/po/dub/<id>.wav, 커밋 안 함)에서 초 단위로 자른다.
+# L7yYGbRjsHI = 쿵푸팬더1 포 vs 타이렁, 8CWdgXNLPtI = 쿵푸팬더2 포 vs 셴. 위치는 faster-whisper 자막으로 찾음
+DUB = {"v_dragon": ("L7yYGbRjsHI", 13.55, 17.3),    # "내가 용의 전사다"
+       "v_fat":    ("L7yYGbRjsHI", 330.45, 334.1),  # "근데, 난 짱 뚱보 팬더야!"
+       "v_peace":  ("8CWdgXNLPtI", 54.55, 58.3),    # "평정심... 평정심..."
+       "hurt":     ("L7yYGbRjsHI", 120.7, 121.55),  # "아이징!"
+       "hurt2":    ("8CWdgXNLPtI", 253.95, 254.9),  # "아우!"
+       "death":    ("L7yYGbRjsHI", 58.95, 60.35)}   # "으아아아악!"
 SOUNDS = {"swing": 0.5, "hit": 0.5, "bump": 0.8, "gong": 1.5, "finger": 0.6, "roll": 1.0,
-          "roar": 1.5, "swirl": 1.2, "boom": 1.2, "hurt": 0.7, "death": 2.2}   # 이름: 최대 초
+          "roar": 1.5, "swirl": 1.2, "boom": 1.2}   # 이름: 최대 초
 
 
 def decode(path, rate=44100):
@@ -29,3 +37,12 @@ if __name__ == "__main__":
         assert len(x) > rate * 0.05, name
         write_wav(os.path.join(OUT_DIR, "po", name + ".wav"), x, rate)
         print(name, round(len(x) / rate, 2), "s")
+    for name, (clip, t0, t1) in DUB.items():
+        x, sr = decode(os.path.join(SRC, "dub", clip + ".wav"))
+        x = x[int(t0 * sr):int(t1 * sr)].copy()
+        f = int(0.02 * sr)
+        x[:f] *= np.linspace(0, 1, f, dtype=np.float32)
+        x[-f:] *= np.linspace(1, 0, f, dtype=np.float32)
+        x, rate = process(x, sr, dict(max=t1 - t0))
+        write_wav(os.path.join(OUT_DIR, "po", name + ".wav"), x, rate)
+        print(name, round(len(x) / rate, 2), "s (dub)")
