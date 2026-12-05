@@ -36,6 +36,64 @@ std::array<HuntLane, 3> lanes{};
 std::array<Companion, 2> companions{};
 float jabReady = 0, shoveReady = 0, huntReady = 0, healReady = 0, hopReady = 0;
 float jabPose = 0, shovePose = 0, huntAge = -1, harvest = 0, heal = 0, healPulse = 0;
+float hitStop = 0, kick = 0;            // 맞힌 순간 적 시간 멈춤(초), 화면 튐 세기
+bool hopping = false;                   // 폴짝 뒤 착지 먼지를 한 번 낸다
+
+// =====================================================================================
+// 이펙트: 만화풍 파티클 (텍스처 없이 셰이더가 모양을 그린다)
+//   덮는 반투명(외곽선 있는 스티커): 별, 하트, 뭉게구름     가산(빛): 둥근 빛, 반짝 십자, 고리, 휘두른 호
+// =====================================================================================
+enum FxKind { F_GLOW, F_STAR, F_HEART, F_TWINKLE, F_RING, F_PUFF, F_ARC };
+struct Particle { glm::vec3 pos, vel, normal; glm::vec4 color; float age, life, size, grow, drag, gravity, angle, spin; int kind; };
+std::vector<Particle> particles;
+const glm::vec3 starYellow{1.0f, 0.86f, 0.32f}, puffCream{1.0f, 0.97f, 0.90f}, soil{0.62f, 0.45f, 0.30f}, heartPink{1.0f, 0.52f, 0.66f};
+float rnd(float a = 0, float b = 1) { return a + (b - a) * (float)rand() / (float)RAND_MAX; }
+glm::vec3 randomDir() {
+    const glm::vec3 d(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1));
+    return glm::length(d) > 0.01f ? glm::normalize(d) : glm::vec3(0, 1, 0);
+}
+void emit(int kind, glm::vec3 pos, glm::vec3 vel, float life, float size, glm::vec4 color,
+    float grow = 0, float drag = 0, float gravity = 0, glm::vec3 normal = glm::vec3(0)) {
+    if (particles.size() >= 600) return;
+    particles.push_back({pos, vel, normal, color, 0, life, size, grow, drag, gravity, rnd(0, 6.28f), rnd(-4, 4), kind});
+}
+// 통통 튀어 나가는 별 (원작 때리는 장면의 별)
+void stars(glm::vec3 at, int count, float speed, glm::vec3 color = starYellow) {
+    for (int i = 0; i < count; ++i)
+        emit(F_STAR, at, (randomDir() + glm::vec3(0, 0.7f, 0)) * speed * rnd(0.5f, 1.0f), rnd(0.45f, 0.7f), rnd(0.14f, 0.22f),
+            glm::vec4(color, 1), 0, 2.5f, 7.0f);
+}
+void puffs(glm::vec3 at, int count, float spread, glm::vec3 vel, float size, glm::vec3 color = puffCream, float life = 0.55f) {
+    for (int i = 0; i < count; ++i)
+        emit(F_PUFF, at + randomDir() * spread, vel + randomDir() * (0.6f + glm::length(vel) * 0.25f), life * rnd(0.8f, 1.2f),
+            size * rnd(0.75f, 1.2f), glm::vec4(color, 1), 0.8f, 4.0f, -0.6f);
+}
+void twinkles(glm::vec3 at, int count, float spread, glm::vec3 color, float rise = 0.8f) {
+    for (int i = 0; i < count; ++i)
+        emit(F_TWINKLE, at + randomDir() * spread, glm::vec3(0, rise, 0) + randomDir() * 0.4f, rnd(0.35f, 0.6f), rnd(0.10f, 0.20f),
+            glm::vec4(color * 2.0f, 1), 0, 1.0f);
+}
+void ring(glm::vec3 at, glm::vec3 normal, float size, float life, glm::vec3 color) {
+    emit(F_RING, at, glm::vec3(0), life, size, glm::vec4(color * 1.8f, 1), 0, 0, 0, normal);
+}
+// 때린 자리: 번쩍 + 고리 + 별 + 반짝
+void bonk(glm::vec3 at, glm::vec3 color, float power) {
+    emit(F_GLOW, at, glm::vec3(0), 0.12f, 0.38f * power, glm::vec4(color * 1.5f, 0.8f));
+    ring(at, glm::vec3(0), 0.9f * power, 0.22f, color);
+    stars(at, (int)(5 * power), 3.2f * power);
+    twinkles(at, (int)(3 * power), 0.25f, glm::vec3(1.0f, 0.95f, 0.85f), 0.4f);
+    puffs(at, 2, 0.15f, glm::vec3(0), 0.22f * power, puffCream, 0.3f);
+}
+void tickParticles(float dt) {
+    for (Particle& p : particles) {
+        p.age += dt;
+        p.vel *= expf(-p.drag * dt);
+        p.vel.y -= p.gravity * dt;
+        p.pos += p.vel * dt;
+        p.angle += p.spin * dt;
+    }
+    particles.erase(std::remove_if(particles.begin(), particles.end(), [](const Particle& p) { return p.age >= p.life; }), particles.end());
+}
 
 void jab() {
     if (jabReady > 0 || harvest > 0) return;
@@ -53,9 +111,11 @@ void jab() {
         if (distance < best) { target = &enemy; best = distance; }
     }
     if (target) {
-        spawnSparks(enemyCenter(*target), pink.color, 8, 2.8f);
+        bonk(enemyCenter(*target) - aim * 0.4f, pink.color, 1.0f);
+        hitStop = 0.05f;
+        kick = std::max(kick, 0.012f);
         damageEnemy(*target, 0.72f, aim);
-    }
+    } else twinkles(end - aim * 0.3f, 2, 0.05f, glm::vec3(1.0f, 0.85f, 0.9f), 0.2f);
 }
 
 void shove() {
@@ -67,9 +127,13 @@ void shove() {
     const glm::vec3 origin = player.pos + glm::vec3(0, 1.0f, 0);
     for (float side : {-1.6f, 0.0f, 1.6f}) {
         const glm::vec3 end = clippedEnd(origin, origin + aim * ShoveReach + right * side);
-        for (float along : {0.24f, 0.48f, 0.72f, 0.96f})
-            spawnSparks(glm::mix(origin, end, along), pink.color, 4, 2.1f);
+        // 앞으로 밀려 나가는 뭉게구름 물결: 처음엔 빠르다가 감긴다 (끝까지 가는 것처럼 보이게 거리에 맞춰 속도)
+        const float reach = glm::distance(origin, end);
+        for (int k = 0; k < 4; ++k)
+            puffs(origin + aim * (0.9f + k * 0.35f) + right * side * 0.2f, 1, 0.12f, glm::normalize(end - origin) * reach * rnd(2.2f, 3.4f), 0.45f, puffCream, 0.5f);
+        stars(origin + aim * 1.2f + right * side * 0.3f, 1, 4.0f, pink.color * 1.1f);
     }
+    ring(origin + aim * 1.1f, aim, 1.4f, 0.25f, pink.color);
     for (auto& enemy : enemies) {
         const glm::vec3 center = enemyCenter(enemy), offset = center - origin;
         const float depth = glm::dot(offset, aim);
@@ -79,7 +143,9 @@ void shove() {
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, 0.35f, push);
         if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * specialPush(3.6f)) - center;
-        spawnSparks(center, pink.color, 8, 3.1f);
+        bonk(center, pink.color, 1.2f);
+        hitStop = 0.07f;
+        kick = std::max(kick, 0.02f);
     }
 }
 
@@ -94,7 +160,12 @@ void hunt() {
         const glm::vec3 from = clippedEnd(origin, origin + side * right * 4.3f);
         lanes[i] = {from, clippedEnd(from, origin + forward * 12.0f + side * right * 0.65f)};
     }
-    spawnSparks(origin, pink.color, 12, 3.0f);
+    // 기합: 몸에서 분홍 고리가 퍼지고 반짝이가 튄다
+    ring(origin + forward * 0.6f, glm::vec3(0), 2.4f, 0.35f, pink.color);
+    ring(player.pos + glm::vec3(0, 0.05f, 0), glm::vec3(0, 1, 0), 3.2f, 0.45f, pink.color);
+    twinkles(origin + forward * 0.8f, 8, 0.9f, pink.color, 1.4f);
+    stars(origin + forward * 0.9f, 4, 3.0f);
+    kick = std::max(kick, 0.01f);
     playSound("chiikawa/call", 0.8f);
 }
 
@@ -105,7 +176,7 @@ void huntHit() {
             if (glm::dot(path, path) < 0.01f || !visibleEnemy(enemy, lane.start) ||
                 !segHitsCylinder(lane.start, lane.end, enemy.pos, ENEMY_R + 1.6f, ENEMY_H + 0.15f)) continue;
             damageEnemy(enemy, 1.85f, glm::normalize(path));
-            spawnSparks(enemyCenter(enemy), pink.color, 14, 4.0f);
+            bonk(enemyCenter(enemy), pink.color, 1.6f);
             break;
         }
     }
@@ -164,7 +235,10 @@ const Enemy* fightNearby(Companion& ally, float dt, const Material& color, const
     ally.attackPose = 0.32f;
     playSoundAt("chiikawa/ally_hit", enemyCenter(*target), 0.7f);
     if (ally.swings++ % 2 == 0) playSoundAt(&color == &blue ? "chiikawa/hachi" : "chiikawa/ura", origin, 0.8f);   // 목소리는 두 번에 한 번
-    spawnSparks(enemyCenter(*target), color.color, 8, 2.6f);
+    // 머리 위로 크게 휘두른 호, 맞은 자리에 별
+    const glm::vec3 side = glm::cross(ally.facing, glm::vec3(0, 1, 0));
+    emit(F_ARC, origin + ally.facing * 0.45f + glm::vec3(0, 0.1f, 0), glm::vec3(0), 0.20f, 1.05f, glm::vec4(color.color * 1.6f + 0.4f, 1), 0, 0, 0, side);
+    bonk(enemyCenter(*target) - ally.facing * 0.35f, color.color, 1.0f);
     damageEnemy(*target, 0.58f, ally.facing);
     return target;
 }
@@ -175,7 +249,11 @@ void tickHunt(float dt) {
     huntAge += dt;
     for (int i = 0; i < (int)ArrivalDelay.size(); ++i) {
         if (prev < ArrivalDelay[i] && huntAge >= ArrivalDelay[i]) {
-            spawnSparks(lanes[i * 2].start, i == 0 ? blue.color : amber.color, 12, 2.0f);
+            // 펑! 하고 나타난다
+            const glm::vec3 pop = lanes[i * 2].start;
+            puffs(pop, 7, 0.35f, glm::vec3(0, 0.4f, 0), 0.55f);
+            ring(pop, glm::vec3(0), 1.3f, 0.25f, i == 0 ? blue.color : amber.color);
+            twinkles(pop, 4, 0.6f, i == 0 ? blue.color : amber.color);
             playSoundAt("chiikawa/arrive", lanes[i * 2].start, 0.8f);
             playSoundAt(i == 0 ? "chiikawa/hachi" : "chiikawa/yaha", lanes[i * 2].start, 0.8f);
         }
@@ -184,8 +262,15 @@ void tickHunt(float dt) {
     if (prev < HuntLead) {
         huntHit();
         startAssist();
+        for (const HuntLane& lane : lanes) puffs(lane.end - glm::vec3(0, 0.85f, 0), 4, 0.3f, glm::vec3(0, 0.3f, 0), 0.4f);   // 착지 먼지
+        hitStop = 0.08f;
+        kick = std::max(kick, 0.022f);
     }
     if (huntAge >= HuntLead + specialDuration(AssistDuration)) {
+        for (const Companion& ally : companions) {
+            puffs(ally.feet + glm::vec3(0, 0.6f, 0), 7, 0.35f, glm::vec3(0, 0.5f, 0), 0.55f);
+            twinkles(ally.feet + glm::vec3(0, 0.8f, 0), 4, 0.5f, starYellow);
+        }
         huntAge = -1;
         return;
     }
@@ -198,6 +283,7 @@ void startHarvest() {
     if (healReady > 0 || !player.onGround || player.hp >= stats.maxHp) return;
     healReady = specialCooldown(12.0f);
     harvest = 0.55f;
+    puffs(player.pos + flatForward() * 0.6f + glm::vec3(0, 0.1f, 0), 5, 0.2f, glm::vec3(0, 1.2f, 0), 0.28f, soil, 0.45f);
     playSound("chiikawa/pluck", 0.9f);
 }
 
@@ -211,12 +297,19 @@ void hop() {
     player.onGround = false;
     hopReady = specialCooldown(2.1f);
     playSound("chiikawa/hop", 0.8f);
-    spawnSparks(player.pos + glm::vec3(0, 0.12f, 0), cream.color, 12, 2.2f);
+    for (int k = 0; k < 8; ++k) {         // 발밑에서 둥글게 퍼지는 먼지
+        const float a = k * 0.785f;
+        puffs(player.pos + glm::vec3(0, 0.15f, 0), 1, 0.05f, glm::vec3(cosf(a), 0.15f, sinf(a)) * 3.2f, 0.32f, puffCream, 0.4f);
+    }
+    stars(player.pos + glm::vec3(0, 0.3f, 0), 3, 2.0f);
+    hopping = true;
 }
 
 void clearRoom() {
-    jabPose = shovePose = harvest = heal = healPulse = 0;
+    jabPose = shovePose = harvest = heal = healPulse = hitStop = kick = 0;
     huntAge = -1;
+    hopping = false;
+    particles.clear();
 }
 void reset() {
     clearRoom();
@@ -224,6 +317,13 @@ void reset() {
 }
 
 void tick(float dt) {
+    tickParticles(dt);
+    hitStop = std::max(0.0f, hitStop - dt);
+    kick *= expf(-dt * 14.0f);
+    if (hopping && player.onGround) {       // 폴짝 착지
+        hopping = false;
+        puffs(player.pos + glm::vec3(0, 0.12f, 0), 6, 0.4f, glm::vec3(0, 0.3f, 0), 0.32f, puffCream, 0.4f);
+    }
     for (float* timer : {&jabReady, &shoveReady, &huntReady, &healReady, &hopReady, &jabPose, &shovePose})
         *timer = std::max(0.0f, *timer - dt);
     tickHunt(dt);
@@ -232,7 +332,8 @@ void tick(float dt) {
         harvest -= elapsed;
         if (harvest <= 0) {
             heal = HealDuration;
-            spawnSparks(player.pos + glm::vec3(0, 0.6f, 0), leaf.color, 15, 2.4f);
+            ring(player.pos + glm::vec3(0, 0.05f, 0), glm::vec3(0, 1, 0), 2.2f, 0.5f, leaf.color);
+            twinkles(player.pos + glm::vec3(0, 0.8f, 0), 8, 0.7f, leaf.color, 1.2f);
         }
         dt -= elapsed;
     }
@@ -241,9 +342,18 @@ void tick(float dt) {
         healPulse -= dt;
         if (healPulse <= 0) {
             healPulse = 0.26f;
-            spawnSparks(player.pos + glm::vec3(0, 0.5f, 0), leaf.color, 4, 1.0f);
+            // 몸 둘레에서 하트와 초록 반짝이가 피어 오른다
+            const float a = rnd(0, 6.28f);
+            const glm::vec3 around = player.pos + glm::vec3(cosf(a) * 0.7f, rnd(0.2f, 0.9f), sinf(a) * 0.7f);
+            emit(F_HEART, around, glm::vec3(0, 1.1f, 0), 0.9f, rnd(0.10f, 0.15f), glm::vec4(heartPink, 1), 0, 0.5f);
+            twinkles(around, 1, 0.2f, leaf.color, 1.0f);
         }
-        if (heal <= 0) playSound("chiikawa/heal", 0.7f);
+        if (heal <= 0) {
+            playSound("chiikawa/heal", 0.7f);
+            ring(player.pos + glm::vec3(0, 0.6f, 0), glm::vec3(0, 1, 0), 1.8f, 0.4f, leaf.color);
+            for (int k = 0; k < 5; ++k)
+                emit(F_HEART, player.pos + glm::vec3(0, 0.9f, 0), (randomDir() + glm::vec3(0, 1.5f, 0)) * 1.4f, 0.8f, 0.16f, glm::vec4(heartPink, 1), 0, 2.0f, 1.0f);
+        }
         if (heal <= 0) player.hp = std::max(player.hp, std::min(stats.maxHp, player.hp + 1));
     }
 }
@@ -349,15 +459,30 @@ void drawWorld() {
         const glm::vec3 path = lane.end - lane.start;
         const float progress = glm::smoothstep(ArrivalDelay[i], HuntLead, huntAge);
         const bool arriving = huntAge < HuntLead;
-        const float attack = arriving ? glm::smoothstep(0.55f, 1.0f, progress) : sinf(PI * ally.attackPose / 0.32f);
-        const float scale = glm::smoothstep(ArrivalDelay[i], ArrivalDelay[i] + 0.30f, huntAge) *
+        // 휘두르기: 0~0.3 봉을 머리 위로 들며 뒤로 젖히고, 그 뒤 앞으로 숙이며 내려친다
+        const float swing = arriving ? (progress > 0.8f ? (progress - 0.8f) / 0.2f : 0.0f) : 1.0f - ally.attackPose / 0.32f;
+        const bool swinging = arriving ? progress > 0.8f : ally.attackPose > 0;
+        const float windup = swinging ? (swing < 0.3f ? swing / 0.3f : 1.0f - glm::smoothstep(0.3f, 0.55f, swing)) : 0.0f;
+        const float strike = swinging && swing >= 0.3f ? sinf(PI * glm::clamp((swing - 0.3f) / 0.7f, 0.0f, 1.0f)) : 0.0f;
+        const float attack = strike;
+        // 등장은 통 튀어 오르듯 커지고(뒤로 넘치는 이징), 퇴장은 쪼그라든다
+        const float grow = glm::clamp((huntAge - ArrivalDelay[i]) / 0.30f, 0.0f, 1.0f) - 1.0f;
+        const float scale = (1.0f + 2.7f * grow * grow * grow + 1.7f * grow * grow) *
             (1.0f - glm::smoothstep(HuntLead + specialDuration(AssistDuration) - 0.24f, HuntLead + specialDuration(AssistDuration), huntAge));
-        const glm::vec3 feet = arriving ? glm::mix(lane.start, lane.end, progress) - glm::vec3(0, 0.95f, 0) : ally.feet;
+        // 길을 따라 세 번 폴짝폴짝 뛰어 온다
+        const float hopPhase = arriving ? fmodf(progress * 3.0f, 1.0f) : 0.0f;
+        const float air = arriving ? sinf(PI * hopPhase) : fabsf(sinf(ally.gait));
+        const glm::vec3 feet = arriving ? glm::mix(lane.start, lane.end, progress) - glm::vec3(0, 0.95f - 0.9f * air, 0) : ally.feet;
         const glm::vec3 heading = arriving ? path : ally.facing;
         const float gait = arriving ? progress * 22.0f : ally.gait;
-        const glm::mat4 body = glm::translate(glm::mat4(1), feet + glm::vec3(0, (0.80f + 0.07f * fabsf(sinf(gait))) * scale, 0)) *
+        // 말랑한 몸: 떠 있으면 길쭉, 땅에 닿으면 납작 (부피는 그대로). 내려칠 때도 납작
+        const float stretch = 1.0f + (arriving ? 0.16f : 0.07f) * (air * 2.0f - 1.0f) - 0.10f * strike + 0.05f * windup;
+        const glm::vec3 squash(1.0f / sqrtf(stretch), stretch, 1.0f / sqrtf(stretch));
+        const float lean = -0.22f * windup + 0.32f * strike;
+        const glm::mat4 body = glm::translate(glm::mat4(1), feet + glm::vec3(0, (0.80f + (arriving ? 0.0f : 0.12f * air)) * scale, 0)) *
             glm::rotate(glm::mat4(1), atan2f(heading.x, heading.z), glm::vec3(0, 1, 0)) *
-            glm::scale(glm::mat4(1), glm::vec3(std::max(0.01f, scale)));
+            glm::translate(glm::mat4(1), {0, -0.80f * scale, 0}) * glm::rotate(glm::mat4(1), lean, glm::vec3(1, 0, 0)) *
+            glm::scale(glm::mat4(1), squash * std::max(0.01f, scale)) * glm::translate(glm::mat4(1), {0, 0.80f, 0});
         const Material& color = i == 0 ? blue : amber;
         const Material& coat = i == 0 ? cream : usagiFur;
         // 하치와레·우사기: 사용자가 준 원작 피규어 사진으로 만든 전신 (Meshy, 머리·귀·얼굴·팔다리가 한 덩어리, 얼굴 +Z, 키 1).
@@ -377,13 +502,173 @@ void drawWorld() {
                 oval(body, {side * 0.25f, -0.68f, side * sinf(gait) * 0.11f}, {0.19f, 0.20f, 0.27f}, coat);
             }
             if (!shell) oval(body, {side * 0.15f, 0.06f, 0.30f}, {0.07f, 0.096f, 0.045f}, trim);
-            oval(body, {side * 0.29f, -0.26f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);   // 봉을 쥔 손
+            oval(body, {side * 0.29f, -0.26f + windup * 0.45f, 0.41f + attack * 0.33f}, {0.15f, 0.16f, 0.19f}, coat);   // 봉을 쥔 손
         }
-        const glm::mat4 weapon = glm::translate(body, {0, -0.25f, 0.41f + attack * 0.33f}) *
-            glm::rotate(glm::mat4(1), -attack * 0.84f, glm::vec3(0, 1, 0));
+        const glm::mat4 weapon = glm::translate(body, {0, -0.25f + windup * 0.45f, 0.41f + attack * 0.33f}) *
+            glm::rotate(glm::mat4(1), -attack * 0.84f, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1), windup * 1.1f, glm::vec3(0, 0, 1));
         pole(weapon, color);
     }
 }
+
+// 모양 번호 = FxKind. 스티커(별·하트·구름)는 진한 외곽선 + 흰 하이라이트, 빛은 흰 심 + 번짐 (HDR 이라 블룸이 받는다)
+const char* FX_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in float aMode;
+uniform mat4 uVP;
+out vec2 vUv; out vec4 vColor; flat out int vMode;
+void main() { vUv = aUv; vColor = aColor; vMode = int(aMode + 0.5); gl_Position = uVP * vec4(aPos, 1.0); }
+)";
+const char* FX_FS = R"(#version 330 core
+in vec2 vUv; in vec4 vColor; flat in int vMode;
+out vec4 frag;
+float fill(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0); }      // d < 0 이 안쪽
+float dot2(vec2 v) { return dot(v, v); }
+float heart(vec2 p) {          // iq 하트 거리
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.0) return sqrt(dot2(p - vec2(0.25, 0.75))) - sqrt(2.0) / 4.0;
+    return sqrt(min(dot2(p - vec2(0.0, 1.0)), dot2(p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+void main() {
+    vec2 c = vUv * 2.0 - 1.0;
+    float r = length(c);
+    vec3 hot = vec3(1.0, 0.97, 0.92) * max(1.0, max(vColor.r, max(vColor.g, vColor.b)));
+    if (vMode == 0) {                                   // 둥근 빛
+        float core = exp(-r * r * 12.0), halo = exp(-r * r * 3.0) * 0.5;
+        frag = vec4(mix(vColor.rgb, hot, core), vColor.a * min(1.0, core + halo));
+    } else if (vMode == 3) {                            // 반짝 십자
+        float s = exp(-abs(c.x) * 22.0) * exp(-abs(c.y) * 2.6) + exp(-abs(c.y) * 22.0) * exp(-abs(c.x) * 2.6);
+        float core = exp(-r * r * 25.0);
+        frag = vec4(mix(vColor.rgb, hot, core), vColor.a * min(1.0, s * smoothstep(1.0, 0.5, r) + core));
+    } else if (vMode == 4) {                            // 고리
+        frag = vec4(mix(vColor.rgb, hot, 0.25), vColor.a * exp(-pow((r - 0.85) * 11.0, 2.0)));
+    } else if (vMode == 6) {                            // 휘두른 호: 위쪽 반원 띠, 앞(+x)이 가장 진하다
+        float t = atan(c.y, c.x) / 3.14159;             // 0 앞 → 1 뒤
+        float band = smoothstep(0.55, 0.72, r) * smoothstep(1.0, 0.86, r) * step(0.0, c.y);
+        float edge = exp(-pow((r - 0.88) * 14.0, 2.0));
+        frag = vec4(mix(vColor.rgb, hot, edge), vColor.a * band * pow(1.0 - t, 1.3));
+    } else {                                            // 스티커: 1 별, 2 하트, 5 뭉게구름
+        float d;
+        if (vMode == 1) {
+            float a = atan(c.x, c.y);
+            d = r - mix(0.46, 0.95, pow(0.5 + 0.5 * cos(5.0 * a), 1.7));
+        } else if (vMode == 2) {
+            d = heart(vec2(c.x * 0.62, (c.y + 0.95) * 0.56)) / 0.56;
+        } else {
+            d = min(min(length(c - vec2(-0.38, -0.18)) - 0.46, length(c - vec2(0.38, -0.18)) - 0.46),
+                min(length(c - vec2(0.0, 0.22)) - 0.56, length(c - vec2(0.0, -0.32)) - 0.48));
+        }
+        float body = fill(d), inner = fill(d + 0.13);
+        float shine = exp(-dot2(c - vec2(-0.28, 0.32)) * 30.0);
+        vec3 col = mix(vColor.rgb * 0.42, vColor.rgb * (0.92 + 0.12 * c.y), inner);
+        col = mix(col, vec3(1.0), shine * inner * 0.75);
+        frag = vec4(col, vColor.a * body);
+    }
+}
+)";
+struct FxVert { glm::vec3 pos; glm::vec2 uv; glm::vec4 color; float mode; };
+std::vector<FxVert> glowVerts, stickerVerts;
+struct FxGpu { bool tried = false; GLuint prog = 0, vao = 0, vbo = 0; GLint vp = -1; } fxGpu;
+
+bool fxReady() {
+    if (fxGpu.tried) return fxGpu.prog != 0;
+    fxGpu.tried = true;
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, FX_VS, "chiikawa fx vs");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, FX_FS, "chiikawa fx fs");
+    const GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) { std::cerr << "[chiikawa] 이펙트 셰이더 링크 실패\n"; glDeleteProgram(prog); return false; }
+    fxGpu.prog = prog;
+    fxGpu.vp = glGetUniformLocation(prog, "uVP");
+    glGenVertexArrays(1, &fxGpu.vao);
+    glGenBuffers(1, &fxGpu.vbo);
+    glBindVertexArray(fxGpu.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, fxGpu.vbo);
+    const GLsizei stride = sizeof(FxVert);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(FxVert, pos));
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(FxVert, uv));
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(FxVert, color));
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(FxVert, mode));
+    for (GLuint i = 0; i < 4; ++i) glEnableVertexAttribArray(i);
+    glBindVertexArray(0);
+    return true;
+}
+
+void quad(std::vector<FxVert>& out, glm::vec3 c, glm::vec3 ax, glm::vec3 ay, glm::vec4 color, int mode) {
+    const FxVert a{c - ax - ay, {0, 0}, color, (float)mode}, b{c + ax - ay, {1, 0}, color, (float)mode},
+        d{c + ax + ay, {1, 1}, color, (float)mode}, e{c - ax + ay, {0, 1}, color, (float)mode};
+    out.insert(out.end(), {a, b, d, a, d, e});
+}
+
+void buildEffects() {
+    glowVerts.clear();
+    stickerVerts.clear();
+    const glm::vec3 eye = eyePosition();
+    const glm::mat4 cam = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
+    const glm::vec3 camRight(cam[0]), camUp(cam[1]);
+    for (const Particle& p : particles) {
+        const float t = p.age / p.life;
+        const float fade = 1.0f - glm::smoothstep(0.65f, 1.0f, t);
+        if (p.kind == F_RING) {             // 고리는 빠르게 퍼지며 옅어진다. normal 이 0 이면 화면을 본다
+            const float radius = p.size * (0.2f + 0.8f * (1.0f - powf(1.0f - t, 3.0f)));
+            glm::vec3 x = camRight, y = camUp;
+            if (glm::length(p.normal) > 0.01f) {
+                const glm::vec3 n = glm::normalize(p.normal);
+                x = glm::normalize(glm::cross(n, fabsf(n.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0)));
+                y = glm::cross(n, x);
+            }
+            quad(glowVerts, p.pos, x * radius, y * radius, glm::vec4(glm::vec3(p.color), p.color.a * powf(1.0f - t, 1.5f)), F_RING);
+        } else if (p.kind == F_ARC) {       // 몸 옆 세로면: x 앞, y 위
+            const glm::vec3 fwd = glm::cross(glm::vec3(0, 1, 0), p.normal);
+            quad(glowVerts, p.pos, fwd * p.size, glm::vec3(0, 1, 0) * p.size, glm::vec4(glm::vec3(p.color), (1.0f - t) * (1.0f - t)), F_ARC);
+        } else {
+            // 스티커는 톡 커졌다가 끝에 쏙 줄어든다, 빛은 서서히 부푼다
+            const bool sticker = p.kind == F_STAR || p.kind == F_HEART || p.kind == F_PUFF;
+            const float pop = sticker ? std::min(1.0f, t * 7.0f) * (1.0f - glm::smoothstep(0.6f, 1.0f, t) * (p.kind == F_PUFF ? 0.4f : 1.0f))
+                                      : 1.0f;
+            const float size = p.size * pop * (1.0f + p.grow * t);
+            const float spin = p.kind == F_HEART ? 0.25f * sinf(p.angle) : p.angle;     // 하트는 살랑살랑만
+            const glm::vec3 x = (camRight * cosf(spin) + camUp * sinf(spin)) * size, y = (camUp * cosf(spin) - camRight * sinf(spin)) * size;
+            quad(sticker ? stickerVerts : glowVerts, p.pos, x, y, glm::vec4(glm::vec3(p.color), p.color.a * (sticker && p.kind != F_PUFF ? 1.0f : fade)), p.kind);
+        }
+    }
+}
+
+void drawFx(const std::vector<FxVert>& verts) {
+    if (verts.empty()) return;
+    glBindBuffer(GL_ARRAY_BUFFER, fxGpu.vbo);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(FxVert), verts.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)verts.size());
+}
+
+void drawEffects() {
+    if (shadowPass || particles.empty() || !fxReady()) return;
+    buildEffects();
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    const GLboolean cull = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
+    glUseProgram(fxGpu.prog);
+    glUniformMatrix4fv(fxGpu.vp, 1, GL_FALSE, glm::value_ptr(sceneVP));
+    glBindVertexArray(fxGpu.vao);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawFx(stickerVerts);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);          // render.cpp 가 넘겨준 가산 상태로 끝낸다
+    drawFx(glowVerts);
+    glBindVertexArray(0);
+    glUseProgram(previous);
+    if (cull) glEnable(GL_CULL_FACE);
+}
+
+float enemyTime(glm::vec3) { return hitStop > 0 ? 0.1f : 1.0f; }
+float cameraPitch() { return kick * sinf((float)globalTime * 90.0f); }
 
 void drawHud(Batch2D& b, int w, int h) {
     const float ui = h / 420.0f;
@@ -471,6 +756,7 @@ REGISTER_ABILITY([] {
     d.ready = true;
     d.lmb = jab; d.rmb = shove; d.q = hunt; d.e = startHarvest; d.shift = hop;
     d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom;
-    d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.test = test;
+    d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.drawEffects = drawEffects; d.test = test;
+    d.enemyTimeAt = enemyTime; d.cameraPitchOffset = cameraPitch;
     return d;
 }());

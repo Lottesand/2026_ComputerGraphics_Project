@@ -22,6 +22,7 @@ ap.add_argument("--out")
 ap.add_argument("--tex", type=int, default=1024)
 ap.add_argument("--size", type=float, nargs=3)
 ap.add_argument("--ground", action="store_true")
+ap.add_argument("--pad", type=int, default=0, help="UV 조각 밖 빈 칸을 조각 가장자리 색으로 N 픽셀 채움 (밉맵 이음매 줄 방지)")
 a = ap.parse_args()
 src = Path(a.glb)
 name = a.name or src.stem
@@ -128,8 +129,28 @@ pbr = (mat or {}).get("pbrMetallicRoughness", {})
 base = image(pbr.get("baseColorTexture"), tuple(int(c * 255) for c in pbr.get("baseColorFactor", [1, 1, 1])[:3]))
 orm = image(pbr.get("metallicRoughnessTexture"), (255, int(255 * pbr.get("roughnessFactor", 1.0)), int(255 * pbr.get("metallicFactor", 0.0))))
 nrm = image((mat or {}).get("normalTexture"), (128, 128, 255))
+def pad(im):
+    # UV 삼각형이 덮는 곳만 남기고(가장자리 1px 깎음), 바깥 빈 칸을 이웃 평균으로 번갈아 채운다
+    from PIL import ImageDraw, ImageFilter
+    mask = Image.new("L", im.size, 0)
+    d = ImageDraw.Draw(mask)
+    w, h = im.size
+    for tri in idx.reshape(-1, 3):
+        d.polygon([(uv[k, 0] * w, uv[k, 1] * h) for k in tri], fill=255)
+    m = np.asarray(mask.filter(ImageFilter.MinFilter(3))) > 0
+    c = np.asarray(im).astype(np.float32) * m[..., None]
+    for _ in range(a.pad):
+        sh = [(np.roll(c, s, ax), np.roll(m, s, ax)) for s in (1, -1) for ax in (0, 1)]
+        cnt = sum(mm for _, mm in sh).astype(np.float32)
+        acc = sum(cc * mm[..., None] for cc, mm in sh)
+        grow = ~m & (cnt > 0)
+        c[grow] = acc[grow] / cnt[grow][:, None]
+        m = m | grow
+    return Image.fromarray(np.clip(c, 0, 255).astype(np.uint8))
 for suffix, im in (("_color.jpg", base), ("_orm.jpg", orm), ("_normal.png", nrm)):
     im = im.resize((a.tex, a.tex), Image.LANCZOS) if im.size[0] > 8 else im.resize((4, 4))
+    if a.pad and im.size[0] > 8:
+        im = pad(im)
     im.save(out / f"{name}{suffix}", **({"quality": 90} if suffix.endswith("jpg") else {"optimize": True}))
 size = pos.max(0) - pos.min(0)
 print(f"bake_model OK {name} verts {len(verts)} tris {idx.size // 3} size {size[0]:.2f} x {size[1]:.2f} x {size[2]:.2f} tex {a.tex} -> {out}")
