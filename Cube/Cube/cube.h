@@ -463,6 +463,7 @@ extern bool portalArmed;
 extern float bannerT;
 extern std::string bannerText;
 extern bool cubeView;
+extern bool enemySeams;     // 적 몸 면 사이 금 선 (Ctrl+8 로 켜고 끔)
 extern glm::quat cubeViewQ;
 extern int dragMode;
 extern double dragStartX, dragStartY, dragLastX, dragLastY, lastClickTime;

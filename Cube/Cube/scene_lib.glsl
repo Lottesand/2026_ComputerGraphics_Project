@@ -36,6 +36,7 @@ uniform vec3 viewPos;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform float farPlane;
+uniform bool enemySeams = true;   // 적 몸 면 사이 금 선 (Ctrl+8)
 uniform sampler2D shadowMap;
 
 uniform vec3 pointPos;
@@ -245,7 +246,7 @@ void sceneMain()
         col = mix(col, hl * (0.9 + 0.5 * max(dot(N, V), 0.0)), glint * 0.85);
         // 면 사이 가는 금 선: 법선 길이(1.5~2)에 실린 모서리까지 거리(0 = 모서리). 약 1픽셀 굵기, 면이 화면에서 작아지면 흐려진다
         float nl = length(oNormal);
-        if (nl > 1.25) {
+        if (enemySeams && nl > 1.25) {
             float b = (nl - 1.5) * 2.0, w = fwidth(b);
             float seam = (1.0 - smoothstep(0.0, w * 1.3, b)) * (1.0 - smoothstep(0.08, 0.2, w));
             col = mix(col, base * 0.6 + vec3(0.75), seam * 0.75);
