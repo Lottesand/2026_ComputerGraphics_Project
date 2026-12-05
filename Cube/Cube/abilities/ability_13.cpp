@@ -338,6 +338,9 @@ void tick(float dt) {
             spawnSparks(player.pos - cloudDir * 0.65f, mist.color, 5, 0.9f);
             spawnSparks(player.pos - cloudDir * 0.4f - glm::vec3(0, 0.2f, 0), goldGlow.color, 3, 1.4f);
             poof(player.pos - cloudDir * 1.0f - glm::vec3(0, 0.25f, 0), 0.2f, 0.55f, 0.55f, 1);     // 구름 꼬리
+            const float side = rnd() < 0.5f ? -1.0f : 1.0f;    // 앞쪽 양옆에 구름을 띄워 두면 날아가며 스쳐 지나간다
+            poof(player.pos + cloudDir * 7.0f + sideOf(cloudDir) * side * (2.2f + 2.5f * rnd()) +
+                glm::vec3(0, -1.0f + 2.6f * rnd(), 0), 0.55f, 1.25f, 0.9f, 4);
         }
         if (cloudTime <= 0) {           // 다 타면 구름이 흩어진다
             playSound("wukong/land", 0.85f);
@@ -595,19 +598,6 @@ void glowLines() {
                 thrustHit + (x * cosf(a1) + y * sinf(a1)) * radius, 0.07f * (1.0f - t) + 0.01f, beam);
         }
     }
-    if (cloudTime > 0) {
-        const float fade = cloudFade();
-        for (int i = 0; i < 22; ++i) {
-            const float angle = i * 2.39996f, radius = 0.75f + 0.55f * glm::fract(i * 0.618f);
-            const float phase = glm::fract((float)globalTime * 2.4f + i * 0.37f);
-            const float z = glm::mix(-7.0f, -0.6f, phase);
-            const glm::vec2 ring(cosf(angle) * radius * 1.5f, sinf(angle) * radius);
-            Material line = i % 3 ? mist : goldGlow;
-            line.color *= fade * sinf(PI * phase) * (i % 3 ? 1.0f : 1.4f);
-            rod(glm::mat4(1), glm::vec3(invView * glm::vec4(ring, z, 1)), glm::vec3(invView * glm::vec4(ring * 1.08f, z + 1.6f, 1)),
-                0.017f, line);
-        }
-    }
     const float cloneAge = 4.5f - cloneTime;
     if (cloneTime > 0 && cloneAge < 0.4f) {
         const float t = cloneAge / 0.4f;
@@ -640,7 +630,8 @@ void drawEffects() {
     // 1인칭: 발밑을 안 내려다봐도 보이게 화면 아래에 작은 구름 (카메라 공간 → 월드)
     const glm::vec3 eye = eyePosition();
     const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
-    cloud(pass, invView * glm::translate(glm::mat4(1), {0, -0.98f, -1.25f}) * glm::scale(glm::mat4(1), glm::vec3(0.85f)), fade);
+    cloud(pass, invView * glm::translate(glm::mat4(1), {0, -1.25f, -1.35f}) *          // 꼬리가 카메라 뒤로 가게 돌리고 넓고 납작하게
+        glm::rotate(glm::mat4(1), PI, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(1.5f, 0.6f, 0.9f)), fade);
 }
 
 void drawWorld() {
@@ -719,13 +710,13 @@ void drawHand(const glm::mat4& view, float bx, float by) {
             glm::mix(-0.20f, -0.31f, extension), -1.00f - 0.13f * extension);
         // 근두운: 오른손은 봉을 옆구리에 끼고 앞을 겨누고, 왼손은 나는 쪽으로 쭉 뻗는다 (치거나 모으는 중이면 전투 자세)
         const float ride = meleePose > 0 || thrustPose > 0 || charging ? 0.0f : cloudFade();
-        const glm::vec3 shoulder = bob + glm::vec3(0.40f, -0.46f, -0.52f), brow = bob + glm::vec3(-0.24f, -0.10f, -1.02f);
+        const glm::vec3 shoulder = bob + glm::vec3(0.40f, -0.36f, -0.56f), brow = bob + glm::vec3(-0.24f, -0.10f, -1.02f);
         arm(view, rightElbow, glm::mix(right, shoulder, ride), false);
         arm(view, leftElbow, glm::mix(left, brow, ride), true);
         if (thrustPose <= 0) {
             const glm::vec3 axis = glm::normalize(left - right);
             const glm::vec3 a = right - axis * 0.33f, b = left + axis * (0.54f + reach * 1.04f);
-            staff(view, glm::mix(a, shoulder + glm::vec3(0.10f, -0.10f, 0.30f), ride),
+            staff(view, glm::mix(a, shoulder + glm::vec3(0.06f, -0.06f, 0.0f), ride),
                 glm::mix(b, shoulder + glm::vec3(-0.22f, 0.10f, -1.70f), ride), StaffDiameter);
         }
     }
@@ -734,7 +725,30 @@ void drawHand(const glm::mat4& view, float bx, float by) {
 // 근두운: 시야각을 넓혀 속도감 (탈 때 확 넓어지고 내릴 때 돌아온다)
 float fovOverride() { return cloudTime > 0 ? gfx.fov + 14.0f * cloudFade() : 0.0f; }
 
+// 근두운 화면: 가장자리에서 가운데로 모이는 만화식 속도선 + 아래쪽을 받치는 흰 구름 띠
+void rideScreen(Batch2D& b, int w, int h) {
+    const float fade = cloudFade();
+    if (fade <= 0) return;
+    const glm::vec2 center(w * 0.5f, h * 0.5f);
+    const float outer = glm::length(center) * 1.05f;
+    const int frame = (int)(globalTime * 24.0f);             // 초당 24번 새로 뽑아 번쩍이게
+    for (int i = 0; i < 56; ++i) {
+        const auto hash = [&](int k) { return glm::fract(sinf(float(i * 131 + frame * 7919 + k * 31)) * 43758.5453f); };
+        if (hash(0) < 0.35f) continue;
+        const float angle = (i + hash(1)) / 56.0f * 2.0f * PI;
+        const glm::vec2 dir(cosf(angle), sinf(angle)), side(-dir.y, dir.x);
+        const float inner = outer * (0.42f + 0.25f * hash(2)), width = 3.0f + 8.0f * hash(3);
+        const glm::vec4 color = hash(4) < 0.25f ? glm::vec4(1.0f, 0.80f, 0.40f, 0.8f * fade) : glm::vec4(1, 1, 1, 0.7f * fade);
+        b.tri(center + dir * inner, center + dir * outer + side * width, center + dir * outer - side * width, color);
+    }
+    for (int i = 0; i < 6; ++i) {        // 아래로 갈수록 짙어지는 흰 띠 (겹쳐 그려 흐릿한 경계)
+        const float band = h * (0.05f + 0.035f * i);
+        b.rect(0, h - band, (float)w, band, glm::vec4(1.0f, 0.97f, 0.90f, 0.07f * fade));
+    }
+}
+
 void drawHud(Batch2D& b, int w, int h) {
+    rideScreen(b, w, h);
     if (!charging && cloudTime <= 0) return;
     const float ratio = charging ? charge / ChargeTime : cloudTime / CloudTime;
     const float left = w * 0.5f - 54, y = h * 0.37f;
