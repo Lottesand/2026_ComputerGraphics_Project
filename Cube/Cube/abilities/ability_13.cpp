@@ -442,11 +442,11 @@ void main() {
     float facing = abs(dot(N, V));
     float n = fbm(vObj * 1.7 + vec3(uTime * 0.35, -uTime * 0.6, uTime * 0.2));
     float sun = clamp(N.y * 0.7 + 0.45, 0.0, 1.0);                       // 위는 밝고 아래는 보랏빛 그늘
-    vec3 body = mix(vec3(0.36, 0.36, 0.52), vec3(0.86, 0.84, 0.80), sun) * (0.45 + 0.95 * n);
+    vec3 body = mix(vec3(0.58, 0.54, 0.66), vec3(1.0, 0.97, 0.90), sun) * (0.45 + 0.95 * n);
     vec3 gold = vec3(1.0, 0.66, 0.22);
     float rim = pow(1.0 - facing, 3.0);
     float vein = smoothstep(0.58, 0.70, n) * (1.0 - smoothstep(0.70, 0.82, n));    // 흐르는 금빛 결
-    vec3 col = (body + gold * (rim * 0.9 + vein * 0.45)) * 0.45;     // 장면 노출이 높아 조명 없는 색을 낮춘다 (안 그러면 하얗게 날아간다)
+    vec3 col = (body + gold * (rim * 1.1 + vein * 0.6)) * 0.52;     // 장면 노출이 높아 조명 없는 색을 낮춘다 (안 그러면 하얗게 날아간다)
     float alpha = smoothstep(0.08, 0.5, facing * (0.45 + 1.1 * n));       // 가장자리는 노이즈로 녹는다
     alpha = max(alpha, rim * 0.55 * n);
     frag = vec4(col, alpha * uFade);
@@ -488,6 +488,12 @@ bool cloudShaderReady() {
         }
     cloudGpu.ball = uploadMesh(vertices);
     return true;
+}
+
+// 근두운이 나타나고 사라지는 정도 (0~1)
+float cloudFade() {
+    return cloudTime <= 0 ? 0.0f :
+        glm::smoothstep(0.0f, 0.28f, cloudTime) * glm::smoothstep(CloudTime, CloudTime - 0.15f, cloudTime);
 }
 
 // 근두운 셰이더 그리기 상태: 앞면만(공 안쪽 면이 겹쳐 두꺼워 보이지 않게), 가산이 아니라 덮는 반투명
@@ -590,7 +596,7 @@ void glowLines() {
         }
     }
     if (cloudTime > 0) {
-        const float fade = glm::smoothstep(0.0f, 0.3f, cloudTime) * glm::smoothstep(CloudTime, CloudTime - 0.15f, cloudTime);
+        const float fade = cloudFade();
         for (int i = 0; i < 22; ++i) {
             const float angle = i * 2.39996f, radius = 0.75f + 0.55f * glm::fract(i * 0.618f);
             const float phase = glm::fract((float)globalTime * 2.4f + i * 0.37f);
@@ -628,13 +634,13 @@ void drawEffects() {
             glm::mix(0.25f, 1.0f, glm::smoothstep(1.2f, 3.0f, glm::distance(eyePosition(), p.pos))));   // 눈앞 연기는 화면을 덮지 않게 옅게
     }
     if (!flying) return;
-    const float fade = glm::smoothstep(0.0f, 0.28f, cloudTime) * glm::smoothstep(CloudTime, CloudTime - 0.12f, cloudTime);
+    const float fade = cloudFade();
     cloud(pass, glm::translate(glm::mat4(1), player.pos - glm::vec3(0, 0.16f, 0)) *
         glm::rotate(glm::mat4(1), atan2f(cloudDir.x, cloudDir.z), glm::vec3(0, 1, 0)), fade);
     // 1인칭: 발밑을 안 내려다봐도 보이게 화면 아래에 작은 구름 (카메라 공간 → 월드)
     const glm::vec3 eye = eyePosition();
     const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
-    cloud(pass, invView * glm::translate(glm::mat4(1), {0, -0.90f, -1.30f}) * glm::scale(glm::mat4(1), glm::vec3(0.44f)), fade);
+    cloud(pass, invView * glm::translate(glm::mat4(1), {0, -0.98f, -1.25f}) * glm::scale(glm::mat4(1), glm::vec3(0.85f)), fade);
 }
 
 void drawWorld() {
@@ -711,14 +717,22 @@ void drawHand(const glm::mat4& view, float bx, float by) {
         const glm::vec3 right = bob + glm::vec3(0.34f - 0.13f * melee, -0.43f + 0.11f * melee, -0.62f - 0.17f * melee);
         const glm::vec3 left = bob + glm::vec3(glm::mix(-0.16f + 0.25f * melee, 0.17f, extension),
             glm::mix(-0.20f, -0.31f, extension), -1.00f - 0.13f * extension);
-        arm(view, rightElbow, right, false);
-        arm(view, leftElbow, left, true);
+        // 근두운: 오른손은 봉을 옆구리에 끼고 앞을 겨누고, 왼손은 나는 쪽으로 쭉 뻗는다 (치거나 모으는 중이면 전투 자세)
+        const float ride = meleePose > 0 || thrustPose > 0 || charging ? 0.0f : cloudFade();
+        const glm::vec3 shoulder = bob + glm::vec3(0.40f, -0.46f, -0.52f), brow = bob + glm::vec3(-0.24f, -0.10f, -1.02f);
+        arm(view, rightElbow, glm::mix(right, shoulder, ride), false);
+        arm(view, leftElbow, glm::mix(left, brow, ride), true);
         if (thrustPose <= 0) {
             const glm::vec3 axis = glm::normalize(left - right);
-            staff(view, right - axis * 0.33f, left + axis * (0.54f + reach * 1.04f), StaffDiameter);
+            const glm::vec3 a = right - axis * 0.33f, b = left + axis * (0.54f + reach * 1.04f);
+            staff(view, glm::mix(a, shoulder + glm::vec3(0.10f, -0.10f, 0.30f), ride),
+                glm::mix(b, shoulder + glm::vec3(-0.22f, 0.10f, -1.70f), ride), StaffDiameter);
         }
     }
 }
+
+// 근두운: 시야각을 넓혀 속도감 (탈 때 확 넓어지고 내릴 때 돌아온다)
+float fovOverride() { return cloudTime > 0 ? gfx.fov + 14.0f * cloudFade() : 0.0f; }
 
 void drawHud(Batch2D& b, int w, int h) {
     if (!charging && cloudTime <= 0) return;
@@ -824,7 +838,7 @@ REGISTER_ABILITY([] {
     d.help = "LMB STAFF  HOLD RMB EXTEND  Q GIANT SLAM\nE CLONES  SHIFT CLOUD";
     d.ready = true;
     d.lmb = melee; d.rmb = beginThrust; d.release = release; d.q = giantSlam; d.e = split; d.shift = ride;
-    d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom; d.motionVelocity = motion;
+    d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom; d.motionVelocity = motion; d.cameraFovOverride = fovOverride;
     d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.drawEffects = drawEffects; d.test = test;
     return d;
 }());
