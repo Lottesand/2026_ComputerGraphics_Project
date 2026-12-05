@@ -2,7 +2,6 @@
 // 에셋 (ABILITIES.md "능력 12 치이카와"): assets/characters/chiikawa/ 토벌봉·풀 (Meshy), assets/sounds/chiikawa/ (ElevenLabs SFX V3)
 #include "ability_shapes.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <array>
 
 namespace {
@@ -81,14 +80,14 @@ void shove() {
         const glm::vec3 push = glm::normalize(aim + right * (glm::dot(offset, right) * 0.16f));
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, 0.35f, push);
-        if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * specialPush(3.6f)) - center;
+        if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * 3.6f) - center;
         spawnSparks(center, pink.color, 8, 3.1f);
     }
 }
 
 void hunt() {
     if (huntReady > 0) return;
-    huntReady = specialCooldown(12.0f);
+    huntReady = 12.0f;
     huntAge = 0;
     const glm::vec3 forward = flatForward(), right = glm::cross(forward, glm::vec3(0, 1, 0));
     const glm::vec3 origin = player.pos + forward * 0.65f + glm::vec3(0, 0.95f, 0);
@@ -188,7 +187,7 @@ void tickHunt(float dt) {
         huntHit();
         startAssist();
     }
-    if (huntAge >= HuntLead + specialDuration(AssistDuration)) {
+    if (huntAge >= HuntLead + AssistDuration) {
         huntAge = -1;
         return;
     }
@@ -199,7 +198,7 @@ void tickHunt(float dt) {
 
 void startHarvest() {
     if (healReady > 0 || !player.onGround || player.hp >= stats.maxHp) return;
-    healReady = specialCooldown(12.0f);
+    healReady = 12.0f;
     harvest = 0.55f;
     playSound("chiikawa/pluck", 0.9f);
 }
@@ -210,9 +209,9 @@ void hop() {
     const auto key = [](int code) { return glfwGetKey(gWindow, code) == GLFW_PRESS ? 1.0f : 0.0f; };
     const glm::vec3 wish = forward * (key(GLFW_KEY_W) - key(GLFW_KEY_S)) + right * (key(GLFW_KEY_D) - key(GLFW_KEY_A));
     const glm::vec3 direction = glm::length(wish) > 0.01f ? glm::normalize(wish) : -forward;
-    player.vel = direction * specialTravel(9.0f) + glm::vec3(0, 4.9f, 0);
+    player.vel = direction * 9.0f + glm::vec3(0, 4.9f, 0);
     player.onGround = false;
-    hopReady = specialCooldown(2.1f);
+    hopReady = 2.1f;
     playSound("chiikawa/hop", 0.8f);
     spawnSparks(player.pos + glm::vec3(0, 0.12f, 0), cream.color, 12, 2.2f);
 }
@@ -354,7 +353,7 @@ void drawWorld() {
         const bool arriving = huntAge < HuntLead;
         const float attack = arriving ? glm::smoothstep(0.55f, 1.0f, progress) : sinf(PI * ally.attackPose / 0.32f);
         const float scale = glm::smoothstep(ArrivalDelay[i], ArrivalDelay[i] + 0.30f, huntAge) *
-            (1.0f - glm::smoothstep(HuntLead + specialDuration(AssistDuration) - 0.24f, HuntLead + specialDuration(AssistDuration), huntAge));
+            (1.0f - glm::smoothstep(HuntLead + AssistDuration - 0.24f, HuntLead + AssistDuration, huntAge));
         const glm::vec3 feet = arriving ? glm::mix(lane.start, lane.end, progress) - glm::vec3(0, 0.95f, 0) : ally.feet;
         const glm::vec3 heading = arriving ? path : ally.facing;
         const float gait = arriving ? progress * 22.0f : ally.gait;
@@ -454,7 +453,7 @@ void test() {
     check(companions[0].feet.x < leftStart.x - 1.0f && companions[1].feet.x > rightStart.x + 1.0f &&
         enemies[0].hp < 9.4f && enemies[1].hp < 9.4f, "both companions chase and strike more than once");
     testFrame("shot_ability_12_assist.ppm");
-    abilityUpdate(HuntLead + specialDuration(AssistDuration) - huntAge - 0.08f);
+    abilityUpdate(HuntLead + AssistDuration - huntAge - 0.08f);
     const bool stillHere = huntAge >= HuntLead;
     abilityUpdate(0.09f);
     const float remainingHp = enemies[0].hp;

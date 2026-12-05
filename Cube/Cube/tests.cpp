@@ -1,7 +1,6 @@
 // 확인용 모드: --shot 스크립트 테스트, --bench 성능 측정
 #include "cube.h"
 #include "abilities/ability_1.h"
-#include "special_augments.h"
 #include "abilities/ability_8.h"
 
    // 시작 직후 드라이버 준비(셰이더·텍스처 업로드) 시간이 섞이지 않도록 예열을 넉넉히
@@ -346,27 +345,8 @@ void shotScript(int frame, int w, int h) {
     }
     auto shot = [&](int n) { saveScreenshot(w, h, "shot_" + std::to_string(n) + ".ppm"); };
     auto pv = [](glm::vec3 p) { return std::to_string((int)p.x) + "," + std::to_string((int)p.y) + "," + std::to_string((int)p.z); };
-    static int phase = 0, t0 = 0, rideCell = -1, pickupShotFrame = -1;
+    static int phase = 0, t0 = 0, rideCell = -1;
     static glm::vec3 portalDir(0.0f);
-    // 방 클리어 → 증강 후보 3개(서로 다르고, 가질 수 있는 단계만)를 확인하고 첫 번째를 고른다. 바로 Tab 화면도 한 장
-    static int tabShotFrame = -1;
-    // 방 클리어 → 바닥에 증강 물체. 멀리서 F 는 안 되고, 가까이 가서 F 로 카드가 열린다
-    static bool interacted = false;
-    if (augPickupActive && !augPicking && !interacted && currentCell != HUB_CELL) {
-        interacted = true;
-        glm::vec3 p = augPickupPos;
-        player.pos = p + glm::vec3(10.0f, 0, 0);
-        tryInteract();
-        bool farBlocked = !augPicking;
-        player.pos = p + glm::vec3(2.0f, 0, 0);
-        player.vel = glm::vec3(0.0f);
-        aimAt(p + glm::vec3(0, 1.6f, 0));
-        bool nearOk = nearAugmentPickup() && glm::length(glm::vec2(p.x, p.z)) > 6.0f;   // 바닥 포털 자리는 피해야 한다
-        std::cout << "[test] augment pickup at " << pv(p) << " free " << spotIsFree(p, 1.0f) << " far F blocked " << farBlocked
-                  << " near " << nearOk << ((farBlocked && nearOk && spotIsFree(p, 1.0f)) ? "" : " FAIL") << "\n";
-        pickupShotFrame = frame + 2;
-    }
-    if (frame == pickupShotFrame) { shot(32); tryInteract(); }
     if (frame == 5) {
         boxes.clear();
         enemies.clear();
@@ -458,28 +438,6 @@ void shotScript(int frame, int w, int h) {
         check(invulnerable && extended && !abilityBlocksHit({0, 0, 1}, nullptr), "star expires after eight seconds");
         globalTime = time;
         restartRun();
-    }
-    if (frame == tabShotFrame) openCubeView();
-    if (frame == tabShotFrame + 1) { shot(31); closeCubeView(); }
-    if (augPicking) {
-        static bool picShot = false;
-        if (!picShot) { shot(30); picShot = true; }
-        bool ok = augOfferCount == 3 && augOffer[0] != augOffer[1] && augOffer[1] != augOffer[2] && augOffer[0] != augOffer[2];
-        std::cout << "[test] augment offer:";
-        for (int k = 0; k < augOfferCount; ++k) {
-            const Augment& a = augments[augOffer[k]];
-            std::cout << " [" << a.name << "]";
-            ok = ok && augLineTier(a.line) == a.tier - 1;
-        }
-        int stat = 0;
-        for (const auto& a : augments) stat += !a.skill;
-        std::cout << " pool " << augments.size() << " stat " << stat << (ok ? "" : " FAIL") << "\n";
-        float before = stats.fireInterval + stats.bulletSpeed + stats.maxHp + stats.grappleRange + stats.dash + stats.jump + stats.moveMul;
-        chooseAugment(0);
-        tabShotFrame = frame + 1;
-        float after = stats.fireInterval + stats.bulletSpeed + stats.maxHp + stats.grappleRange + stats.dash + stats.jump + stats.moveMul;
-        std::cout << "[test] augment picked " << augments[ownedAugments.back()].name << " owned " << ownedAugments.size()
-                  << " paused-then-resumed " << !augPicking << " stats changed " << (before != after || stats.pierce || stats.pellets > 1 || stats.clearHeal || stats.killsPerHeal || stats.focusDrain != 0.22f || stats.focusRegen != 0.12f || stats.pump != 10.0f || stats.steer != 8.0f || stats.releasePop != 1.0f || stats.sprintMul != 1.0f) << "\n";
     }
     if (frame == 3) {
         boxes.clear();
@@ -760,7 +718,7 @@ void shotScript(int frame, int w, int h) {
     if (phase == 1 && frame == t0 + 151) {
         bullets.clear();
         player.hurtT = 0.0f;
-        glm::vec3 f = player.pos - ROOM_C;      // 방 가운데(증강 물체)를 등지고
+        glm::vec3 f = player.pos - ROOM_C;      // 방 가운데를 등지고
         f.y = 0.0f;
         f = glm::length(f) > 0.1f ? glm::normalize(f) : glm::vec3(0, 0, 1);
         aimAt(player.pos + f * 5.0f + glm::vec3(0, 1.4f, 0));
@@ -873,14 +831,10 @@ void shotScript(int frame, int w, int h) {
     auto timedOut = [&](int n, const char* what) { if (frame - sf > n) { ck(false, what); return true; } return false; };
     if (phase == 2 && frame == t0 + 300) {
         phase = 3; step = 0; sf = frame;
-        // 증강을 먹을수록 적이 늘어난다: 증강 10개면 첫 웨이브 12 → 약 19
         enemies.clear(); wave = 0;
-        ownedAugments.assign(10, 0);
         spawnWave();
-        int n = (int)enemies.size();
-        std::cout << "[test] wave 1 with 10 augments: " << n << " enemies (base 12)\n";
-        ck(n >= 17, "enemy count scales with augments");
-        ownedAugments.clear(); enemies.clear(); wave = 0;
+        ck(enemies.size() == 12, "first wave has twelve enemies");
+        enemies.clear(); wave = 0;
         int cell = 10;      // 툰 스타일 방 (색이 보인다)
         roomCleared[cell] = true;
         startEncounter(cell, ITEM_CAPTAIN);
@@ -1486,70 +1440,29 @@ void shotScript(int frame, int w, int h) {
         std::cout << "[test] ability roster registers all thirteen" << (allRegistered ? " ok\n" : " FAIL\n");
 
         resetTransform();
+        player.dead = false;
         for (int item = 0; item < (int)std::size(invSlots); ++item) debugGiveItem(item);
-        debugGiveItem(8);
-        maybeStartEncounter();
-        bool wheelIntact = std::size(invSlots) == 8 && encounterItem < 0 && bannerText == "ABILITY WHEEL FULL";
-        for (int item = 0; item < (int)std::size(invSlots); ++item) wheelIntact = wheelIntact && invSlots[item] == item;
-        std::cout << "[test] ability roster preserves full eight-slot wheel" << (wheelIntact ? " ok\n" : " FAIL\n");
-        resetAugments();
-        const int priorCell = currentCell;
-        bool correctSchedule = true, differentSpecials = true, grantedSpecials = true;
-        std::vector<int> offeredSpecials;
-        int clears = 0;
-        for (int cell = 0; cell < 13; ++cell) {
-            if (cell == HUB_CELL) continue;
-            currentCell = cell;
-            roomCleared[cell] = false;
-            player.dead = false;
-            debugSpawnEnemy(1);
-            debugClearRoom();
-            debugClearRoom();  // Repeated input must not advance the schedule.
-            correctSchedule = correctSchedule && roomCleared[cell] && enemies.empty() && augPickupActive;
-            ++clears;
-            player.pos = augPickupPos;
-            tryInteract();
-            int specialCards = 0;
-            for (int i = 0; i < augOfferCount; ++i) specialCards += augments[augOffer[i]].skill;
-            const bool milestone = clears == 3 || clears == 6 || clears == 9;
-            correctSchedule = correctSchedule && augOfferCount == 3 && specialCards == int(milestone);
-            if (milestone && specialCards == 1) {
-                const int choice = augOfferCount - 1, id = augOffer[choice];
-                differentSpecials = differentSpecials &&
-                    std::find(offeredSpecials.begin(), offeredSpecials.end(), id) == offeredSpecials.end();
-                offeredSpecials.push_back(id);
-                const unsigned before = stats.specialAugments;
-                chooseAugment(choice);
-                grantedSpecials = grantedSpecials && stats.specialAugments != before && ownedAugments.back() == id;
-            } else {
-                chooseAugment(0);
-            }
-        }
-        std::cout << "[test] special augments only offered on clears 3, 6, 9"
-                  << (correctSchedule && offeredSpecials.size() == 3 ? " ok\n" : " FAIL\n");
-        std::cout << "[test] special augments award unique persistent effects"
-                  << (differentSpecials && grantedSpecials ? " ok\n" : " FAIL\n");
-        stats.specialAugments = (1u << 6) - 1u;
-        const auto closeEnough = [](float a, float b) { return fabsf(a - b) < 0.001f; };
-        const bool configuredEffects = hasSpecialAugment(SpecialAugment::TwinShot) &&
-            closeEnough(specialCooldown(1.5f), 1.5f) && closeEnough(specialCooldown(5.0f), 4.0f) &&
-            closeEnough(specialCooldown(15.0f), 13.0f) && closeEnough(specialDuration(10.0f), 13.0f) &&
-            closeEnough(specialPush(10.0f), 13.5f) && closeEnough(specialRadius(10.0f), 12.0f) &&
-            closeEnough(specialTravel(10.0f), 12.5f) && closeEnough(specialPrep(4.0f), 3.0f);
-        boxes.clear();
-        enemies.clear();
-        player = Player{};
-        equipItem(9);
-        addEnemy({0, 0, -5.0f});
-        enemies.front().hp = 10.0f;
-        abilityKey(AK_LMB, true);
-        abilityUpdate(0.16f);
-        std::cout << "[test] special twin shot adds a half-damage hero projectile"
-                  << (closeEnough(enemies.front().hp, 9.1f) ? " ok\n" : " FAIL\n");
-        resetAugments();
-        currentCell = priorCell;
-        std::cout << "[test] special augment modifiers and run reset"
-                  << (configuredEffects && stats.specialAugments == 0 ? " ok\n" : " FAIL\n");
+        startEncounter(currentCell, 8);
+        player.pos = encounterPos;
+        tryInteract();
+        bool wheelWorks = encounterPlaced && invSlots[0] == 0 && invSlots[7] == 7;
+        equipItem(0);
+        wheelOpen = true;
+        wheelSel = 0;
+        editWheelSlot(true);
+        wheelWorks = wheelWorks && invSlots[0] < 0 && transformItem < 0 && reserveSelection == 0;
+        wheelOpen = false;
+        tryInteract();
+        wheelWorks = wheelWorks && invSlots[0] == 8 && !encounterPlaced;
+        wheelOpen = true;
+        wheelSel = 1;
+        editWheelSlot(true);
+        wheelScroll(-1);
+        editWheelSlot(false);
+        wheelWorks = wheelWorks && invSlots[1] == 0 && reserveSelection == 1;
+        resetTransform();
+        std::cout << "[test] full wheel stows equipped items and accepts new or reserved abilities"
+                  << (wheelWorks ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

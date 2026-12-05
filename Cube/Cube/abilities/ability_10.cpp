@@ -1,6 +1,5 @@
 #include "cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <map>
 
 namespace {
@@ -211,8 +210,6 @@ void stupefy() {
     if (glm::dot(travel, direction) > 0.01f) {
         const glm::vec3 shot = glm::normalize(travel);
         bolts.push_back({start, shot, 55.0f});
-        if (hasSpecialAugment(SpecialAugment::TwinShot))
-            bolts.push_back({start, twinShotDirection(shot), 55.0f, 0.0f, 0.5f});
     }
     playSound("harry/cast", 0.5f, 1.15f + 0.1f * frand(0.0f, 1.0f));
     if (globalTime >= voiceReady) {
@@ -267,8 +264,8 @@ void castCurseBeam(glm::vec3 from, glm::vec3 dir, float damageScale) {
 void releaseSpell(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
     charging = false;
-    if (charge < specialPrep(CHARGE_TIME)) return;
-    precisionReady = globalTime + specialCooldown(2.3f);
+    if (charge < CHARGE_TIME) return;
+    precisionReady = globalTime + 2.3f;
     kick = 0.25f;
     playSound("harry/cast", 0.95f);
     playSound("harry/voice_stupefy", 1.6f);
@@ -277,13 +274,12 @@ void releaseSpell(AbilityKey key) {
     const glm::vec3 start = clipToWall(eye, muzzle());
     const glm::vec3 direction = glm::normalize(eye + dir * PRECISION_RANGE - start);
     castCurseBeam(start, direction, 1.0f);
-    if (hasSpecialAugment(SpecialAugment::TwinShot)) castCurseBeam(start, twinShotDirection(direction), 0.5f);
     explode(start, CURSE_COLOR, CURSE_CORE, 0.6f, 16);
 }
 
 void patronus() {
     if (globalTime < stagReady || charging) return;
-    stagReady = globalTime + specialCooldown(12.0f);
+    stagReady = globalTime + 12.0f;
     kick = 0.25f;
     stagLaunchDir = stagDir = forwardDir();
     const glm::vec3 eye = eyePosition();
@@ -291,7 +287,7 @@ void patronus() {
     stagPosition = spawn;
     stagTravel = 0.0f;
     stagBlocked = glm::distance(eye, spawn) < 1.399f;
-    stagDuration = specialDuration(STAG_DURATION);
+    stagDuration = STAG_DURATION;
     stagTime = stagBlocked ? stagDuration : 0.0f;
     ++stagSerial;
     blast(4, stagPosition + stagDir * 1.5f, {0.9f, 0.97f, 1.0f}, {0.4f, 0.65f, 1.0f}, 0.3f, 1.4f, 0.25f);
@@ -318,7 +314,7 @@ void patronus() {
 
 void protego() {
     if (guard > 0.0f || globalTime < guardReady) return;
-    guardReady = globalTime + specialCooldown(6.0f);
+    guardReady = globalTime + 6.0f;
     guard = GUARD_TIME;
     playSound("harry/protego", 1.0f);
     playSound("harry/voice_protego", 1.6f);
@@ -407,7 +403,7 @@ void advanceStag(float dt) {
             const glm::vec3 point = nearby.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
             const glm::vec3 delta = point - center;
             const float distance = glm::length(delta);
-            if (distance <= specialRadius(STAG_WAVE_RADIUS) && !segmentBlocked(center, point))
+            if (distance <= STAG_WAVE_RADIUS && !segmentBlocked(center, point))
                 hurt(nearby, 1.0f, distance > 0.001f ? delta / distance : stagDir, SILVER_COLOR, SILVER_CORE);
         }
     }
@@ -419,7 +415,7 @@ void endFlight() {
     windLoop = 0;
     flight = 0.0f;
     descent = 0.85f;
-    flightReady = globalTime + specialCooldown(5.0f);
+    flightReady = globalTime + 5.0f;
 }
 
 void toggleFlight() {
@@ -447,14 +443,14 @@ void applyFlight(float dt, glm::vec3 wish, glm::vec3& velocity) {
     }
     const float vertical = static_cast<float>(glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS) -
         static_cast<float>(glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS);
-    const float speed = specialTravel(charging ? 9.0f : 19.0f);
+    const float speed = charging ? 9.0f : 19.0f;
     glm::vec3 target = glm::length(wish) > 0.01f ? glm::normalize(wish) * speed : glm::vec3(0);
     target.y = vertical * 9.0f;
     velocity = glm::mix(velocity, target, std::min(1.0f, 9.0f * dt));
 }
 
 void update(float dt) {
-    if (charging) charge = std::min(specialPrep(CHARGE_TIME), charge + dt);
+    if (charging) charge = std::min(CHARGE_TIME, charge + dt);
     guard = std::max(0.0f, guard - dt);
     kick = std::max(0.0f, kick - dt);
     descent = std::max(0.0f, descent - dt);
@@ -901,7 +897,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
             stroke(ride, front - along * d, front - along * (d + 0.025f), 0.075f, gold);
         drawModel(part("arm_r"), ride * armPose(front - along * 0.85f, along, -HAND_ROLL, -1.0f), robe);   // 왼손: 쥔 막대 축을 자루에 맞춘다
     }
-    const float aim = charging ? glm::smoothstep(0.0f, specialPrep(CHARGE_TIME), charge) : 0.0f;
+    const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
     const WandHand hand = wandHand(aim);
     const glm::vec3 grip = hand.grip, dir = hand.direction;
     const glm::vec3 reach = glm::normalize(dir + ARM_BEND);
@@ -948,7 +944,7 @@ void drawEffects() {
     // 패트로누스 충격파: 바닥의 얇은 빛 고리 + 조금 늦게 퍼지는 허리 높이 고리
     for (const auto& wave : stagWaves) {
         const float fade = wave.time / STAG_WAVE_TIME, grow = 1.0f - fade * fade * fade;
-        const float radius = glm::mix(0.3f, specialRadius(STAG_WAVE_RADIUS), grow);
+        const float radius = glm::mix(0.3f, STAG_WAVE_RADIUS, grow);
         const glm::vec3 ground = wave.center - glm::vec3(0, ENEMY_H * 0.5f - 0.06f, 0);
         fxLook(3, {0.45f, 0.7f, 1.0f}, {0.92f, 0.98f, 1.0f}, fade * fade);
         fxDraw(discMesh(), glm::translate(glm::mat4(1), ground) * glm::scale(glm::mat4(1), glm::vec3(radius * 2.0f, 1, radius * 2.0f)));
@@ -1043,7 +1039,7 @@ void drawHud(Batch2D& b, int w, int h) {
     status("[Q] PATRONUS", stagReady - globalTime, 16, false);
     status(guard > 0.0f ? "[E] PROTEGO ACTIVE / CD" : "[E] PROTEGO", guardReady - globalTime, 30, guard > 0.0f);
     status(flight > 0.0f ? "[SHIFT] BROOM ACTIVE / CD" : "[SHIFT] BROOM", flightReady - globalTime, 44, flight > 0.0f);
-    if (charging) status(charge >= specialPrep(CHARGE_TIME) ? "[RMB] RELEASE TO CAST" : "[RMB] CHARGING", 0.0f, 58, true);
+    if (charging) status(charge >= CHARGE_TIME ? "[RMB] RELEASE TO CAST" : "[RMB] CHARGING", 0.0f, 58, true);
     else status("[RMB] CHARGED SPELL", precisionReady - globalTime, 58, false);
 }
 

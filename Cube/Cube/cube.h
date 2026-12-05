@@ -405,24 +405,14 @@ enum RenderStyle { STYLE_REAL = 0, STYLE_MINIMAL, STYLE_TOON, STYLE_PIXEL, STYLE
 const float RIDE_ROPE = 5.5f;
 
 // ===================================================================
-// 증강: 방을 깰 때마다 3개 중 하나 → 이번 판 동안 영구 강화. 값은 증강 전 기본 스탯
-// ===================================================================
-enum class SpecialAugment { TwinShot, QuickReuse, Lingering, Impact, Momentum, QuickPrep };
-
+// 기본 플레이어 스탯
 struct Stats {
-    unsigned specialAugments = 0;
     float fireInterval = 0.22f, bulletSpeed = 75.0f;
     float moveMul = 1.0f, sprintMul = 1.0f, jump = 6.5f;
     float focusDrain = 0.22f, focusRegen = 0.12f;
     float grappleRange = 70.0f, dash = 20.0f, pump = 10.0f, swingMax = 28.0f, steer = 8.0f, releasePop = 1.0f;
-    int maxHp = 3, pierce = 0, pellets = 1, clearHeal = 0, killsPerHeal = 0;
+    int maxHp = 3;
 };
-
-struct Augment {
-    std::string name, desc;
-    int line, tier;     // 계열 번호, 단계 (1 부터)
-    bool skill;         // 특수 증강 / 일반 스탯 강화
-};   // 기차에 매달려 갈 때 줄 길이
 
 // ---------------- 전역 변수 ----------------
 extern float tunnelT;                    // 포털로 넘어온 직후 방사형 흐림 터널 (1 → 0, 0.4초)
@@ -595,13 +585,7 @@ extern Arrow arrow;
 extern const int ARROW_MAX;
 extern const float ARROW_TIME;
 
-extern Stats stats;
-extern std::vector<Augment> augments;
-extern std::vector<int> ownedAugments;
-extern bool augPicking, augPickupActive;
-extern glm::vec3 augPickupPos;
-extern int augOffer[3], augOfferCount;
-extern const int AUG_LINE_COUNT;
+inline constexpr Stats stats{};
 
 // ---------------- 함수 ----------------
 void resetTransform();
@@ -617,6 +601,9 @@ void equipFirstItem();
 void cKeyDown();
 void cKeyUp();
 void updateWheel();
+void wheelScroll(int direction);
+void editWheelSlot(bool remove);
+extern int reserveSelection;
 void wheelMouse(double dx, double dy);
 void onEnterRoomTransform();
 void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir);
@@ -629,19 +616,8 @@ void onEnemyKilledItems(glm::vec3 pos);
 void debugGiveArrow();
 void useArrow();
 void updateArrow(float dt);
-void initAugments();
-void resetAugments();
-int augLineTier(int line);
-const char* augLineName(int line);
-int augLineTiers(int line);
-void startAugmentPick();
-void placeAugmentPickup();
-void recordAugmentClear(int cell);
-bool nearAugmentPickup();
 void tryInteract();
-void chooseAugment(int k);
-void augmentCardRect(int i, int w, int h, float& x, float& y, float& cw, float& ch);
-int augmentCardAt(double fbX, double fbY, int w, int h);
+inline void placeAugmentPickup() {}  // 04번 방 회전 코드와의 호환용.
 int styleForCell(int cell);
 const char* styleName(int style);
 glm::vec3 styleTint(int style);
@@ -734,7 +710,6 @@ float enemyScale(const Enemy& e);
 glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
 bool shieldBlocks(const Enemy& e, glm::vec3 hitDir);   // 방패병 정면으로 들어온 공격은 막힌다
-void debugClearRoom();
 void debugSpawnEnemy(int k);    // 디버그 (Ctrl+1~7): 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병
 void hurtPlayer();
 void hurtPlayerFromEnvironment();

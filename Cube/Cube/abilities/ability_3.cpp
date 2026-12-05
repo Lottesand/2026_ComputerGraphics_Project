@@ -1,7 +1,6 @@
 // 능력 3: 표창, 용검, 튕겨내기, 질풍참
 #include "../cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <cstring>
 #include <iterator>
 
@@ -178,16 +177,12 @@ void throwShuriken(glm::vec3 dir) {
     const glm::vec3 aim = eyePosition() + dir * 25.0f;
     const glm::vec3 direction = glm::normalize(aim - origin);
     shuriken.push_back({origin, direction});
-    if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shuriken.push_back({origin, twinShotDirection(direction), SHURIKEN_LIFE, false, SHURIKEN_DAMAGE * 0.5f});
 }
 
 void launchBladeWave() {
     const glm::vec3 forward = forwardDir();
     shuriken.push_back({clearRelease(eyePosition() + forward * 0.65f), forward,
                         BLADE_WAVE_RANGE / SHURIKEN_SPEED, true, 1.0f});
-    if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shuriken.push_back({shuriken.back().pos, twinShotDirection(forward), BLADE_WAVE_RANGE / SHURIKEN_SPEED, true, 0.5f});
 }
 
 void primary() {
@@ -236,7 +231,7 @@ void activateBlade() {
 
 void startDeflect() {
     if (globalTime < deflectReadyAt) return;
-    deflectReadyAt = globalTime + specialCooldown(6.0f);
+    deflectReadyAt = globalTime + 6.0f;
     deflectTime = DEFLECT_TIME;
     burstLeft = 0;
     playClip(CLIP_DEFLECT_IN);
@@ -263,11 +258,11 @@ bool reflect(glm::vec3 incoming, Bullet* bullet) {
 
 void startDash() {
     if (dashLeft > 0.0f || globalTime < dashReadyAt) return;
-    dashReadyAt = globalTime + specialCooldown(4.0f);
+    dashReadyAt = globalTime + 4.0f;
     dashDir = forwardDir();
     if (player.onGround && dashDir.y < 0.0f) dashDir = flatForward();
     dashOrigin = player.pos;
-    dashLeft = specialTravel(DASH_RANGE);
+    dashLeft = DASH_RANGE;
     playClip(bladeTime > 0.0f ? CLIP_DASH_BLADE : CLIP_DASH);
     // 원작 3인칭 질풍참 클립(350F)에 붙은 두 소리를 돌진 시작에 같이 튼다:
     // dash = 0.12초에 정점인 칼 울림 "슉" (돌진 0.25초 안에 끝남), dash_slash = 0.04초·0.34초 베는 소리 (도착 직후 두 번째 베기)
@@ -322,7 +317,7 @@ void updateDash(float dt) {
             if (!enemy.alive || enemy.spawnT < 0.5f ||
                 !segHitsCylinder(start + height, end + height, enemy.pos, ENEMY_R + PLAYER_R, ENEMY_H)) continue;
             // 이미 지난 구간에 걸린 적은 같은 돌진에서 다시 때리지 않는다.
-            if (dashLeft < specialTravel(DASH_RANGE) &&
+            if (dashLeft < DASH_RANGE &&
                 segHitsCylinder(dashOrigin + height, start + height, enemy.pos, ENEMY_R + PLAYER_R, ENEMY_H)) continue;
             if (!segmentBlocked(end + height, enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f)))
                 hit(enemy, 1.0f, dashDir);
@@ -470,7 +465,7 @@ void tick(float dt) {
     lastKills = kills;
     if (bladeTime > 0.0f) {
         bladeTime = std::max(0.0f, bladeTime - dt);
-        if (bladeTime <= 0.0f) bladeReadyAt = globalTime + specialCooldown(8.0f);
+        if (bladeTime <= 0.0f) bladeReadyAt = globalTime + 8.0f;
     }
     deflectTime = std::max(0.0f, deflectTime - dt);
     parryTime = std::max(0.0f, parryTime - dt);

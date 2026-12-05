@@ -38,8 +38,7 @@ static void setEnemyKind(Enemy& e, int k) {
 void spawnWave() {
     ++wave;
     waveBannerT = 2.5f;
-    // 12, 18, 24 에 증강을 하나 먹을 때마다 6% 씩 더 (26개면 약 2.5배)
-    int count = (int)std::lround((6 + 6 * wave) * (1.0f + 0.06f * (float)ownedAugments.size()));
+    int count = 6 + 6 * wave;
     // 발 딛고 설 자리 위로 키만큼 비어 있는지
     auto clearAbove = [](glm::vec3 p, float r, float h) {
         for (int i : nearBoxes(p - glm::vec3(r, 0, r), p + glm::vec3(r, h, r))) {
@@ -365,7 +364,6 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
         player.vel = glm::vec3(0.0f);
     }
     lastSafePos = findSafeSpot(player.pos);
-    placeAugmentPickup();
     onEnterRoomTransform();
     onEnterRoomItems();
     bannerText = id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
@@ -373,7 +371,6 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
 }
 
 void restartRun() {
-    resetAugments();
     resetTransform();
     resetItems();
     initCube();
@@ -657,7 +654,6 @@ void killEnemy(Enemy& e, glm::vec3 hitDir) {
     e.alive = false;
     ++kills;
     onEnemyKilledItems(e.pos);
-    if (stats.killsPerHeal > 0 && kills % stats.killsPerHeal == 0) player.hp = std::min(stats.maxHp, player.hp + 1);
     const glm::vec3 skin = e.rusher ? M_RUSHER.color : M_ENEMY.color, glow = e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color;
     const float blast = e.kind == EK_BOMBER && e.atkT > 0.0f ? 2.2f : 1.0f;     // 자폭은 더 세게 흩어진다
     auto push = [&](glm::vec3 p, glm::vec3 out, float size, bool isGlow) {
@@ -738,22 +734,15 @@ void hurtPlayerFromEnvironment() { applyPlayerDamage(true); }
 
 void firePlayer() {
     glm::vec3 eye = eyePosition(), fwd = forwardDir();
-    glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
+    const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
     glm::vec3 up = glm::cross(right, fwd);
     glm::vec3 muzzle = eye + right * 0.2f - up * 0.16f + fwd * 0.7f;
     float tWall;
     glm::vec3 far = eye + fwd * 80.0f;
     segmentBlocked(eye, far, &tWall);
     glm::vec3 aim = eye + fwd * (80.0f * std::min(tWall, 1.0f));
-    // 다중 사격: 가운데를 중심으로 좌우로 조금씩 벌려 쏜다
-    glm::vec3 dir0 = glm::normalize(aim - muzzle);
-    for (int i = 0; i < stats.pellets; ++i) {
-        float a = (i - (stats.pellets - 1) * 0.5f) * 0.045f;
-        glm::vec3 d = glm::normalize(dir0 * cosf(a) + right * sinf(a));
-        Bullet b{ muzzle, d * stats.bulletSpeed, true, true, 3.0f };
-        b.pierce = stats.pierce;
-        bullets.push_back(b);
-    }
+    const glm::vec3 direction = glm::normalize(aim - muzzle);
+    bullets.push_back({muzzle, direction * stats.bulletSpeed, true, true, 3.0f});
     player.fireCd = stats.fireInterval;
     player.recoil = 1.0f;
     player.muzzleT = 0.05f;
@@ -821,7 +810,7 @@ void updatePlayer(float dt) {
     if (glm::length(wish) > 0.01f) wish = glm::normalize(wish) * speed;
 
     // 우클릭을 누르는 순간 줄을 쏘고, 떼면 놓는다
-    bool hold = (glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || testGrapple) && !abilityOwns(AK_RMB);   // 능력이 우클릭을 가져가면 웹스윙 없음
+    bool hold = !wheelOpen && (glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || testGrapple) && !abilityOwns(AK_RMB);   // 능력이 우클릭을 가져가면 웹스윙 없음
     if (hold && !grappleWasDown) tryGrapple();
     if (!hold && grap.active) {
         // 스윙 중에 놓으면 진행 방향 + 위로 살짝 튕겨 나간다 (다음 줄을 걸 시간을 번다)
@@ -975,7 +964,7 @@ void updatePlayer(float dt) {
     }
 
     if (abilityOwns(AK_LMB)) return;    // 능력이 좌클릭을 가져가면 사격 없음
-    bool fire = glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    bool fire = !wheelOpen && glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     if (fire && player.fireCd <= 0.0f) firePlayer();
 }
 
@@ -1347,20 +1336,9 @@ void updateDebris(float dt) {
 
 static void completeRoom() {
     roomCleared[currentCell] = true;
-    recordAugmentClear(currentCell);
-    player.hp = std::min(stats.maxHp, player.hp + stats.clearHeal);
-    bannerText = "ROOM CLEAR - TAKE THE AUGMENT [F]";
+    bannerText = "ROOM CLEAR - PORTALS OPEN";
     bannerT = 3.0f;
-    placeAugmentPickup();
     maybeStartEncounter();
-}
-
-void debugClearRoom() {
-    if (currentCell == HUB_CELL || player.dead || roomCleared[currentCell]) return;
-    enemies.clear();
-    bullets.clear();
-    wave = ROOM_WAVES;
-    completeRoom();
 }
 
 void update(float realDt) {
@@ -1369,7 +1347,6 @@ void update(float realDt) {
     tunnelT = std::max(0.0f, tunnelT - realDt / 0.4f);
     arrivalHoleT = std::max(0.0f, arrivalHoleT - realDt * 0.7f);
     if (cubeView) { updateCubeView(realDt); return; }
-    if (augPicking) return;     // 증강 고르는 동안 멈춤
     if (rotAnimActive) {
         rotAnimT += realDt / 1.1f;
         if (rotAnimT >= 1.0f) rotAnimActive = false;
