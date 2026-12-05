@@ -35,7 +35,7 @@ const glm::vec3 dustColor{0.40f, 0.35f, 0.29f}, cloudColor{0.92f, 0.88f, 0.80f},
 float meleeReady = 0, thrustReady = 0, slamReady = 0, cloneReady = 0, cloudReady = 0;
 float thrustPose = 0, slamAge = -1, splitAge = -1, cloneTime = 0, cloudTime = 0;
 float charge = 0, trailWait = 0, puffWait = 0;
-float hitStop = 0, kick = 0;            // 맞힌 순간 멈춤(초), 화면 튐 세기
+float hitStop = 0, kick = 0, spin = 0;    // spin: RMB 모을 때 봉이 돈 각도            // 맞힌 순간 멈춤(초), 화면 튐 세기
 bool charging = false;
 bool wasDead = false;
 float lastHurtT = 0;
@@ -54,10 +54,14 @@ glm::mat4 camMatrix() {
 }
 glm::vec3 camToWorld(glm::vec3 p) { return glm::vec3(camMatrix() * glm::vec4(p, 1)); }
 
+// RMB 모으기: 오른손이 봉 가운데를 쥐고 화면 오른쪽에서 바람개비처럼 돌린다 (카메라 공간)
+glm::vec3 twirlCenter() { return {0.30f, -0.26f, -0.80f}; }
+glm::vec3 twirlDir(float angle) { return glm::normalize(glm::vec3(cosf(angle), sinf(angle) * 0.85f, sinf(angle) * 0.45f)); }
+
 // =====================================================================================
 // 파티클: 연기(덮는 반투명), 불똥 줄·섬광·고리(가산)
 // =====================================================================================
-enum Kind { P_SMOKE, P_EMBER, P_FLASH, P_RING };
+enum Kind { P_SMOKE, P_EMBER, P_FLASH, P_RING, P_PILLAR };
 struct Particle { glm::vec3 pos, vel, normal; glm::vec4 color; float age, life, size, grow, drag, gravity, seed; int kind; };
 std::vector<Particle> particles;
 
@@ -76,11 +80,15 @@ void flash(glm::vec3 at, float size, float life, glm::vec3 color, float alpha = 
 void ring(glm::vec3 at, glm::vec3 normal, float size, float life, glm::vec3 color, float alpha = 1.0f) {
     emit(P_RING, at, glm::vec3(0), life, size, glm::vec4(color, alpha), 0, 0, 0, normal);
 }
+// 빛기둥: 땅에서 하늘로 솟았다가 가늘어지며 꺼진다 (size 높이, grow 굵기)
+void pillar(glm::vec3 at, float height, float width, float life, glm::vec3 color) {
+    emit(P_PILLAR, at, glm::vec3(0), life, height, glm::vec4(color, 1), width);
+}
 // 불똥: bias 쪽으로 쏠려 튀고 중력에 떨어진다
 void embers(glm::vec3 at, int count, float speed, glm::vec3 bias = glm::vec3(0), glm::vec3 color = ember) {
     for (int i = 0; i < count; ++i)
         emit(P_EMBER, at, (randomDir() + bias) * speed * rnd(0.4f, 1.0f) + glm::vec3(0, speed * 0.25f, 0),
-            rnd(0.25f, 0.55f), rnd(0.02f, 0.045f), glm::vec4(color, 1), 0, 1.5f, 9.0f);
+            rnd(0.3f, 0.65f), rnd(0.03f, 0.06f), glm::vec4(color * 2.2f, 1), 0, 1.5f, 9.0f);
 }
 void dust(glm::vec3 at, int count, float spread, glm::vec3 vel, float size, float life, glm::vec3 color = dustColor, float alpha = 0.7f) {
     for (int i = 0; i < count; ++i)
@@ -145,7 +153,7 @@ out vec4 frag;
 void main() {
     vec2 c = vUv * 2.0 - 1.0;
     float r = length(c);
-    vec3 white = vec3(1.0, 0.95, 0.84);
+    vec3 white = vec3(1.0, 0.95, 0.84) * max(1.0, max(vColor.r, max(vColor.g, vColor.b)));      // 밝게 준 색은 심도 그만큼 밝게 (HDR → 번짐)
     if (vMode < 0.5) {
         float fresh = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 1.5);
         float across = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y));
@@ -246,10 +254,11 @@ bool inLine(Enemy& enemy, glm::vec3 start, glm::vec3 end, float padding) {
 
 // 맞은 자리 효과: 금빛 섬광, 불똥이 맞은 방향으로 튀고, 먼지가 조금
 void impactFx(glm::vec3 at, glm::vec3 dir, float power) {
-    flash(at, 0.9f * power, 0.16f, gold);
-    flash(at, 0.35f * power, 0.08f, glm::vec3(1.0f, 0.9f, 0.7f));
-    embers(at, (int)(10 * power), 7.0f * power, dir * 0.9f);
-    dust(at, 2, 0.15f, dir * 1.2f, 0.5f * power, 0.6f);
+    flash(at, 1.4f * power, 0.2f, gold * 1.8f);
+    flash(at, 0.5f * power, 0.1f, glm::vec3(1.0f, 0.9f, 0.7f) * 2.0f);
+    ring(at, dir, 1.3f * power, 0.22f, gold * 1.8f, 0.9f);
+    embers(at, (int)(18 * power), 9.0f * power, dir * 0.9f);
+    dust(at, 3, 0.2f, dir * 1.5f, 0.6f * power, 0.7f);
 }
 
 int lastHits = 0;      // 마지막 판정이 맞힌 적 수 (맞는 소리를 한 번만 내려고)
@@ -353,9 +362,12 @@ void meleeHit(const Swing& s) {
     if (heavy) {      // 내려찍기: 앞 땅에 금빛 고리와 먼지
         glm::vec3 ground = clippedEnd(eye, eye + fwd * 2.4f);
         ground.y = player.pos.y + 0.05f;
-        ring(ground, glm::vec3(0, 1, 0), 2.6f, 0.35f, gold, 0.8f);
-        dust(ground, 6, 0.4f, glm::vec3(0, 0.6f, 0), 0.8f, 0.8f);
-        embers(ground, 8, 5.0f, glm::vec3(0, 0.8f, 0));
+        ring(ground, glm::vec3(0, 1, 0), 4.5f, 0.45f, gold * 2.0f, 1.0f);
+        ring(ground, glm::vec3(0, 1, 0), 2.2f, 0.25f, glm::vec3(1.0f, 0.9f, 0.7f) * 2.0f, 0.8f);
+        flash(ground + glm::vec3(0, 0.3f, 0), 2.5f, 0.22f, gold * 2.0f);
+        dust(ground, 10, 0.5f, glm::vec3(0, 0.8f, 0), 1.0f, 1.0f);
+        embers(ground, 22, 7.0f, glm::vec3(0, 0.8f, 0));
+        rocks(ground, 4, 4.0f);
         kick = std::max(kick, 0.022f);
     }
     if (lastHits) {
@@ -379,6 +391,7 @@ void beginThrust() {
     if (busy() || thrustReady > 0) return;
     swingT = -1;
     charge = 0;
+    spin = -0.9f;       // 대기 자세의 봉 방향 근처에서 돌기 시작
     charging = true;
 }
 
@@ -403,10 +416,12 @@ void release(AbilityKey key) {
     copyStrike(point, reach, true);
     const glm::vec3 dir = forwardDir();
     // 봉 끝: 금빛 섬광, 봉에 수직인 공기 충격 고리 두 겹, 불똥이 앞으로
-    flash(thrustHit, 1.2f + ratio, 0.2f, gold);
-    ring(thrustHit, dir, 1.6f + 1.4f * ratio, 0.3f, gold, 0.9f);
-    ring(thrustGrip + dir * 0.8f, dir, 0.9f, 0.22f, glm::vec3(1.0f, 0.85f, 0.6f), 0.5f);
-    embers(thrustHit, 14 + (int)(10 * ratio), 8.0f, dir * 0.8f);
+    flash(thrustHit, 2.0f + 1.5f * ratio, 0.25f, gold * 2.5f);
+    ring(thrustHit, dir, 2.2f + 2.0f * ratio, 0.35f, gold * 2.0f, 1.0f);
+    ring(thrustHit - dir * 0.5f, dir, 1.2f + ratio, 0.25f, glm::vec3(1.0f, 0.9f, 0.7f) * 2.0f, 0.8f);
+    for (float d = 1.5f; d < glm::distance(thrustStart, thrustHit) - 0.5f; d += 2.5f)      // 봉이 지나간 길에 공기 고리가 줄지어 퍼진다
+        ring(thrustStart + dir * d, dir, 0.7f + 0.3f * ratio, 0.25f, gold * 1.4f, 0.5f);
+    embers(thrustHit, 24 + (int)(16 * ratio), 10.0f, dir * 0.8f);
     dust(thrustHit, 3, 0.2f, -dir * 1.0f, 0.7f, 0.7f);
     const glm::vec3 side = sideOf(flatForward());      // 봉이 뚫고 간 바람에 먼지가 양옆으로 갈라진다
     for (float d = 2.2f; d < glm::distance(thrustStart, thrustHit) - 0.5f; d += 1.9f)
@@ -419,17 +434,24 @@ void release(AbilityKey key) {
 // Q: 손에 쥔 봉이 하늘로 커지고(0~RaiseEnd), 뒤로 살짝 젖혔다가, 어깨를 축으로 앞으로 내리찍는다
 // =====================================================================================
 struct StaffPose { glm::vec3 start, end, grip; float diameter, tilt; };
+constexpr float ShrinkEnd = ImpactTime + 0.32f;     // 이때 거대 봉이 다 줄어 손의 봉으로 돌아간다
+
+// 봉이 커지는 동안 화면이 하늘을 올려다보는 각도 (내리찍을 때 같이 내려온다)
+float lookUp(float age) {
+    return 0.30f * glm::smoothstep(0.0f, RaiseEnd, age) * (1.0f - glm::smoothstep(FallStart, ImpactTime, age));
+}
 
 StaffPose giantPose(float age) {
     const float growth = glm::smoothstep(0.0f, RaiseEnd, age);
-    const float shrink = 1.0f - glm::smoothstep(ImpactTime + 0.18f, SlamEnd, age);
+    const float shrink = 1.0f - glm::smoothstep(ImpactTime + 0.12f, ShrinkEnd, age);
     const float size = growth * shrink;
     const float s = glm::clamp((age - FallStart) / (ImpactTime - FallStart), 0.0f, 1.0f);
     const float swing = s * s;                                                  // 무게가 실려 점점 빨라진다
     const float windup = glm::smoothstep(RaiseEnd - 0.1f, FallStart, age) * (1.0f - s);
     const glm::vec3 side = sideOf(slamForward), up(0, 1, 0);
     const glm::vec3 eye = eyePosition();
-    const glm::vec3 grip = eye + side * glm::mix(0.6f, SlamSide, swing) + up * glm::mix(-0.3f, -0.6f, swing) +
+    // 화면이 올려다보는 만큼 손도 올려 화면 안에 둔다 (눈앞 0.85 m 에서 각도 θ ≈ 높이 0.85θ)
+    const glm::vec3 grip = eye + side * glm::mix(0.6f, SlamSide, swing) + up * (glm::mix(-0.3f, -0.6f, swing) + 0.85f * lookUp(age)) +
         slamForward * glm::mix(0.85f, 0.8f, swing);
     const float diameter = glm::mix(StaffDiameter, GiantDiameter, size);
     const float length = glm::mix(1.6f, GiantLength, size);
@@ -456,16 +478,16 @@ void giantSlam() {
     const float ground = groundHeightAt(player.pos, 0.18f);
     if (fabsf(ground - slamFloor) < 2.0f) slamFloor = ground;
     const glm::vec3 grip = giantPose(0).grip;
-    flash(grip + glm::vec3(0, 0.4f, 0), 1.4f, 0.3f, gold, 0.8f);
-    for (int i = 0; i < 16; ++i)      // 금빛이 봉을 타고 하늘로 솟는다
+    flash(grip + glm::vec3(0, 2.0f, 0), 1.2f, 0.3f, gold * 1.8f);      // 눈앞에서 터지면 화면을 하얗게 덮는다
+    for (int i = 0; i < 30; ++i)      // 금빛이 봉을 타고 하늘로 솟는다
         emit(P_EMBER, grip + glm::vec3(rnd(-0.3f, 0.3f), rnd(0, 1.0f), rnd(-0.3f, 0.3f)), glm::vec3(rnd(-0.5f, 0.5f), rnd(14, 26), rnd(-0.5f, 0.5f)),
-            rnd(0.4f, 0.7f), rnd(0.03f, 0.06f), glm::vec4(gold, 1), 0, 0.5f, 0);
+            rnd(0.4f, 0.7f), rnd(0.04f, 0.08f), glm::vec4(gold * 2.5f, 1), 0, 0.5f, 0);
 }
 
 void giantHit() {
     const StaffPose pose = giantPose(ImpactTime);
     playSound("wukong/slam");
-    hitStop = 0.1f;
+    hitStop = 0.06f;
     const glm::vec3 path = pose.end - pose.start;
     const float reach = glm::length(path);
     if (reach < 0.1f) return;
@@ -494,22 +516,28 @@ void giantHit() {
         glm::vec3 at = glm::mix(pose.start, pose.end, t);
         at.y = slamFloor + 0.35f;
         for (float sd : {-1.0f, 1.0f}) dust(at + side * sd * 0.4f, 2, 0.3f, side * sd * rnd(4.0f, 6.5f), 1.3f, 1.5f);
-        embers(at, 5, 7.0f, up * 0.6f);
+        embers(at, 9, 8.0f, up * 0.6f);
         if (i % 2 == 0) rocks(at, 2, 5.0f);
         if (i % 3 == 0) ring(at, up, 3.0f, 0.5f, gold, 0.5f);
     }
     glm::vec3 tip = pose.end;
     tip.y = slamFloor + 0.3f;
-    ring(tip, up, 8.0f, 0.6f, gold, 1.0f);
-    ring(tip, up, 4.5f, 0.4f, glm::vec3(1.0f, 0.9f, 0.7f), 0.8f);
-    flash(tip, 5.0f, 0.3f, gold);
+    ring(tip, up, 13.0f, 0.75f, gold * 2.2f, 1.0f);
+    ring(tip, up, 7.0f, 0.5f, glm::vec3(1.0f, 0.9f, 0.7f) * 2.5f, 1.0f);
+    flash(tip, 9.0f, 0.4f, gold * 2.5f);
+    pillar(tip, 14.0f, 1.4f, 0.5f, gold * 2.5f);
+    for (int i = 3; i <= bursts; i += 2) {      // 봉 줄을 따라 금빛 섬광이 줄지어 터진다 (발치는 빼고)
+        glm::vec3 at = glm::mix(pose.start, pose.end, float(i) / bursts);
+        at.y = slamFloor + 0.5f;
+        flash(at, 3.0f, 0.3f, gold * 2.0f);
+    }
     for (int k = 0; k < 14; ++k) {                                               // 먼 끝: 둥글게 퍼지는 먼지 고리
         const float a = k * 2.0f * PI / 14;
         const glm::vec3 out(cosf(a), 0, sinf(a));
         dust(tip + out * 0.7f, 1, 0.2f, out * rnd(6.0f, 8.0f), 1.6f, 1.6f);
     }
-    embers(tip, 30, 10.0f, up * 0.8f);
-    rocks(tip, 8, 6.5f);
+    embers(tip, 60, 13.0f, up * 0.8f);
+    rocks(tip, 10, 7.0f);
 }
 
 // =====================================================================================
@@ -529,12 +557,13 @@ void spawnClones() {
     playSound("wukong/clone");
     for (float side : {-1.0f, 1.0f}) {
         const glm::vec3 feet = cloneFeet(side);
-        flash(feet + glm::vec3(0, 1.0f, 0), 2.6f, 0.3f, gold);
-        ring(feet + glm::vec3(0, 0.06f, 0), glm::vec3(0, 1, 0), 3.0f, 0.45f, gold, 0.9f);
+        flash(feet + glm::vec3(0, 1.0f, 0), 3.5f, 0.35f, gold * 2.2f);
+        ring(feet + glm::vec3(0, 0.06f, 0), glm::vec3(0, 1, 0), 4.0f, 0.5f, gold * 2.0f, 1.0f);
+        pillar(feet, 6.0f, 0.9f, 0.45f, gold * 2.2f);
         dust(feet + glm::vec3(0, 0.2f, 0), 8, 0.5f, glm::vec3(0, 0.3f, 0), 0.9f, 0.9f);
         for (int i = 0; i < 18; ++i)      // 털 한 올이 금빛으로 터지며 몸이 된다
             emit(P_EMBER, feet + glm::vec3(rnd(-0.4f, 0.4f), rnd(0.2f, 1.8f), rnd(-0.4f, 0.4f)),
-                glm::vec3(rnd(-1.5f, 1.5f), rnd(3, 8), rnd(-1.5f, 1.5f)), rnd(0.4f, 0.8f), rnd(0.025f, 0.05f), glm::vec4(gold, 1), 0, 2.0f, -1.0f);
+                glm::vec3(rnd(-1.5f, 1.5f), rnd(3, 8), rnd(-1.5f, 1.5f)), rnd(0.4f, 0.8f), rnd(0.035f, 0.06f), glm::vec4(gold * 2.2f, 1), 0, 2.0f, -1.0f);
     }
 }
 
@@ -542,11 +571,11 @@ void vanishClones() {
     playSound("wukong/vanish", 0.8f);
     for (float side : {-1.0f, 1.0f}) {
         const glm::vec3 feet = cloneFeet(side);
-        flash(feet + glm::vec3(0, 1.0f, 0), 2.0f, 0.25f, gold, 0.8f);
+        flash(feet + glm::vec3(0, 1.0f, 0), 2.6f, 0.3f, gold * 2.0f);
         dust(feet + glm::vec3(0, 0.9f, 0), 5, 0.4f, glm::vec3(0, 0.6f, 0), 0.8f, 0.7f, cloudColor, 0.5f);
         for (int i = 0; i < 14; ++i)      // 다시 털 한 올로: 금가루가 흩날린다
             emit(P_EMBER, feet + glm::vec3(rnd(-0.4f, 0.4f), rnd(0.3f, 1.8f), rnd(-0.4f, 0.4f)),
-                glm::vec3(rnd(-1, 1), rnd(1, 4), rnd(-1, 1)), rnd(0.5f, 0.9f), rnd(0.02f, 0.04f), glm::vec4(gold, 1), 0, 1.5f, -0.5f);
+                glm::vec3(rnd(-1, 1), rnd(1, 4), rnd(-1, 1)), rnd(0.5f, 0.9f), rnd(0.03f, 0.05f), glm::vec4(gold * 2.0f, 1), 0, 1.5f, -0.5f);
     }
 }
 
@@ -563,8 +592,9 @@ void ride() {
         const glm::vec3 out(cosf(a), 0, sinf(a));
         dust(base + out * 0.8f, 1, 0.2f, out * 3.5f + glm::vec3(0, -0.5f, 0), 1.2f, 0.8f, cloudColor, 0.8f);
     }
-    ring(player.pos + glm::vec3(0, 0.05f, 0), glm::vec3(0, 1, 0), 3.5f, 0.4f, gold, 0.8f);
-    flash(player.pos, 2.5f, 0.3f, gold, 0.6f);
+    ring(player.pos + glm::vec3(0, 0.05f, 0), glm::vec3(0, 1, 0), 5.5f, 0.5f, gold * 2.0f, 1.0f);
+    flash(player.pos, 3.5f, 0.35f, gold * 1.8f);
+    embers(player.pos + glm::vec3(0, 0.3f, 0), 20, 6.0f, glm::vec3(0, -0.3f, 0), gold);
     trailWait = puffWait = 0;
     slideT = 0;
 }
@@ -633,11 +663,26 @@ void tick(float realDt) {
     if (hadClones && cloneTime <= 0) vanishClones();
     if (charging && abilityHeld(AK_RMB)) {
         charge = std::min(ChargeTime, charge + dt);
-        if (rnd() < realDt * 40.0f) {      // 봉 끝으로 금가루가 빨려 든다
-            const Pose p = handPose(glm::vec3(0));
+        const float ratio = charge / ChargeTime;
+        spin += dt * (9.0f + 21.0f * ratio);       // 점점 빨리 돈다
+        const glm::vec3 center = camToWorld(twirlCenter());
+        for (int i = 0; i < 2; ++i)
+            if (rnd() < realDt * (30.0f + 50.0f * ratio)) {      // 금가루가 도는 봉 가운데로 빨려 든다
+                const glm::vec3 from = center + randomDir() * rnd(0.6f, 1.0f);
+                emit(P_EMBER, from, (center - from) * 4.0f, 0.25f, 0.025f, glm::vec4(gold * 2.0f, 1), 0, 0, 0);
+            }
+        if (ratio >= 1 && rnd() < realDt * 25.0f) {      // 다 모이면 봉 끝에서 불똥이 원을 그리며 튄다
+            const glm::vec3 tip = camToWorld(twirlCenter() + twirlDir(spin) * 0.85f);
+            emit(P_EMBER, tip, (tip - center) * 6.0f, 0.3f, 0.035f, glm::vec4(gold * 2.5f, 1), 0, 2.0f, 4.0f);
+        }
+    }
+    if (swingT >= 0) {      // 휘두르는 봉 끝에서 금가루가 흩날린다
+        const Swing& s = Swings[combo];
+        if (swingT > s.t[1] && swingT < s.t[3]) {
+            const Pose p = swingPose(s, swingT);
             const glm::vec3 tip = camToWorld(p.hand + glm::normalize(poseDir(p)) * 0.95f);
-            const glm::vec3 from = tip + randomDir() * 0.5f;
-            emit(P_EMBER, from, (tip - from) * 4.0f, 0.25f, 0.015f, glm::vec4(gold, 1), 0, 0, 0);
+            for (int i = 0; i < 2; ++i)
+                emit(P_EMBER, tip + randomDir() * 0.05f, randomDir() * 1.5f, rnd(0.15f, 0.3f), 0.025f, glm::vec4(gold * 2.5f, 1), 0, 2.0f, 2.0f);
         }
     }
     if (swingT >= 0) {
@@ -661,7 +706,7 @@ void tick(float realDt) {
                 const glm::vec3 to = cloneFeet(side) + glm::vec3(0, 1.0f, 0);
                 for (int i = 0; i < 6; ++i)
                     emit(P_EMBER, mouth + randomDir() * 0.05f, (to - mouth) / (CloneAppear - BlowTime) + randomDir() * 0.6f,
-                        CloneAppear - BlowTime, 0.03f, glm::vec4(gold, 1), 0, 0, 0);
+                        CloneAppear - BlowTime, 0.045f, glm::vec4(gold * 2.5f, 1), 0, 0, 0);
             }
             playSound("wukong/blow", 0.85f);
         }
@@ -699,7 +744,7 @@ float enemyTime(glm::vec3) { return hitStop > 0 ? 0.08f : 1.0f; }
 float cameraPitch() {
     float pitch = kick * sinf((float)globalTime * 90.0f);
     if (slamAge >= 0) {
-        pitch += 0.30f * glm::smoothstep(0.0f, RaiseEnd, slamAge) * (1.0f - glm::smoothstep(FallStart, ImpactTime, slamAge));
+        pitch += lookUp(slamAge);
         if (slamAge >= ImpactTime) {
             const float t = slamAge - ImpactTime;
             pitch += 0.045f * expf(-t * 8.0f) * sinf(t * 55.0f);
@@ -752,12 +797,24 @@ void hairTuft(const glm::mat4& model, glm::vec3 root, float scale) {
 }
 
 // 1인칭 봉과 두 팔. 팔꿈치는 주먹을 따라 아래 뒤로 붙는다
-void holdStaff(const glm::mat4& view, const Pose& p, bool withStaff) {
+// 자세의 두 주먹 (0 오른손, 1 왼손)과 팔꿈치
+struct Grips { glm::vec3 fist[2], elbow[2]; };
+Grips gripsOf(const Pose& p) {
     const glm::vec3 d = glm::normalize(poseDir(p));
     const float grip = 0.33f * (1.0f - 0.5f * std::max(0.0f, d.y));      // 봉을 세우면 두 손을 모아 쥔다 (위 손이 눈앞을 가리지 않게)
-    const glm::vec3 right = p.hand - d * grip, left = p.hand + d * grip;
-    arm(view, glm::mix(glm::vec3(0.49f, -0.67f, -0.28f), right + glm::vec3(0.10f, -0.38f, 0.22f), 0.6f), right, false);
-    arm(view, glm::mix(glm::vec3(-0.46f, -0.64f, -0.29f), left + glm::vec3(-0.10f, -0.38f, 0.22f), 0.6f), left, true);
+    Grips g;
+    g.fist[0] = p.hand - d * grip;
+    g.fist[1] = p.hand + d * grip;
+    g.elbow[0] = glm::mix(glm::vec3(0.49f, -0.67f, -0.28f), g.fist[0] + glm::vec3(0.10f, -0.38f, 0.22f), 0.6f);
+    g.elbow[1] = glm::mix(glm::vec3(-0.46f, -0.64f, -0.29f), g.fist[1] + glm::vec3(-0.10f, -0.38f, 0.22f), 0.6f);
+    return g;
+}
+
+void holdStaff(const glm::mat4& view, const Pose& p, bool withStaff) {
+    const Grips g = gripsOf(p);
+    arm(view, g.elbow[0], g.fist[0], false);
+    arm(view, g.elbow[1], g.fist[1], true);
+    const glm::vec3 d = glm::normalize(poseDir(p));
     if (withStaff) staff(view, p.hand - d * 0.70f, p.hand + d * 0.95f, StaffDiameter);
 }
 
@@ -781,7 +838,7 @@ void drawWorld() {
         const glm::vec3 end = clippedEnd(thrustGrip, thrustEnd);
         staff(glm::mat4(1), thrustGrip, glm::mix(thrustGrip, end, std::max(stretch, 0.09f)), StaffDiameter);
     }
-    if (slamAge >= 0) {
+    if (slamAge >= 0 && slamAge < ShrinkEnd) {
         const StaffPose pose = giantPose(slamAge);
         staff(glm::mat4(1), pose.start, pose.end, pose.diameter);
     }
@@ -818,10 +875,6 @@ void drawWorld() {
 Pose handPose(glm::vec3 bob) {
     Pose p = IdlePose;
     if (swingT >= 0) p = swingPose(Swings[combo], swingT);
-    if (charging) {      // 봉을 옆구리로 당겨 앞을 겨누고, 다 모이면 떤다
-        const float ratio = charge / ChargeTime, shiver = ratio >= 1 ? 0.004f * sinf((float)globalTime * 70.0f) : 0.0f;
-        p = mixPose(p, {{0.20f + shiver, -0.36f, -0.50f + 0.06f * ratio}, -0.08f, 0.03f}, glm::smoothstep(0.0f, 0.12f, charge));
-    }
     if (thrustPose > 0)
         p = mixPose({{0.10f, -0.34f, -0.80f}, -0.05f, 0.0f}, IdlePose, glm::smoothstep(0.12f, 0.0f, thrustPose));
     if (cloudTime > 0 && swingT < 0 && !charging && thrustPose <= 0)      // 근두운: 봉을 낮게 가로질러 쥔다
@@ -833,19 +886,38 @@ Pose handPose(glm::vec3 bob) {
 void drawHand(const glm::mat4& view, float bx, float by) {
     const glm::vec3 bob(bx, by, 0);
     if (splitAge >= 0) { drawBlow(view); return; }
+    if (slamAge >= ShrinkEnd) {      // 다 줄어든 봉을 앞으로 낮게 든 채 대기 자세로 돌아온다
+        Pose low{{0.16f, -0.42f, -0.72f}, -0.2f, -0.25f};
+        low.hand += bob;
+        Pose idle = IdlePose;
+        idle.hand += bob;
+        holdStaff(view, mixPose(low, idle, glm::smoothstep(ShrinkEnd, SlamEnd, slamAge)), true);
+        return;
+    }
     if (slamAge >= 0) {
-        // 두 손이 거대 봉의 쥔 곳을 잡는다 (월드 → 카메라 공간)
+        // 두 손이 거대 봉의 쥔 곳을 잡는다 (월드 → 카메라 공간). 처음 0.12초는 대기 자세에서 옮겨 쥔다
         const StaffPose pose = giantPose(slamAge);
         const glm::mat4 toView = glm::inverse(view);
         const glm::vec3 axis = glm::normalize(pose.end - pose.start);
-        const float recover = glm::smoothstep(ImpactTime + 0.07f, SlamEnd, slamAge);
-        for (float side : {-1.0f, 1.0f}) {
-            const glm::vec3 onStaff = pose.grip + axis * (side < 0 ? 0.3f : -0.15f);
+        Pose idle = IdlePose;
+        idle.hand += bob;
+        const Grips from = gripsOf(idle);
+        const float take = glm::smoothstep(0.0f, 0.12f, slamAge);
+        for (int i = 0; i < 2; ++i) {
+            const glm::vec3 onStaff = pose.grip + axis * (i == 1 ? 0.3f : -0.15f);
             const glm::vec3 toEye = glm::normalize(eyePosition() - onStaff);
             const glm::vec3 grip = glm::vec3(toView * glm::vec4(onStaff + toEye * (pose.diameter * 0.5f + 0.02f), 1));
-            const glm::vec3 hand = glm::mix(grip, bob + glm::vec3(side * 0.31f, -0.46f, -0.69f), recover);
-            arm(view, hand + glm::vec3(side * 0.06f, -0.40f, 0.20f), hand, side < 0);
+            const glm::vec3 fist = glm::mix(from.fist[i], grip, take);
+            arm(view, glm::mix(from.elbow[i], grip + glm::vec3(i ? -0.06f : 0.06f, -0.40f, 0.20f), take), fist, i == 1);
         }
+        return;
+    }
+    if (charging) {      // 오른손이 봉 가운데를 쥐고 돌린다, 왼손은 앞으로 내밀어 겨눈다
+        const float in = glm::smoothstep(0.0f, 0.1f, charge);
+        const glm::vec3 center = glm::mix(IdlePose.hand, twirlCenter(), in) + bob, d = twirlDir(spin);
+        arm(view, center + glm::vec3(0.14f, -0.40f, 0.24f), center, false);
+        arm(view, glm::vec3(-0.46f, -0.64f, -0.29f) + bob, bob + glm::vec3(-0.22f, -0.34f, -0.70f), true);
+        staff(view, center - d * 0.85f, center + d * 0.85f, StaffDiameter);
         return;
     }
     holdStaff(view, handPose(bob), thrustPose <= 0);
@@ -870,28 +942,39 @@ void buildEffects() {
                 if (t < start) break;
                 const Pose p = swingPose(s, t);
                 const glm::vec3 d = glm::normalize(poseDir(p));
-                inner.push_back(toWorld(p.hand + d * 0.25f));
-                outer.push_back(toWorld(p.hand + d * 1.0f));
+                inner.push_back(toWorld(p.hand + d * 0.1f));
+                outer.push_back(toWorld(p.hand + d * 1.15f));
             }
             const float fade = 1.0f - glm::smoothstep(s.t[3] - 0.02f, stop, swingT);
-            ribbon(inner, outer, s.kind == SMASH ? glm::vec3(1.0f, 0.5f, 0.12f) : gold, (s.kind == SMASH ? 1.3f : 1.0f) * fade);
+            ribbon(inner, outer, (s.kind == SMASH ? glm::vec3(1.0f, 0.5f, 0.12f) : gold) * 2.4f, fade);
         }
     }
     // RMB 모으기: 봉 끝에 금빛이 뭉친다. 다 모이면 고동친다
+    // RMB 모으기: 도는 봉 양끝이 금빛 원을 그리고, 가운데에 금빛이 뭉친다. 다 모이면 고동친다
     if (charging) {
-        const float ratio = charge / ChargeTime;
-        const Pose p = handPose(glm::vec3(0));
-        const glm::vec3 tip = toWorld(p.hand + glm::normalize(poseDir(p)) * 0.95f);
-        const float size = (0.05f + 0.13f * ratio) * (ratio >= 1 ? 0.85f + 0.15f * sinf((float)globalTime * 25.0f) : 1.0f);
-        quad(glowVerts, tip, camRight * size, camUp * size, glm::vec4(gold, 0.4f + 0.6f * ratio), 1);
+        const float ratio = charge / ChargeTime, speed = 9.0f + 21.0f * ratio;
+        const glm::vec3 c = twirlCenter();
+        for (float end : {1.0f, -1.0f}) {
+            std::vector<glm::vec3> inner, outer;
+            for (int k = 0; k <= 14; ++k) {
+                const glm::vec3 d = twirlDir(spin - k * speed * 0.006f) * end;
+                inner.push_back(toWorld(c + d * 0.45f));
+                outer.push_back(toWorld(c + d * 0.88f));
+            }
+            ribbon(inner, outer, gold * (1.2f + 1.3f * ratio), 0.5f + 0.5f * ratio);
+        }
+        const float size = (0.06f + 0.16f * ratio) * (ratio >= 1 ? 0.8f + 0.25f * sinf((float)globalTime * 25.0f) : 1.0f);
+        quad(glowVerts, toWorld(c), camRight * size, camUp * size, glm::vec4(gold * (1.0f + 1.5f * ratio), 0.5f + 0.5f * ratio), 1);
     }
     // RMB 찌른 뒤: 봉이 지나간 길의 금빛 줄
     if (thrustPose > 0) {
         const float t = 1.0f - thrustPose / 0.26f;
         const glm::vec3 a = thrustGrip, b = thrustHit;
         const glm::vec3 across = glm::cross(b - a, eye - (a + b) * 0.5f);
-        if (glm::length(across) > 1e-4f)
-            quad(glowVerts, (a + b) * 0.5f, (b - a) * 0.5f, glm::normalize(across) * (0.09f * (1.0f - t) + 0.01f), glm::vec4(gold, 0.9f * (1.0f - t)), 3);
+        if (glm::length(across) > 1e-4f) {      // 밝은 심 + 넓게 번지는 금빛
+            quad(glowVerts, (a + b) * 0.5f, (b - a) * 0.5f, glm::normalize(across) * (0.07f * (1.0f - t) + 0.01f), glm::vec4(gold * 3.0f, 1.0f - t), 3);
+            quad(glowVerts, (a + b) * 0.5f, (b - a) * 0.5f, glm::normalize(across) * (0.4f * (1.0f - t) + 0.05f), glm::vec4(gold * 1.2f, 0.5f * (1.0f - t)), 3);
+        }
     }
     // Q: 내리찍는 봉 끝이 그리는 금빛 잔상
     if (slamAge > FallStart && slamAge < ImpactTime + 0.15f) {
@@ -900,10 +983,10 @@ void buildEffects() {
             const float age = std::min(slamAge, ImpactTime) - k * 0.02f;
             if (age < FallStart) break;
             const StaffPose past = giantPose(age);
-            inner.push_back(glm::mix(past.start, past.end, 0.45f));
+            inner.push_back(glm::mix(past.start, past.end, 0.3f));
             outer.push_back(past.end);
         }
-        ribbon(inner, outer, gold, 0.9f * (1.0f - glm::smoothstep(ImpactTime, ImpactTime + 0.15f, slamAge)));
+        ribbon(inner, outer, gold * 2.5f, 1.0f - glm::smoothstep(ImpactTime, ImpactTime + 0.15f, slamAge));
     }
     // 근두운 금빛 꼬리: 지나간 자리를 이어 가늘어지며 사라지는 띠 (가운데가 밝다)
     if (cloudTrail.size() >= 2) {
@@ -917,8 +1000,8 @@ void buildEffects() {
             left.push_back(p - side);
             right.push_back(p + side);
         }
-        ribbon(left, mid, gold, 0.7f);
-        ribbon(right, mid, gold, 0.7f);
+        ribbon(left, mid, gold * 2.0f, 0.9f);
+        ribbon(right, mid, gold * 2.0f, 0.9f);
     }
     // 근두운 몸통: 발밑 구름 덩이 + 아래에서 비치는 금빛, 1인칭에서는 화면 아래에 구름 앞머리
     if (cloudTime > 0) {
@@ -958,6 +1041,13 @@ void buildEffects() {
             const float a = p.seed * 6.28f;      // 빛살 방향을 섬광마다 다르게
             const glm::vec3 x = camRight * cosf(a) + camUp * sinf(a), y = -camRight * sinf(a) + camUp * cosf(a);
             quad(glowVerts, p.pos, x * size, y * size, glm::vec4(glm::vec3(p.color), p.color.a * (1.0f - t) * (1.0f - t)), 1);
+        } else if (p.kind == P_PILLAR) {
+            const glm::vec3 up(0, 1, 0);
+            const glm::vec3 across = glm::cross(up, eye - p.pos);
+            if (glm::length(across) < 1e-4f) continue;
+            const float height = p.size * (0.3f + 0.7f * sqrtf(t)), width = p.grow * (1.0f - t);
+            quad(glowVerts, p.pos + up * height * 0.5f, up * height * 0.5f, glm::normalize(across) * width,
+                glm::vec4(glm::vec3(p.color), 1.0f - t), 3);
         } else {
             const glm::vec3 n = glm::normalize(p.normal);
             const glm::vec3 x = glm::normalize(glm::cross(n, fabsf(n.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0))), y = glm::cross(n, x);
