@@ -734,7 +734,12 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 
 - 이펙트: `ability_8.cpp` 안 셰이더 `FX_VS/FX_FS` (모드 0 얼음 겉 빛·서리 결·반짝임, 1 냉기 줄기·원뿔 안개, 2 빛나는 결정). 얼음 길 판은 매 프레임 다시 만든 메쉬를 `PAT_CRYSTAL` 로 그리고 그 위에 모드 0 을 겹친다.
 - 확인: `Cube.exe --viewshot 8 lmbhold` (좌클을 누른 채 시선을 아래 → 위로 쓸기), `q`, `e`, `rmb`.
-- 아직: 1인칭 팔은 코드 도형 그대로, 소리 없음 (Meshy 팔·AI 효과음 예정).
+- **1인칭 팔** `assets/characters/frozone/arm` (10.4k 삼각형, 1024 텍스처): Meshy 로 만들었다.
+  text-to-image(gpt-image-2-5-flare, 흰 장갑·파란 소매의 얼음 히어로 팔뚝) 후 image-to-3d(meshy-t2, smart topology 10000, meshy-n1 텍스처),
+  `python -E tools/bake_model.py raw/meshy/frozone/arm.glb --name arm --out Cube/Cube/assets/characters/frozone --tex 1024`.
+  모델 -X 가 손, +X 가 팔꿈치 소매, 손바닥이 ±Z. `ability_8.cpp` 의 `armPose` 가 손바닥 → 팔꿈치 방향으로 세우고 왼손은 Y 를 뒤집는다.
+  장갑은 원작처럼 흰색, 소매는 파란색. 참고 사진은 `raw/meshy/frozone/` (커밋 안 함).
+- 아직: 소리 없음 (AI 효과음 예정).
 
 ## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
 

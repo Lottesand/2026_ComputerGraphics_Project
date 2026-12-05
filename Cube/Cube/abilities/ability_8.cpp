@@ -22,8 +22,6 @@ constexpr float DRINK_TIME = 1.2f, DRINK_COOLDOWN = 5.0f;
 constexpr float SHARD_COOLDOWN = 0.42f;
 constexpr float FLASH_COOLDOWN = 13.0f;
 
-const Material suit{glm::vec3(0.08f, 0.27f, 0.47f), 0.48f, 35.0f, 0.0f, PAT_PLAIN};
-const Material pale{glm::vec3(0.76f, 0.87f, 0.92f), 0.31f, 30.0f, 0.06f, PAT_PLAIN};
 const Material ice{glm::vec3(0.40f, 0.72f, 0.92f), 0.9f, 90.0f, 0.18f, PAT_CRYSTAL};
 const Material iceDeep{glm::vec3(0.16f, 0.48f, 0.78f), 0.8f, 70.0f, 0.12f, PAT_CRYSTAL};
 const Material frostGlow{glm::vec3(0.42f, 0.88f, 1.0f), 0.27f, 30.0f, 1.05f, PAT_PLAIN};
@@ -834,34 +832,44 @@ void drawEffects() {
     }
 }
 
-void piece(const glm::mat4& pose, glm::vec3 pos, glm::vec3 size, const Material& material) {
-    drawMesh(cubeMesh, pose * TRS(pos, size), material);
+// 구운 팔 (assets/characters/frozone/arm, Meshy): 길이 1, -X 가 손(손바닥 가운데 x -0.33), +X 가 팔꿈치, 손가락은 XY 로 펼침, 손바닥 법선 ±Z
+const Model* armModel() {
+    static const Model* model = loadModel("assets/characters/frozone/", "arm", true);
+    return model;
 }
 
-void drawHand(const glm::mat4& view, float bx, float by) {
+// palm(카메라 공간)에 손바닥 가운데, 팔은 팔꿈치 쪽으로, 손바닥은 face 쪽을 본다. mirror 면 Y 를 뒤집어 왼손
+glm::mat4 armPose(const glm::mat4& view, glm::vec3 palm, glm::vec3 elbow, glm::vec3 face, bool mirror) {
+    constexpr float S = 0.62f;
+    const glm::vec3 x = glm::normalize(elbow - palm);
+    const glm::vec3 z = glm::normalize(face - x * glm::dot(face, x));
+    const glm::mat4 basis(glm::vec4(x, 0), glm::vec4(glm::cross(z, x), 0), glm::vec4(z, 0), glm::vec4(palm, 1));
+    return view * basis * glm::scale(glm::mat4(1), {S, mirror ? -S : S, S}) * glm::translate(glm::mat4(1), {0.33f, 0.0f, 0.0f});
+}
+
+void drawHand(const glm::mat4& invView, float bx, float by) {
+    const glm::mat4 view = invView * TRS({bx, by, 0}, {1, 1, 1});
     const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(DRINK_TIME - drinkT, drinkT) * 5.0f) : 0.0f;
-    for (float side : {-1.0f, 1.0f}) {
+    const Material skin{glm::vec3(1.0f), 0.5f, 40.0f, 0.0f, PAT_MODEL};
+    for (const float side : {-1.0f, 1.0f}) {
+        // 오른손: 좌클로 그릴 때 앞으로 뻗어 손바닥을 편다. 왼손: 파편 던질 때 내지르고, 물 마실 때 입으로
         const float push = side > 0.0f ? drawPose : std::min(1.0f, shardPose * 7.0f);
-        glm::mat4 pose = glm::translate(view, glm::vec3(side * (0.32f - push * 0.07f) + bx,
-            -0.30f - by + 0.06f * push, -0.59f - push * 0.19f));
+        glm::vec3 palm(side * (0.30f - 0.12f * push), -0.24f + 0.12f * push, -0.52f - 0.22f * push);
+        glm::vec3 elbow(side * (0.50f - 0.10f * push), -0.66f + 0.20f * push, -0.18f - 0.12f * push);
+        glm::vec3 face = glm::normalize(glm::mix(glm::vec3(-side * 0.8f, -0.3f, -0.6f), glm::vec3(-side * 0.15f, 0.05f, -1.0f), push));
         if (side < 0.0f && drinkUp > 0.0f) {
-            // 왼손이 물병을 입으로
-            pose = glm::translate(view, glm::mix(glm::vec3(-0.32f + bx, -0.30f - by, -0.59f), glm::vec3(-0.13f, -0.24f, -0.46f), drinkUp));
-            pose = glm::rotate(pose, 0.55f * drinkUp, glm::vec3(1, 0, 0));
+            palm = glm::mix(palm, glm::vec3(-0.07f, -0.17f, -0.36f), drinkUp);
+            elbow = glm::mix(elbow, glm::vec3(-0.30f, -0.55f, -0.22f), drinkUp);
+            face = glm::normalize(glm::mix(face, glm::vec3(1.0f, 0.0f, 0.2f), drinkUp));
         }
-        pose = glm::rotate(pose, side * 0.20f, glm::vec3(0, 0, 1));
-        piece(pose, {0, -0.08f, 0.13f}, {0.15f, 0.13f, 0.24f}, suit);
-        piece(pose, {0, -0.022f, 0.045f}, {0.15f, 0.105f, 0.12f}, pale);
-        piece(pose, {0, 0.015f, -0.028f}, {0.137f, 0.08f, 0.112f}, suit);
-        for (int digit = 0; digit < 4; ++digit)
-            piece(pose, {(digit - 1.5f) * 0.032f, 0.023f, -0.073f - push * 0.043f},
-                {0.024f, 0.045f, 0.086f}, pale);
+        const glm::mat4 pose = armPose(view, palm, elbow, face, side < 0.0f);
+        if (const Model* model = armModel()) drawModel(model, pose, skin);
         if (side < 0.0f && drinkUp > 0.0f) {
-            const glm::mat4 bottle = glm::rotate(glm::translate(pose, glm::vec3(0, 0.05f, -0.07f)), -1.1f, glm::vec3(1, 0, 0));
-            drawMesh(bottleMesh, bottle * glm::scale(glm::mat4(1.0f), glm::vec3(0.55f)), water);
+            const glm::mat4 bottle = glm::translate(view, palm + glm::vec3(0.035f, 0.02f, 0.0f)) *
+                glm::rotate(glm::mat4(1.0f), 0.5f * drinkUp, glm::vec3(1, 0, 0));
+            drawMesh(bottleMesh, bottle * glm::scale(glm::mat4(1.0f), glm::vec3(0.5f)), water);
         }
-        if (push > 0.01f) drawMesh(tetraMesh, pose * TRS({0, 0.018f, -0.16f},
-            glm::vec3(0.11f + 0.04f * push)), frostGlow);
+        if (push > 0.01f) drawMesh(tetraMesh, glm::translate(view, palm + face * 0.08f) * TRS({}, glm::vec3(0.06f + 0.04f * push)), frostGlow);
     }
 }
 
