@@ -55,6 +55,38 @@ void hit(Enemy& e, float damage, glm::vec3 dir, float push) {
 float strikeAt = -1.0f;   // 주먹이 닿을 시각 (tick 에서 판정)
 float shakeT = 0.0f, shakeSize = 0.0f;   // 맞힌 순간 화면 떨림
 
+// 평타 타격 입자 (언리얼 나이아가라처럼 층을 쌓는다): 0 뜨거운 불티 (속도 방향으로 늘인 획, 중력),
+// 1 먹 연기 (보통 섞기, 부풀며 옅어짐). 그리기는 drawEffects
+struct Fx { glm::vec3 pos, vel; float age, life, size; int kind; };
+std::vector<Fx> fx;
+// 맞힌 자리 순간 빛 (점광원, 방의 localLights 에 잠깐 넣었다 뺀다)
+struct Flash { glm::vec3 pos; float t; };
+std::vector<Flash> flashes;
+LightSrc flashLight(const Flash& f) {
+    const float k = f.t / 0.14f;
+    return {glm::vec3(glm::inverse(roomToWorld()) * glm::vec4(f.pos, 1.0f)), glm::vec3(1.0f, 0.7f, 0.35f) * 7.0f * k * k, 7.0f};
+}
+void removeFlashLights() {
+    for (const auto& f : flashes) {
+        const LightSrc l = flashLight(f);
+        localLights.erase(std::remove_if(localLights.begin(), localLights.end(), [&](const LightSrc& o) {
+            return o.pos == l.pos && o.col == l.col && o.range == l.range; }), localLights.end());
+    }
+}
+
+void impactFx(glm::vec3 at, glm::vec3 dir, bool big) {
+    const glm::vec3 toEye = glm::normalize(eyePosition() - at);
+    for (int i = 0; i < (big ? 26 : 14); ++i) {    // 불티: 맞은 면에서 튕겨 나오듯 (주먹 방향 + 카메라 쪽 + 사방)
+        glm::vec3 d = glm::normalize(dir * 0.8f + toEye * 0.5f + glm::vec3(frand(-1, 1), frand(-0.6f, 1.2f), frand(-1, 1)));
+        fx.push_back({at, d * frand(5.0f, big ? 15.0f : 11.0f), 0.0f, frand(0.18f, 0.42f), frand(0.8f, 1.3f), 0});
+    }
+    for (int i = 0; i < (big ? 6 : 4); ++i)          // 먹 연기
+        fx.push_back({at + glm::vec3(frand(-0.15f, 0.15f), frand(-0.1f, 0.15f), frand(-0.15f, 0.15f)) + toEye * 0.3f,
+                      glm::vec3(frand(-0.6f, 0.6f), frand(0.3f, 0.9f), frand(-0.6f, 0.6f)) + dir * 0.8f, 0.0f, frand(0.45f, 0.75f),
+                      big ? 0.55f : 0.35f, 1});
+    flashes.push_back({at + toEye * 0.4f, 0.14f});
+}
+
 void punch() {
     if (rush != Rush::None || globalTime < punchReady) return;
     combo = globalTime - punchReady < COMBO_WINDOW ? combo % 3 + 1 : 1;
@@ -81,7 +113,7 @@ void strike() {
             const glm::vec2 f = flatForward();
             hit(enemy, 0.9f, {f.x, 0.0f, f.y}, 1.8f);
             bursts.push_back({target, direction, 0.0f, BurstKind::Finisher});
-            spawnSparks(target, gold.color, 18, 5.0f);
+            impactFx(target, direction, true);
             any = true;
         } else if (distance < nearest) {
             nearest = distance;
@@ -91,7 +123,7 @@ void strike() {
     if (closest) {
         damageEnemy(*closest, 0.55f, direction);
         bursts.push_back({center(*closest), direction, 0.0f, BurstKind::Punch});
-        spawnSparks(center(*closest), glm::vec3(1.0f, 0.9f, 0.7f), 8, 3.5f);
+        impactFx(center(*closest), direction, false);
         any = true;
     }
     // 3타는 허공에 쳐도 앞으로 기공 파동
@@ -255,6 +287,17 @@ void tick(float dt) {
     }
     punchT = std::max(0.0f, punchT - dt);
     shakeT = std::max(0.0f, shakeT - dt);
+    for (auto& p : fx) {
+        p.age += dt;
+        p.pos += p.vel * dt;
+        if (p.kind == 0) p.vel += glm::vec3(0, -14.0f, 0) * dt, p.vel *= 1.0f - 2.5f * dt;
+        else p.vel *= 1.0f - 3.0f * dt;
+    }
+    fx.erase(std::remove_if(fx.begin(), fx.end(), [](const Fx& p) { return p.age > p.life; }), fx.end());
+    removeFlashLights();
+    for (auto& f : flashes) f.t -= dt;
+    flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.t <= 0.0f; }), flashes.end());
+    for (const auto& f : flashes) localLights.push_back(flashLight(f));
     peaceT = std::max(0.0f, peaceT - dt);
     const float before = waveT > 0.0f ? 1.0f - waveT / WAVE_DURATION : 1.0f;
     waveT = std::max(0.0f, waveT - dt);
@@ -314,6 +357,9 @@ void clearActive() {
     punchT = 0.0f;
     strikeAt = -1.0f;
     bursts.clear();
+    removeFlashLights();
+    flashes.clear();
+    fx.clear();
     combo = 0;
 }
 
@@ -850,7 +896,9 @@ void drawInkBurst(const Burst& b) {
         const float a = i * 2.39996f + b.pos.x * 3.1f;
         const glm::vec3 d = glm::normalize(u * cosf(a) + v * sinf(a) + push * 0.6f);
         const float len = size * (0.45f + 0.55f * glm::fract(sinf(i * 12.9898f + b.pos.z) * 43758.5f)) * (0.4f + 0.6f * grow);
-        brushStroke(at + d * size * 0.12f, at + d * (size * 0.12f + len), size * 0.16f * (1.0f - 0.5f * k), alpha, ink);
+        const float delay = i * 0.012f / BURST_TIME;    // 획이 한꺼번에가 아니라 차례로 튄다
+        if (k < delay) continue;
+        brushStroke(at + d * size * 0.12f, at + d * (size * 0.12f + len * std::min(1.0f, (k - delay) * 5.0f)), size * 0.16f * (1.0f - 0.5f * k), alpha, ink);
         // 획 끝에서 떨어져 나간 먹 방울
         const glm::vec3 drop = at + d * (size * 0.2f + len * (1.1f + 0.9f * k)) - glm::vec3(0, 0.4f * k * k, 0);
         brushStroke(drop, drop + d * 0.01f, size * 0.07f, alpha, ink);
@@ -873,7 +921,14 @@ void drawInkCore(const Burst& b) {
     const glm::vec3 u = glm::normalize(glm::cross(view, glm::vec3(0, 1, 0))), v = glm::cross(u, view);
     const float size = b.kind == BurstKind::Finisher ? 1.3f : 0.75f;
     const glm::vec3 at = b.pos + view * std::min(0.65f, glm::distance(eyePosition(), b.pos) * 0.42f);
+    const float pop = std::max(0.0f, 1.0f - k * 3.5f);    // 처음 0.09 초 하얗게 터지는 속
     energyStroke(at - v * 0.01f, at + v * 0.01f, size * 0.35f * (1.0f - 0.5f * k), 2.6f * fade);
+    energyStroke(at - v * 0.01f, at + v * 0.01f, size * 0.18f, 4.0f * pop, glm::vec3(1.0f, 0.95f, 0.85f));
+    // 렌즈 가로 줄빛 (아나모픽 플레어)
+    energyStroke(at - u * size * (0.6f + 1.4f * (1.0f - pop)), at + u * size * (0.6f + 1.4f * (1.0f - pop)), 0.012f, 2.2f * pop, glm::vec3(1.0f, 0.8f, 0.5f));
+    // 날카로운 충격파 고리 하나: 0.15 초에 확 퍼지며 가늘어진다
+    const float ring = std::min(1.0f, k * 2.2f);
+    if (ring < 1.0f) glowArc(at, u, v, size * (0.2f + 0.9f * (1.0f - (1.0f - ring) * (1.0f - ring))), 0.025f * (1.0f - ring) + 0.004f, 1.3f * (1.0f - ring), glm::vec3(1.0f, 0.9f, 0.75f), 0.0f, 1.0f, 40);
     for (int i = 0; i < 4; ++i) {
         const float a = PI * 0.25f + i * PI * 0.5f;
         const glm::vec3 d = u * cosf(a) + v * sinf(a);
@@ -969,8 +1024,19 @@ void drawEffects() {
     const GlowScope scope;
     // 평타: 먼저 먹물 (보통 섞기, 미리 곱한 알파), 그 위에 금빛 (더하기)
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto& p : fx) {
+        if (p.kind != 1) continue;
+        const float k = p.age / p.life, r = p.size * (0.5f + 1.2f * sqrtf(k));
+        brushStroke(p.pos, p.pos + glm::vec3(0, 0.001f, 0), r * 1.3f, 0.8f * (1.0f - k) * (1.0f - k), glm::vec3(0.06f, 0.055f, 0.06f));
+    }
     for (const auto& b : bursts) if (b.kind != BurstKind::Bump) drawInkBurst(b);
     glBlendFunc(GL_ONE, GL_ONE);
+    for (const auto& p : fx) {     // 불티: 흰 금 → 주황으로 식으며, 빠를수록 길게
+        if (p.kind != 0) continue;
+        const float k = p.age / p.life;
+        const glm::vec3 hot = glm::mix(glm::vec3(1.0f, 0.9f, 0.6f), glm::vec3(1.0f, 0.38f, 0.06f), k);
+        energyStroke(p.pos, p.pos - p.vel * 0.028f, 0.011f * p.size, 2.6f * (1.0f - k), hot);
+    }
     for (const auto& b : bursts) {
         if (b.kind == BurstKind::Bump) drawBurst(b);
         else drawInkCore(b);
