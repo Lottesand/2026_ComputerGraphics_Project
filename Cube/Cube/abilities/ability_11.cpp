@@ -5,27 +5,26 @@
 namespace {
 constexpr int CAPACITY = 5;
 constexpr float CLOAK_TIME = 4.0f, FUSE = 3.0f, PIN_HOLD = 0.5f, HEAL_TIME = 2.0f;
-constexpr float BLAST = 6.0f, BURST_TIME = 1.12f, FLASH_TIME = 0.12f;
+constexpr float BLAST = 6.0f, FLASH_TIME = 0.12f;
 constexpr float ZOOM_IN = 0.30f, ZOOM_OUT = 0.24f;
-constexpr glm::vec3 blastColor(1.0f, 0.46f, 0.12f);
 // 1인칭 모델: Meshy 이미지→3D (tools/bake_model.py 로 한 변 1 에 맞춤), 소리: Unity AI (tools/pubg_sounds.py). ABILITIES.md "능력 11"
 const char* DIR = "assets/characters/pubg/";
 constexpr float ARM_SIZE = 0.42f, ARM_THICK = 2.3f;   // 배그 팔처럼 굵게 (길이는 그대로, 둘레만)
 
 enum class Throwable { None, Held, Armed, Thrown };
 Throwable grenade = Throwable::None;
-glm::vec3 grenadePos{}, grenadeVel{}, healStart{}, burstPos{};
+glm::vec3 grenadePos{}, grenadeVel{}, healStart{};
 // 배그식 사격 이펙트: 빛나는 불티 대신 빛 없는 연기·흙먼지·피 안개 덩어리와 작은 파편
-struct Puff { glm::vec3 pos, vel, color; float t, life, size, grow, gravity, alpha, seed; };   // alpha 0 = 불투명 파편
+struct Puff { glm::vec3 pos, vel, color; float t, life, size, grow, gravity, alpha, seed, glow; };   // alpha 0 = 불투명 파편, glow > 0 = 가산 혼합 불꽃
 std::vector<Puff> puffs;
-void addPuffs(glm::vec3 at, glm::vec3 color, int n, float speed, float size, float grow, float life, float gravity, glm::vec3 bias = {}, float alpha = 0.0f) {
+void addPuffs(glm::vec3 at, glm::vec3 color, int n, float speed, float size, float grow, float life, float gravity, glm::vec3 bias = {}, float alpha = 0.0f, float glow = 0.0f) {
     for (int i = 0; i < n; ++i) {
         const glm::vec3 r(rand() / (float)RAND_MAX - 0.5f, rand() / (float)RAND_MAX - 0.5f, rand() / (float)RAND_MAX - 0.5f);
         const float k = 0.6f + 0.8f * rand() / (float)RAND_MAX;
-        puffs.push_back({at, (r * 2.0f * speed + bias) * k, color, 0.0f, life * k, size * k, grow, gravity, alpha, rand() / (float)RAND_MAX * 100.0f});
+        puffs.push_back({at, (r * 2.0f * speed + bias) * k, color, 0.0f, life * k, size * k, grow, gravity, alpha, rand() / (float)RAND_MAX * 100.0f, glow});
     }
 }
-float pinT = 0, fuse = 0, healT = 0, hitAt = 0, reloadT = 0, boltT = 0, burstT = 0;
+float pinT = 0, fuse = 0, healT = 0, hitAt = 0, reloadT = 0, boltT = 0;
 float cloakUntil = 0, cloakReady = 0, healReady = 0, grenadeReady = 0;
 float zoom = 0.0f, flashT = 0.0f;
 int ammo = CAPACITY;
@@ -154,8 +153,6 @@ void release(AbilityKey key) {
 void detonate(glm::vec3 pos) {
     grenadeReady = globalTime + 9.0f;
     grenade = Throwable::None;
-    burstPos = pos;
-    burstT = BURST_TIME;
     playSoundAt("pubg/explode", pos, 1.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
@@ -165,8 +162,19 @@ void detonate(glm::vec3 pos) {
             damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / BLAST), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
     }
     if (glm::distance(pos, eyePosition()) <= BLAST && !segmentBlocked(pos, eyePosition())) hurtPlayer();
-    spawnSparks(pos, blastColor, 110, 14.0f);
-    spawnSparks(pos, {1.0f, 0.81f, 0.36f}, 48, 10.0f);
+    // 배그 수류탄: 한순간 하얀 섬광 → 짧은 주황 불덩이 → 굵은 회갈색 연기 기둥이 피어올라 오래 남고, 바닥으로 흙먼지 고리가 퍼진다.
+    // 흙·돌 파편이 포물선으로 튀고 불티는 조금만
+    const glm::vec3 up(0, 1, 0);
+    addPuffs(pos + up * 0.4f, {1.0f, 0.9f, 0.7f}, 2, 0.0f, 5.5f, 0.6f, 0.12f, 0.0f, {}, 1.0f, 3.0f);
+    addPuffs(pos + up * 0.9f, {1.0f, 0.48f, 0.14f}, 26, 4.0f, 0.7f, 1.2f, 0.5f, 1.0f, up * 2.5f, 1.0f, 3.0f);
+    addPuffs(pos + up * 1.5f, {0.21f, 0.20f, 0.18f}, 44, 2.6f, 0.7f, 2.0f, 4.5f, 0.6f, up * 3.8f, 1.0f);
+    addPuffs(pos + up * 1.0f, {0.09f, 0.08f, 0.07f}, 18, 1.8f, 0.6f, 1.8f, 3.0f, 0.5f, up * 2.4f, 1.0f);   // 불덩이 자리의 그을음
+    for (int i = 0; i < 18; ++i) {
+        const float a = i * PI * 2.0f / 18.0f + 0.3f * rand() / (float)RAND_MAX;
+        addPuffs(pos + up * 0.5f, {0.50f, 0.45f, 0.38f}, 1, 0.3f, 0.4f, 2.5f, 2.6f, 0.2f, glm::vec3(cosf(a), 0.1f, sinf(a)) * 7.0f, 0.6f);
+    }
+    addPuffs(pos + up * 0.2f, {0.17f, 0.15f, 0.12f}, 26, 7.0f, 0.06f, 0.0f, 1.4f, -12.0f, up * 7.0f);
+    spawnSparks(pos, {1.0f, 0.7f, 0.35f}, 30, 11.0f);
 }
 
 void tick(float dt) {
@@ -179,7 +187,6 @@ void tick(float dt) {
         boltT = std::max(0.0f, boltT - dt);
     }
     if (reloadT > 0.0f && (reloadT -= dt) <= 0.0f) ammo = CAPACITY;
-    burstT = std::max(0.0f, burstT - dt);
     if (usingKit()) {
         if (!abilityHeld(AK_SHIFT) || glm::distance(healStart, player.pos) > 0.15f || player.hurtT > hitAt) healT = 0.0f;
         else if ((healT -= dt) <= 0.0f) {
@@ -221,7 +228,7 @@ void tick(float dt) {
 void clearActive() {
     grenade = Throwable::None;
     aim = pinHeld = false;
-    cloakUntil = pinT = fuse = healT = boltT = reloadT = burstT = zoom = flashT = 0.0f;
+    cloakUntil = pinT = fuse = healT = boltT = reloadT = zoom = flashT = 0.0f;
     puffs.clear();
 }
 
@@ -485,44 +492,6 @@ void drawWorld() {
     }
     if (grenade == Throwable::Thrown)
         drawGrenade(glm::rotate(glm::translate(glm::mat4(1), grenadePos), fuse * 5.0f, {1, 0, 0}), 0.22f);
-    if (burstT <= 0.0f) return;
-    const float t = 1.0f - burstT / BURST_TIME;
-    const glm::mat4 origin = glm::translate(glm::mat4(1), burstPos);
-    const float hot = 1.0f - glm::smoothstep(0.03f, 0.44f, t);
-    if (hot > 0.0f) {
-        const Material core{{1.0f, 0.62f, 0.25f}, 0.0f, 8.0f, 3.8f * hot, PAT_PLAIN};
-        const float size = (0.7f + glm::smoothstep(0.0f, 0.19f, t) * 4.7f) * hot;
-        rounded(origin, {0, size * 0.27f, 0}, {size, size * 0.90f, size}, core);
-        for (int i = 0; i < 11; ++i) {
-            const float a = i * 2.39996f;
-            const glm::vec3 tip(cosf(a) * size * 0.68f, size * (0.3f + 0.4f * glm::fract(i * 0.62f)),
-                sinf(a) * size * 0.68f);
-            roundedLink(origin, {0, 0, 0}, tip, std::max(0.02f, size * 0.17f), core);
-        }
-    }
-    const float dust = glm::smoothstep(0.0f, 0.18f, t) * (1.0f - glm::smoothstep(0.52f, 1.0f, t));
-    if (dust > 0.0f) {
-        const Material smoke{{0.22f, 0.18f, 0.14f}, 0.02f, 11.0f, 0.0f, PAT_PLAIN};
-        for (int i = 0; i < 13; ++i) {
-            const float a = i * 2.39996f;
-            const float r = t * (2.1f + glm::fract(i * 0.618f) * 4.2f);
-            const float size = (0.42f + 2.4f * t) * dust;
-            rounded(origin, {cosf(a) * r, t * (0.9f + i * 0.21f), sinf(a) * r},
-                {size, size * 0.8f, size}, smoke);
-        }
-    }
-    const float surge = 1.0f - glm::smoothstep(0.10f, 0.68f, t);
-    if (surge > 0.0f) {
-        const Material wave{blastColor, 0.0f, 8.0f, 2.0f * surge, PAT_PLAIN};
-        const float radius = 0.35f + 8.2f * glm::smoothstep(0.0f, 0.69f, t);
-        for (int i = 0; i < 32; ++i) {
-            const auto point = [&](int j) {
-                const float angle = PI * 2.0f * j / 32.0f;
-                return glm::vec3(cosf(angle) * radius, 0.14f, sinf(angle) * radius);
-            };
-            roundedLink(origin, point(i), point(i + 1), 0.20f * surge, wave);
-        }
-    }
 }
 
 // 반투명 패스: 연기·먼지·피 안개를 실제 연기 플립북(오버워치에서 뽑은 8x4 칸, 트레이서 smoke.jpg 를 복사)으로 그린다.
@@ -531,21 +500,23 @@ const char* const SMOKE_VS = R"(#version 330 core
 layout(location = 0) in vec2 aPos;
 uniform mat4 uMVP;
 uniform vec4 uUv;
-out vec2 vUv;
+out vec2 vUv, vLocal;
 void main() {
+    vLocal = aPos;
     vUv = (aPos * vec2(0.5, -0.5) + 0.5) * uUv.xy + uUv.zw;
     gl_Position = uMVP * vec4(aPos, 0.0, 1.0);
 }
 )";
 const char* const SMOKE_FS = R"(#version 330 core
-in vec2 vUv;
+in vec2 vUv, vLocal;
 uniform sampler2D uTex;
 uniform vec4 uColor;
 layout(location = 0) out vec4 oColor;
 void main() {
     vec3 t = texture(uTex, vUv).rgb;
     float lum = max(t.r, max(t.g, t.b));
-    oColor = vec4(uColor.rgb * (0.75 + 0.5 * lum), lum * uColor.a);   // 짙은 속은 조금 밝게, 가장자리는 옅게
+    float edge = 1.0 - smoothstep(0.55, 1.0, length(vLocal));   // 플립북 칸 끝이 사각형으로 잘려 보이지 않게
+    oColor = vec4(uColor.rgb * (0.6 + 0.8 * lum), lum * edge * uColor.a);   // 짙은 속은 밝게, 옅은 가장자리는 어둡게 (뭉게구름 결)
 }
 )";
 constexpr int SMOKE_UNIT = 13;   // 장면 셰이더가 쓰지 않는 텍스처 유닛
@@ -593,7 +564,7 @@ bool smokeReady() {
 
 void drawEffects() {
     std::vector<const Puff*> soft;
-    for (const auto& p : puffs) if (p.alpha > 0.0f) soft.push_back(&p);
+    for (const auto& p : puffs) if (p.alpha > 0.0f) soft.push_back(&p);   // 불꽃(glow)은 연기 위에 더해 그린다
     if (soft.empty() || !smokeReady()) return;
     const glm::vec3 eye = eyePosition();
     std::sort(soft.begin(), soft.end(), [&](const Puff* a, const Puff* b) { return glm::distance(a->pos, eye) > glm::distance(b->pos, eye); });
@@ -606,8 +577,9 @@ void drawEffects() {
     glActiveTexture(GL_TEXTURE0 + SMOKE_UNIT);
     glBindTexture(GL_TEXTURE_2D, smokeGpu.tex);
     glBindVertexArray(smokeGpu.vao);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    std::stable_partition(soft.begin(), soft.end(), [](const Puff* p) { return p->glow <= 0.0f; });
     for (const Puff* p : soft) {
+        glBlendFunc(GL_SRC_ALPHA, p->glow > 0.0f ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         const float k = p->t / p->life;
         const float size = p->size * (1.0f + p->grow * std::sqrt(k));                        // 처음 빨리, 갈수록 천천히 퍼진다
         const float a = p->alpha * (1.0f - k) * std::min(1.0f, p->t * 20.0f);              // 갈수록 옅어진다
@@ -621,7 +593,8 @@ void drawEffects() {
         const glm::mat4 mvp = sceneVP * glm::mat4(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(-fwd, 0), glm::vec4(p->pos, 1));
         glUniformMatrix4fv(smokeGpu.mvp, 1, GL_FALSE, glm::value_ptr(mvp));
         glUniform4fv(smokeGpu.uv, 1, glm::value_ptr(uv));
-        glUniform4f(smokeGpu.color, p->color.r, p->color.g, p->color.b, a);
+        const glm::vec3 c = p->color * std::max(1.0f, p->glow * (1.0f - k));
+        glUniform4f(smokeGpu.color, c.r, c.g, c.b, a);
         glDrawArrays(GL_TRIANGLES, 0, 6);
     }
     glBindVertexArray(0);
