@@ -1,9 +1,10 @@
 #include "cube.h"
+#include "cooldown_hud.h"
+#include "../special_augments.h"
 #include <array>
 #include <iostream>
 
 namespace {
-constexpr int CAPACITY = 5;
 constexpr float CLOAK_TIME = 4.0f, FUSE = 3.0f, PIN_HOLD = 0.5f, HEAL_TIME = 2.0f;
 constexpr float BLAST = 6.0f, FLASH_TIME = 0.12f;
 constexpr float ZOOM_IN = 0.30f, ZOOM_OUT = 0.24f;
@@ -24,10 +25,9 @@ void addPuffs(glm::vec3 at, glm::vec3 color, int n, float speed, float size, flo
         puffs.push_back({at, (r * 2.0f * speed + bias) * k, color, 0.0f, life * k, size * k, grow, gravity, alpha, rand() / (float)RAND_MAX * 100.0f, glow});
     }
 }
-float pinT = 0, fuse = 0, healT = 0, hitAt = 0, reloadT = 0, boltT = 0;
+float pinT = 0, fuse = 0, healT = 0, hitAt = 0, boltT = 0;
 float cloakUntil = 0, cloakReady = 0, healReady = 0, grenadeReady = 0;
 float zoom = 0.0f, flashT = 0.0f;
-int ammo = CAPACITY;
 bool aim = false, pinHeld = false;
 
 bool hidden() { return globalTime < cloakUntil; }
@@ -44,7 +44,7 @@ void aimRifle() { if (!holdingGrenade() && !usingKit()) aim = true; }
 void cloak() {
     if (globalTime < cloakReady) return;
     cloakUntil = globalTime + CLOAK_TIME;
-    cloakReady = globalTime + 15.0f;
+    cloakReady = globalTime + specialCooldown(15.0f);
     playSound("pubg/cloak", 0.8f);
     for (auto& enemy : enemies) { enemy.aimT = 0.0f; enemy.atkT = 0.0f; }
 }
@@ -61,7 +61,6 @@ void grenadeKey() {
     if (grenade == Throwable::None && globalTime >= grenadeReady) {
         grenade = Throwable::Held;
         aim = false;
-        reloadT = 0.0f;
     } else if (grenade == Throwable::Held) {
         pinHeld = true;
         pinT = 0.0f;
@@ -78,18 +77,10 @@ void throwGrenade() {
     grenade = Throwable::Thrown;
 }
 
-void reload() {
-    if (ammo == CAPACITY || holdingGrenade() || usingKit() || boltT > 0 || reloadT > 0) return;
-    reloadT = 1.75f;
-    playSound("pubg/reload", 0.8f);
-}
-
 void primary() {
     if (usingKit()) healT = 0.0f;
     if (holdingGrenade()) { throwGrenade(); return; }
-    if (boltT > 0.0f || reloadT > 0.0f) return;
-    if (ammo == 0) { reload(); return; }
-    --ammo;
+    if (boltT > 0.0f) return;
     boltT = 0.86f;
     flashT = FLASH_TIME;
     playSound("pubg/shot", 1.0f, 0.96f + 0.08f * (rand() / (float)RAND_MAX));
@@ -137,10 +128,9 @@ void primary() {
 void startHeal() {
     if (usingKit() || holdingGrenade() || globalTime < healReady || player.hp >= stats.maxHp) return;
     aim = false;
-    reloadT = 0.0f;
     healStart = player.pos;
     hitAt = player.hurtT;
-    healT = HEAL_TIME;
+    healT = specialPrep(HEAL_TIME);
     playSound("pubg/heal", 0.8f);
 }
 
@@ -151,17 +141,17 @@ void release(AbilityKey key) {
 }
 
 void detonate(glm::vec3 pos) {
-    grenadeReady = globalTime + 9.0f;
+    grenadeReady = globalTime + specialCooldown(9.0f);
     grenade = Throwable::None;
     playSoundAt("pubg/explode", pos, 1.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemy.pos + glm::vec3(0, 0.7f, 0), delta = center - pos;
         const float dist = glm::length(delta);
-        if (dist <= BLAST && !segmentBlocked(pos, center))
-            damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / BLAST), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
+        if (dist <= specialRadius(BLAST) && !segmentBlocked(pos, center))
+            damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / specialRadius(BLAST)), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
     }
-    if (glm::distance(pos, eyePosition()) <= BLAST && !segmentBlocked(pos, eyePosition())) hurtPlayer();
+    if (glm::distance(pos, eyePosition()) <= specialRadius(BLAST) && !segmentBlocked(pos, eyePosition())) hurtPlayer();
     // 배그 수류탄: 한순간 하얀 섬광 → 짧은 주황 불덩이 → 굵은 회갈색 연기 기둥이 피어올라 오래 남고, 바닥으로 흙먼지 고리가 퍼진다.
     // 흙·돌 파편이 포물선으로 튀고 불티는 조금만
     const glm::vec3 up(0, 1, 0);
@@ -186,16 +176,15 @@ void tick(float dt) {
         if (boltT > 0.62f && boltT - dt <= 0.62f) playSound("pubg/bolt", 0.7f);
         boltT = std::max(0.0f, boltT - dt);
     }
-    if (reloadT > 0.0f && (reloadT -= dt) <= 0.0f) ammo = CAPACITY;
     if (usingKit()) {
         if (!abilityHeld(AK_SHIFT) || glm::distance(healStart, player.pos) > 0.15f || player.hurtT > hitAt) healT = 0.0f;
         else if ((healT -= dt) <= 0.0f) {
             player.hp = std::min(stats.maxHp, player.hp + 1);
-            healReady = globalTime + 12.0f;
+            healReady = globalTime + specialCooldown(12.0f);
         }
         hitAt = player.hurtT;
     }
-    if (pinHeld && grenade == Throwable::Held && (pinT += dt) >= PIN_HOLD) { arm(); return; }
+    if (pinHeld && grenade == Throwable::Held && (pinT += dt) >= specialPrep(PIN_HOLD)) { arm(); return; }
     if (grenade == Throwable::Thrown) {
         const float motionDt = std::min(dt, fuse);
         grenadeVel.y -= 14.0f * motionDt;
@@ -214,7 +203,7 @@ void tick(float dt) {
         }
         for (auto& enemy : enemies) {
             if (!enemy.alive || enemy.rusher || enemy.drone ||
-                glm::distance(grenadePos, enemy.pos + glm::vec3(0, 0.65f, 0)) > BLAST) continue;
+                glm::distance(grenadePos, enemy.pos + glm::vec3(0, 0.65f, 0)) > specialRadius(BLAST)) continue;
             enemy.avoidFrom = grenadePos;
             enemy.avoidUntil = globalTime + 0.35f;
         }
@@ -228,13 +217,12 @@ void tick(float dt) {
 void clearActive() {
     grenade = Throwable::None;
     aim = pinHeld = false;
-    cloakUntil = pinT = fuse = healT = boltT = reloadT = zoom = flashT = 0.0f;
+    cloakUntil = pinT = fuse = healT = boltT = zoom = flashT = 0.0f;
     puffs.clear();
 }
 
 void reset() {
     clearActive();
-    ammo = CAPACITY;
     cloakReady = healReady = grenadeReady = 0.0f;
 }
 
@@ -441,20 +429,19 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         return;
     }
     // 배그 1인칭처럼: 총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래, 개머리 쪽은 화면 오른쪽 아래 끝
-    const float reloadK = reloadT > 0 ? sinf(PI * reloadT / 1.75f) : 0.0f;
     const float kick = 0.07f * glm::smoothstep(0.62f, 0.86f, boltT);
     const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
     const float hip = 1.0f - ads;
     // 조준: 조준경 축(총 기준 x -0.0113, y 0.167)이 눈높이로, 접안렌즈 끝(z 0.104)이 눈앞 0.153 에 오게.
     // 그러면 소총 모델의 접안렌즈 테가 화면을 둘러싸고, 렌즈(반지름 0.0275)가 화면 높이의 약 36% 반지름이 된다 (조준 FOV 28도)
-    const glm::vec3 shift(-0.0737f * ads, 0.083f * ads - 0.06f * reloadK, kick + 0.303f * ads);
+    const glm::vec3 shift(-0.0737f * ads, 0.083f * ads, kick + 0.303f * ads);
     // 노리쇠 때 총을 앞·아래로 조금 내밀어, 손잡이를 당기는 오른손이 카메라에 너무 붙지 않게
     const glm::vec3 boltPush = glm::vec3(0.0f, -0.04f, -0.12f) * boltMove * hip;
     // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
     const glm::mat4 local = glm::translate(glm::mat4(1), glm::vec3(0.085f, -0.25f, -0.56f) + shift + boltPush)
         * glm::rotate(glm::mat4(1), 0.035f * hip, {0, 1, 0})
         * glm::rotate(glm::mat4(1), 0.03f * hip - 0.06f * kick / 0.07f, {1, 0, 0})
-        * glm::rotate(glm::mat4(1), -(0.22f * boltMove + 0.55f * reloadK) * hip, {0, 0, 1});
+        * glm::rotate(glm::mat4(1), -(0.22f * boltMove) * hip, {0, 0, 1});
     const glm::mat4 rifle = view * local;
     const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
     if (ads > 0.8f) {
@@ -621,28 +608,31 @@ void drawHud(Batch2D& b, int w, int h) {
         }
     }
     const glm::vec4 white(0.88f, 0.92f, 0.84f, 1.0f);
-    drawText(b, 18 * ui, 20 * ui, ui, "KAR98K  " + std::to_string(ammo) + " / 5", white);
+    drawText(b, 18 * ui, 20 * ui, ui, "KAR98K  UNLIMITED", white);
+    drawCooldownRow(b, w, ui, 30, hidden() ? "[Q] GHILLIE ACTIVE / CD" : "[Q] GHILLIE", cloakReady - globalTime);
+    drawCooldownRow(b, w, ui, 44, "[E] GRENADE", grenadeReady - globalTime,
+        holdingGrenade() ? " IN HAND" : grenade == Throwable::Thrown ? " THROWN" : " READY");
+    drawCooldownRow(b, w, ui, 58, "[SHIFT] FIRST AID", healReady - globalTime, usingKit() ? " HEALING" : " READY");
     if (hidden()) drawTextCentered(b, x, y + 38 * ui, ui, "GHILLIE ACTIVE", white);
     if (pinHeld && grenade == Throwable::Held)
-        b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f), 3 * ui, white);
+        b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / specialPrep(PIN_HOLD), 0.0f, 1.0f), 3 * ui, white);
     if (grenade == Throwable::Armed || grenade == Throwable::Thrown)
         drawTextCentered(b, x, y - 40 * ui, ui, "GRENADE " + std::to_string(static_cast<int>(ceilf(fuse))), white);
     if (usingKit())
-        b.rect(x - 27 * ui, y - 28 * ui, 54 * ui * (1.0f - healT / HEAL_TIME), 3 * ui, white);
+        b.rect(x - 27 * ui, y - 28 * ui, 54 * ui * (1.0f - healT / specialPrep(HEAL_TIME)), 3 * ui, white);
 }
 
 AbilityDef definition() {
     AbilityDef d{};
     d.id = 11;
     d.name = "BATTLEGROUNDS";
-    d.help = "LMB KAR98K  HOLD RMB SCOPE  R RELOAD\nQ GHILLIE  E GRENADE  HOLD SHIFT FIRST AID";
+    d.help = "LMB KAR98K  HOLD RMB SCOPE\nQ GHILLIE  E GRENADE  HOLD SHIFT FIRST AID";
     d.lmb = primary;
     d.rmb = aimRifle;
     d.q = cloak;
     d.e = grenadeKey;
     d.shift = startHeal;
     d.release = release;
-    d.reload = reload;
     d.cameraFovOverride = fovOverride;
     d.hidesFromEnemies = hidden;
     d.canUnequip = canUnequip;

@@ -1,4 +1,7 @@
 #include "cube.h"
+#include "cooldown_hud.h"
+#include "../special_augments.h"
+#include <deque>
 #include <map>
 
 namespace {
@@ -7,7 +10,9 @@ constexpr float FLIGHT_TIME = 6.0f;
 constexpr float STAG_SPEED = 32.0f;
 constexpr float STAG_WAVE_RADIUS = 4.0f;
 constexpr float STAG_WAVE_TIME = 0.46f;
-constexpr float PRECISION_TRACE_TIME = 0.26f;
+constexpr float PRECISION_SPEED = 48.0f;
+constexpr float PRECISION_LAUNCH_TIME = 0.045f;
+constexpr float STAG_SEARCH_RADIUS = 24.0f;
 constexpr float STAG_DURATION = 3.6f;
 constexpr float STAG_FADE_TIME = 0.65f;
 constexpr float STAG_SCALE = 5.0f;       // 수사슴 모델 길이 (m)
@@ -24,6 +29,10 @@ const Material blue{{0.20f, 0.58f, 1.0f}, 0.0f, 8.0f, 1.1f, PAT_PLAIN};
 struct Bolt {
     glm::vec3 pos, direction;
     float remaining;
+    bool charged = false;
+    float age = 0.0f;
+    std::deque<glm::vec3> trail{};
+    float damageScale = 1.0f;
 };
 std::vector<Bolt> bolts;
 struct StagWave { glm::vec3 center; float time; };
@@ -32,9 +41,9 @@ bool charging = false, stagBlocked = true;
 unsigned stagSerial = 0;
 float charge = 0.0f, kick = 0.0f;
 float flight = 0.0f, descent = 0.0f, guard = 0.0f;
-float trace = 0.0f, stagTime = 0.0f, stagTravel = 0.0f;
+float stagTime = 0.0f, stagDuration = STAG_DURATION, stagTravel = 0.0f;
 float shotReady = 0.0f, precisionReady = 0.0f, stagReady = 0.0f, guardReady = 0.0f, flightReady = 0.0f;
-glm::vec3 traceStart{}, traceEnd{}, stagStart{}, stagDir{};
+glm::vec3 stagDir{}, stagPosition{}, stagLaunchDir{};
 struct ShieldHit { glm::vec3 pos; float life; };
 constexpr float SHIELD_HIT_TIME = 0.55f;
 std::vector<ShieldHit> shieldHits;      // 방패 물결 (최근 4개)
@@ -102,6 +111,35 @@ const glm::vec3 SILVER_COLOR{0.5f, 0.75f, 1.0f}, SILVER_CORE{0.92f, 0.98f, 1.0f}
 const glm::vec3 ARM_BEND(0.0f);   // 모델 주먹은 막대를 팔뚝과 나란히 쥔다: 꺾으면 지팡이가 주먹 옆으로 샌다
 constexpr float HAND_ROLL = 1.32f;   // 클수록 보는 쪽에서 반시계
 
+constexpr float WAND_LENGTH = 0.40f, WAND_BACK = 0.05f;
+
+struct WandHand {
+    glm::vec3 grip, direction;
+    glm::vec3 tip() const { return grip + direction * (WAND_LENGTH - WAND_BACK); }
+};
+
+WandHand wandHand(float aim) {
+    const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.23f, -0.18f, -0.55f), aim);
+    const float lift = kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f);
+    const glm::vec3 direction = glm::normalize(glm::mix(glm::vec3(-0.10f, 0.80f, -0.60f),
+        glm::vec3(-0.12f, 0.20f, -0.97f), aim) + glm::vec3(0, lift, 0));
+    return {grip, direction};
+}
+
+glm::vec3 wandShotOrigin(glm::vec3 eye, glm::vec3 forward) {
+    const glm::vec3 right(cosf(player.yaw), 0, sinf(player.yaw));
+    const glm::vec3 up = glm::vec3(0, cosf(player.camRoll), 0) + right * sinf(player.camRoll);
+    glm::vec3 offset = wandHand(0.0f).tip();
+    if (player.onGround)
+        offset += glm::vec3(cosf(player.bobPhase), fabsf(sinf(player.bobPhase)), 0) * (0.012f * 0.55f);
+    glm::vec3 worldOffset = glm::mat3(glm::inverse(glm::lookAt(eye, eye + forward, up))) * offset;
+    if (rotAnimActive) {
+        const float t = glm::smoothstep(0.0f, 1.0f, glm::clamp(rotAnimT, 0.0f, 1.0f));
+        worldOffset = glm::conjugate(glm::slerp(rotAnimFrom, glm::quat(1, 0, 0, 0), t)) * worldOffset;
+    }
+    return eye + worldOffset;
+}
+
 glm::vec3 muzzle() {
     const glm::vec3 right(cosf(player.yaw), 0, sinf(player.yaw));
     return eyePosition() + right * 0.23f - glm::vec3(0, 0.18f, 0) + forwardDir() * 0.46f;
@@ -130,20 +168,62 @@ Enemy* firstHit(glm::vec3 from, glm::vec3 to) {
     return result;
 }
 
+const Enemy* spellTarget(glm::vec3 from, glm::vec3 direction, float range) {
+    const Enemy* target = nullptr;
+    float best = 0.60f;
+    for (const auto& enemy : enemies) {
+        if (!enemy.alive || enemy.spawnT < 0.5f) continue;
+        const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
+        const glm::vec3 delta = center - from;
+        const float distance = glm::length(delta);
+        if (distance < 0.01f || distance > range) continue;
+        const float alignment = glm::dot(delta / distance, direction);
+        if (alignment > best && !segmentBlocked(from, center)) {
+            best = alignment;
+            target = &enemy;
+        }
+    }
+    return target;
+}
+
+const Enemy* stagTarget(glm::vec3 from) {
+    const Enemy* target = nullptr;
+    float nearest = STAG_SEARCH_RADIUS;
+    for (const auto& enemy : enemies) {
+        if (!enemy.alive || enemy.spawnT < 0.5f || enemy.patronusHit == stagSerial) continue;
+        const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
+        const glm::vec3 delta = center - from;
+        const float distance = glm::length(delta);
+        if (distance < 0.01f || distance >= nearest ||
+            glm::dot(delta, stagLaunchDir) < 0.0f || segmentBlocked(from, center)) continue;
+        nearest = distance;
+        target = &enemy;
+    }
+    return target;
+}
+
 void stupefy() {
     if (charging || globalTime < shotReady) return;
     shotReady = globalTime + 0.23f;
     kick = 0.15f;
     const glm::vec3 eye = eyePosition(), direction = forwardDir();
-    const glm::vec3 start = clipToWall(eye, muzzle());
+    const glm::vec3 start = clipToWall(eye, wandShotOrigin(eye, direction));
     const glm::vec3 aim = clipToWall(eye, eye + direction * 55.0f);
     const glm::vec3 travel = aim - start;
-    if (glm::dot(travel, direction) > 0.01f)
-        bolts.push_back({start, glm::normalize(travel), 55.0f});
+    if (glm::dot(travel, direction) > 0.01f) {
+        const glm::vec3 shot = glm::normalize(travel);
+        bolts.push_back({start, shot, 55.0f});
+        if (hasSpecialAugment(SpecialAugment::TwinShot))
+            bolts.push_back({start, twinShotDirection(shot), 55.0f, false, 0.0f, {}, 0.5f});
+    }
     playSound("harry/cast", 0.5f, 1.15f + 0.1f * frand(0.0f, 1.0f));
-    if (globalTime >= voiceReady) { playSound("harry/voice_stupefy", 1.5f); voiceReady = globalTime + 2.5f; }
-    blast(4, start, {1.0f, 0.8f, 0.45f}, {1.0f, 0.3f, 0.08f}, 0.08f, 0.3f, 0.07f);   // 총구 번쩍
-    for (int i = 0; i < 10; ++i) emit(start, (direction + randomDir() * 0.45f) * frand(4.0f, 10.0f), {1.0f, 0.5f, 0.15f}, 0.3f, 0.012f, true, 3.0f, 6.0f);
+    if (globalTime >= voiceReady) {
+        playSound("harry/voice_stupefy", 1.5f);
+        voiceReady = globalTime + 2.5f;
+    }
+    blast(4, start, {1.0f, 0.8f, 0.45f}, {1.0f, 0.3f, 0.08f}, 0.08f, 0.3f, 0.07f);
+    for (int i = 0; i < 10; ++i)
+        emit(start, (direction + randomDir() * 0.45f) * frand(4.0f, 10.0f), {1.0f, 0.5f, 0.15f}, 0.3f, 0.012f, true, 3.0f, 6.0f);
     glow(start, glm::vec3(1.0f, 0.45f, 0.15f) * 4.0f, 6.0f, 0.12f);
 }
 
@@ -157,60 +237,37 @@ void beginPrecision() {
 void releaseSpell(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
     charging = false;
-    if (charge < CHARGE_TIME) return;
-    precisionReady = globalTime + 2.3f;
+    if (charge < specialPrep(CHARGE_TIME)) return;
+    precisionReady = globalTime + specialCooldown(2.3f);
     kick = 0.25f;
-    playSound("harry/cast", 1.0f);
-    playSound("harry/voice_stupefy", 1.6f);   // 외침 (두 녹음 중 무작위)
+    playSound("harry/cast", 0.95f);
+    playSound("harry/voice_stupefy", 1.6f);
     voiceReady = globalTime + 2.5f;
     const glm::vec3 eye = eyePosition(), dir = forwardDir();
-    traceStart = clipToWall(eye, muzzle());
-    traceEnd = clipToWall(traceStart, clipToWall(eye, eye + dir * PRECISION_RANGE));
-    if (glm::dot(traceEnd - traceStart, dir) > 0.01f) {
-        if (Enemy* enemy = firstHit(traceStart, traceEnd)) {
-            traceEnd = enemy->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
-            enemy->aimT = 0.0f;
-            enemy->shootCd = std::max(enemy->shootCd, 1.4f);
-            hurt(*enemy, 1.6f, dir, CURSE_COLOR, CURSE_CORE);
-            playSoundAt("harry/hit", traceEnd, 1.2f, 0.85f);
-        }
-    } else traceEnd = traceStart;
-    trace = PRECISION_TRACE_TIME;
-    explode(traceStart, CURSE_COLOR, CURSE_CORE, 0.6f, 16);
-    explode(traceEnd, CURSE_COLOR, CURSE_CORE, 1.6f, 46);
-    blast(3, traceEnd - glm::vec3(0, traceEnd.y - player.pos.y - 0.05f, 0), CURSE_COLOR, CURSE_CORE, 0.3f, 6.0f, 0.45f);
-    // 궤적이 불씨로 부서진다
-    const glm::vec3 beam = traceEnd - traceStart;
-    const float beamLength = glm::length(beam);
-    if (beamLength > 0.01f) {
-        const glm::vec3 axis = beam / beamLength;
-        const glm::vec3 side = glm::normalize(glm::cross(axis, std::fabs(axis.y) > 0.95f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0))), up = glm::cross(side, axis);
-        for (float d = 0.0f; d < beamLength; d += 0.12f) {   // 궤적을 감고 도는 두 가닥 나선이 흩어진다
-            for (int strand = 0; strand < 2; ++strand) {
-                const float a = d * 2.2f + strand * PI;
-                const glm::vec3 radial = side * cosf(a) + up * sinf(a);
-                emit(traceStart + axis * d + radial * 0.16f, radial * frand(0.4f, 1.2f) + glm::cross(axis, radial) * 1.5f,
-                     glm::mix(CURSE_COLOR, CURSE_CORE, frand(0.0f, 0.6f)), frand(0.35f, 0.7f), 0.03f, false, 2.0f, -0.4f);
-            }
-        }
-    }
+    const glm::vec3 start = clipToWall(eye, muzzle());
+    const glm::vec3 direction = glm::normalize(eye + dir * PRECISION_RANGE - start);
+    bolts.push_back({start, direction, PRECISION_RANGE, true});
+    if (hasSpecialAugment(SpecialAugment::TwinShot))
+        bolts.push_back({start, twinShotDirection(direction), PRECISION_RANGE, true, 0.0f, {}, 0.5f});
+    explode(start, CURSE_COLOR, CURSE_CORE, 0.6f, 16);
 }
 
 void patronus() {
     if (globalTime < stagReady || charging) return;
-    stagReady = globalTime + 12.0f;
+    stagReady = globalTime + specialCooldown(12.0f);
     kick = 0.25f;
-    stagDir = forwardDir();
+    stagLaunchDir = stagDir = forwardDir();
     const glm::vec3 eye = eyePosition();
     const glm::vec3 spawn = clipToWall(eye, eye + stagDir * 1.4f);
-    stagStart = spawn;
-    stagBlocked = glm::distance(eye, spawn) < 1.399f;
+    stagPosition = spawn;
     stagTravel = 0.0f;
-    stagTime = stagBlocked ? STAG_DURATION : 0.0f;
+    stagBlocked = glm::distance(eye, spawn) < 1.399f;
+    stagDuration = specialDuration(STAG_DURATION);
+    stagTime = stagBlocked ? stagDuration : 0.0f;
     ++stagSerial;
-    blast(4, stagStart + stagDir * 1.5f, {0.9f, 0.97f, 1.0f}, {0.4f, 0.65f, 1.0f}, 0.3f, 1.4f, 0.25f);
+    blast(4, stagPosition + stagDir * 1.5f, {0.9f, 0.97f, 1.0f}, {0.4f, 0.65f, 1.0f}, 0.3f, 1.4f, 0.25f);
     {
-        const glm::vec3 body = stagStart + stagDir * 2.0f - glm::vec3(0, 0.2f, 0);
+        const glm::vec3 body = stagPosition + stagDir * 2.0f - glm::vec3(0, 0.2f, 0);
         for (int i = 0; i < 75; ++i) {   // 둘레 공기에서 은빛이 빨려 들어 몸이 된다
             const glm::vec3 from = body + randomDir() * frand(3.0f, 6.5f);
             const float t = frand(0.25f, 0.4f);
@@ -221,9 +278,9 @@ void patronus() {
             emit(ground + glm::vec3(frand(-1.2f, 1.2f), 0.0f, frand(-1.2f, 1.2f)), glm::vec3(0, frand(14.0f, 26.0f), 0), SILVER_CORE, frand(0.3f, 0.5f), 0.02f, true, 1.0f, 0.0f);
         blast(3, ground, SILVER_COLOR, SILVER_CORE, 0.5f, 5.5f, 0.6f);
     }
-    burst(stagStart + stagDir * 2.5f, {0.75f, 0.9f, 1.0f}, 30, 7.0f, 0.05f, 1.1f, false, -1.5f);
-    burst(stagStart + stagDir * 2.5f, {0.9f, 0.97f, 1.0f}, 40, 14.0f, 0.012f, 0.6f, true, 3.0f);
-    glow(stagStart, glm::vec3(0.6f, 0.8f, 1.0f) * 2.0f, 16.0f, 0.4f);
+    burst(stagPosition + stagDir * 2.5f, {0.75f, 0.9f, 1.0f}, 30, 7.0f, 0.05f, 1.1f, false, -1.5f);
+    burst(stagPosition + stagDir * 2.5f, {0.9f, 0.97f, 1.0f}, 40, 14.0f, 0.012f, 0.6f, true, 3.0f);
+    glow(stagPosition, glm::vec3(0.6f, 0.8f, 1.0f) * 2.0f, 16.0f, 0.4f);
     stagWaves.push_back({player.pos + glm::vec3(stagDir.x, 0, stagDir.z) * 1.4f + glm::vec3(0, ENEMY_H * 0.5f, 0), STAG_WAVE_TIME});   // 불러낼 때 발밑 고리
     playSound("harry/patronus", 1.0f);
     playSound("harry/voice_patronum", 1.6f);
@@ -232,7 +289,7 @@ void patronus() {
 
 void protego() {
     if (guard > 0.0f || globalTime < guardReady) return;
-    guardReady = globalTime + 6.0f;
+    guardReady = globalTime + specialCooldown(6.0f);
     guard = GUARD_TIME;
     playSound("harry/protego", 1.0f);
     playSound("harry/voice_protego", 1.6f);
@@ -278,9 +335,17 @@ float shieldIntersection(glm::vec3 from, glm::vec3 to) {
 
 void advanceStag(float dt) {
     const float previous = stagTime;
-    stagTime = std::min(STAG_DURATION + STAG_FADE_TIME, stagTime + dt);
+    stagTime = std::min(stagDuration + STAG_FADE_TIME, stagTime + dt);
     if (stagBlocked || stagTime <= previous) return;
-    const glm::vec3 from = stagStart + stagDir * stagTravel;
+    const glm::vec3 from = stagPosition;
+    if (previous < stagDuration) {
+        glm::vec3 desired = stagLaunchDir;
+        if (const Enemy* target = stagTarget(from)) {
+            const glm::vec3 delta = target->pos + glm::vec3(0, ENEMY_H * 0.53f, 0) - from;
+            desired = glm::normalize(delta);
+        }
+        stagDir = glm::normalize(glm::mix(stagDir, desired, std::min(1.0f, dt * 10.0f)));
+    }
     const float step = (stagTime - previous) * STAG_SPEED;
     constexpr float headClearance = 1.15f;
     float wall;
@@ -290,12 +355,13 @@ void advanceStag(float dt) {
     if (stagBlocked) {
         // Start the fade at contact and count only the part of this frame after that contact.
         const float contactTime = previous + travel / STAG_SPEED;
-        stagTime = std::min(STAG_DURATION + STAG_FADE_TIME,
-            std::max(STAG_DURATION, contactTime) + std::max(0.0f, stagTime - contactTime));
+        stagTime = std::min(stagDuration + STAG_FADE_TIME,
+            std::max(stagDuration, contactTime) + std::max(0.0f, stagTime - contactTime));
     }
+    stagPosition += stagDir * travel;
     stagTravel += travel;
     // During the timed fade the stag continues moving visually after its attack window.
-    const float damageTravel = std::min(travel, std::max(0.0f, STAG_DURATION - previous) * STAG_SPEED);
+    const float damageTravel = std::min(travel, std::max(0.0f, stagDuration - previous) * STAG_SPEED);
     if (damageTravel <= 0.0f) return;
     const glm::vec3 end = from + stagDir * damageTravel;
     for (auto& enemy : enemies) {
@@ -312,7 +378,7 @@ void advanceStag(float dt) {
             const glm::vec3 point = nearby.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
             const glm::vec3 delta = point - center;
             const float distance = glm::length(delta);
-            if (distance <= STAG_WAVE_RADIUS && !segmentBlocked(center, point))
+            if (distance <= specialRadius(STAG_WAVE_RADIUS) && !segmentBlocked(center, point))
                 hurt(nearby, 1.0f, distance > 0.001f ? delta / distance : stagDir, SILVER_COLOR, SILVER_CORE);
         }
     }
@@ -324,7 +390,7 @@ void endFlight() {
     windLoop = 0;
     flight = 0.0f;
     descent = 0.85f;
-    flightReady = globalTime + 5.0f;
+    flightReady = globalTime + specialCooldown(5.0f);
 }
 
 void toggleFlight() {
@@ -352,17 +418,16 @@ void applyFlight(float dt, glm::vec3 wish, glm::vec3& velocity) {
     }
     const float vertical = static_cast<float>(glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS) -
         static_cast<float>(glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS);
-    const float speed = charging ? 9.0f : 19.0f;
+    const float speed = specialTravel(charging ? 9.0f : 19.0f);
     glm::vec3 target = glm::length(wish) > 0.01f ? glm::normalize(wish) * speed : glm::vec3(0);
     target.y = vertical * 9.0f;
     velocity = glm::mix(velocity, target, std::min(1.0f, 9.0f * dt));
 }
 
 void update(float dt) {
-    if (charging) charge = std::min(CHARGE_TIME, charge + dt);
+    if (charging) charge = std::min(specialPrep(CHARGE_TIME), charge + dt);
     guard = std::max(0.0f, guard - dt);
     kick = std::max(0.0f, kick - dt);
-    trace = std::max(0.0f, trace - dt);
     descent = std::max(0.0f, descent - dt);
     for (auto& wave : stagWaves) wave.time -= dt;
     for (auto& hit : shieldHits) hit.life -= dt;
@@ -381,20 +446,20 @@ void update(float dt) {
     std::erase_if(glows, [](const Glow& g) { return g.life <= 0.0f; });
     const auto chance = [dt](float perSecond, auto&& f) { for (float n = perSecond * dt + frand(0.0f, 1.0f); n >= 1.0f; n -= 1.0f) f(); };
     // 달리는 패트로누스: 몸에서 피어올라 뒤로 흩어지는 은빛 알갱이 + 몸을 비추는 빛
-    if (stagTime < STAG_DURATION + STAG_FADE_TIME) {
-        const glm::vec3 body = stagStart + stagDir * stagTravel + glm::vec3(0, 0.3f, 0);
-        if (stagTime < STAG_DURATION)
+    if (stagTime < stagDuration + STAG_FADE_TIME) {
+        const glm::vec3 body = stagPosition + glm::vec3(0, 0.3f, 0);
+        if (stagTime < stagDuration)
             chance(320.0f, [&] {
                 emit(body + glm::vec3(frand(-0.9f, 0.9f), frand(-1.2f, 1.8f), frand(-0.9f, 0.9f)) - stagDir * frand(0.0f, 2.0f),
                      -stagDir * frand(1.0f, 5.0f) + glm::vec3(frand(-0.8f, 0.8f), frand(0.3f, 2.0f), frand(-0.8f, 0.8f)),
                      glm::mix(glm::vec3(0.45f, 0.7f, 1.0f), glm::vec3(0.92f, 0.98f, 1.0f), frand(0.0f, 1.0f)), frand(0.5f, 1.1f), frand(0.05f, 0.13f), false, 1.2f, -0.8f);
             });
-        if (stagTime < STAG_DURATION && !stagBlocked)   // 발굽이 땅을 칠 때 튀는 은빛 불똥
+        if (stagTime < stagDuration && !stagBlocked)   // 발굽이 땅을 칠 때 튀는 은빛 불똥
             chance(60.0f, [&] {
                 const glm::vec3 hoof = body + glm::vec3(frand(-0.7f, 0.7f), -1.85f, frand(-0.7f, 0.7f));
                 emit(hoof, glm::vec3(frand(-3.0f, 3.0f), frand(2.0f, 6.0f), frand(-3.0f, 3.0f)) - stagDir * 4.0f, SILVER_CORE, frand(0.3f, 0.55f), 0.012f, true, 2.0f, 9.0f);
             });
-        fxLights.push_back({body, glm::vec3(0.55f, 0.78f, 1.0f) * 2.2f * glm::smoothstep(0.0f, STAG_FADE_TIME, STAG_DURATION + STAG_FADE_TIME - stagTime), 16.0f});
+        fxLights.push_back({body, glm::vec3(0.55f, 0.78f, 1.0f) * 2.2f * glm::smoothstep(0.0f, STAG_FADE_TIME, stagDuration + STAG_FADE_TIME - stagTime), 16.0f});
     }
     // 날아가는 주문: 뒤로 흩날리는 불씨 + 빛
     for (const auto& bolt : bolts) {
@@ -405,7 +470,6 @@ void update(float dt) {
         fxLights.push_back({bolt.pos, glm::vec3(1.0f, 0.4f, 0.12f) * 3.5f, 7.0f});
     }
     if (charging) fxLights.push_back({muzzle(), CURSE_COLOR * (0.5f + 1.5f * charge / CHARGE_TIME), 4.5f});
-    if (trace > 0.0f) fxLights.push_back({traceEnd, CURSE_COLOR * 3.0f * trace / PRECISION_TRACE_TIME, 9.0f});
     if (guard > 0.0f) fxLights.push_back({player.pos + glm::vec3(0, 1.5f, 0), glm::vec3(0.3f, 0.55f, 1.0f) * 1.6f * glm::smoothstep(0.0f, 0.17f, guard), 18.0f});
     // 비행: 눈앞에서 뒤로 스쳐 가는 바람 줄 (속도감)
     if (flight > 0.0f) {
@@ -420,10 +484,10 @@ void update(float dt) {
     std::erase_if(stagWaves, [](const StagWave& wave) { return wave.time <= 0.0f; });
     const float stagBefore = stagTime, guardBefore = guard + dt;
     advanceStag(dt);
-    if (stagBefore < STAG_DURATION && stagTime >= STAG_DURATION) {   // 수사슴이 은빛 알갱이로 흩어진다
+    if (stagBefore < stagDuration && stagTime >= stagDuration) {   // 수사슴이 은빛 알갱이로 흩어진다
         const glm::vec3 flat = glm::length(glm::vec2(stagDir.x, stagDir.z)) > 0.05f ? glm::normalize(glm::vec3(stagDir.x, 0, stagDir.z)) : glm::vec3(0, 0, 1);
         const glm::vec3 side = glm::cross(flat, glm::vec3(0, 1, 0));
-        const glm::vec3 feet = stagStart + stagDir * stagTravel - glm::vec3(0, 1.6f, 0);
+        const glm::vec3 feet = stagPosition - glm::vec3(0, 1.6f, 0);
         for (int i = 0; i < 260; ++i) {
             const glm::vec3 p = feet + flat * frand(-0.5f, 0.5f) * STAG_SCALE + side * frand(-0.12f, 0.12f) * STAG_SCALE + glm::vec3(0, frand(0.2f, 0.9f) * STAG_SCALE, 0);
             emit(p, flat * frand(1.0f, 5.0f) + glm::vec3(frand(-1.0f, 1.0f), frand(0.5f, 3.5f), frand(-1.0f, 1.0f)),
@@ -452,29 +516,40 @@ void update(float dt) {
         else flight -= dt;
     }
     for (auto& bolt : bolts) {
-        if (bolt.remaining <= 0.0f) continue;
-        const float distance = std::min(78.0f * dt, bolt.remaining);
-        if (distance <= 0.0f) continue;
-        const glm::vec3 intended = bolt.pos + bolt.direction * distance;
-        const glm::vec3 end = clipToWall(bolt.pos, intended);
-        {   // 지나온 길에 꼬불거리는 붉은 리본 (작은 빛 알갱이를 촘촘히)
-            const glm::vec3 side = glm::normalize(glm::cross(bolt.direction, glm::vec3(0, 1, 0)) + glm::vec3(1e-4f)), up = glm::cross(side, bolt.direction);
-            const float travelled = glm::distance(bolt.pos, end), base = 55.0f - bolt.remaining;
-            for (float d = 0.0f; d < travelled; d += 0.12f) {
-                const float k = base + d;
-                emit(bolt.pos + bolt.direction * d + (side * sinf(k * 2.3f) + up * cosf(k * 1.7f)) * 0.07f, randomDir() * 0.3f,
-                     {0.85f, 0.16f, 0.05f}, 0.32f, 0.045f, false, 3.0f, -0.3f);
+        for (float remaining = dt; remaining > 0.0f && bolt.remaining > 0.0f;) {
+            const float step = bolt.charged ? std::min(remaining, 1.0f / 90.0f) : remaining;
+            remaining -= step;
+            bolt.age += step;
+            if (bolt.charged) {
+                if (bolt.age >= PRECISION_LAUNCH_TIME) {
+                    if (const Enemy* target = spellTarget(bolt.pos, bolt.direction, bolt.remaining)) {
+                        const glm::vec3 delta = target->pos + glm::vec3(0, ENEMY_H * 0.53f, 0) - bolt.pos;
+                        bolt.direction = glm::normalize(glm::mix(bolt.direction, glm::normalize(delta), step * 7.0f));
+                    }
+                }
+                if (bolt.trail.empty() || glm::distance(bolt.trail.back(), bolt.pos) >= 0.45f) {
+                    bolt.trail.push_back(bolt.pos);
+                    if (bolt.trail.size() > 16) bolt.trail.pop_front();
+                }
             }
-        }
-        if (Enemy* enemy = firstHit(bolt.pos, end)) {
-            explode(enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), {1.0f, 0.35f, 0.08f}, {1.0f, 0.82f, 0.5f}, 0.7f, 16);
-            playSoundAt("harry/hit", enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), 0.9f, 1.1f);
-            hurt(*enemy, 0.6f, bolt.direction, FIRE_COLOR, FIRE_CORE);
-            bolt.remaining = 0.0f;
-        } else {
-            if (glm::distance(end, intended) > 0.001f) explode(end, {1.0f, 0.35f, 0.08f}, {1.0f, 0.8f, 0.45f}, 0.45f, 10);   // 벽에 맞음
-            bolt.pos = end;
-            bolt.remaining = glm::distance(end, intended) > 0.001f ? 0.0f : bolt.remaining - distance;
+            const float distance = std::min((bolt.charged ? PRECISION_SPEED : 78.0f) * step, bolt.remaining);
+            const glm::vec3 intended = bolt.pos + bolt.direction * distance;
+            const glm::vec3 end = clipToWall(bolt.pos, intended);
+            if (Enemy* enemy = firstHit(bolt.pos, end)) {
+                const glm::vec3 center = enemy->pos + glm::vec3(0, ENEMY_H * 0.53f, 0);
+                spawnSparks(center, red.color, bolt.charged ? 26 : 8, bolt.charged ? 5.5f : 2.8f);
+                playSoundAt("harry/hit", center, bolt.charged ? 0.9f : 0.6f, bolt.charged ? 0.85f : 1.1f);
+                if (bolt.charged) {
+                    explode(center, CURSE_COLOR, CURSE_CORE, 1.6f, 46);
+                    enemy->aimT = 0.0f;
+                    enemy->shootCd = std::max(enemy->shootCd, 1.4f);
+                }
+                hurt(*enemy, (bolt.charged ? 1.6f : 0.6f) * bolt.damageScale, bolt.direction, bolt.charged ? CURSE_COLOR : red.color, bolt.charged ? CURSE_CORE : red.color);
+                bolt.remaining = 0.0f;
+            } else {
+                bolt.pos = end;
+                bolt.remaining = glm::distance(end, intended) > 0.001f ? 0.0f : bolt.remaining - distance;
+            }
         }
     }
     std::erase_if(bolts, [](const Bolt& bolt) { return bolt.remaining <= 0.0f; });
@@ -483,8 +558,8 @@ void update(float dt) {
 void clearActive() {
     if (flight > 0.0f) endFlight();
     charging = false;
-    charge = kick = guard = trace = descent = stagTravel = 0.0f;
-    stagTime = STAG_DURATION + STAG_FADE_TIME;
+    charge = kick = guard = descent = 0.0f;
+    stagTime = stagDuration + STAG_FADE_TIME;
     stagBlocked = true;
     bolts.clear();
     stagWaves.clear();
@@ -800,8 +875,6 @@ glm::mat4 wandPose(glm::vec3 butt, glm::vec3 dir, float length) {
     return glm::translate(glm::mat4(1), butt) * orientTo(-dir) * glm::scale(glm::mat4(1), glm::vec3(length * 1.5f, length * 1.5f, length));
 }
 
-constexpr float WAND_LENGTH = 0.40f, WAND_BACK = 0.05f;    // 주먹 뒤로 나온 손잡이 길이
-
 void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::mat4 view = glm::translate(invView, {bx * 0.55f, by * 0.55f, 0});
     const Material robe = modelMaterial();
@@ -817,56 +890,21 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
             stroke(ride, front - along * d, front - along * (d + 0.025f), 0.075f, gold);
         drawModel(part("arm_r"), ride * armPose(front - along * 0.85f, along, -HAND_ROLL, -1.0f), robe);   // 왼손: 쥔 막대 축을 자루에 맞춘다
     }
-    const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
-    const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.23f, -0.18f, -0.55f), aim);
-        const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.10f, 0.80f, -0.60f), glm::vec3(-0.12f, 0.20f, -0.97f), aim)
-        + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
+    const float aim = charging ? glm::smoothstep(0.0f, specialPrep(CHARGE_TIME), charge) : 0.0f;
+    const WandHand hand = wandHand(aim);
+    const glm::vec3 grip = hand.grip, dir = hand.direction;
     const glm::vec3 reach = glm::normalize(dir + ARM_BEND);
     drawModel(part("arm_r"), view * armPose(grip, reach, HAND_ROLL, 1.0f), robe);
     drawModel(part("wand"), view * wandPose(grip - dir * WAND_BACK, dir, WAND_LENGTH), oak);
     if (!fxReady()) return;
-    const glm::vec3 tip = glm::vec3(view * glm::vec4(grip + dir * (WAND_LENGTH - WAND_BACK), 1.0f));
+    const glm::vec3 tip = glm::vec3(view * glm::vec4(hand.tip(), 1.0f));
     const glm::vec3 worldDir = glm::normalize(glm::mat3(view) * dir);
     FxScope scope(glm::vec3(invView[3]), true);
-    if (flight > 0.0f) {
-        const glm::mat4 ride = view * glm::translate(glm::mat4(1), {0, -0.7f, 0}) * glm::rotate(glm::mat4(1), broomBank, glm::vec3(0, 0, 1))
-            * glm::translate(glm::mat4(1), {0, 0.7f + 0.012f * sinf(globalTime * 2.3f), 0});
-        const glm::vec3 rear(-0.05f, -0.62f, 0.35f), front(0.05f, -0.42f, -1.75f), along = glm::normalize(front - rear);
-        const glm::vec3 side = glm::normalize(glm::cross(along, glm::vec3(0, 1, 0))), up = glm::cross(side, along);
-        fxLook(4, {1.0f, 0.95f, 0.75f}, {1.0f, 0.6f, 0.2f}, 0.8f + 0.2f * sinf(globalTime * 9.0f));
-        fxDraw(sphereMesh(10, 16), ride * glm::translate(glm::mat4(1), front + along * 0.06f) * glm::scale(glm::mat4(1), glm::vec3(0.09f)));
-        fxLook(4, {1.0f, 0.9f, 0.6f}, {1.0f, 0.55f, 0.15f}, 0.9f);
-        for (int i = 0; i < 26; ++i) {   // 꼭지에서 생겨 자루를 감고 돌며 뒤로 흘러간다
-            const float life = glm::fract(globalTime * 1.4f + i / 26.0f), a = i * 2.4f + globalTime * 5.0f, r = 0.05f + 0.12f * life;
-            const glm::vec3 p = glm::mix(front, rear, life) + (side * cosf(a) + up * sinf(a)) * r;
-            fxDraw(sphereMesh(6, 8), ride * glm::translate(glm::mat4(1), p) * glm::scale(glm::mat4(1), glm::vec3(0.012f * (1.0f - life) + 0.004f)));
-        }
-    }
-    if (charging || trace > 0.0f) {
-        const float flame = charging ? 0.38f + aim * 0.62f : trace / PRECISION_TRACE_TIME;
+    if (charging) {
+        const float flame = 0.38f + aim * 0.62f;
         const float flicker = 1.0f + 0.12f * sinf(globalTime * 37.0f);
         spellFlame(tip - worldDir * 0.015f, worldDir, (0.06f + flame * 0.16f) * flicker, 0.035f + flame * 0.03f, flame, CURSE);
-        if (charging) {
-            chargeEmbers(tip, worldDir, 0.4f + aim * 0.6f);
-            const glm::mat4 axis = glm::translate(glm::mat4(1), tip) * orientTo(worldDir);
-            fxLook(4, CURSE_CORE, CURSE_COLOR, 0.5f + 0.5f * aim);
-            for (int i = 0; i < 14; ++i) {   // 둘레에서 나선을 그리며 끝으로 빨려 드는 불씨
-                const float life = glm::fract(globalTime * 2.3f + i / 14.0f), angle = i * 2.7f + globalTime * 6.0f;
-                const float radius = 0.16f * (1.0f - life) * (1.0f - life);
-                fxDraw(sphereMesh(6, 8), axis * glm::translate(glm::mat4(1), glm::vec3(cosf(angle) * radius, sinf(angle) * radius, 0.06f * (1.0f - life)))
-                    * glm::scale(glm::mat4(1), glm::vec3(0.006f + 0.008f * life)));
-            }
-            const float pulse = 1.0f + 0.25f * sinf(globalTime * 30.0f);
-            fxLook(4, CURSE_CORE, CURSE_COLOR, 0.9f);
-            fxDraw(sphereMesh(10, 16), glm::translate(glm::mat4(1), tip) * glm::scale(glm::mat4(1), glm::vec3((0.025f + 0.05f * aim) * pulse)));
-            // 지팡이 끝을 둘러싸고 서로 반대로 도는 마법진 두 겹 (원판이 지팡이 축에 수직)
-            const glm::mat4 face = glm::translate(glm::mat4(1), tip + worldDir * 0.03f) * orientTo(worldDir) * glm::rotate(glm::mat4(1), 0.5f * PI, glm::vec3(1, 0, 0));
-            const float open = glm::smoothstep(0.0f, 1.0f, aim);
-            fxLook(6, CURSE_COLOR, CURSE_CORE, 0.85f * open);
-            fxDraw(discMesh(), face * glm::rotate(glm::mat4(1), globalTime * 3.0f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(0.24f * open, 1, 0.24f * open)));
-            fxLook(3, CURSE_COLOR, CURSE_CORE, 0.6f * open);
-            fxDraw(discMesh(), glm::translate(face, {0, 0.025f, 0}) * glm::rotate(glm::mat4(1), -globalTime * 4.5f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(0.12f * open, 1, 0.12f * open)));
-        }
+        chargeEmbers(tip, worldDir, 0.4f + aim * 0.6f);
     } else if (kick > 0.0f) {
         spellFlame(tip - worldDir * 0.015f, worldDir, 0.1f, 0.045f, kick / 0.15f);
     }
@@ -877,37 +915,42 @@ void drawEffects() {
     if (!fxReady()) return;
     FxScope scope(eyePosition(), false);
     for (const auto& bolt : bolts) {
-        spellFlame(bolt.pos - bolt.direction * 0.9f, bolt.direction, 0.9f, 0.11f, 1.0f);       // 가늘고 밝은 머리
-        spellFlame(bolt.pos - bolt.direction * 3.4f, bolt.direction, 2.6f, 0.03f, 0.6f);      // 실처럼 늘어지는 꼬리
+        const float head = bolt.charged ? 0.7f : std::min(0.7f, bolt.age * 78.0f);
+        spellFlame(bolt.pos - bolt.direction * head, bolt.direction, head, bolt.charged ? 0.36f : 0.11f, 1.0f, bolt.charged ? CURSE : FIRE);
+        if (!bolt.charged) {
+            const float tailStart = std::min(3.2f, bolt.age * 78.0f);
+            spellFlame(bolt.pos - bolt.direction * tailStart, bolt.direction, tailStart - 0.5f, 0.07f, 0.55f);
+            continue;
+        }
+        for (size_t i = 0; i < bolt.trail.size(); ++i) {
+            const glm::vec3 next = i + 1 < bolt.trail.size() ? bolt.trail[i + 1] : bolt.pos;
+            const glm::vec3 delta = next - bolt.trail[i];
+            const float length = glm::length(delta);
+            const float strength = float(i + 1) / float(bolt.trail.size());
+            if (length > 0.001f)
+                spellFlame(bolt.trail[i], delta / length, length, 0.20f * strength, strength, CURSE);
+        }
     }
     // 패트로누스 충격파: 바닥의 얇은 빛 고리 + 조금 늦게 퍼지는 허리 높이 고리
     for (const auto& wave : stagWaves) {
         const float fade = wave.time / STAG_WAVE_TIME, grow = 1.0f - fade * fade * fade;
-        const float radius = glm::mix(0.3f, STAG_WAVE_RADIUS, grow);
+        const float radius = glm::mix(0.3f, specialRadius(STAG_WAVE_RADIUS), grow);
         const glm::vec3 ground = wave.center - glm::vec3(0, ENEMY_H * 0.5f - 0.06f, 0);
         fxLook(3, {0.45f, 0.7f, 1.0f}, {0.92f, 0.98f, 1.0f}, fade * fade);
         fxDraw(discMesh(), glm::translate(glm::mat4(1), ground) * glm::scale(glm::mat4(1), glm::vec3(radius * 2.0f, 1, radius * 2.0f)));
         fxLook(3, {0.45f, 0.7f, 1.0f}, {0.92f, 0.98f, 1.0f}, 0.5f * fade * fade);
         fxDraw(discMesh(), glm::translate(glm::mat4(1), wave.center) * glm::scale(glm::mat4(1), glm::vec3(radius * 1.3f, 1, radius * 1.3f)));
     }
-    if (trace > 0.0f) {
-        const glm::vec3 delta = traceEnd - traceStart;
-        const float length = glm::length(delta);
-        if (length > 0.001f) {
-            spellFlame(traceStart, delta / length, length, 0.13f, trace / PRECISION_TRACE_TIME, CURSE);
-            spellFlame(traceStart, delta / length, length, 0.36f, 0.3f * trace / PRECISION_TRACE_TIME, CURSE);   // 옅은 바깥 기운
-        }
-    }
-    if (stagTime < STAG_DURATION + STAG_FADE_TIME) {
+    if (stagTime < stagDuration + STAG_FADE_TIME) {
         const Model* stag = part("stag");
-        const float fade = 0.55f + 0.45f * glm::smoothstep(0.0f, STAG_FADE_TIME, STAG_DURATION + STAG_FADE_TIME - stagTime);
-        const float dissolve = std::max(1.0f - glm::smoothstep(0.0f, 0.4f, stagTime), glm::smoothstep(STAG_DURATION, STAG_DURATION + STAG_FADE_TIME * 0.8f, stagTime));
+        const float fade = 0.55f + 0.45f * glm::smoothstep(0.0f, STAG_FADE_TIME, stagDuration + STAG_FADE_TIME - stagTime);
+        const float dissolve = std::max(1.0f - glm::smoothstep(0.0f, 0.4f, stagTime), glm::smoothstep(stagDuration, stagDuration + STAG_FADE_TIME * 0.8f, stagTime));
         glUniform1f(fx.sweep, std::max(dissolve, 0.001f));
         const float gait = stagBlocked ? 0.0f : stagTime * 24.0f;
         const glm::vec3 flat(stagDir.x, 0.0f, stagDir.z);
         const glm::vec3 heading = glm::length(flat) > 0.05f ? glm::normalize(flat) : glm::vec3(0, 0, 1);
         const auto poseAt = [&](float travel, float phase) {   // 뛰어오를 때 몸이 솟고 앞뒤로 출렁인다
-            const glm::vec3 pos = stagStart + stagDir * travel + glm::vec3(0, fabsf(sinf(phase)) * 0.35f - 1.6f, 0);
+            const glm::vec3 pos = stagPosition + stagDir * (travel - stagTravel) + glm::vec3(0, fabsf(sinf(phase)) * 0.35f - 1.6f, 0);
             return glm::translate(glm::mat4(1), pos) * orientTo(heading) * glm::rotate(glm::mat4(1), sinf(phase) * 0.12f, glm::vec3(1, 0, 0))
                 * glm::scale(glm::mat4(1), glm::vec3(STAG_SCALE));
         };
@@ -979,15 +1022,15 @@ void drawEffects() {
 void drawHud(Batch2D& b, int w, int h) {
     const float s = h / 480.0f;
     const auto status = [&](const char* label, float time, int row, bool active) {
-        std::string text(label);
-        if (time > 0.0f) text += " " + std::to_string(static_cast<int>(ceilf(time)));
+        const std::string text = cooldownLabel(label, time, active ? "" : " READY");
         drawText(b, w - textWidth(text, s) - 12 * s, row * s, s, text,
             active ? glm::vec4(silver.color, 1.0f) : glm::vec4(0.83f, 0.88f, 0.94f, 1.0f));
     };
     status("[Q] PATRONUS", stagReady - globalTime, 16, false);
-    status("[E] PROTEGO", guard > 0.0f ? guard : guardReady - globalTime, 30, guard > 0.0f);
-    status("[SHIFT] BROOM", flight > 0.0f ? flight : flightReady - globalTime, 44, flight > 0.0f);
-    if (charging) status(charge >= CHARGE_TIME ? "RELEASE TO CAST" : "CHARGING", 0.0f, 58, true);
+    status(guard > 0.0f ? "[E] PROTEGO ACTIVE / CD" : "[E] PROTEGO", guardReady - globalTime, 30, guard > 0.0f);
+    status(flight > 0.0f ? "[SHIFT] BROOM ACTIVE / CD" : "[SHIFT] BROOM", flightReady - globalTime, 44, flight > 0.0f);
+    if (charging) status(charge >= specialPrep(CHARGE_TIME) ? "[RMB] RELEASE TO CAST" : "[RMB] CHARGING", 0.0f, 58, true);
+    else status("[RMB] CHARGED SPELL", precisionReady - globalTime, 58, false);
 }
 
 AbilityDef definition() {

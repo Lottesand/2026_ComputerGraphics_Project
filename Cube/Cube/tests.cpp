@@ -1,6 +1,7 @@
 // 확인용 모드: --shot 스크립트 테스트, --bench 성능 측정
 #include "cube.h"
 #include "abilities/ability_1.h"
+#include "special_augments.h"
 #include "abilities/ability_8.h"
 
    // 시작 직후 드라이버 준비(셰이더·텍스처 업로드) 시간이 섞이지 않도록 예열을 넉넉히
@@ -244,6 +245,7 @@ void aimAt(glm::vec3 p) {
 }
 
 void shotScript(int frame, int w, int h) {
+    if (frame == 1) std::cout << std::unitbuf;
     if (frame == 1) {
         boxes.clear();
         enemies.clear();
@@ -263,7 +265,7 @@ void shotScript(int frame, int w, int h) {
         const bool selectsFirst = enemies.front().hp == 1.0f;
         abilityKey(AK_LMB, true);
         abilityUpdate(0.10f);
-        check(selectsFirst && enemies.front().hp == 0.5f && enemies.front().pos.z < -5.5f,
+        check(selectsFirst && enemies.front().hp == 0.25f && enemies.front().pos.z < -5.5f,
             "air cannon equips then hits and pushes");
 
         abilityKey(AK_RMB, true);
@@ -274,14 +276,21 @@ void shotScript(int frame, int w, int h) {
         const bool conflictingClickIgnored = enemyScale(enemies.front()) == 1.0f;
         abilityKey(AK_RMB, true);
         check(lightSelected && conflictingClickIgnored && enemyScale(enemies.front()) == 1.5f &&
-            enemies.front().hp == 0.5f, "big light expands hit size and mouse lock");
+            enemies.front().hp == 0.25f, "big light expands hit size and mouse lock");
 
         player.pitch = -PI * 0.40f;
         abilityKey(AK_E, true);
         abilityKey(AK_E, true);
+        enemies.front().pos = {0, 0, -2};
+        const glm::vec3 boundPosition = enemies.front().pos;
+        updateEnemies(0.5f);
+        check(enemies.front().pos == boundPosition, "time cloth holds enemies in place");
         bullets.push_back({{0, 1, -2}, {4, 0, 0}, false, true, 4.0f});
         updateBullets(0.5f);
-        check(bullets.size() == 1 && fabsf(bullets.front().pos.x - 0.8f) < 0.01f, "time cloth slows enemy shots");
+        const bool paused = bullets.size() == 1 && bullets.front().pos.x == 0.0f;
+        abilityUpdate(3.01f);
+        updateBullets(0.5f);
+        check(paused && bullets.size() == 1 && fabsf(bullets.front().pos.x - 2.0f) < 0.01f, "time cloth immobilizes enemy shots for three seconds");
         bullets.clear();
         enemies.clear();
 
@@ -382,7 +391,7 @@ void shotScript(int frame, int w, int h) {
         spawn({0, 0, -4});
         abilityKey(AK_LMB, true);
         abilityUpdate(0.23f);
-        check(fabsf(enemies.front().hp - 0.4f) < 0.001f, "fireball hits");
+        check(fabsf(enemies.front().hp - 0.22f) < 0.001f, "faster fireball hits for boosted damage");
 
         enemies.clear();
         spawn({0, 0, 0});
@@ -431,19 +440,22 @@ void shotScript(int frame, int w, int h) {
         abilityUpdate(0.01f);
         check(rejected && enlarged && !enemies[1].alive && enemies[2].alive, "mega clearance and twelve meter pound");
 
-        abilityKey(AK_E, true);
-        const bool invulnerable = abilityBlocksHit({0, 0, 1}, nullptr);
-        abilityUpdate(4.01f);
-        check(invulnerable && !abilityBlocksHit({0, 0, 1}, nullptr), "star expires after four seconds");
         player.onGround = true;
         abilityKey(AK_SHIFT, true);
         check(!player.onGround && player.vel.z < -12.0f && player.vel.y > 0.0f, "long jump");
+        abilityUpdate(4.01f);
         const float fullSize = mario->bodyScale();
         abilityUpdate(2.5f);
         const float shrinking = mario->bodyScale();
         abilityUpdate(0.4f);
         check(shrinking > 1.0f && shrinking < fullSize && mario->bodyScale() == 1.0f,
             "mega shrinks gradually before expiration");
+        abilityKey(AK_E, true);
+        const bool invulnerable = abilityBlocksHit({0, 0, 1}, nullptr);
+        abilityUpdate(4.01f);
+        const bool extended = abilityBlocksHit({0, 0, 1}, nullptr);
+        abilityUpdate(4.01f);
+        check(invulnerable && extended && !abilityBlocksHit({0, 0, 1}, nullptr), "star expires after eight seconds");
         globalTime = time;
         restartRun();
     }
@@ -958,8 +970,17 @@ void shotScript(int frame, int w, int h) {
         if (reflected || timedOut(200, "bullet reflected")) {
             std::cout << "[test] guard reflected " << reflected << " guard hits " << cap.guardHits << " hp " << player.hp << "\n";
             ck(reflected && cap.guardHits == 1 && player.hp == 1000, "reflect without damage");
+            abilityUpdate(3.1f);
+            ck(cap.guarding, "guard remains up past former three-second limit");
             abilityTestHold[AK_RMB] = false;
             bullets.clear(); enemies.clear();
+            addEnemy(player.pos + glm::vec3(0, 0, 35.0f));
+            cap.qCd = 0.0f;
+            abilityKey(AK_Q, true);
+            ck(cap.shield == SH_HOME, "Q returns without a target in range");
+            abilityUpdate(0.02f);
+            ck(cap.shield == SH_HELD && cap.qCd > 0.0f, "targetless Q returns to hand and starts cooldown");
+            enemies.clear();
             for (glm::vec3 p : { glm::vec3(0, 0, 12), glm::vec3(10, 0, -10), glm::vec3(-4, 0, -16), glm::vec3(14, 0, 10), glm::vec3(6, 0, 16) }) addEnemy(p);
             killsAt = kills;
             cap.qCd = 0.0f;
@@ -1140,10 +1161,10 @@ void shotScript(int frame, int w, int h) {
             player.pos = glm::vec3(0, y, 0);
             tapPlace();
         }
-        const bool stacked = boxes.size() == 3 && fabsf(boxes.back().bmax().y - 2.85f) < 0.02f;
-        steveCheck(stacked && groundHeightAt(player.pos, PLAYER_R) > 2.8f, "underfoot stack and limit");
+        const bool stacked = boxes.size() == 4 && fabsf(boxes.back().bmax().y - 3.80f) < 0.02f;
+        steveCheck(stacked && groundHeightAt(player.pos, PLAYER_R) > 3.7f, "underfoot stack exceeds old limit");
         abilityUpdate(3.1f);
-        steveCheck(boxes.size() == 3, "placement stays unlit");
+        steveCheck(boxes.size() == 4, "placement stays unlit");
         abilityKey(AK_RMB, true);
         abilityTestHold[AK_RMB] = true;
         abilityUpdate(0.51f);
@@ -1157,9 +1178,9 @@ void shotScript(int frame, int w, int h) {
         abilityKey(AK_RMB, false);
         addEnemy(glm::vec3(5, 0, 0));
         addEnemy(glm::vec3(7, 0, 0));
-        const bool stillCounting = boxes.size() == 3;
+        const bool stillCounting = boxes.size() == 4;
         abilityUpdate(1.51f);
-        steveCheck(stillCounting && boxes.empty(), "three blocks chain after irreversible ignition");
+        steveCheck(stillCounting && boxes.empty(), "four blocks chain after irreversible ignition");
         steveCheck(!enemies[0].alive && enemies[1].alive, "tnt blasts within six meters");
         enemies.clear();
 
@@ -1263,8 +1284,11 @@ void shotScript(int frame, int w, int h) {
             abilityKey(AK_RMB, true);
             player.pos.z = -0.9f;
             abilityUpdate(0.1f);
-            poCheck(enemies.front().hp < 4.0f && enemies.front().pos.z < -1.8f, "belly bump damages and pushes");
-            abilityUpdate(0.2f);
+            poCheck(enemies.front().hp < 4.0f && fabsf(enemies.front().pos.z + 4.52f) < 0.01f,
+                "belly bump damages and knocks back 2.72 meters");
+            const float remainingBumpTravel = glm::length(po->groundVelocity(0.8f, {}, {})) * 0.8f;
+            poCheck(fabsf(0.9f + remainingBumpTravel - 7.722f) < 0.01f, "belly bump travels triple its former distance");
+            abilityUpdate(0.8f);
 
             abilityKey(AK_E, true);
             abilityUpdate(1.75f);
@@ -1299,7 +1323,7 @@ void shotScript(int frame, int w, int h) {
         const AbilityDef* harry = curAbility();
         harryCheck(harry && harry->id == 10 && std::size(invSlots) == 8, "slot ten equips on eight-slot wheel");
         if (harry && harry->id == 10) {
-            addEnemy({0.0f, 0.0f, -40.0f});
+            addEnemy({3.0f, 0.0f, -40.0f});
             enemies.front().hp = 10.0f;
             enemies.front().shootCd = 0.0f;
             abilityKey(AK_RMB, true);
@@ -1310,8 +1334,11 @@ void shotScript(int frame, int w, int h) {
             abilityUpdate(0.34f);
             const bool heldUntilRelease = enemies.front().hp == 10.0f;
             abilityKey(AK_RMB, false);
-            harryCheck(heldUntilRelease && enemies.front().hp < 9.0f && enemies.front().shootCd >= 1.4f,
-                "charge releases long-range attack and delays enemy fire");
+            abilityUpdate(0.15f);
+            const bool hasFlightTime = enemies.front().hp == 10.0f;
+            abilityUpdate(0.85f);
+            harryCheck(heldUntilRelease && hasFlightTime && enemies.front().hp < 9.0f && enemies.front().shootCd >= 1.4f,
+                "charge homes toward an off-axis target and delays enemy fire");
             enemies.clear();
             addEnemy({0.0f, 0.0f, -5.0f});
             abilityKey(AK_LMB, true);
@@ -1339,6 +1366,15 @@ void shotScript(int frame, int w, int h) {
             boxes.pop_back();
             abilityUpdate(0.4f);
             harryCheck(!enemies[0].alive && enemies[1].alive, "Patronus stops when it reaches an obstacle");
+            globalTime += 12.1f;
+            enemies.clear();
+            addEnemy({4.5f, 0.0f, -14.0f});
+            abilityKey(AK_Q, true);
+            addEnemy({-9.0f, 0.0f, -22.0f});
+            addEnemy({30.0f, 0.0f, -15.0f});
+            for (int i = 0; i < 55; ++i) abilityUpdate(0.02f);
+            harryCheck(!enemies[0].alive && !enemies[1].alive && enemies[2].alive,
+                "Patronus seeks successive targets from either side within its search radius");
             globalTime = beforeWallTest;
             abilityKey(AK_E, true);
             abilityUpdate(6.9f);
@@ -1409,8 +1445,15 @@ void shotScript(int frame, int w, int h) {
                 survivor->cameraFovOverride() > 0, "rifle hits and stealth persists through firing");
             abilityKey(AK_RMB, false);
             abilityUpdate(0.9f);
-            survivor->reload();
-            abilityUpdate(1.8f);
+            bool keepsFiring = !survivor->reload;
+            for (int i = 0; i < 6; ++i) {
+                enemies.clear();
+                addEnemy({0, 0, -4});
+                abilityKey(AK_LMB, true);
+                keepsFiring = keepsFiring && !enemies.front().alive;
+                abilityUpdate(0.87f);
+            }
+            pubgCheck(keepsFiring, "fires beyond former magazine capacity without reload");
             enemies.clear();
             abilityKey(AK_E, true);
             abilityUpdate(0.65f);
@@ -1434,6 +1477,7 @@ void shotScript(int frame, int w, int h) {
             abilityKey(AK_SHIFT, false);
             pubgCheck(player.hp == 2, "first aid restores one health");
         }
+        if (const AbilityDef* genji = findAbility(2); genji && genji->test) genji->test();
         for (int item = 8; item < ITEM_COUNT; ++item) {
             if (const AbilityDef* ability = findAbility(item); ability && ability->test) ability->test();
         }
@@ -1451,6 +1495,59 @@ void shotScript(int frame, int w, int h) {
         bool wheelIntact = std::size(invSlots) == 8 && encounterItem < 0 && bannerText == "ABILITY WHEEL FULL";
         for (int item = 0; item < (int)std::size(invSlots); ++item) wheelIntact = wheelIntact && invSlots[item] == item;
         std::cout << "[test] ability roster preserves full eight-slot wheel" << (wheelIntact ? " ok\n" : " FAIL\n");
+        resetAugments();
+        const int priorCell = currentCell;
+        bool correctSchedule = true, differentSpecials = true, grantedSpecials = true;
+        std::vector<int> offeredSpecials;
+        int clears = 0;
+        for (int cell = 0; cell < 13; ++cell) {
+            if (cell == HUB_CELL) continue;
+            currentCell = cell;
+            recordAugmentClear(cell);
+            recordAugmentClear(cell);  // revisiting a cleared room must not advance the schedule.
+            ++clears;
+            startAugmentPick();
+            int specialCards = 0;
+            for (int i = 0; i < augOfferCount; ++i) specialCards += augments[augOffer[i]].skill;
+            const bool milestone = clears == 3 || clears == 6 || clears == 9;
+            correctSchedule = correctSchedule && augOfferCount == 3 && specialCards == int(milestone);
+            if (milestone && specialCards == 1) {
+                const int choice = augOfferCount - 1, id = augOffer[choice];
+                differentSpecials = differentSpecials &&
+                    std::find(offeredSpecials.begin(), offeredSpecials.end(), id) == offeredSpecials.end();
+                offeredSpecials.push_back(id);
+                const unsigned before = stats.specialAugments;
+                chooseAugment(choice);
+                grantedSpecials = grantedSpecials && stats.specialAugments != before && ownedAugments.back() == id;
+            } else {
+                chooseAugment(0);
+            }
+        }
+        std::cout << "[test] special augments only offered on clears 3, 6, 9"
+                  << (correctSchedule && offeredSpecials.size() == 3 ? " ok\n" : " FAIL\n");
+        std::cout << "[test] special augments award unique persistent effects"
+                  << (differentSpecials && grantedSpecials ? " ok\n" : " FAIL\n");
+        stats.specialAugments = (1u << 6) - 1u;
+        const auto closeEnough = [](float a, float b) { return fabsf(a - b) < 0.001f; };
+        const bool configuredEffects = hasSpecialAugment(SpecialAugment::TwinShot) &&
+            closeEnough(specialCooldown(1.5f), 1.5f) && closeEnough(specialCooldown(5.0f), 4.0f) &&
+            closeEnough(specialCooldown(15.0f), 13.0f) && closeEnough(specialDuration(10.0f), 13.0f) &&
+            closeEnough(specialPush(10.0f), 13.5f) && closeEnough(specialRadius(10.0f), 12.0f) &&
+            closeEnough(specialTravel(10.0f), 12.5f) && closeEnough(specialPrep(4.0f), 3.0f);
+        boxes.clear();
+        enemies.clear();
+        player = Player{};
+        equipItem(9);
+        addEnemy({0, 0, -5.0f});
+        enemies.front().hp = 10.0f;
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.16f);
+        std::cout << "[test] special twin shot adds a half-damage hero projectile"
+                  << (closeEnough(enemies.front().hp, 9.1f) ? " ok\n" : " FAIL\n");
+        resetAugments();
+        currentCell = priorCell;
+        std::cout << "[test] special augment modifiers and run reset"
+                  << (configuredEffects && stats.specialAugments == 0 ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

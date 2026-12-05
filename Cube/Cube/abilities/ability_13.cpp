@@ -2,6 +2,8 @@
 // 팔·여의봉·분신 모델은 Meshy 로 만들어 tools/wukong_bake.py 로 구웠다. 소리는 Unity AI(ElevenLabs SFX).
 // 이펙트는 모두 카메라를 보는 사각형(잔상 띠·섬광·충격 고리·불똥 줄·연기)을 자체 셰이더 하나로 그린다
 #include "ability_shapes.h"
+#include "cooldown_hud.h"
+#include "../special_augments.h"
 
 namespace {
 using namespace abilityShapes;
@@ -17,7 +19,7 @@ float rnd() { return (float)rand() / (float)RAND_MAX; }
 float rnd(float a, float b) { return a + (b - a) * rnd(); }
 
 constexpr float ChargeTime = 0.70f, ShortReach = 4.0f, LongReach = 15.0f;
-constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 1.65f;
+constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 2.475f;
 // 거대 봉은 손에 쥔 채 커진다. 눈 바로 앞이라 너무 굵으면 화면을 다 가린다
 constexpr float GiantLength = 23.0f, GiantDiameter = 0.55f, ShockRadius = 4.3f;
 constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
@@ -39,9 +41,14 @@ float hitStop = 0, kick = 0, spin = 0;    // spin: RMB 모을 때 봉이 돈 각
 bool charging = false;
 bool wasDead = false;
 float lastHurtT = 0;
-glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamForward{}, cloneAim{}, cloudDir{};
-float slamFloor = 0, cloneAttack = 0;
+glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamForward{}, cloudDir{};
+float slamFloor = 0;
 std::vector<glm::vec4> cloudTrail;      // 근두운 금빛 꼬리: xyz 위치, w 찍힌 시각
+// 분신: 각자 가까운 적에게 걸어가 치고, 플레이어의 LMB·RMB·Q 를 제자리에서 따라 한다
+struct Clone { glm::vec3 feet{}, facing{}, aim{}; float attack = 0, wait = 0; bool extending = false; };
+Clone clones[2];
+struct CloneSlam { glm::vec3 base, forward; };
+std::vector<CloneSlam> cloneSlams;
 
 glm::vec3 sideOf(glm::vec3 forward) { return glm::cross(forward, glm::vec3(0, 1, 0)); }
 glm::vec3 cloneOffset(float side) { return sideOf(flatForward()) * (side * 1.33f) + flatForward() * 2.1f; }
@@ -290,17 +297,56 @@ glm::vec3 hitLine(glm::vec3 start, glm::vec3 end, float damage, float padding) {
     return nearest;
 }
 
-void copyStrike(glm::vec3 point, float reach, bool thrust) {
-    if (cloneTime <= 0) return;
-    cloneAim = point;
-    cloneAttack = thrust ? 0.32f : 0.25f;
-    for (float side : {-1.0f, 1.0f}) {
-        const glm::vec3 start = cloneFeet(side) + glm::vec3(0, 1.30f, 0);
-        const glm::vec3 delta = point - start;
-        const float distance = glm::length(delta);
-        if (distance < 0.001f) continue;
-        const glm::vec3 end = start + delta / distance * std::min(distance + 0.32f, reach + 0.4f);
-        hitLine(start, end, thrust ? 0.46f : 0.27f, thrust ? 0.24f : 0.37f);
+void fightWithClones(float dt) {
+    for (Clone& clone : clones) {
+        clone.wait = std::max(0.0f, clone.wait - dt);
+        clone.attack = std::max(0.0f, clone.attack - dt);
+        if (clone.attack > 0.0f || charging) continue;
+        const glm::vec3 from = clone.feet + glm::vec3(0, 1.05f, 0);
+        Enemy* target = nullptr;
+        float nearest = 24.0f;
+        for (auto& enemy : enemies) {
+            const float distance = glm::distance(from, enemyCenter(enemy));
+            if (distance < nearest && visibleEnemy(enemy, from)) {
+                nearest = distance;
+                target = &enemy;
+            }
+        }
+        if (!target) continue;
+        clone.aim = enemyCenter(*target);
+        const glm::vec3 offset = clone.aim - from;
+        const glm::vec3 flat(offset.x, 0, offset.z);
+        const float distance = glm::length(flat);
+        if (distance > 0.01f) clone.facing = flat / distance;
+        if (distance > 1.7f) {
+            const float step = std::min(distance - 1.7f, dt * 7.0f);
+            const float clearance = 0.24f;
+            const glm::vec3 end = clippedEnd(from, from + clone.facing * (step + clearance));
+            glm::vec3 feet = clone.feet + clone.facing * glm::clamp(glm::distance(from, end) - clearance, 0.0f, step);
+            const float floor = groundHeightAt(feet, clearance);
+            if (fabsf(feet.y - floor) < 0.65f) {
+                feet.y = floor;
+                clone.feet = feet;
+            }
+        } else if (clone.wait <= 0.0f && fabsf(offset.y) < 1.5f) {
+            clone.wait = 0.68f;
+            clone.attack = 0.29f;
+            clone.extending = false;
+            hitLine(from, clone.aim + clone.facing * 0.25f, 0.46f, 0.32f);
+        }
+    }
+}
+
+void mirrorStrike(glm::vec3 direction, float reach, float damage, float padding, bool extending) {
+    if (cloneTime <= 0.0f) return;
+    for (Clone& clone : clones) {
+        const glm::vec3 start = clone.feet + glm::vec3(0, 1.05f, 0);
+        clone.facing = flatForward();
+        clone.aim = clippedEnd(start, start + direction * reach);
+        clone.attack = extending ? 0.32f : 0.28f;
+        clone.wait = std::max(clone.wait, clone.attack);
+        clone.extending = extending;
+        hitLine(start, clone.aim, damage, padding);
     }
 }
 
@@ -349,8 +395,6 @@ void meleeHit(const Swing& s) {
     const glm::vec3 eye = eyePosition(), fwd = flatForward();
     const bool heavy = s.kind == SMASH;
     lastHits = 0;
-    glm::vec3 target = eye + forwardDir() * 3.0f;
-    float best = 1e9f;
     // 휘두른 쪽으로 불똥이 튄다 (가로 베기는 왼쪽, 올려치기는 오른쪽 위, 내려찍기는 앞)
     const glm::vec3 swipe = s.kind == SWEEP ? -sideOf(fwd) : s.kind == RISE ? sideOf(fwd) + glm::vec3(0, 0.6f, 0) : fwd;
     for (auto& enemy : enemies) {
@@ -362,7 +406,6 @@ void meleeHit(const Swing& s) {
         const glm::vec3 dir = distance > 0.01f ? flat / distance : fwd;
         damageEnemy(enemy, s.damage, dir);
         ++lastHits;
-        if (distance < best) { best = distance; target = center; }
         impactFx(center - dir * 0.35f, glm::normalize(swipe + dir * 0.5f), heavy ? 1.4f : 1.0f);
         if (enemy.alive && enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime)      // 가벼운 적은 밀려난다
             enemy.pos += clippedEnd(center, center + dir * (heavy ? 1.4f : 0.6f)) - center;
@@ -383,7 +426,7 @@ void meleeHit(const Swing& s) {
         hitStop = heavy ? 0.09f : 0.055f;
         kick = std::max(kick, heavy ? 0.03f : 0.014f);
     }
-    copyStrike(target, s.reach, false);
+    mirrorStrike(forwardDir(), s.reach, 0.27f, 0.37f, false);
 }
 
 void melee() {
@@ -403,13 +446,13 @@ void beginThrust() {
     charging = true;
 }
 
-float thrustReach() { return glm::mix(ShortReach, LongReach, charge / ChargeTime); }
+float thrustReach() { return glm::mix(ShortReach, LongReach, charge / specialPrep(ChargeTime)); }
 
 void release(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
-    const float ratio = charge / ChargeTime, reach = thrustReach();
+    const float ratio = charge / specialPrep(ChargeTime), reach = thrustReach();
     charging = false;
-    thrustReady = ThrustCooldown;
+    thrustReady = specialCooldown(ThrustCooldown);
     thrustPose = 0.26f;
     thrustStart = eyePosition() - glm::vec3(0, 0.10f, 0);
     thrustEnd = clippedEnd(thrustStart, thrustStart + forwardDir() * reach);
@@ -421,7 +464,7 @@ void release(AbilityKey key) {
         playSound("wukong/hit", 1.0f, 0.85f);
         hitStop = 0.07f;
     }
-    copyStrike(point, reach, true);
+    mirrorStrike(forwardDir(), reach, glm::mix(0.32f, 0.46f, ratio), 0.24f, true);
     const glm::vec3 dir = forwardDir();
     // 봉 끝: 금빛 섬광, 봉에 수직인 공기 충격 고리 두 겹, 불똥이 앞으로
     flash(thrustHit, 2.0f + 1.5f * ratio, 0.25f, gold * 2.5f);
@@ -449,28 +492,34 @@ float lookUp(float age) {
     return 0.30f * glm::smoothstep(0.0f, RaiseEnd, age) * (1.0f - glm::smoothstep(FallStart, ImpactTime, age));
 }
 
-StaffPose giantPose(float age) {
+// lift: 화면이 올려다보는 만큼 손을 올리는 높이 (분신은 0)
+StaffPose giantPose(float age, glm::vec3 eye, glm::vec3 forward, float floor, float lift) {
     const float growth = glm::smoothstep(0.0f, RaiseEnd, age);
     const float shrink = 1.0f - glm::smoothstep(ImpactTime + 0.12f, ShrinkEnd, age);
     const float size = growth * shrink;
     const float s = glm::clamp((age - FallStart) / (ImpactTime - FallStart), 0.0f, 1.0f);
     const float swing = s * s;                                                  // 무게가 실려 점점 빨라진다
     const float windup = glm::smoothstep(RaiseEnd - 0.1f, FallStart, age) * (1.0f - s);
-    const glm::vec3 side = sideOf(slamForward), up(0, 1, 0);
-    const glm::vec3 eye = eyePosition();
-    // 화면이 올려다보는 만큼 손도 올려 화면 안에 둔다 (눈앞 0.85 m 에서 각도 θ ≈ 높이 0.85θ)
-    const glm::vec3 grip = eye + side * glm::mix(0.6f, SlamSide, swing) + up * (glm::mix(-0.3f, -0.6f, swing) + 0.85f * lookUp(age)) +
-        slamForward * glm::mix(0.85f, 0.8f, swing);
+    const glm::vec3 side = sideOf(forward), up(0, 1, 0);
+    const glm::vec3 grip = eye + side * glm::mix(0.6f, SlamSide, swing) + up * (glm::mix(-0.3f, -0.6f, swing) + lift) +
+        forward * glm::mix(0.85f, 0.8f, swing);
     const float diameter = glm::mix(StaffDiameter, GiantDiameter, size);
     const float length = glm::mix(1.6f, GiantLength, size);
     // 다 내려오면 먼 끝이 땅에 닿는 각도 (손 높이만큼 앞으로 기운다)
-    const float height = grip.y - slamFloor - diameter * 0.5f;
+    const float height = grip.y - floor - diameter * 0.5f;
     const float down = PI * 0.5f + asinf(glm::clamp(height / length, -1.0f, 1.0f));
     const float tilt = -0.14f * windup + down * swing;
-    const glm::vec3 axis = slamForward * sinf(tilt) + up * cosf(tilt);
+    const glm::vec3 axis = forward * sinf(tilt) + up * cosf(tilt);
     const glm::vec3 start = grip - axis * (0.3f + length * 0.05f);     // 아래 금테는 손 뒤로 (눈앞을 금덩이로 가리지 않게)
     const glm::vec3 end = clippedEnd(start, start + axis * length);
     return {start, end, grip, diameter, tilt};
+}
+
+// 화면이 올려다보는 만큼 손도 올려 화면 안에 둔다 (눈앞 0.85 m 에서 각도 θ ≈ 높이 0.85θ)
+StaffPose giantPose(float age) { return giantPose(age, eyePosition(), slamForward, slamFloor, 0.85f * lookUp(age)); }
+
+StaffPose cloneGiantPose(float age, const CloneSlam& clone) {
+    return giantPose(age, clone.base + glm::vec3(0, EYE_H, 0), clone.forward, clone.base.y, 0.0f);
 }
 
 void giantSlam() {
@@ -478,10 +527,14 @@ void giantSlam() {
     charging = false;
     swingT = -1;
     thrustPose = 0;
-    slamReady = 11.0f;
+    slamReady = specialCooldown(11.0f);
     slamAge = 0;
     playSound("wukong/extend", 0.8f, 0.6f);      // 봉이 하늘로 커지는 소리 (늘어나는 소리를 낮게)
     slamForward = flatForward();
+    cloneSlams.clear();
+    if (cloneTime > 0.0f) {
+        for (const Clone& clone : clones) cloneSlams.push_back({clone.feet, clone.facing});
+    }
     slamFloor = player.pos.y;
     const float ground = groundHeightAt(player.pos, 0.18f);
     if (fabsf(ground - slamFloor) < 2.0f) slamFloor = ground;
@@ -492,51 +545,49 @@ void giantSlam() {
             rnd(0.4f, 0.7f), rnd(0.04f, 0.08f), glm::vec4(gold * 2.5f, 1), 0, 0.5f, 0);
 }
 
-void giantHit() {
-    const StaffPose pose = giantPose(ImpactTime);
-    playSound("wukong/slam");
-    hitStop = 0.06f;
+// 봉 하나가 땅을 친 판정과 효과 (플레이어 봉, 분신 봉 각각)
+void applyGiantHit(const StaffPose& pose, glm::vec3 forward, float floor, float damageScale) {
     const glm::vec3 path = pose.end - pose.start;
     const float reach = glm::length(path);
     if (reach < 0.1f) return;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemyCenter(enemy);
-        if (glm::dot(center - pose.grip, slamForward) < 0) continue;                 // 등 뒤는 안 맞는다
+        if (glm::dot(center - pose.grip, forward) < 0) continue;                 // 등 뒤는 안 맞는다
         const float along = glm::clamp(glm::dot(center - pose.start, path) / (reach * reach), 0.0f, 1.0f);
         const glm::vec3 nearest = pose.start + path * along;
         const glm::vec3 delta = center - nearest;
         const glm::vec3 flat(delta.x, 0, delta.z);
         const float distance = glm::length(flat);
-        if (distance > ShockRadius || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
-        const glm::vec3 dir = distance > 0.01f ? flat / distance : slamForward;
+        if (distance > specialRadius(ShockRadius) || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
+        const glm::vec3 dir = distance > 0.01f ? flat / distance : forward;
         const bool direct = glm::length(flat) <= pose.diameter * 0.5f + ENEMY_R + 0.3f;      // 땅에 누운 봉 위에 선 적은 키와 상관없이 직격
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
-        damageEnemy(enemy, direct ? 3.35f : 0.85f, dir);
-        if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * 2.1f) - center;
+        damageEnemy(enemy, (direct ? 3.35f : 0.85f) * damageScale, dir);
+        if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * specialPush(2.1f)) - center;
         impactFx(center, glm::normalize(dir + glm::vec3(0, 0.5f, 0)), direct ? 1.5f : 0.8f);
     }
     // 봉이 떨어진 줄을 따라 흙먼지 벽이 양옆으로 밀려나고, 불똥과 돌 부스러기가 튄다
-    const glm::vec3 side = sideOf(slamForward), up(0, 1, 0);
+    const glm::vec3 side = sideOf(forward), up(0, 1, 0);
     const int bursts = std::max(1, (int)ceilf(reach / 1.5f));
     for (int i = 1; i <= bursts; ++i) {
         const float t = float(i) / bursts;
         glm::vec3 at = glm::mix(pose.start, pose.end, t);
-        at.y = slamFloor + 0.35f;
+        at.y = floor + 0.35f;
         for (float sd : {-1.0f, 1.0f}) dust(at + side * sd * 0.4f, 2, 0.3f, side * sd * rnd(4.0f, 6.5f), 1.3f, 1.5f);
         embers(at, 9, 8.0f, up * 0.6f);
         if (i % 2 == 0) rocks(at, 2, 5.0f);
         if (i % 3 == 0) ring(at, up, 3.0f, 0.5f, gold, 0.5f);
     }
     glm::vec3 tip = pose.end;
-    tip.y = slamFloor + 0.3f;
+    tip.y = floor + 0.3f;
     ring(tip, up, 13.0f, 0.75f, gold * 2.2f, 1.0f);
     ring(tip, up, 7.0f, 0.5f, glm::vec3(1.0f, 0.9f, 0.7f) * 2.5f, 1.0f);
     flash(tip, 9.0f, 0.4f, gold * 2.5f);
     pillar(tip, 14.0f, 1.4f, 0.5f, gold * 2.5f);
     for (int i = 3; i <= bursts; i += 2) {      // 봉 줄을 따라 금빛 섬광이 줄지어 터진다 (발치는 빼고)
         glm::vec3 at = glm::mix(pose.start, pose.end, float(i) / bursts);
-        at.y = slamFloor + 0.5f;
+        at.y = floor + 0.5f;
         flash(at, 3.0f, 0.3f, gold * 2.0f);
     }
     for (int k = 0; k < 14; ++k) {                                               // 먼 끝: 둥글게 퍼지는 먼지 고리
@@ -548,12 +599,20 @@ void giantHit() {
     rocks(tip, 10, 7.0f);
 }
 
+void giantHit() {
+    playSound("wukong/slam");
+    hitStop = 0.06f;
+    applyGiantHit(giantPose(ImpactTime), slamForward, slamFloor, 1.0f);
+    for (const CloneSlam& clone : cloneSlams)      // 분신도 제자리에서 같이 내리찍는다 (약하게)
+        applyGiantHit(cloneGiantPose(ImpactTime, clone), clone.forward, clone.base.y, 0.45f);
+}
+
 // =====================================================================================
 // E 분신, Shift 근두운
 // =====================================================================================
 void split() {
     if (cloneReady > 0 || slamAge >= 0) return;
-    cloneReady = 11.0f;
+    cloneReady = specialCooldown(11.0f);
     splitAge = 0;
     charging = false;
     swingT = -1;
@@ -561,10 +620,12 @@ void split() {
 }
 
 void spawnClones() {
-    cloneTime = CloneLife;
+    cloneTime = specialDuration(CloneLife);
     playSound("wukong/clone");
-    for (float side : {-1.0f, 1.0f}) {
-        const glm::vec3 feet = cloneFeet(side);
+    clones[0] = {cloneFeet(-1.0f), flatForward()};
+    clones[1] = {cloneFeet(1.0f), flatForward()};
+    for (const Clone& clone : clones) {
+        const glm::vec3 feet = clone.feet;
         flash(feet + glm::vec3(0, 1.0f, 0), 3.5f, 0.35f, gold * 2.2f);
         ring(feet + glm::vec3(0, 0.06f, 0), glm::vec3(0, 1, 0), 4.0f, 0.5f, gold * 2.0f, 1.0f);
         pillar(feet, 6.0f, 0.9f, 0.45f, gold * 2.2f);
@@ -577,8 +638,8 @@ void spawnClones() {
 
 void vanishClones() {
     playSound("wukong/vanish", 0.8f);
-    for (float side : {-1.0f, 1.0f}) {
-        const glm::vec3 feet = cloneFeet(side);
+    for (const Clone& clone : clones) {
+        const glm::vec3 feet = clone.feet;
         flash(feet + glm::vec3(0, 1.0f, 0), 2.6f, 0.3f, gold * 2.0f);
         dust(feet + glm::vec3(0, 0.9f, 0), 5, 0.4f, glm::vec3(0, 0.6f, 0), 0.8f, 0.7f, cloudColor, 0.5f);
         for (int i = 0; i < 14; ++i)      // 다시 털 한 올로: 금가루가 흩날린다
@@ -589,7 +650,7 @@ void vanishClones() {
 
 void ride() {
     if (cloudReady > 0) return;
-    cloudReady = 7.0f;
+    cloudReady = specialCooldown(7.0f);
     cloudTime = CloudTime;
     swingT = -1;
     playSound("wukong/cloud", 0.9f);
@@ -619,7 +680,7 @@ glm::vec3 motion(float dt, glm::vec3 velocity) {
     const float lift = cloudTime > CloudTime - 0.32f ? 5.4f : 0.0f;
     const float rise = pressed(GLFW_KEY_SPACE) - pressed(GLFW_KEY_LEFT_CONTROL);
     const float fade = glm::smoothstep(0.0f, 0.28f, cloudTime);
-    return glm::vec3(cloudDir.x * 13.5f * fade, lift + rise * 4.5f, cloudDir.z * 13.5f * fade);
+    return glm::vec3(cloudDir.x * specialTravel(17.55f) * fade, lift + rise * 4.5f, cloudDir.z * specialTravel(17.55f) * fade);
 }
 
 // 근두운이 나타나고 사라지는 정도 (0~1)
@@ -629,7 +690,8 @@ float cloudFade() {
 }
 
 void clearRoom() {
-    thrustPose = cloneTime = cloudTime = cloneAttack = charge = trailWait = puffWait = hitStop = kick = comboWindow = 0;
+    cloneSlams.clear();
+    thrustPose = cloneTime = cloudTime = charge = trailWait = puffWait = hitStop = kick = comboWindow = 0;
     slamAge = splitAge = swingT = -1;
     charging = false;
     particles.clear();
@@ -667,11 +729,12 @@ void tick(float realDt) {
         [](const glm::vec4& q) { return (float)globalTime - q.w > TrailLife; }), cloudTrail.end());
     const bool hadClones = cloneTime > 0;
     for (float* timer : {&meleeReady, &thrustReady, &slamReady, &cloneReady, &cloudReady,
-        &thrustPose, &cloneTime, &cloneAttack, &comboWindow}) *timer = std::max(0.0f, *timer - dt);
+        &thrustPose, &cloneTime, &comboWindow}) *timer = std::max(0.0f, *timer - dt);
     if (hadClones && cloneTime <= 0) vanishClones();
+    if (cloneTime > 0 && (slamAge < 0.0f || cloneSlams.empty())) fightWithClones(dt);
     if (charging && abilityHeld(AK_RMB)) {
-        charge = std::min(ChargeTime, charge + dt);
-        const float ratio = charge / ChargeTime;
+        charge = std::min(specialPrep(ChargeTime), charge + dt);
+        const float ratio = charge / specialPrep(ChargeTime);
         spin += dt * (9.0f + 21.0f * ratio);       // 점점 빨리 돈다
         const glm::vec3 center = camToWorld(twirlCenter());
         for (int i = 0; i < 2; ++i)
@@ -849,19 +912,23 @@ void drawWorld() {
     if (slamAge >= 0 && slamAge < ShrinkEnd) {
         const StaffPose pose = giantPose(slamAge);
         staff(glm::mat4(1), pose.start, pose.end, pose.diameter);
+        for (const CloneSlam& clone : cloneSlams) {
+            const StaffPose copy = cloneGiantPose(slamAge, clone);
+            staff(glm::mat4(1), copy.start, copy.end, copy.diameter);
+        }
     }
     if (cloneTime <= 0) return;
-    for (float side : {-1.0f, 1.0f}) {
-        const glm::vec3 feet = cloneFeet(side), forward = flatForward();
+    for (const Clone& clone : clones) {
+        const glm::vec3 feet = clone.feet, forward = clone.facing;
         const glm::mat4 model = glm::translate(glm::mat4(1), feet) *
             glm::rotate(glm::mat4(1), atan2f(forward.x, forward.z), glm::vec3(0, 1, 0));
         // Meshy 전신 (발바닥 0, 깃털 끝까지 키 1). 나타날 때 0.18초에 커지며 살짝 튀고, 사라질 때 줄어든다
-        const float born = glm::clamp((CloneLife - cloneTime) / 0.18f, 0.0f, 1.0f);
+        const float born = glm::clamp((specialDuration(CloneLife) - cloneTime) / 0.18f, 0.0f, 1.0f);
         const float pop = (glm::mix(0.15f, 1.0f, glm::smoothstep(0.0f, 1.0f, born)) + 0.12f * sinf(PI * born)) *
             glm::mix(0.3f, 1.0f, glm::smoothstep(0.0f, 0.2f, cloneTime));
         // 칠 때: 적 쪽으로 몸을 돌리고, 앞으로 내딛으며 상체를 숙인다 (리깅이 없어 몸 전체를 기울인다)
-        const float strike = cloneAttack > 0 ? sinf(PI * glm::clamp(cloneAttack / 0.32f, 0.0f, 1.0f)) : 0.0f;
-        const glm::vec3 toAim = cloneAim - feet;
+        const float strike = clone.attack > 0 ? sinf(PI * glm::clamp(clone.attack / 0.32f, 0.0f, 1.0f)) : 0.0f;
+        const glm::vec3 toAim = clone.aim - feet;
         const float turn = strike > 0 && glm::length(glm::vec2(toAim.x, toAim.z)) > 0.1f ?
             atan2f(toAim.x, toAim.z) - atan2f(forward.x, forward.z) : 0.0f;
         const glm::mat4 body = glm::translate(model, glm::vec3(0, 0, 0.35f * strike)) *
@@ -869,9 +936,10 @@ void drawWorld() {
             glm::rotate(glm::mat4(1), 0.22f * strike, glm::vec3(1, 0, 0)) *
             glm::scale(glm::mat4(1), glm::vec3(CloneHeight * pop));
         drawModel(part("body"), body, cloneMat);
-        if (cloneAttack > 0) {
+        if (clone.attack > 0) {
             const glm::vec3 start = feet + forward * 0.38f + glm::vec3(0, 1.0f, 0);
-            const glm::vec3 end = clippedEnd(start, glm::mix(start, cloneAim, 0.60f + cloneAttack));
+            const float reachBlend = clone.extending ? glm::smoothstep(0.0f, 0.14f, clone.attack) : 0.60f + clone.attack;
+            const glm::vec3 end = clippedEnd(start, glm::mix(start, clone.aim, reachBlend));
             staff(glm::mat4(1), start, end, StaffDiameter);
         } else {
             staff(model, {-0.78f, 0.86f, 0.30f}, {0.80f, 1.02f, 0.30f}, StaffDiameter);    // 두 주먹 앞으로 가로질러 든다
@@ -960,7 +1028,7 @@ void buildEffects() {
     // RMB 모으기: 봉 끝에 금빛이 뭉친다. 다 모이면 고동친다
     // RMB 모으기: 도는 봉 양끝이 금빛 원을 그리고, 가운데에 금빛이 뭉친다. 다 모이면 고동친다
     if (charging) {
-        const float ratio = charge / ChargeTime, speed = 9.0f + 21.0f * ratio;
+        const float ratio = charge / specialPrep(ChargeTime), speed = 9.0f + 21.0f * ratio;
         const glm::vec3 c = twirlCenter();
         for (float end : {1.0f, -1.0f}) {
             std::vector<glm::vec3> inner, outer;
@@ -1136,8 +1204,13 @@ void drawEffects() {
 float fovOverride() { return cloudTime > 0 ? gfx.fov + 14.0f * cloudFade() : 0.0f; }
 
 void drawHud(Batch2D& b, int w, int h) {
+    const float ui = h / 420.0f;
+    drawCooldownRow(b, w, ui, 30, "[RMB] EXTEND", thrustReady, charging ? " CHARGING" : " READY");
+    drawCooldownRow(b, w, ui, 44, "[Q] GIANT SLAM", slamReady);
+    drawCooldownRow(b, w, ui, 58, "[E] CLONES", cloneReady);
+    drawCooldownRow(b, w, ui, 72, cloudTime > 0.0f ? "[SHIFT] CLOUD ACTIVE / CD" : "[SHIFT] CLOUD", cloudReady);
     if (!charging && cloudTime <= 0) return;
-    const float ratio = charging ? charge / ChargeTime : cloudTime / CloudTime;
+    const float ratio = charging ? charge / specialPrep(ChargeTime) : cloudTime / CloudTime;
     const float left = w * 0.5f - 54, y = h * 0.37f;
     b.rect(left, y, 108, 4, glm::vec4(0.17f, 0.14f, 0.12f, 0.80f));
     b.rect(left, y, 108 * ratio, 4, glm::vec4(charging ? edge.color : mist.color, 0.92f));
@@ -1232,12 +1305,36 @@ void test() {
     const bool blewHair = splitAge > BlowTime && cloneTime == 0;
     testFrame("shot_ability_13_blow.ppm");
     abilityUpdate(0.24f);
-    abilityKey(AK_LMB, true);
-    abilityUpdate(0.2f);
-    check(blewHair && splitAge < 0 && cloneTime > 4.0f && enemies[0].hp < 8.8f, "two clones appear after the hair blow and focus a close enemy");
-    testFrame("shot_ability_13_clones.ppm");
     const size_t cloneFx = particles.size();
+    const glm::vec3 firstClone = clones[0].feet;
+    const bool spawned = blewHair && splitAge < 0 && cloneTime > 4.4f;
+    for (int i = 0; i < 8; ++i) abilityUpdate(0.10f);
+    check(spawned && enemies[0].hp < 10.0f, "two clones appear and attack without player input");
+    player.pos.x += 10.0f;
+    check(glm::distance(clones[0].feet, firstClone) < 4.0f, "active clones do not follow the player");
+    player.pos.x -= 10.0f;
+    testFrame("shot_ability_13_clones.ppm");
+    enemies.clear();
+    hitStop = 0;
+    player.pos.x += 10.0f;
+    for (const Clone& clone : clones) testTarget(clone.feet + glm::vec3(0, 0, -2.0f));
+    abilityKey(AK_LMB, true);
+    abilityUpdate(0.2f);      // 콤보 첫 타는 휘두르는 도중(hitT)에 맞는다
+    check(clones[0].attack > 0.0f && clones[1].attack > 0.0f && enemies[0].hp < 10.0f && enemies[1].hp < 10.0f,
+        "both clones copy melee from their own positions");
     swingT = -1;
+    hitStop = 0;
+    enemies.clear();
+    for (const Clone& clone : clones) testTarget(clone.feet + glm::vec3(0, 0, -10.0f));
+    abilityKey(AK_RMB, true);
+    abilityTestHold[AK_RMB] = true;
+    abilityUpdate(ChargeTime);
+    abilityTestHold[AK_RMB] = false;
+    const bool waitsForRelease = enemies[0].hp == 10.0f && enemies[1].hp == 10.0f;
+    abilityKey(AK_RMB, false);
+    check(waitsForRelease && clones[0].extending && clones[1].extending && enemies[0].hp < 10.0f && enemies[1].hp < 10.0f,
+        "both clones copy charged thrust on release");
+    player.pos.x -= 10.0f;
     hitStop = 0;
     abilityKey(AK_SHIFT, true);
     const glm::vec3 lift = motion(0.016f, glm::vec3(0));
@@ -1245,13 +1342,16 @@ void test() {
     abilityUpdate(0.1f);
     testFrame("shot_ability_13_cloud.ppm");
     player.pitch = 0;
-    abilityUpdate(0.50f);
+    for (int i = 0; i < 5; ++i) abilityUpdate(0.10f);
     const glm::vec3 cruise = motion(0.016f, glm::vec3(0));
     const bool trail = !cloudTrail.empty();
-    abilityUpdate(1.10f);
+    abilityUpdate(CloudTime - 0.59f);
     check(lift.y > 4 && cruise.z < -12 && cruise.y == 0 && motion(0.016f, glm::vec3(0, -2, 0)).y == -2,
         "cloud lifts cruises and returns to normal physics");
     check(cloneFx >= 40 && trail, "clone burst and golden cloud trail spawn");
+    slamReady = 0.0f;
+    abilityKey(AK_Q, true);
+    check(cloneSlams.size() == 2, "both active clones copy the giant slam");
     abilityUpdate(3.0f);
     check(cloneTime == 0 && !particles.empty(), "clones vanish in golden dust");
     revertTransform();
