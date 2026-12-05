@@ -620,6 +620,11 @@ Meshy 합계 **40 크레딧** (미리보기 5, refine 10). 다시 뽑은 것 없
 2차 (2026-12-05): 효과음 7개를 더 마법답게 다시 뽑음. 글 꼬리를 "magical fantasy wizard spell, sparkling twinkling chimes and shimmer layered in, cinematic, clean, dry, no reverb" 로 바꾸고
 반짝임·종소리를 섞음 + 빗자루 출발 소리 추가. Unity AI 8개 약 22 크레딧 (1차 포함 약 37). 주문 외침은 ElevenLabs eleven_v4 로 3줄 × 2테이크 (약 214 ElevenLabs 크레딧),
 imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
+3차 (2026-12-05): "더 묵직하게" → 8개를 다시 뽑음 (꼬리 "heavy, deep powerful sub bass, punchy thunderous impact, epic cinematic fantasy magic spell, dark and weighty, clean, dry, no reverb",
+약 17 크레딧, 누계 약 54). ffmpeg `bass=g=6:f=80` + 압축기 후 봉우리 -1 dBFS. 목소리는 압축기로 더 크게 만들고 재생 볼륨 1.5~1.6 (효과음에 묻혀 안 들렸음),
+좌클릭도 2.5초마다 한 번 "Stupefy!" 를 외친다.
+이펙트 떡칠: 능력 안 입자(`motes`: 불똥 줄·불씨·빛 알갱이), 폭발(`blasts`: 빛 구 모드 4, 충격 껍질 모드 5, 바닥 고리 모드 3), 방을 비추는 순간 빛
+(`fxLights`, 공용 cube.h·render.cpp 에 한 줄 훅). 눈 가까운 입자·빛 구는 흐리게 해서 화면을 덮지 않는다.
 
 이펙트 (`FX_FS`, 가산 블렌딩):
 - 주문 불꽃 (모드 2): 늘인 구 두 겹(바깥 빨강·안쪽 흰노랑), 축을 따라 흐르는 노이즈 두 겹. 지팡이 끝(충전·발사), 스투페파이 탄, 충전 발사 궤적.

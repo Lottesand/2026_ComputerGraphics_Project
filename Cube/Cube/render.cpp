@@ -631,6 +631,7 @@ void drawWorld(bool withEffects) {
     }
 }
 int statLights = 0;
+std::vector<LightSrc> fxLights;
 void uploadLights(glm::vec3 eye) {
     std::vector<LightSrc> cand;
     cand.reserve(localLights.size() + 40);
@@ -655,6 +656,8 @@ void uploadLights(glm::vec3 eye) {
     if (arrowPickupActive) cand.push_back({ arrowPickupPos + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.15f, 0.08f) * 2.0f, 6.0f });
     if (encounterPlaced) cand.push_back({ encounterPos + glm::vec3(0, 1.6f, 0), glm::vec3(1.0f, 0.25f, 0.9f) * 3.0f, 11.0f });
     if (augPickupActive) cand.push_back({ augPickupPos + glm::vec3(0, 1.8f, 0), glm::vec3(1.0f, 0.78f, 0.35f) * 3.0f, 9.0f });
+    cand.insert(cand.end(), fxLights.begin(), fxLights.end());
+    fxLights.clear();
     int n = std::min((int)cand.size(), MAX_LIGHTS);
     std::partial_sort(cand.begin(), cand.begin() + n, cand.end(), [&](const LightSrc& a, const LightSrc& b) {
         return glm::length(a.pos - eye) - a.range < glm::length(b.pos - eye) - b.range;
