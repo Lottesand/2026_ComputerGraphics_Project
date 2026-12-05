@@ -12,7 +12,7 @@ raw/ 의 GLB 는 커밋하지 않는다 (ABILITIES.md 능력 13 절에 프롬프
   body           분신 전신: 발바닥 y=0, 키(깃털 끝까지) 1, 얼굴이 +Z
 마지막 줄에 금테 길이(지름 배수)를 찍는다 → ability_13.cpp 의 CapLength
 """
-import shutil, struct, subprocess, sys, wave
+import json, shutil, struct, subprocess, sys, wave
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -109,11 +109,141 @@ def body():
     write("body", "body", transform(v, M), t)
 
 
+# (클립 이름, 파일, glb 안 동작 이름). ability_13.cpp 의 enum CloneClip 순서. 달리기는 리깅 작업에 딸려 오는 기본 동작(body_run.glb)
+CLONE_CLIPS = [("Combat_Stance", "body_anim.glb", "Combat_Stance"), ("Attack", "body_anim.glb", "Attack"),
+               ("Left_Slash", "body_anim.glb", "Left_Slash"), ("Thrust_Slash", "body_anim.glb", "Thrust_Slash"),
+               ("Running", "body_run.glb", None)]
+CLONE_FPS = 30.0
+
+
+def glb_read(path):
+    d = path.read_bytes()
+    n = struct.unpack_from("<I", d, 12)[0]
+    g = json.loads(d[20:20 + n])
+    b = d[20 + n + 8:]
+
+    def acc(i):
+        ac = g["accessors"][i]
+        k = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[ac["type"]]
+        t = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[ac["componentType"]]
+        v = g["bufferViews"][ac["bufferView"]]
+        item = np.dtype(t).itemsize * k
+        step = v.get("byteStride") or item
+        arr = np.frombuffer(b, np.uint8, v["byteLength"], v.get("byteOffset", 0) + ac.get("byteOffset", 0))
+        rows = np.lib.stride_tricks.as_strided(arr, (ac["count"], item), (step, 1))
+        return np.ascontiguousarray(rows).view(t).reshape(ac["count"], k).astype(np.float64)
+    return g, acc
+
+
+def trs(t, q, s):
+    x, y, z, w = q / np.linalg.norm(q)
+    M = np.eye(4)
+    M[:3, :3] = np.array([[1 - 2*(y*y + z*z), 2*(x*y - z*w), 2*(x*z + y*w)],
+                          [2*(x*y + z*w), 1 - 2*(x*x + z*z), 2*(y*z - x*w)],
+                          [2*(x*z - y*w), 2*(y*z + x*w), 1 - 2*(x*x + y*y)]]) * s
+    M[:3, 3] = t
+    return M
+
+
+def clone():
+    """분신 뼈대 애니메이션: Meshy 리깅 + 동작 4개 (body_anim.glb) + 달리기 (body_run.glb) → clone.mesh (바인드 정점·텍스처) + clone_anim.bin
+    clone_anim.bin: 'CUBA' 뼈 수, 클립 수, 정점 수 / 정점마다 뼈 4 (u16) / 가중치 4 (u8, 합 255) / 뼈마다 바인드 위치 3 /
+                    클립마다 이름 16, fps, 프레임 수, 맞는 시각(오른손이 가장 빠른 순간), 프레임 × 뼈 × 3×4 행렬 (행 우선)
+    행렬은 바인드 정점 → 분신 모델 공간 (발바닥 0, 키 1, 얼굴 +Z). 엉덩이의 수평 이동은 지워 제자리에서 움직인다."""
+    g, acc = glb_read(RAW / "body_anim.glb")
+    nodes = g["nodes"]
+    skin = g["skins"][0]
+    joints = skin["joints"]
+    inv_bind = acc(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+    mesh_node = next(n for n in nodes if "mesh" in n)
+    prim = g["meshes"][mesh_node["mesh"]]["primitives"][0]
+    at = prim["attributes"]
+    pos, nor, uv = acc(at["POSITION"]), acc(at["NORMAL"]), acc(at["TEXCOORD_0"])
+    jnt, wgt = acc(at["JOINTS_0"]).astype(np.int64), acc(at["WEIGHTS_0"])
+    idx = acc(prim["indices"]).astype(np.int64).reshape(-1, 3)
+    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
+    rest = {i: (np.array(n.get("translation", [0, 0, 0]), float), np.array(n.get("rotation", [0, 0, 0, 1]), float),
+                np.array(n.get("scale", [1, 1, 1]), float)) for i, n in enumerate(nodes)}
+
+    def world(local):
+        out = {}
+        def get(i):
+            if i not in out:
+                out[i] = (get(parent[i]) if i in parent else np.eye(4)) @ trs(*local[i])
+            return out[i]
+        return np.array([get(j) for j in joints])
+
+    def palette(local):
+        return world(local) @ inv_bind
+
+    def skinned(P):
+        m = np.einsum("vk,vkij->vij", wgt, P[jnt])
+        return np.einsum("vij,vj->vi", m, np.c_[pos, np.ones(len(pos))])[:, :3]
+
+    p0 = skinned(palette(rest))
+    lo, hi = p0.min(0), p0.max(0)
+    N = np.eye(4) / (hi[1] - lo[1]); N[3, 3] = 1
+    N[:3, 3] = -N[:3, :3] @ np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])
+    head = [nodes[j]["name"] for j in joints]
+    hips = joints[head.index("Hips")]
+    hand = head.index("RightHand")
+    bind_pos = np.linalg.inv(inv_bind)[:, :3, 3]
+
+    clips = []
+    by_name = {n.get("name"): i for i, n in enumerate(nodes)}
+    for name, file, anim in CLONE_CLIPS:
+        ga, aacc = (g, acc) if file == "body_anim.glb" else glb_read(RAW / file)
+        a = next(a for a in ga["animations"] if anim is None or a["name"] == anim)
+        chans = [(by_name[ga["nodes"][c["target"]["node"]]["name"]], c["target"]["path"], aacc(a["samplers"][c["sampler"]]["input"]).ravel(),
+                  aacc(a["samplers"][c["sampler"]]["output"])) for c in a["channels"]]
+        length = max(t[-1] for _, _, t, _ in chans)
+        frames = int(round(length * CLONE_FPS)) + 1
+        mats, hand_at = [], []
+        for f in range(frames):
+            t = min(f / CLONE_FPS, length)
+            local = {i: list(v) for i, v in rest.items()}
+            for node, path, times, vals in chans:
+                k = int(np.clip(np.searchsorted(times, t) - 1, 0, len(times) - 2)) if len(times) > 1 else 0
+                u = np.clip((t - times[k]) / max(times[k + 1] - times[k], 1e-9), 0, 1) if len(times) > 1 else 0
+                v0, v1 = vals[k], vals[min(k + 1, len(vals) - 1)]
+                if path == "rotation" and np.dot(v0, v1) < 0:
+                    v1 = -v1
+                v = v0 * (1 - u) + v1 * u
+                local[node][{"translation": 0, "rotation": 1, "scale": 2}[path]] = v
+            tr = np.array(local[hips][0], float)
+            tr[[0, 2]] = rest[hips][0][[0, 2]]     # 엉덩이 수평 이동을 지운다
+            local[hips][0] = tr
+            P = N @ palette(local)
+            mats.append(P[:, :3, :].astype("<f4"))
+            hand_at.append(P[hand, :3, :3] @ bind_pos[hand] + P[hand, :3, 3])
+        hand_at = np.array(hand_at)
+        speed = np.linalg.norm(np.diff(hand_at, axis=0), axis=1)
+        hit_t = (int(np.argmax(speed)) + 0.5) / CLONE_FPS if len(speed) else 0.0
+        clips.append((name, frames, hit_t, np.array(mats)))
+        print(f"clone {name}: {frames} 프레임 {length:.2f}s 맞는 시각 {hit_t:.2f}s")
+
+    # 바인드 정점 (glb 원본 좌표, 행렬이 모델 공간으로 옮긴다) + 텍스처: bake_model 의 텍스처를 그대로 쓴다
+    bake("body_anim.glb", 1024)
+    v = np.hstack([pos, nor, uv])
+    assert len(np.unique(idx)) == len(pos)      # write() 가 정점 순서를 바꾸지 않게
+    write("clone", "body_anim", v, idx)
+    w8 = np.round(wgt / np.maximum(wgt.sum(1, keepdims=True), 1e-9) * 255).astype(np.int64)
+    w8[np.arange(len(w8)), w8.argmax(1)] += 255 - w8.sum(1)
+    out = [b"CUBA", struct.pack("<III", len(joints), len(clips), len(pos)), jnt.astype("<u2").tobytes(),
+           w8.astype("u1").tobytes(), bind_pos.astype("<f4").tobytes()]
+    for name, frames, hit_t, mats in clips:
+        out += [name.encode().ljust(16, b"\0")[:16], struct.pack("<fIf", CLONE_FPS, frames, hit_t), mats.tobytes()]
+    (OUT / "clone_anim.bin").write_bytes(b"".join(out))
+    print(f"clone_anim.bin {sum(len(x) for x in out) / 1e6:.2f} MB, 뼈 {len(joints)}, 오른손 {hand}")
+
+
 def sounds():
     sys.path.insert(0, str(ROOT / "tools"))
     from sound_convert import process, write_wav
     src = ROOT / "Cube" / "Cube" / "assets" / "sounds" / "wukong"
     for f in sorted((src / "raw").glob("*.wav")):
+        if f.stem in ("swing", "hit", "slam", "land"):      # 이 넷은 wukong_sounds.py 가 마블 라이벌즈 소리로 굽는다
+            continue
         with wave.open(str(f)) as w:
             ch, sr = w.getnchannels(), w.getframerate()
             x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32).reshape(-1, ch).mean(1) / 32768
@@ -128,6 +258,8 @@ if __name__ == "__main__":
     staff()
     if (RAW / "body.glb").exists():
         body()
+    if (RAW / "body_anim.glb").exists():
+        clone()
     sounds()
     total = sum(f.stat().st_size for f in OUT.glob("*.*"))
     print(f"[wukong_bake] OK {total / 1e6:.2f} MB -> {OUT}")
