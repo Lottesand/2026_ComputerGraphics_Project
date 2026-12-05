@@ -16,6 +16,7 @@ constexpr float GUARD_RADIUS = 15.0f;
 constexpr float PRECISION_RANGE = 105.0f;
 
 const Material oak{{0.52f, 0.32f, 0.17f}, 0.30f, 32.0f, 0.0f, PAT_BRUSHED};    // 호랑가시나무 지팡이 (모델은 색 없이 모양만)
+const Material gold{{0.95f, 0.72f, 0.30f}, 0.9f, 64.0f, 0.35f, PAT_BRUSHED};     // 빗자루 앞 꼭지·띠
 const Material red{{1.0f, 0.22f, 0.095f}, 0.0f, 8.0f, 2.3f, PAT_PLAIN};
 const Material silver{{0.71f, 0.90f, 1.0f}, 0.10f, 16.0f, 2.1f, PAT_PLAIN};
 const Material blue{{0.20f, 0.58f, 1.0f}, 0.0f, 8.0f, 1.1f, PAT_PLAIN};
@@ -39,6 +40,7 @@ constexpr float SHIELD_HIT_TIME = 0.55f;
 std::vector<ShieldHit> shieldHits;      // 방패 물결 (최근 4개)
 int windLoop = 0;                       // 비행 바람 소리
 float voiceReady = 0.0f;                // 좌클릭 외침 간격
+float broomBank = 0.0f, lastYaw = 0.0f;  // 비행 중 돌면 빗자루가 그쪽으로 기운다
 float protegoCast = 0.0f;               // 지팡이 앞 마법진이 펼쳐지는 남은 시간
 glm::vec3 protegoCastPos{}, protegoCastDir{0, 0, -1};
 constexpr float PROTEGO_CAST_TIME = 0.5f;
@@ -439,6 +441,12 @@ void update(float dt) {
         }
         playSound("harry/block", 0.9f, 0.6f);
     }
+    if (dt > 0.0f) {
+        float turn = player.yaw - lastYaw;
+        turn = atan2f(sinf(turn), cosf(turn));
+        broomBank = glm::mix(broomBank, glm::clamp(-turn / dt * 0.12f, -0.4f, 0.4f), std::min(1.0f, 6.0f * dt));
+    }
+    lastYaw = player.yaw;
     if (flight > 0.0f) {
         if (flight <= dt) endFlight();
         else flight -= dt;
@@ -798,11 +806,16 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::mat4 view = glm::translate(invView, {bx * 0.55f, by * 0.55f, 0});
     const Material robe = modelMaterial();
     if (flight > 0.0f) {
-        // 빗자루: 자루 앞 끝이 화면 아래 가운데, 솔은 몸 뒤. 왼손이 자루를 쥔다
-        const glm::vec3 rear(0.0f, -0.60f, 0.0f), front(0.0f, -0.30f, -4.2f);
-        drawModel(part("broom"), view * glm::translate(glm::mat4(1), front) * orientTo(glm::normalize(rear - front))
-            * glm::scale(glm::mat4(1), glm::vec3(2.0f, 2.0f, 6.4f)), modelMaterial(glm::vec3(2.4f, 2.1f, 1.8f)));   // 자루를 앞으로 길게, 원본 마호가니가 어두워 밝힘
-        drawModel(part("arm_r"), view * armPose(glm::mix(rear, front, 0.27f), glm::normalize(front - rear) + glm::vec3(0.55f, 0.1f, 0.25f), HAND_ROLL, -1.0f), robe);
+        // 빗자루: 다리 사이에서 앞아래로 비스듬히 뻗는다 (곧장 지평선으로 가면 화면 가운데 세운 막대처럼 보인다). 솔은 몸 뒤
+        const glm::mat4 ride = view * glm::translate(glm::mat4(1), {0, -0.7f, 0}) * glm::rotate(glm::mat4(1), broomBank, glm::vec3(0, 0, 1))
+            * glm::translate(glm::mat4(1), {0, 0.7f + 0.012f * sinf(globalTime * 2.3f), 0});   // 돌 때 기울고, 천천히 출렁
+        const glm::vec3 rear(-0.05f, -0.62f, 0.35f), front(0.2f, -0.42f, -1.75f), along = glm::normalize(front - rear);
+        drawModel(part("broom"), ride * glm::translate(glm::mat4(1), front) * orientTo(-along)
+            * glm::scale(glm::mat4(1), glm::vec3(3.2f, 3.2f, 4.6f)), modelMaterial(glm::vec3(1.35f, 1.05f, 0.95f)));
+        bead(ride, front + along * 0.025f, glm::vec3(0.075f, 0.075f, 0.1f), gold);   // 앞 꼭지
+        for (float d : {0.06f, 0.11f, 0.85f})   // 금 띠
+            stroke(ride, front - along * d, front - along * (d + 0.025f), 0.075f, gold);
+        drawModel(part("arm_r"), ride * armPose(front - along * 0.85f, along, HAND_ROLL, -1.0f), robe);   // 왼손: 쥔 막대 축을 자루에 맞춘다
     }
     const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
     const glm::vec3 grip = glm::mix(glm::vec3(0.25f, -0.21f, -0.50f), glm::vec3(0.23f, -0.18f, -0.55f), aim);
@@ -815,6 +828,20 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::vec3 tip = glm::vec3(view * glm::vec4(grip + dir * (WAND_LENGTH - WAND_BACK), 1.0f));
     const glm::vec3 worldDir = glm::normalize(glm::mat3(view) * dir);
     FxScope scope(glm::vec3(invView[3]), true);
+    if (flight > 0.0f) {
+        const glm::mat4 ride = view * glm::translate(glm::mat4(1), {0, -0.7f, 0}) * glm::rotate(glm::mat4(1), broomBank, glm::vec3(0, 0, 1))
+            * glm::translate(glm::mat4(1), {0, 0.7f + 0.012f * sinf(globalTime * 2.3f), 0});
+        const glm::vec3 rear(-0.05f, -0.62f, 0.35f), front(0.2f, -0.42f, -1.75f), along = glm::normalize(front - rear);
+        const glm::vec3 side = glm::normalize(glm::cross(along, glm::vec3(0, 1, 0))), up = glm::cross(side, along);
+        fxLook(4, {1.0f, 0.95f, 0.75f}, {1.0f, 0.6f, 0.2f}, 0.8f + 0.2f * sinf(globalTime * 9.0f));
+        fxDraw(sphereMesh(10, 16), ride * glm::translate(glm::mat4(1), front + along * 0.06f) * glm::scale(glm::mat4(1), glm::vec3(0.09f)));
+        fxLook(4, {1.0f, 0.9f, 0.6f}, {1.0f, 0.55f, 0.15f}, 0.9f);
+        for (int i = 0; i < 26; ++i) {   // 꼭지에서 생겨 자루를 감고 돌며 뒤로 흘러간다
+            const float life = glm::fract(globalTime * 1.4f + i / 26.0f), a = i * 2.4f + globalTime * 5.0f, r = 0.05f + 0.12f * life;
+            const glm::vec3 p = glm::mix(front, rear, life) + (side * cosf(a) + up * sinf(a)) * r;
+            fxDraw(sphereMesh(6, 8), ride * glm::translate(glm::mat4(1), p) * glm::scale(glm::mat4(1), glm::vec3(0.012f * (1.0f - life) + 0.004f)));
+        }
+    }
     if (charging || trace > 0.0f) {
         const float flame = charging ? 0.38f + aim * 0.62f : trace / PRECISION_TRACE_TIME;
         const float flicker = 1.0f + 0.12f * sinf(globalTime * 37.0f);
