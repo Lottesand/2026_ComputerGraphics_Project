@@ -52,10 +52,15 @@ float shardReady = 0.0f, flashReady = 0.0f, shardPose = 0.0f, drawPose = 0.0f;
 // 얼음 타기
 bool riding = false, spaceWas = false;
 float rideSpeed = 0.0f, rideSide = 0.0f, rideDir = 1.0f, detachUntil = 0.0f, skateSpark = 0.0f;
+// 소리 (assets/sounds/frozone, 만든 방법은 ABILITIES.md 프로존 소리)
+int sprayLoop = 0, skateLoop = 0;
+float formWait = 0.0f, wallWait = 0.0f, freezeWait = 0.0f, voiceReady = 0.0f, lastHurtT = 0.0f;
+bool wasDead = false, thirsty = false;
 
 glm::vec3 flatForward() { return {sinf(player.yaw), 0.0f, -cosf(player.yaw)}; }
 glm::vec3 flatRight() { return {cosf(player.yaw), 0.0f, sinf(player.yaw)}; }
 float hash1(float x) { return glm::fract(sinf(x * 12.9898f) * 43758.5453f); }
+float rnd() { return (float)rand() / (float)RAND_MAX; }
 
 glm::vec3 muzzle(float side) {
     const glm::vec3 dir = forwardDir(), right = flatRight();
@@ -67,6 +72,19 @@ glm::vec3 muzzle(float side) {
 }
 
 void freeze(Enemy& enemy, float seconds);
+
+// 반복 소리: on 이면 없을 때 켜고 볼륨만 맞추고, 아니면 끈다
+void loopSet(int& id, const char* name, bool on, float volume, float pitch = 1.0f) {
+    if (!on) { if (id) stopSound(id); id = 0; return; }
+    if (!id) id = loopSound(name, volume, pitch);
+    else setSoundVolume(id, volume, pitch);
+}
+// 대사는 4초에 한 번까지 (겹치면 시끄럽다)
+void speak(const char* name) {
+    if (globalTime < voiceReady) return;
+    voiceReady = globalTime + 4.0f;
+    playSound(name, 1.5f);
+}
 
 // 차가운 김: 얼음이 생기는 자리에서 하얗게 피어 바닥으로 깔린다 (언리얼 얼음 마법의 cold vapor)
 void puff(glm::vec3 p, glm::vec3 vel, float size, float life = 1.3f) {
@@ -159,7 +177,7 @@ void tickDraw(float dt) {
     }
     while (glm::distance(brush, stroke.nodes.back().p) >= SEG) {
         if (waterLevel < SEG * WATER_PER_M) {
-            if (!dryWarned) { bannerText = "OUT OF WATER  E TO DRINK"; bannerT = 1.4f; dryWarned = true; }
+            if (!dryWarned) { bannerText = "OUT OF WATER  E TO DRINK"; bannerT = 1.4f; dryWarned = true; playSound("frozone/empty", 0.8f); }
             break;
         }
         const glm::vec3 last = stroke.nodes.back().p;
@@ -167,6 +185,7 @@ void tickDraw(float dt) {
         waterLevel -= SEG * WATER_PER_M;
         if (stroke.nodes.size() % 3 == 0) spawnSparks(stroke.nodes.back().p, frostGlow.color, 3, 2.2f);
         if (stroke.nodes.size() % 2 == 0) puff(stroke.nodes.back().p, stroke.nodes.back().n * 0.5f, 0.75f, 1.1f);
+        if (formWait <= 0.0f) { playSoundAt("frozone/form", stroke.nodes.back().p, 0.5f, 0.9f + 0.25f * rnd()); formWait = 0.24f; }
     }
     // 냉기 줄기 가까이(손 → 붓) 있는 적은 서리가 쌓여 0.5초면 언다
     const glm::vec3 hand = muzzle(1.0f);
@@ -199,6 +218,7 @@ void tickDraw(float dt) {
         if (grew) {
             waterLevel = std::max(0.0f, waterLevel - PILE_WATER * dt);
             if (fmodf(globalTime, 0.08f) < dt) { spawnSparks(brush, frostGlow.color, 4, 3.0f); puffBurst(brush, 1, 1.2f, 0.9f); }
+            if (wallWait <= 0.0f) { playSoundAt("frozone/wall", brush, 0.75f, 0.9f + 0.15f * rnd()); wallWait = 0.8f; }
         }
     }
 }
@@ -363,6 +383,8 @@ void freeze(Enemy& enemy, float seconds) {
     enemy.frozenUntil = std::max(enemy.frozenUntil, globalTime + seconds);
     spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), frostGlow.color, 18, 4.4f);
     puffBurst(enemy.pos + glm::vec3(0, 0.5f, 0), 6, 1.4f, 0.9f);
+    if (freezeWait <= 0.0f) { playSoundAt("frozone/freeze", enemy.pos, 0.9f, 0.95f + 0.1f * rnd()); freezeWait = 0.12f; }
+    if (rnd() < 0.25f) speak("frozone/vo_freeze");
 }
 
 void shatter(Enemy& enemy, glm::vec3 dir, float damageScale) {
@@ -376,6 +398,7 @@ void shatter(Enemy& enemy, glm::vec3 dir, float damageScale) {
     }
     spawnSparks(center, frostGlow.color, 30, 6.5f);
     puffBurst(center, 10, 2.6f, 1.1f);
+    playSoundAt("frozone/shatter", center, 1.0f, 0.9f + 0.2f * rnd());
     enemy.frozenUntil = 0.0f;
     damageEnemy(enemy, 1.25f * damageScale, dir);
 }
@@ -384,6 +407,7 @@ void fireShard() {
     if (globalTime < shardReady) return;
     shardReady = globalTime + SHARD_COOLDOWN;
     shardPose = 0.19f;
+    playSound("frozone/shard", 0.75f, 0.92f + 0.16f * rnd());
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
     shots.push_back({start, dir, 40.0f});
@@ -423,6 +447,7 @@ void tickShots(float dt) {
         } else if (wall) {
             spawnSparks(end, frostGlow.color, 10, 3.5f);
             puffBurst(end, 2, 1.0f, 0.5f);
+            playSoundAt("frozone/shatter", end, 0.35f, 1.45f);
             shot.remaining = 0.0f;
         } else {
             shot.pos = end;
@@ -437,6 +462,9 @@ void flashFreeze() {
     if (globalTime < flashReady) return;
     flashReady = globalTime + specialCooldown(FLASH_COOLDOWN);
     wave = {eyePosition(), forwardDir(), 0.0f, true};
+    playSound("frozone/wave");
+    voiceReady = 0.0f;
+    speak("frozone/vo_q");
     const auto inCone = [&](glm::vec3 pos) {
         const glm::vec3 offset = pos - wave.origin;
         const float distance = glm::length(offset);
@@ -478,6 +506,8 @@ void drink() {
     if (drinkT > 0.0f || globalTime < drinkReady) return;
     stopDraw();
     drinkT = specialPrep(DRINK_TIME);
+    thirsty = waterLevel < WATER_MAX * 0.3f;
+    playSound("frozone/drink", 0.9f);
 }
 
 void tickDrink(float dt) {
@@ -488,6 +518,7 @@ void tickDrink(float dt) {
         drinkT = 0.0f;
         waterLevel = WATER_MAX;
         drinkReady = globalTime + specialCooldown(DRINK_COOLDOWN);
+        if (thirsty) speak("frozone/vo_drink");      // 바닥까지 썼다가 마셨을 때만
     }
 }
 
@@ -536,6 +567,25 @@ void clearRoom() {
     drawing = riding = false;
     shardPose = drawPose = drinkT = 0.0f;
     orientation = worldOrient;
+    loopSet(sprayLoop, "", false, 0.0f);
+    loopSet(skateLoop, "", false, 0.0f);
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
+}
+
+// 반복 소리(냉기 줄기·얼음 타기)와 맞음·죽음 (hurtPlayer 가 hurtT 를 1 로 올리고, 죽으면 player.dead)
+void tickSound(float dt) {
+    formWait -= dt;
+    wallWait -= dt;
+    freezeWait -= dt;
+    const bool spraying = drawing && brushSet && drinkT <= 0.0f && waterLevel >= SEG * WATER_PER_M;
+    loopSet(sprayLoop, "frozone/spray", spraying, 0.5f);
+    const float speed = glm::clamp(fabsf(rideSpeed) / ICE_RUN, 0.0f, 1.0f);
+    loopSet(skateLoop, "frozone/skate", riding && !player.dead, 0.15f + 0.65f * speed, 0.85f + 0.3f * speed);
+    if (player.dead && !wasDead) playSound("frozone/death");
+    else if (!player.dead && player.hurtT > lastHurtT + 0.5f) playSound("frozone/hurt", 0.9f, 0.95f + 0.1f * rnd());
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
 }
 
 void reset() {
@@ -566,6 +616,7 @@ void tick(float dt) {
     tickShots(dt);
     tickChunks(dt);
     pushEnemies();
+    tickSound(dt);
 }
 
 // ---------------------------------------------------------------- 그리기

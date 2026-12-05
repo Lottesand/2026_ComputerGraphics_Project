@@ -758,7 +758,30 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
   (1차 팔은 손가락이 가늘게 쫙 벌어진 라텍스 장갑 같아 "손이 이상하다"는 사용자 의견으로 바꿨다)
 - **종이컵** `assets/characters/frozone/cup` (3.2k 삼각형): E 로 물 마실 때 왼손에 든다 (영화에서 프로존이 종이컵 물을 마시는 장면).
   같은 방식으로 만들고 `--tex 512` 로 구웠다. 원본·참고 사진은 `raw/meshy/frozone/` (커밋 안 함).
-- 아직: 소리 없음 (AI 효과음 예정).
+- **소리** `assets/sounds/frozone/` (17개, 1.05 MB, 2026-12-06): 인크레더블 게임 덤프가 없어 Unity AI 로 만들었다.
+  효과음은 `elevenlabs-sound-effects-v3` (wav_mono, prompt_influence 0.6, 개당 2~3 크레딧), 대사는 `elevenlabs-tts-v4` 목소리 Roger (개당 15).
+  원본·로그는 `raw/` (커밋 안 함), 다듬기는 `python -E tools/frozone_sounds.py` (효과음 32 kHz·대사 22 kHz, 반복 소리는 끝을 처음에 겹쳐 이음매를 없앰).
+  효과음 글 꼬리 "Cold ice superpower, crisp crystalline frost, cinematic game sound effect, clean, dry, no reverb, no music, no voice."
+  모두 약 89 크레딧 (첫 시도 중 일부는 로그인 확인에서 끊겨 제출 전이라 과금 없음).
+
+| 소리 | 글 앞부분 | 쓰는 곳 |
+|---|---|---|
+| `spray` (반복) | continuous hissing jet of freezing mist blasting from the palms, ice crystals crackle | 좌클로 얼음을 그리는 동안 |
+| `form` | ice rapidly forming and crystallizing, sharp crackling crunch | 얼음 마디가 생길 때 (0.24초에 한 번, 3D) |
+| `wall` | ice wall thickening, heavy crunching and grinding | 한자리에 눌러 방벽이 두꺼워질 때 |
+| `empty` | water spray sputtering and running dry | 물이 떨어졌을 때 |
+| `skate` (반복) | gliding fast on a smooth ice slide | 얼음을 타는 동안 (빠를수록 크고 높게) |
+| `shard` | sharp ice shard fired, icy whoosh with a glassy zing | 우클 얼음 탄 |
+| `freeze` | creature instantly frozen solid, crackling ice encasing it | 적이 얼 때 (3D) |
+| `shatter` | block of ice shattering, glassy crunchy breaking | 언 적을 깰 때, 탄이 벽에 맞을 때(작고 높게) |
+| `wave` | massive freezing blast wave, deep cold whoom, ice spikes erupting | Q 순간 냉각 |
+| `drink` | gulping water quickly from a paper cup | E 물 마시기 |
+| `hurt1~2`, `death` | short low pained grunt / long pained groan with a soft icy crackle | 맞을 때, 죽을 때 |
+| `vo_q1` "Chill out!", `vo_q2` "Time to cool things off." | 대사 | Q |
+| `vo_freeze` "Ice to meet ya." | 대사 | 적을 얼릴 때 1/4 확률 |
+| `vo_drink` "(한숨) Gotta stay hydrated." | 대사 | 물이 30 % 아래일 때 마시고 나서 |
+
+  대사는 4초에 한 번까지만 (`speak`).
 
 ## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
 
