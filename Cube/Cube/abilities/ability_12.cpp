@@ -9,6 +9,7 @@ namespace {
 using namespace abilityShapes;
 
 constexpr float ShoveReach = 14.0f;
+constexpr float JabHeightPadding = 0.75f, ShoveHeightTolerance = 3.0f;
 constexpr float HuntLead = 1.35f;
 constexpr float AssistDuration = 8.0f;
 constexpr float AssistReach = 1.65f;
@@ -48,7 +49,8 @@ void jab() {
     float best = 3.4f;
     for (auto& enemy : enemies) {
         if (!visibleEnemy(enemy, origin) ||
-            !segHitsCylinder(origin, end, enemy.pos, ENEMY_R + 0.22f, ENEMY_H + 0.15f)) continue;
+            !segHitsCylinder(origin, end, enemy.pos - glm::vec3(0, JabHeightPadding, 0),
+                             ENEMY_R + 0.22f, ENEMY_H + 2.0f * JabHeightPadding)) continue;
         const float distance = glm::distance(origin, enemyCenter(enemy));
         if (distance < best) { target = &enemy; best = distance; }
     }
@@ -64,17 +66,18 @@ void shove() {
     shovePose = 0.36f;
     playSound("chiikawa/shove", 0.9f);
     const glm::vec3 aim = flatForward(), right = glm::cross(aim, glm::vec3(0, 1, 0));
+    const glm::vec3 castDir = forwardDir(), castUp = glm::cross(right, castDir);
     const glm::vec3 origin = player.pos + glm::vec3(0, 1.0f, 0);
     for (float side : {-1.6f, 0.0f, 1.6f}) {
-        const glm::vec3 end = clippedEnd(origin, origin + aim * ShoveReach + right * side);
+        const glm::vec3 end = clippedEnd(origin, origin + castDir * ShoveReach + right * side);
         for (float along : {0.24f, 0.48f, 0.72f, 0.96f})
             spawnSparks(glm::mix(origin, end, along), pink.color, 4, 2.1f);
     }
     for (auto& enemy : enemies) {
         const glm::vec3 center = enemyCenter(enemy), offset = center - origin;
-        const float depth = glm::dot(offset, aim);
+        const float depth = glm::dot(offset, castDir);
         if (!visibleEnemy(enemy, origin) || depth < 0 || depth > ShoveReach ||
-            fabsf(glm::dot(offset, right)) > 2.1f || fabsf(offset.y) > 1.45f) continue;
+            fabsf(glm::dot(offset, right)) > 2.1f || fabsf(glm::dot(offset, castUp)) > ShoveHeightTolerance) continue;
         const glm::vec3 push = glm::normalize(aim + right * (glm::dot(offset, right) * 0.16f));
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, 0.35f, push);
@@ -423,6 +426,14 @@ void test() {
     abilityKey(AK_RMB, true);
     check(enemies[0].pos.z < -4.0f && enemies[1].pos.z < -4.5f && enemies[2].pos.z < -15.0f &&
         enemies[3].hp == 2.0f && enemies[4].hp == 2.0f, "fourteen meter shove stops at walls and range limit");
+    enemies.clear();
+    boxes.clear();
+    abilityUpdate(2.61f);
+    testTarget({0, 2.0f, -2.0f});
+    testTarget({0, 2.3f, -6.0f});
+    abilityKey(AK_LMB, true);
+    abilityKey(AK_RMB, true);
+    check(enemies[0].hp < 9.0f && enemies[1].hp < 10.0f, "jab and shove hit enemies above the player in range");
     enemies.clear();
     boxes.clear();
     testTarget({-2.8f, 0, -4.5f}); testTarget({0, 0, -7.0f}); testTarget({2.8f, 0, -4.5f});
