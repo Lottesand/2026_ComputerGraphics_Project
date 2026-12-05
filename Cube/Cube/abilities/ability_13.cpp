@@ -36,7 +36,7 @@ constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 1.65f
 constexpr float GiantLength = 23.0f, GiantDiameter = 1.2f, ShockRadius = 4.3f;   // 거대 봉 지름은 눈높이(1.6 m)보다 낮아야 누운 봉의 길이가 보인다
 constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
 constexpr float SlamSide = 1.4f;      // 봉이 떨어지는 줄을 옆으로 비켜야 누운 봉이 시선과 겹치지 않고 길게 보인다
-constexpr float BlowTime = 0.31f, CloneAppear = 0.70f;
+constexpr float BlowTime = 0.31f, CloneAppear = 0.70f, TrailLife = 0.9f;
 const Material bronze{{0.56f, 0.36f, 0.16f}, 0.59f, 47, 0.022f, PAT_BRUSHED};
 const Material edge{{0.86f, 0.60f, 0.26f}, 0.64f, 51, 0.07f, PAT_PLAIN};
 const Material mist{{0.95f, 0.98f, 1.0f}, 0.24f, 24, 0.29f, PAT_PLAIN};
@@ -53,13 +53,14 @@ glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamBase{}, sla
 float cloneAttack = 0;
 
 // 연기 뭉치: 근두운 셰이더 공 하나씩. 분신 등장·퇴장, 근두운 출발·꼬리·흩어짐, Q 착지 먼지에 쓴다
-struct Poof { glm::vec3 pos, drift; float age, life, size, seed; };
+struct Poof { glm::vec3 pos, drift; float age, life, size, seed; bool gold; };
 std::vector<Poof> poofs;
-void poof(glm::vec3 at, float spread, float size, float life, int count, glm::vec3 drift = glm::vec3(0)) {
+std::vector<glm::vec4> cloudTrail;     // 근두운 금빛 꼬리: xyz 위치, w 찍힌 시각
+void poof(glm::vec3 at, float spread, float size, float life, int count, glm::vec3 drift = glm::vec3(0), bool gold = false) {
     for (int i = 0; i < count && poofs.size() < 220; ++i) {
         const glm::vec3 r(rnd() - 0.5f, rnd() - 0.5f, rnd() - 0.5f);
         poofs.push_back({at + r * 2.0f * spread, drift + glm::vec3(r.x, 0.3f + 0.5f * rnd(), r.z) * 2.6f * spread,
-            0, life * (0.75f + 0.5f * rnd()), size * (0.7f + 0.6f * rnd()), rnd() * 40.0f});
+            0, life * (0.75f + 0.5f * rnd()), size * (0.7f + 0.6f * rnd()), rnd() * 40.0f, gold});
     }
 }
 
@@ -255,8 +256,8 @@ void ride() {
     cloudTime = CloudTime;
     playSound("wukong/cloud", 0.9f);
     cloudDir = flatForward();
-    poof(player.pos - glm::vec3(0, 0.55f, 0), 0.7f, 0.95f, 0.7f, 10, glm::vec3(0, -0.6f, 0));
-    spawnSparks(player.pos - cloudDir * 0.9f - glm::vec3(0, 0.5f, 0), goldGlow.color, 12, 5.0f);     // 눈앞에서 터지면 화면을 덮는다
+    poof(player.pos - glm::vec3(0, 0.6f, 0), 0.6f, 0.8f, 0.5f, 6, glm::vec3(0, -0.6f, 0), true);
+    spawnSparks(player.pos - cloudDir * 0.9f - glm::vec3(0, 0.5f, 0), goldGlow.color, 10, 4.0f);     // 눈앞에서 터지면 화면을 덮는다
     trailWait = 0;
     slideT = 0;
 }
@@ -281,6 +282,7 @@ void clearRoom() {
     slamAge = splitAge = -1;
     charging = false;
     poofs.clear();
+    cloudTrail.clear();
     wasDead = player.dead;
     lastHurtT = player.hurtT;
 }
@@ -297,6 +299,8 @@ void voice() {
 
 void tick(float dt) {
     voice();
+    cloudTrail.erase(std::remove_if(cloudTrail.begin(), cloudTrail.end(),
+        [](const glm::vec4& q) { return (float)globalTime - q.w > TrailLife; }), cloudTrail.end());
     for (Poof& p : poofs) { p.age += dt; p.pos += p.drift * dt; p.drift *= expf(-2.5f * dt); }
     poofs.erase(std::remove_if(poofs.begin(), poofs.end(), [](const Poof& p) { return p.age >= p.life; }), poofs.end());
     const bool hadClones = cloneTime > 0;
@@ -334,18 +338,12 @@ void tick(float dt) {
         cloudTime = std::max(0.0f, cloudTime - dt);
         trailWait -= dt;
         if (trailWait <= 0) {
-            trailWait = 0.065f;
-            spawnSparks(player.pos - cloudDir * 0.65f, mist.color, 5, 0.9f);
-            spawnSparks(player.pos - cloudDir * 0.4f - glm::vec3(0, 0.2f, 0), goldGlow.color, 3, 1.4f);
-            poof(player.pos - cloudDir * 1.0f - glm::vec3(0, 0.25f, 0), 0.2f, 0.55f, 0.55f, 1);     // 구름 꼬리
-            const float side = rnd() < 0.5f ? -1.0f : 1.0f;    // 앞쪽 양옆에 구름을 띄워 두면 날아가며 스쳐 지나간다
-            poof(player.pos + cloudDir * 7.0f + sideOf(cloudDir) * side * (2.2f + 2.5f * rnd()) +
-                glm::vec3(0, -1.0f + 2.6f * rnd(), 0), 0.55f, 1.25f, 0.9f, 4);
+            trailWait = 0.03f;
+            cloudTrail.push_back(glm::vec4(player.pos - cloudDir * 1.6f - glm::vec3(0, 0.2f, 0), (float)globalTime));
         }
         if (cloudTime <= 0) {           // 다 타면 구름이 흩어진다
             playSound("wukong/land", 0.85f);
-            poof(player.pos - glm::vec3(0, 0.3f, 0), 0.6f, 0.9f, 0.6f, 8);
-            spawnSparks(player.pos - glm::vec3(0, 0.2f, 0), goldGlow.color, 10, 2.5f);
+            poof(player.pos - glm::vec3(0, 0.3f, 0), 0.6f, 0.7f, 0.5f, 6, glm::vec3(0), true);
         }
     }
     if (abilityHeld(AK_LMB)) melee();
@@ -423,12 +421,13 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 uniform mat4 uModel, uVP;
 uniform mat3 uNormalMat;
-uniform float uTime, uSeed;
+uniform float uTime, uSeed, uStyle;
 out vec3 vPos, vNormal, vObj;
 void main() {
     vObj = aPos * 2.0 + vec3(uSeed, uSeed * 1.7, uSeed * 0.6);
     float bump = fbm(vObj * 1.4 + vec3(0.0, uTime * 0.9, uTime * 0.5));
-    vec4 w = uModel * vec4(aPos * (0.86 + 0.42 * bump), 1.0);
+    float amp = uStyle > 0.5 ? 0.16 : 0.42;                 // 금빛 구름은 덜 울퉁불퉁하게
+    vec4 w = uModel * vec4(aPos * (1.0 - amp / 3.0 + amp * bump), 1.0);
     vPos = w.xyz;
     vNormal = normalize(uNormalMat * aNormal);
     gl_Position = uVP * w;
@@ -437,13 +436,21 @@ void main() {
 const char* CLOUD_FS = R"(
 in vec3 vPos, vNormal, vObj;
 uniform vec3 uEye;
-uniform float uTime, uFade;
+uniform float uTime, uFade, uStyle;
 out vec4 frag;
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uEye - vPos);
     float facing = abs(dot(N, V));
     float n = fbm(vObj * 1.7 + vec3(uTime * 0.35, -uTime * 0.6, uTime * 0.2));
+    if (uStyle > 0.5) {      // 근두운: 서유기 그림 같은 노란 상서구름. 3단 만화 음영 + 짙은 주황 테두리
+        float light = N.y * 0.6 + 0.35 + 0.3 * (n - 0.5);
+        vec3 c = light > 0.55 ? vec3(1.0, 0.80, 0.30) : light > 0.12 ? vec3(0.98, 0.56, 0.14) : vec3(0.78, 0.30, 0.08);
+        if (uStyle > 1.5) c = light > 0.4 ? vec3(0.98, 0.50, 0.12) : vec3(0.76, 0.26, 0.06);    // 말림은 한 톤 짙게
+        c = mix(vec3(0.55, 0.18, 0.06), c, smoothstep(0.16, 0.30, facing));
+        frag = vec4(c * 0.48, uFade);
+        return;
+    }
     float sun = clamp(N.y * 0.7 + 0.45, 0.0, 1.0);                       // 위는 밝고 아래는 보랏빛 그늘
     vec3 body = mix(vec3(0.58, 0.54, 0.66), vec3(1.0, 0.97, 0.90), sun) * (0.45 + 0.95 * n);
     vec3 gold = vec3(1.0, 0.66, 0.22);
@@ -456,7 +463,7 @@ void main() {
 }
 )";
 
-struct CloudGpu { bool tried = false; GLuint prog = 0; Mesh ball; GLint model, vp, normalMat, time, seed, eye, fade; } cloudGpu;
+struct CloudGpu { bool tried = false; GLuint prog = 0; Mesh ball; GLint model, vp, normalMat, time, seed, eye, fade, style; } cloudGpu;
 
 bool cloudShaderReady() {
     if (cloudGpu.tried) return cloudGpu.prog != 0;
@@ -476,7 +483,7 @@ bool cloudShaderReady() {
     cloudGpu.prog = prog;
     const auto loc = [](const char* n) { return glGetUniformLocation(cloudGpu.prog, n); };
     cloudGpu.model = loc("uModel"); cloudGpu.vp = loc("uVP"); cloudGpu.normalMat = loc("uNormalMat");
-    cloudGpu.time = loc("uTime"); cloudGpu.seed = loc("uSeed"); cloudGpu.eye = loc("uEye"); cloudGpu.fade = loc("uFade");
+    cloudGpu.time = loc("uTime"); cloudGpu.seed = loc("uSeed"); cloudGpu.eye = loc("uEye"); cloudGpu.fade = loc("uFade"); cloudGpu.style = loc("uStyle");
     // 구름 겉면을 노이즈로 부풀리므로 abilityShapes::sphere() 보다 촘촘한 공 (반지름 0.5)
     std::vector<float> vertices;
     constexpr int rings = 18, sides = 28;
@@ -514,7 +521,10 @@ struct CloudPass {
         glUniform1f(cloudGpu.time, globalTime);
         glBindVertexArray(cloudGpu.ball.vao);
     }
-    void ball(const glm::mat4& m, float seed, float fade) const {
+    // style 0 연기 (반투명), 1 금빛 구름 몸통, 2 금빛 말림. 금빛은 거의 불투명이라 깊이를 써서 공끼리 앞뒤가 맞게
+    void ball(const glm::mat4& m, float seed, float fade, int style = 0) const {
+        glUniform1f(cloudGpu.style, (float)style);
+        glDepthMask(style > 0 ? GL_TRUE : GL_FALSE);
         const glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(m)));
         glUniformMatrix4fv(cloudGpu.model, 1, GL_FALSE, glm::value_ptr(m));
         glUniformMatrix3fv(cloudGpu.normalMat, 1, GL_FALSE, glm::value_ptr(normalMat));
@@ -524,6 +534,7 @@ struct CloudPass {
     }
     ~CloudPass() {
         glBindVertexArray(0);
+        glDepthMask(GL_FALSE);                              // 반투명 패스는 깊이 쓰기 꺼짐
         glUseProgram(previous);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);                  // render.cpp 가 넘겨준 상태로
         if (!cull) glDisable(GL_CULL_FACE);
@@ -532,6 +543,18 @@ struct CloudPass {
 
 // 구름 한 덩이 = 공 11개 (가운데 몸통, 위 뭉치 5, 뒤로 가늘어지는 꼬리 5). 모델 +Z 가 나는 방향
 void cloud(const CloudPass& pass, const glm::mat4& model, float fade) {
+    // 소용돌이 말림: 작은 공을 나선으로 줄 세운다 (s = +1 앞으로 말림, -1 뒤로)
+    const auto curl = [&](glm::vec3 c, float r0, float s, float seed) {
+        constexpr int Beads = 18;
+        for (int k = 0; k < Beads; ++k) {
+            const float u = float(k) / (Beads - 1), angle = u * 2.1f * PI, r = r0 * (1.0f - 0.8f * u);
+            const glm::vec3 p = c + glm::vec3(0, r * sinf(angle), s * r * cosf(angle));
+            pass.ball(model * glm::translate(glm::mat4(1), p) * glm::scale(glm::mat4(1), glm::vec3(0.16f - 0.08f * u)), seed + k, fade, 2);
+        }
+    };
+    curl({-0.62f, 0.10f, 0.70f}, 0.26f, 1.0f, 50.0f);
+    curl({0.62f, 0.10f, 0.70f}, 0.26f, 1.0f, 70.0f);
+    curl({0.20f, 0.12f, -2.05f}, 0.30f, -1.0f, 90.0f);
     struct Puff { glm::vec3 pos, size; };
     std::vector<Puff> puffs{{{0, 0, 0}, {1.92f, 0.50f, 1.65f}}};
     for (glm::vec3 q : {glm::vec3(-0.58f, -0.06f, -0.29f), {0.61f, 0.02f, -0.22f},
@@ -544,7 +567,7 @@ void cloud(const CloudPass& pass, const glm::mat4& model, float fade) {
     }
     float seed = 0;
     for (const Puff& puff : puffs)
-        pass.ball(model * glm::translate(glm::mat4(1), puff.pos) * glm::scale(glm::mat4(1), puff.size), seed += 3.1f, fade);
+        pass.ball(model * glm::translate(glm::mat4(1), puff.pos) * glm::scale(glm::mat4(1), puff.size), seed += 3.1f, fade, 1);
 }
 
 // 가산 패스(장면 셰이더) 위에 금빛 막대로 그리는 것들: 근두운 속도선, 분신이 나타날 때 빛기둥
@@ -598,6 +621,19 @@ void glowLines() {
                 thrustHit + (x * cosf(a1) + y * sinf(a1)) * radius, 0.07f * (1.0f - t) + 0.01f, beam);
         }
     }
+    // 근두운 금빛 꼬리: 지나간 자리를 이어 가늘어지며 사라지는 띠 (가운데 굵은 금, 양옆 가는 줄)
+    for (size_t i = 1; i < cloudTrail.size(); ++i) {
+        const glm::vec3 a = glm::vec3(cloudTrail[i - 1]), b = glm::vec3(cloudTrail[i]);
+        if (glm::distance(a, b) > 3.0f) continue;          // 방을 옮기거나 순간이동한 틈은 잇지 않는다
+        const float life = 1.0f - ((float)globalTime - cloudTrail[i].w) / TrailLife;
+        if (life <= 0) continue;
+        const glm::vec3 side = glm::length(glm::vec2(b.x - a.x, b.z - a.z)) > 0.01f ? sideOf(glm::normalize(glm::vec3(b.x - a.x, 0, b.z - a.z))) : glm::vec3(1, 0, 0);
+        Material core = goldGlow, edgeLine = goldGlow;
+        core.color *= 1.6f * life;
+        edgeLine.color = glm::vec3(1.0f, 0.86f, 0.5f) * 1.2f * life;
+        rod(glm::mat4(1), a, b, 0.17f * life, core);
+        for (float s : {-1.0f, 1.0f}) rod(glm::mat4(1), a + side * s * 0.6f, b + side * s * 0.6f, 0.05f * life, edgeLine);
+    }
     const float cloneAge = 4.5f - cloneTime;
     if (cloneTime > 0 && cloneAge < 0.4f) {
         const float t = cloneAge / 0.4f;
@@ -616,22 +652,23 @@ void drawEffects() {
     const bool flying = cloudTime > 0;
     if ((!flying && poofs.empty()) || !cloudShaderReady()) return;
     const CloudPass pass;
+    if (flying) {       // 거의 불투명한 금빛 구름이 깊이를 먼저 쓰고, 반투명 연기는 그 뒤에
+        const float fade = cloudFade();
+        cloud(pass, glm::translate(glm::mat4(1), player.pos - glm::vec3(0, 0.16f, 0)) *
+            glm::rotate(glm::mat4(1), atan2f(cloudDir.x, cloudDir.z), glm::vec3(0, 1, 0)), fade);
+        // 1인칭: 화면 아래에 구름 앞머리와 말림이 보이게 (꼬리는 카메라 뒤로)
+        const glm::vec3 eye = eyePosition();
+        const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
+        cloud(pass, invView * glm::translate(glm::mat4(1), {0, -1.20f, -0.75f}) * glm::rotate(glm::mat4(1), PI, glm::vec3(0, 1, 0)) *
+            glm::scale(glm::mat4(1), glm::vec3(1.3f, 0.7f, 1.0f)), fade);
+    }
     for (const Poof& p : poofs) {
         const float t = p.age / p.life;
         const float size = p.size * (0.45f + 0.55f * (1.0f - (1.0f - t) * (1.0f - t)));
         pass.ball(glm::translate(glm::mat4(1), p.pos) * glm::scale(glm::mat4(1), glm::vec3(size)), p.seed,
             glm::smoothstep(0.0f, 0.06f, p.age) * (1.0f - glm::smoothstep(0.35f, 1.0f, t)) * 0.85f *
-            glm::mix(0.25f, 1.0f, glm::smoothstep(1.2f, 3.0f, glm::distance(eyePosition(), p.pos))));   // 눈앞 연기는 화면을 덮지 않게 옅게
+            glm::mix(0.25f, 1.0f, glm::smoothstep(1.2f, 3.0f, glm::distance(eyePosition(), p.pos))), p.gold ? 1 : 0);   // 눈앞 연기는 화면을 덮지 않게 옅게
     }
-    if (!flying) return;
-    const float fade = cloudFade();
-    cloud(pass, glm::translate(glm::mat4(1), player.pos - glm::vec3(0, 0.16f, 0)) *
-        glm::rotate(glm::mat4(1), atan2f(cloudDir.x, cloudDir.z), glm::vec3(0, 1, 0)), fade);
-    // 1인칭: 발밑을 안 내려다봐도 보이게 화면 아래에 작은 구름 (카메라 공간 → 월드)
-    const glm::vec3 eye = eyePosition();
-    const glm::mat4 invView = glm::inverse(glm::lookAt(eye, eye + forwardDir(), glm::vec3(0, 1, 0)));
-    cloud(pass, invView * glm::translate(glm::mat4(1), {0, -1.25f, -1.35f}) *          // 꼬리가 카메라 뒤로 가게 돌리고 넓고 납작하게
-        glm::rotate(glm::mat4(1), PI, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(1.5f, 0.6f, 0.9f)), fade);
 }
 
 void drawWorld() {
@@ -725,30 +762,7 @@ void drawHand(const glm::mat4& view, float bx, float by) {
 // 근두운: 시야각을 넓혀 속도감 (탈 때 확 넓어지고 내릴 때 돌아온다)
 float fovOverride() { return cloudTime > 0 ? gfx.fov + 14.0f * cloudFade() : 0.0f; }
 
-// 근두운 화면: 가장자리에서 가운데로 모이는 만화식 속도선 + 아래쪽을 받치는 흰 구름 띠
-void rideScreen(Batch2D& b, int w, int h) {
-    const float fade = cloudFade();
-    if (fade <= 0) return;
-    const glm::vec2 center(w * 0.5f, h * 0.5f);
-    const float outer = glm::length(center) * 1.05f;
-    const int frame = (int)(globalTime * 24.0f);             // 초당 24번 새로 뽑아 번쩍이게
-    for (int i = 0; i < 56; ++i) {
-        const auto hash = [&](int k) { return glm::fract(sinf(float(i * 131 + frame * 7919 + k * 31)) * 43758.5453f); };
-        if (hash(0) < 0.35f) continue;
-        const float angle = (i + hash(1)) / 56.0f * 2.0f * PI;
-        const glm::vec2 dir(cosf(angle), sinf(angle)), side(-dir.y, dir.x);
-        const float inner = outer * (0.42f + 0.25f * hash(2)), width = 3.0f + 8.0f * hash(3);
-        const glm::vec4 color = hash(4) < 0.25f ? glm::vec4(1.0f, 0.80f, 0.40f, 0.8f * fade) : glm::vec4(1, 1, 1, 0.7f * fade);
-        b.tri(center + dir * inner, center + dir * outer + side * width, center + dir * outer - side * width, color);
-    }
-    for (int i = 0; i < 6; ++i) {        // 아래로 갈수록 짙어지는 흰 띠 (겹쳐 그려 흐릿한 경계)
-        const float band = h * (0.05f + 0.035f * i);
-        b.rect(0, h - band, (float)w, band, glm::vec4(1.0f, 0.97f, 0.90f, 0.07f * fade));
-    }
-}
-
 void drawHud(Batch2D& b, int w, int h) {
-    rideScreen(b, w, h);
     if (!charging && cloudTime <= 0) return;
     const float ratio = charging ? charge / ChargeTime : cloudTime / CloudTime;
     const float left = w * 0.5f - 54, y = h * 0.37f;
@@ -833,11 +847,11 @@ void test() {
     player.pitch = 0;
     abilityUpdate(0.60f);
     const glm::vec3 cruise = motion(0.016f, glm::vec3(0));
-    const bool trail = poofs.size() > 3;
+    const bool trail = !cloudTrail.empty();
     abilityUpdate(1.10f);
     check(lift.y > 4 && cruise.z < -12 && cruise.y == 0 && motion(0.016f, glm::vec3(0, -2, 0)).y == -2,
         "cloud lifts cruises and returns to normal physics");
-    check(cloneSmoke >= 20 && trail, "clone smoke and cloud trail puffs spawn");
+    check(cloneSmoke >= 20 && trail, "clone smoke and golden cloud trail spawn");
     abilityUpdate(3.0f);
     check(cloneTime == 0 && !poofs.empty(), "clones vanish in a puff");
     revertTransform();
