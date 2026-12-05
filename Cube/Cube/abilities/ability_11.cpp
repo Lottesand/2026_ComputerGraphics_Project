@@ -13,7 +13,17 @@ constexpr float ARM_SIZE = 0.42f, ARM_THICK = 2.3f;   // 배그 팔처럼 굵게
 
 enum class Throwable { None, Held, Armed, Thrown };
 Throwable grenade = Throwable::None;
-glm::vec3 grenadePos{}, grenadeVel{}, healStart{}, burstPos{}, tracerA{}, tracerB{};
+glm::vec3 grenadePos{}, grenadeVel{}, healStart{}, burstPos{};
+// 배그식 사격 이펙트: 빛나는 불티 대신 빛 없는 연기·흙먼지·피 안개 덩어리와 작은 파편
+struct Puff { glm::vec3 pos, vel, color; float t, life, size, grow, gravity; };
+std::vector<Puff> puffs;
+void addPuffs(glm::vec3 at, glm::vec3 color, int n, float speed, float size, float grow, float life, float gravity, glm::vec3 bias = {}) {
+    for (int i = 0; i < n; ++i) {
+        const glm::vec3 r(rand() / (float)RAND_MAX - 0.5f, rand() / (float)RAND_MAX - 0.5f, rand() / (float)RAND_MAX - 0.5f);
+        const float k = 0.6f + 0.8f * rand() / (float)RAND_MAX;
+        puffs.push_back({at, (r * 2.0f * speed + bias) * k, color, 0.0f, life * k, size * k, grow, gravity});
+    }
+}
 float pinT = 0, fuse = 0, healT = 0, hitAt = 0, reloadT = 0, boltT = 0, burstT = 0;
 float cloakUntil = 0, cloakReady = 0, healReady = 0, grenadeReady = 0;
 float zoom = 0.0f, flashT = 0.0f;
@@ -87,9 +97,7 @@ void primary() {
     const glm::vec3 right(cosf(player.yaw), 0, sinf(player.yaw));
     // 총구 불티 (엉덩이 사격 때 총구 자리, 조준 중엔 화면 가운데 아래)
     const glm::vec3 muzzle = eye + forwardDir() * 1.0f + right * 0.24f * (1.0f - aimBlend()) - glm::vec3(0, 0.14f, 0) * (1.0f - aimBlend());
-    if (zoom < 0.99f) {
-        spawnSparks(muzzle, {1.0f, 0.72f, 0.3f}, 10, 1.6f);
-    }
+    addPuffs(muzzle + forwardDir() * 0.15f, {0.55f, 0.54f, 0.52f}, 7, 0.25f, 0.07f, 0.5f, 0.9f, -0.2f, forwardDir() * 0.6f + glm::vec3(0, 0.25f, 0));   // 총구 연기
     const float sway = aim ? 0.0f : sinf(globalTime * 31.0f) * 0.018f;
     const glm::vec3 dir = glm::normalize(forwardDir() + right * sway);
     glm::vec3 end = eye + dir * 130.0f;
@@ -112,11 +120,16 @@ void primary() {
     }
     if (target) damageEnemy(*target, 1.35f, dir);
     const glm::vec3 hit = glm::mix(eye, end, fraction);
-    tracerA = muzzle + dir * (zoom < 0.99f ? 0.3f : 2.0f);
-    tracerB = hit;
-    // 맞은 자리: 불티 + 흙먼지, 적이면 붉은 피 튐
-    spawnSparks(hit, blastColor, 18, 3.6f);
-    spawnSparks(hit, target ? glm::vec3(0.75f, 0.06f, 0.05f) : glm::vec3(0.55f, 0.48f, 0.38f), 14, 1.6f);
+    if (target) {
+        // 배그처럼 맞으면 붉은 피 안개가 확 퍼졌다 사라진다
+        addPuffs(hit - dir * 0.1f, {0.55f, 0.03f, 0.03f}, 12, 0.9f, 0.10f, 1.6f, 0.35f, -1.0f, -dir * 0.6f);
+        addPuffs(hit, {0.35f, 0.01f, 0.01f}, 8, 2.2f, 0.035f, 0.0f, 0.45f, -9.0f, -dir * 1.5f);
+    } else {
+        // 벽·바닥: 흙먼지 덩어리 + 튀는 파편 + 짧은 불티 몇 개
+        addPuffs(hit - dir * 0.05f, {0.50f, 0.46f, 0.40f}, 10, 0.7f, 0.12f, 1.4f, 0.8f, -0.4f, -dir * 0.9f + glm::vec3(0, 0.4f, 0));
+        addPuffs(hit, {0.20f, 0.19f, 0.17f}, 9, 2.6f, 0.03f, 0.0f, 0.7f, -9.0f, -dir * 2.0f + glm::vec3(0, 1.5f, 0));
+        spawnSparks(hit, {1.0f, 0.75f, 0.4f}, 4, 2.5f);
+    }
 }
 
 void startHeal() {
@@ -156,6 +169,8 @@ void detonate(glm::vec3 pos) {
 void tick(float dt) {
     zoom = aim ? std::min(1.0f, zoom + dt / ZOOM_IN) : std::max(0.0f, zoom - dt / ZOOM_OUT);
     flashT = std::max(0.0f, flashT - dt);
+    for (auto& p : puffs) { p.t += dt; p.vel *= std::exp(-2.5f * dt * (p.gravity < -2.0f ? 0.2f : 1.0f)); p.vel.y += p.gravity * dt; p.pos += p.vel * dt; }
+    std::erase_if(puffs, [](const Puff& p) { return p.t >= p.life; });
     if (boltT > 0.0f) {
         if (boltT > 0.62f && boltT - dt <= 0.62f) playSound("pubg/bolt", 0.7f);
         boltT = std::max(0.0f, boltT - dt);
@@ -204,6 +219,7 @@ void clearActive() {
     grenade = Throwable::None;
     aim = pinHeld = false;
     cloakUntil = pinT = fuse = healT = boltT = reloadT = burstT = zoom = flashT = 0.0f;
+    puffs.clear();
 }
 
 void reset() {
@@ -303,23 +319,22 @@ void drawGrenade(const glm::mat4& pose, float size) {
 }
 
 void drawMuzzleFlash(const glm::mat4& pose, glm::vec3 origin) {
-    if (flashT <= 0.0f) return;
-    const float f = flashT / FLASH_TIME;
-    const Material hot{{1.0f, 0.8f, 0.29f}, 0.0f, 8.0f, 4.6f * f, PAT_PLAIN};
-    const Material flame{blastColor, 0.0f, 8.0f, 3.3f * f, PAT_PLAIN};
-    rounded(pose, origin + glm::vec3(0, 0, -0.09f), {0.22f * f, 0.18f * f, 0.40f * f}, hot);
-    roundedLink(pose, origin, origin + glm::vec3(0, 0, -0.55f) * f, 0.05f * f, hot);   // 앞으로 길게 뻗는 불길
-    for (int i = 0; i < 8; ++i) {
-        const float a = 2.0f * PI * i / 8.0f + globalTime * 9.0f;
-        const float len = (i % 2 ? 0.20f : 0.30f);
-        const glm::vec3 offset(cosf(a) * len, sinf(a) * len * 0.8f, -0.16f);
-        roundedLink(pose, origin, origin + offset * f, 0.04f * f, flame);
+    // 배그 섬광: 두세 프레임만 번쩍이는 하얀 심 + 앞으로 뻗는 불길 + 네 갈래 별 가지
+    if (flashT <= FLASH_TIME * 0.45f) return;
+    const float f = (flashT - FLASH_TIME * 0.45f) / (FLASH_TIME * 0.55f);
+    const float spin = globalTime * 37.0f;
+    const Material core{{1.0f, 0.95f, 0.8f}, 0.0f, 8.0f, 9.0f * f, PAT_PLAIN};
+    const Material flame{{1.0f, 0.62f, 0.22f}, 0.0f, 8.0f, 5.0f * f, PAT_PLAIN};
+    rounded(pose, origin + glm::vec3(0, 0, -0.03f), glm::vec3(0.07f) * (0.6f + 0.4f * f), core);
+    roundedLink(pose, origin, origin + glm::vec3(0, 0, -0.22f - 0.1f * f), 0.055f * f, flame);
+    for (int i = 0; i < 4; ++i) {
+        const float a = PI * 0.5f * i + spin;
+        roundedLink(pose, origin + glm::vec3(0, 0, -0.05f), origin + glm::vec3(cosf(a) * 0.16f, sinf(a) * 0.16f, -0.08f) * f, 0.018f, flame);
     }
 }
 
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
-    if (zoom >= 0.99f) return;
     const float ads = aimBlend();
     const glm::mat4 view = glm::translate(invView, {bx * 0.7f, by * 0.7f, 0});
     if (usingKit()) {
@@ -346,8 +361,9 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float kick = 0.07f * glm::smoothstep(0.62f, 0.86f, boltT);
     const float boltMove = boltT > 0.0f ? sinf(PI * boltT / 0.86f) : 0.0f;
     const float hip = 1.0f - ads;
-    // 조준: 조준경 축(총 기준 x -0.0095, y 0.167)이 눈높이로, 접안렌즈(z 0.114)가 눈앞 0.22 에 오게
-    const glm::vec3 shift(-0.0755f * ads, 0.083f * ads - 0.06f * reloadK, kick + 0.226f * ads);
+    // 조준: 조준경 축(총 기준 x -0.0113, y 0.167)이 눈높이로, 접안렌즈 끝(z 0.104)이 눈앞 0.153 에 오게.
+    // 그러면 소총 모델의 접안렌즈 테가 화면을 둘러싸고, 렌즈(반지름 0.0275)가 화면 높이의 약 36% 반지름이 된다 (조준 FOV 28도)
+    const glm::vec3 shift(-0.0822f * ads, 0.087f * ads - 0.06f * reloadK, kick + 0.303f * ads);
     // 노리쇠 때 총을 앞·아래로 조금 내밀어, 손잡이를 당기는 오른손이 카메라에 너무 붙지 않게
     const glm::vec3 boltPush = glm::vec3(0.0f, -0.04f, -0.12f) * boltMove * hip;
     // 노리쇠를 당길 때·재장전할 때 총을 오른쪽으로 눕힌다 (재장전은 탄창 구멍이 보이게 더 많이)
@@ -357,6 +373,17 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         * glm::rotate(glm::mat4(1), -(0.22f * boltMove + 0.55f * reloadK) * hip, {0, 0, 1});
     const glm::mat4 rifle = view * local;
     const auto onRifle = [&](glm::vec3 p) { return glm::vec3(local * glm::vec4(p, 1.0f)); };
+    if (ads > 0.8f) {
+        // 렌즈 뚫기: 접안렌즈 유리 자리에 깊이만 쓰는 원판을 먼저 그려, 그 뒤의 조준경 속·총이 가려지고 (확대된) 세상이 보이게 한다
+        const glm::mat4 lens = rifle * glm::translate(glm::mat4(1), {-0.0113f, 0.163f, 0.107f});
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        rounded(lens, {}, {0.042f, 0.042f, 0.0004f}, Material{{0, 0, 0}, 0.0f, 8.0f, 0.0f, PAT_PLAIN});
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        // 배그 8배율처럼 렌즈 끝까지 닿는 가는 십자선 (렌즈 면 바로 앞)
+        const Material wire{{0.01f, 0.01f, 0.01f}, 0.0f, 8.0f, 0.0f, PAT_PLAIN};
+        rounded(lens, {0, 0, 0.001f}, {0.042f, 0.0003f, 0.0002f}, wire);
+        rounded(lens, {0, 0, 0.001f}, {0.0003f, 0.042f, 0.0002f}, wire);
+    }
     // Kar98k 모델: 길이 1 (총구 -X). 1.35 배로 키워 총구를 z -0.85, 높이·폭은 1.2 배 더 굵게, 조준경 축(모델 y 0.087)을 y 0.167 에
     drawModel(part("rifle"), rifle * glm::translate(glm::mat4(1), {0, 0.167f - 0.087f * 1.35f * 1.2f, -0.17f})
         * glm::rotate(glm::mat4(1), -PI * 0.5f, {0, 1, 0}) * glm::scale(glm::mat4(1), glm::vec3(1.35f, 1.35f * 1.2f, 1.35f * 1.2f)), modelMaterial(glm::vec3(1.2f)));   // 허브 조명이 어두워 나무색이 살게 조금 밝게
@@ -371,11 +398,10 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
 
 void drawWorld() {
     if (shadowPass) return;
-    if (flashT > 0.0f) {
-        // 탄도선: 총구에서 맞은 자리까지 짧게 빛나는 줄
-        const float f = flashT / FLASH_TIME;
-        const glm::vec3 a = glm::mix(tracerA, tracerB, 1.0f - f), b = glm::mix(tracerA, tracerB, std::min(1.0f, 1.6f - f));
-        roundedLink(glm::mat4(1), a, b, 0.018f, Material{{1.0f, 0.85f, 0.5f}, 0.0f, 8.0f, 5.0f * f, PAT_PLAIN});
+    for (const auto& p : puffs) {
+        const float k = p.t / p.life;
+        const float size = p.size * (1.0f + p.grow * k) * (1.0f - k * k);   // 커지다 끝에서 줄어들며 사라진다
+        rounded(glm::mat4(1), p.pos, glm::vec3(size), Material{p.color * (1.0f - 0.3f * k), 0.0f, 8.0f, 0.6f * (1.0f - k), PAT_PLAIN});
     }
     if (grenade == Throwable::Thrown)
         drawGrenade(glm::rotate(glm::translate(glm::mat4(1), grenadePos), fuse * 5.0f, {1, 0, 0}), 0.22f);
@@ -422,75 +448,6 @@ void drawWorld() {
 void drawHud(Batch2D& b, int w, int h) {
     const float ui = h / 480.0f, x = w * 0.5f, y = h * 0.5f;
     const float scopeFade = glm::smoothstep(0.75f, 1.0f, zoom);   // 총의 조준경이 눈앞까지 올라온 뒤 확대 화면으로
-    // 배그 8배율 조준경: 렌즈 밖이 까맣게 막히지 않고 조준경 몸통(굵은 접안부, 왼쪽 조절 다이얼, 아래 받침)이 화면을 둘러싼다
-    const float recoil = flashT / FLASH_TIME;   // 쏠 때 조준경이 살짝 튀어 오른다
-    if (scopeFade > 0.0f) {
-        const glm::vec2 center(x, y + h * 0.045f * recoil);
-        const float r = h * 0.36f;
-        const auto ring = [&](float inner, float outer, glm::vec4 color, float highlight) {
-            constexpr int segments = 96;
-            for (int i = 0; i < segments; ++i) {
-                const float a = PI * 2 * i / segments, c = PI * 2 * (i + 1) / segments;
-                const glm::vec2 p(cosf(a), sinf(a)), q(cosf(c), sinf(c));
-                const glm::vec4 shade = glm::vec4(glm::vec3(color) + highlight * std::max(0.0f, p.y), color.a * scopeFade);
-                b.tri(center + p * inner, center + p * outer, center + q * outer, shade);
-                b.tri(center + p * inner, center + q * outer, center + q * inner, shade);
-            }
-        };
-        const auto box = [&](float x0, float y0, float x1, float y1, glm::vec3 c) {
-            b.rect(center.x + x0 * r, center.y + y0 * r, (x1 - x0) * r, (y1 - y0) * r, glm::vec4(c, scopeFade));
-        };
-        // 렌즈 밖 세상은 조금만 어둡게
-        ring(r * 1.62f, static_cast<float>(w + h), {0.0f, 0.0f, 0.0f, 0.18f}, 0.0f);
-        // 아래 받침(마운트)과 왼쪽 다이얼 두 개: 몸통 링보다 먼저 그려 링 뒤로 숨는다
-        box(-0.55f, -2.2f, 0.55f, -1.2f, {0.10f, 0.105f, 0.11f});
-        for (int i = 0; i < 5; ++i) box(-0.5f + 0.22f * i, -1.75f, -0.42f + 0.22f * i, -1.45f, {0.05f, 0.05f, 0.055f});
-        for (int k = 0; k < 2; ++k) {
-            const float x0 = -2.55f + 0.48f * k, x1 = x0 + 0.42f, half = 0.62f - 0.12f * k;
-            box(x0, -half, x1, half, {0.12f, 0.125f, 0.13f});
-            for (int i = 0; i < 9; ++i) {   // 다이얼 홈
-                const float yy = -half + (i + 0.5f) * 2.0f * half / 9.0f;
-                box(x0, yy - 0.025f, x1, yy + 0.025f, {0.045f, 0.047f, 0.05f});
-            }
-            box(x0, half - 0.12f, x1, half, {0.17f, 0.175f, 0.18f});   // 윗면 빛
-        }
-        box(-1.75f, -0.30f, -1.3f, 0.30f, {0.09f, 0.095f, 0.10f});   // 다이얼 축
-        // 접안부 몸통: 고무 주름 띠 + 금속 테
-        ring(r * 1.30f, r * 1.62f, {0.075f, 0.078f, 0.083f, 1.0f}, 0.05f);
-        for (int i = 0; i < 72; ++i) {
-            const float a = PI * 2 * i / 72.0f;
-            const glm::vec2 d(cosf(a), sinf(a)), t(-d.y, d.x);
-            const glm::vec2 p0 = center + d * r * 1.33f, p1 = center + d * r * 1.59f;
-            const float half = r * 0.008f;
-            const glm::vec4 groove(0.05f, 0.052f, 0.056f, scopeFade);
-            b.tri(p0 - t * half, p1 - t * half, p1 + t * half, groove);
-            b.tri(p0 - t * half, p1 + t * half, p0 + t * half, groove);
-        }
-        ring(r * 1.12f, r * 1.30f, {0.14f, 0.145f, 0.15f, 1.0f}, 0.09f);
-        ring(r * 1.03f, r * 1.12f, {0.035f, 0.037f, 0.04f, 1.0f}, 0.03f);
-        ring(r, r * 1.03f, {0.01f, 0.01f, 0.012f, 1.0f}, 0.0f);
-        // 렌즈 가장자리 그늘
-        ring(r * 0.90f, r, {0.0f, 0.0f, 0.0f, 0.35f}, 0.0f);
-        ring(r * 0.96f, r, {0.0f, 0.0f, 0.0f, 0.45f}, 0.0f);
-        // 가는 십자선이 렌즈 끝까지
-        const glm::vec4 reticle(0.02f, 0.02f, 0.02f, 0.95f * scopeFade);
-        const float thickness = std::max(1.0f, 1.2f * ui);
-        b.rect(center.x - r, center.y - thickness * 0.5f, r * 2.0f, thickness, reticle);
-        b.rect(center.x - thickness * 0.5f, center.y - r, thickness, r * 2.0f, reticle);
-        drawTextCentered(b, center.x, center.y - r * 1.2f, ui * 0.8f, "100 M", glm::vec4(0.85f, 0.85f, 0.8f, 0.8f * scopeFade));
-    }
-
-    if (flashT > 0.0f && scopeFade > 0.0f) {
-        const float f = flashT / FLASH_TIME;
-        const glm::vec2 core(x, y - h * 0.06f + h * 0.045f * recoil);
-        const glm::vec4 flame(1.0f, 0.61f, 0.21f, 0.73f * f * scopeFade);
-        for (int i = 0; i < 9; ++i) {
-            const float a = PI * 2.0f * i / 9.0f + globalTime * 8.0f;
-            const glm::vec2 radial(cosf(a), sinf(a)), side(-radial.y, radial.x);
-            const float length = h * (0.065f + 0.032f * (i % 3)) * f;
-            b.tri(core - side * length * 0.23f, core + radial * length, core + side * length * 0.23f, flame);
-        }
-    }
     if (hidden() && scopeFade < 1.0f) {
         // 길리 은신 화면: 아래와 옆 가장자리에 흔들리는 풀잎 다발, 옅은 녹색 기운. 켜질 때·꺼질 때 0.3초 동안 번진다
         const float now = static_cast<float>(globalTime);
