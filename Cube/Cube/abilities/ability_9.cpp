@@ -4,7 +4,9 @@
 
 namespace {
 constexpr float ROLL_DURATION = 0.60f;
-constexpr float BUMP_DURATION = 0.22f;
+constexpr float BUMP_DURATION = 0.28f;
+constexpr float PUNCH_TIME = 0.24f;    // 주먹 한 번 (뻗기 28% → 거두기)
+constexpr float STRIKE_DELAY = 0.06f;  // 누르고 주먹이 다 뻗는 순간에 맞힌다 (소리·섬광이 동작과 맞게)
 constexpr float PEACE_DURATION = 2.0f;
 constexpr float FINGER_RANGE = 10.0f;
 constexpr float WAVE_RADIUS = 12.0f;
@@ -50,26 +52,84 @@ void hit(Enemy& e, float damage, glm::vec3 dir, float push) {
     }
 }
 
+float strikeAt = -1.0f;   // 주먹이 닿을 시각 (tick 에서 판정)
+float shakeT = 0.0f, shakeSize = 0.0f;   // 맞힌 순간 화면 떨림
+
+// 평타 타격 입자 (언리얼 나이아가라처럼 층을 쌓는다): 0 뜨거운 불티 (속도 방향으로 늘인 획, 중력),
+// 1 먹 연기 (보통 섞기, 부풀며 옅어짐), 2 흙먼지 (누런 연기, 땅에 깔림), 3 돌 부스러기 (보통 섞기, 늘인 획, 중력). 그리기는 drawEffects
+struct Fx { glm::vec3 pos, vel; float age, life, size; int kind; };
+std::vector<Fx> fx;
+// 맞힌 자리 순간 빛 (점광원, 방의 localLights 에 잠깐 넣었다 뺀다)
+struct Flash { glm::vec3 pos; float t; };
+std::vector<Flash> flashes;
+LightSrc flashLight(const Flash& f) {
+    const float k = f.t / 0.14f;
+    return {glm::vec3(glm::inverse(roomToWorld()) * glm::vec4(f.pos, 1.0f)), glm::vec3(1.0f, 0.7f, 0.35f) * 7.0f * k * k, 7.0f};
+}
+void removeFlashLights() {
+    for (const auto& f : flashes) {
+        const LightSrc l = flashLight(f);
+        localLights.erase(std::remove_if(localLights.begin(), localLights.end(), [&](const LightSrc& o) {
+            return o.pos == l.pos && o.col == l.col && o.range == l.range; }), localLights.end());
+    }
+}
+
+// 발밑 흙먼지 고리: 바닥을 따라 바깥으로 퍼지는 먼지 + 튀어 오르는 돌 부스러기. dir 쪽으로 더 많이 (0 이면 사방)
+void dustBurst(glm::vec3 at, glm::vec3 dir, int puffs, int debris, float speed) {
+    for (int i = 0; i < puffs; ++i) {
+        const float a = frand(0.0f, 2.0f * PI);
+        const glm::vec3 d = glm::normalize(glm::vec3(cosf(a), 0, sinf(a)) + dir * 0.8f + glm::vec3(0, 0.001f, 0));
+        fx.push_back({at + d * 0.3f + glm::vec3(0, 0.12f, 0), d * speed * frand(0.6f, 1.2f) + glm::vec3(0, frand(0.2f, 0.8f), 0),
+                      0.0f, frand(0.5f, 0.9f), frand(0.25f, 0.45f), 2});
+    }
+    for (int i = 0; i < debris; ++i) {
+        const float a = frand(0.0f, 2.0f * PI);
+        const glm::vec3 d = glm::normalize(glm::vec3(cosf(a), frand(1.2f, 2.5f), sinf(a)) + dir);
+        fx.push_back({at + glm::vec3(0, 0.05f, 0), d * frand(3.0f, 7.0f), 0.0f, frand(0.35f, 0.6f), frand(0.8f, 1.4f), 3});
+    }
+}
+
+void impactFx(glm::vec3 at, glm::vec3 dir, bool big) {
+    const glm::vec3 toEye = glm::normalize(eyePosition() - at);
+    for (int i = 0; i < (big ? 26 : 14); ++i) {    // 불티: 맞은 면에서 튕겨 나오듯 (주먹 방향 + 카메라 쪽 + 사방)
+        glm::vec3 d = glm::normalize(dir * 0.8f + toEye * 0.5f + glm::vec3(frand(-1, 1), frand(-0.6f, 1.2f), frand(-1, 1)));
+        fx.push_back({at, d * frand(5.0f, big ? 15.0f : 11.0f), 0.0f, frand(0.18f, 0.42f), frand(0.8f, 1.3f), 0});
+    }
+    for (int i = 0; i < (big ? 6 : 4); ++i)          // 먹 연기
+        fx.push_back({at + glm::vec3(frand(-0.15f, 0.15f), frand(-0.1f, 0.15f), frand(-0.15f, 0.15f)) + toEye * 0.3f,
+                      glm::vec3(frand(-0.6f, 0.6f), frand(0.3f, 0.9f), frand(-0.6f, 0.6f)) + dir * 0.8f, 0.0f, frand(0.45f, 0.75f),
+                      big ? 0.55f : 0.35f, 1});
+    flashes.push_back({at + toEye * 0.4f, 0.14f});
+}
+
 void punch() {
     if (rush != Rush::None || globalTime < punchReady) return;
     combo = globalTime - punchReady < COMBO_WINDOW ? combo % 3 + 1 : 1;
-    punchT = 0.22f;
-    punchReady = globalTime + (combo == 3 ? 0.38f : 0.25f);
+    punchT = PUNCH_TIME;
+    punchReady = globalTime + (combo == 3 ? 0.40f : 0.26f);
+    strikeAt = globalTime + STRIKE_DELAY;
+    playSound("po/whoosh", 0.8f, combo == 3 ? 0.8f : frand(0.95f, 1.12f));
+}
+
+// 주먹이 다 뻗은 순간: 가까운 적 하나 (3타는 앞 부채꼴 전부)
+void strike() {
     const glm::vec3 start = eyePosition(), direction = forwardDir();
     const bool finisher = combo == 3;
     Enemy* closest = nullptr;
     float nearest = 1e8f;
+    bool any = false;
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 target = center(enemy), delta = target - start;
         const float distance = glm::length(delta);
-        if (distance > 3.0f || glm::dot(delta, direction) < distance * 0.65f ||
+        if (distance > 3.2f || glm::dot(delta, direction) < distance * 0.65f ||
             segmentBlocked(start, target)) continue;
         if (finisher) {
             const glm::vec2 f = flatForward();
-            hit(enemy, 0.9f, {f.x, 0.0f, f.y}, 1.5f);
+            hit(enemy, 0.9f, {f.x, 0.0f, f.y}, 1.8f);
             bursts.push_back({target, direction, 0.0f, BurstKind::Finisher});
-            spawnSparks(target, gold.color, 18, 5.0f);
+            impactFx(target, direction, true);
+            any = true;
         } else if (distance < nearest) {
             nearest = distance;
             closest = &enemy;
@@ -78,12 +138,19 @@ void punch() {
     if (closest) {
         damageEnemy(*closest, 0.55f, direction);
         bursts.push_back({center(*closest), direction, 0.0f, BurstKind::Punch});
-        spawnSparks(center(*closest), glm::vec3(1.0f, 0.9f, 0.7f), 8, 3.5f);
+        impactFx(center(*closest), direction, false);
+        any = true;
     }
     // 3타는 허공에 쳐도 앞으로 기공 파동
-    if (finisher) bursts.push_back({start + direction * 1.4f - glm::vec3(0, 0.15f, 0), direction, 0.0f, BurstKind::Finisher});
-    playSound("po/swing", 0.7f, finisher ? 0.85f : 0.95f + 0.1f * frand(0.0f, 1.0f));
-    if (closest || finisher) playSound("po/hit", finisher ? 1.0f : 0.75f, finisher ? 0.8f : 1.0f);
+    if (finisher) {
+        bursts.push_back({start + direction * 1.4f - glm::vec3(0, 0.15f, 0), direction, 0.0f, BurstKind::Finisher});
+        playSound("po/hit", 0.8f, 0.75f);
+    }
+    if (any) {
+        shakeT = 0.12f;
+        shakeSize = finisher ? 0.022f : 0.012f;
+    }
+    if (any) playSound("po/smack", finisher ? 1.0f : 0.8f, finisher ? 0.8f : frand(0.95f, 1.1f));
 }
 
 void beginRush(Rush type, float time) {
@@ -99,10 +166,23 @@ void bellyBump() {
     if (rush != Rush::None || !player.onGround || globalTime < bumpReady) return;
     bumpReady = globalTime + 2.0f;
     beginRush(Rush::Bump, BUMP_DURATION);
-    playSound("po/bump");
+    playSound("po/bounce", 0.9f);
+    playSound("po/whoosh", 0.6f, 0.7f);
     bumpWaveT = BUMP_WAVE_TIME;
     bumpOrigin = player.pos;
     bumpDir = glm::vec3(rushDir.x, 0.0f, rushDir.y);
+    dustBurst(player.pos, bumpDir * 0.6f, 14, 10, 4.5f);
+    flashes.push_back({player.pos + glm::vec3(0, 0.8f, 0) + bumpDir * 0.9f, 0.14f});
+    shakeT = 0.12f;
+    shakeSize = 0.016f;
+}
+
+// 포 한국어 더빙 대사 (tools/po_sounds.py 의 DUB). 앞 대사가 끝나기 전엔 겹쳐 틀지 않는다
+float voiceUntil = 0.0f;
+void say(const char* name, float length, float volume = 1.0f) {
+    if (globalTime < voiceUntil) return;
+    voiceUntil = globalTime + length;
+    playSound(name, volume);
 }
 
 void fingerHold() {
@@ -135,9 +215,10 @@ void fingerHold() {
     }
     spawnSparks(waveCenter, gold.color, 40, 8.0f);
     playSound("po/finger");
-    playSoundAt("po/boom", waveCenter, 1.0f);
-    playSoundAt("po/swirl", waveCenter, 0.8f);
-    playSoundAt("po/gong", waveCenter, 0.6f, 0.9f);
+    say("po/v_fat", 2.4f);
+    playSoundAt("po/q_impact", waveCenter, 1.0f);
+    playSoundAt("po/boom", waveCenter, 0.6f, 0.8f);
+    playSoundAt("po/q_coil", waveCenter, 0.9f);
 }
 
 void innerPeace() {
@@ -146,6 +227,7 @@ void innerPeace() {
     peaceT = PEACE_DURATION;
     spawnSparks(player.pos + glm::vec3(0, 0.8f, 0), gold.color, 12, 1.6f);
     playSound("po/gong", 0.45f, 1.25f);
+    say("po/v_peace", 3.1f);
 }
 
 void roll() {
@@ -160,12 +242,14 @@ void roll() {
     if (glfwGetKey(gWindow, GLFW_KEY_D) == GLFW_PRESS) wish += right;
     if (glfwGetKey(gWindow, GLFW_KEY_A) == GLFW_PRESS) wish -= right;
     if (glm::length(wish) > 0.01f) rushDir = glm::normalize(wish);
-    playSound("po/roll", 0.8f);
+    dustBurst(player.pos, -glm::vec3(rushDir.x, 0, rushDir.y) * 0.7f, 8, 5, 3.0f);
+    playSound("po/tumble", 0.9f);
+    playSound("po/whoosh", 0.5f, 0.6f);
 }
 
 glm::vec2 groundVelocity(float dt, glm::vec2, glm::vec2 adjusted) {
     if (rush == Rush::None || dt <= 0.0f) return adjusted;
-    const float speed = rush == Rush::Roll ? 17.0f : 9.0f;
+    const float speed = rush == Rush::Roll ? 17.0f : 12.0f;
     return rushDir * speed * std::min(1.0f, rushT / dt);
 }
 
@@ -187,6 +271,10 @@ void dragonTick(float before) {
     for (int k = 0; k < 2; ++k) spawnSparks(dragonCoil(frand(0.0f, reveal), progress), gold.color, 1, 1.4f);
     if (progress > 0.7f)
         for (int k = 0; k < 4; ++k) spawnSparks(dragonCoil(frand(0.0f, 1.0f), progress), gold.color, 1, 2.2f);
+    if (before < 0.75f && progress >= 0.75f) {
+        playSoundAt("po/q_finale", waveCenter, 1.0f);
+        playSoundAt("po/gong", waveCenter, 0.55f, 0.9f);
+    }
     if (before < 0.3f && progress >= 0.3f) {
         const glm::vec3 head = dragonCoil(0.0f, progress);
         const glm::vec3 jaw = glm::normalize(head - dragonCoil(0.02f, progress));
@@ -205,15 +293,31 @@ void stopRush() {
 bool wasDead = false;
 float lastHurtT = 0.0f;
 void painVoice() {
-    if (player.dead && !wasDead) playSound("po/death", 0.9f);
-    else if (!player.dead && player.hurtT > lastHurtT + 0.5f) playSound("po/hurt", 0.8f, frand(0.92f, 1.08f));
+    if (player.dead && !wasDead) { voiceUntil = 0.0f; say("po/death", 1.85f); }
+    else if (!player.dead && player.hurtT > lastHurtT + 0.5f) say(frand(0.0f, 1.0f) < 0.5f ? "po/hurt" : "po/hurt2", 0.9f);
     wasDead = player.dead;
     lastHurtT = player.hurtT;
 }
 
 void tick(float dt) {
     painVoice();
+    if (strikeAt >= 0.0f && globalTime >= strikeAt) {
+        strikeAt = -1.0f;
+        strike();
+    }
     punchT = std::max(0.0f, punchT - dt);
+    shakeT = std::max(0.0f, shakeT - dt);
+    for (auto& p : fx) {
+        p.age += dt;
+        p.pos += p.vel * dt;
+        if (p.kind == 0 || p.kind == 3) p.vel += glm::vec3(0, -14.0f, 0) * dt, p.vel *= 1.0f - 2.5f * dt;
+        else p.vel *= 1.0f - 3.0f * dt;
+    }
+    fx.erase(std::remove_if(fx.begin(), fx.end(), [](const Fx& p) { return p.age > p.life; }), fx.end());
+    removeFlashLights();
+    for (auto& f : flashes) f.t -= dt;
+    flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.t <= 0.0f; }), flashes.end());
+    for (const auto& f : flashes) localLights.push_back(flashLight(f));
     peaceT = std::max(0.0f, peaceT - dt);
     const float before = waveT > 0.0f ? 1.0f - waveT / WAVE_DURATION : 1.0f;
     waveT = std::max(0.0f, waveT - dt);
@@ -222,8 +326,15 @@ void tick(float dt) {
     bursts.erase(std::remove_if(bursts.begin(), bursts.end(), [](const Burst& b) { return b.age > BURST_TIME; }), bursts.end());
     bumpWaveT = std::max(0.0f, bumpWaveT - dt);
     // 배치기·구르기: 발밑 흙먼지
-    if (rush != Rush::None && player.onGround)
-        spawnSparks(player.pos + glm::vec3(frand(-0.3f, 0.3f), 0.05f, frand(-0.3f, 0.3f)), glm::vec3(0.62f, 0.55f, 0.44f), 2, 1.3f);
+    if (rush != Rush::None && player.onGround && frand(0.0f, 1.0f) < 60.0f * dt) {
+        const glm::vec3 back = -glm::vec3(rushDir.x, 0, rushDir.y);
+        fx.push_back({player.pos + back * 0.4f + glm::vec3(frand(-0.35f, 0.35f), 0.15f, frand(-0.35f, 0.35f)),
+                      back * frand(0.5f, 1.5f) + glm::vec3(frand(-0.5f, 0.5f), frand(0.3f, 0.9f), frand(-0.5f, 0.5f)),
+                      0.0f, frand(0.5f, 0.8f), rush == Rush::Roll ? 0.3f : 0.22f, 2});
+        if (frand(0.0f, 1.0f) < 0.3f)
+            fx.push_back({player.pos + glm::vec3(0, 0.05f, 0), glm::normalize(back + glm::vec3(frand(-0.6f, 0.6f), frand(1.0f, 2.0f), frand(-0.6f, 0.6f))) * frand(2.0f, 4.0f),
+                          0.0f, 0.4f, 0.8f, 3});
+    }
     // 내면의 평화: 몸 둘레에서 떠오르는 금빛 티끌
     if (peaceT > 0.0f && frand(0.0f, 1.0f) < 0.5f) {
         const float a = frand(0.0f, 2.0f * PI);
@@ -247,12 +358,17 @@ void tick(float dt) {
                 if (glm::dot(enemy.pos - to, shoveDir) < 0.0f) shoveDir = -shoveDir;
             }
             hit(enemy, rush == Rush::Roll ? 0.5f : 0.7f, shoveDir, 1.7f);
-            playSoundAt(rush == Rush::Roll ? "po/hit" : "po/bump", enemy.pos, 0.8f, 0.9f);
+            playSoundAt("po/smack", enemy.pos, 0.9f, rush == Rush::Roll ? 1.05f : 0.75f);
+            if (rush == Rush::Bump) playSoundAt("po/bump", enemy.pos, 0.8f, 0.9f);
             bursts.push_back({center(enemy), shoveDir, 0.0f, rush == Rush::Roll ? BurstKind::Punch : BurstKind::Bump});
+            impactFx(center(enemy), shoveDir, rush == Rush::Bump);
+            shakeT = 0.12f;
+            shakeSize = rush == Rush::Bump ? 0.022f : 0.012f;
         }
     }
     rushT -= dt;
     if (rushT <= 0.0f || !player.onGround) {
+        if (rush == Rush::Roll && player.onGround) dustBurst(player.pos, glm::vec3(rushDir.x, 0, rushDir.y) * 0.5f, 8, 3, 2.5f);
         player.vel.x *= 0.4f;
         player.vel.z *= 0.4f;
         stopRush();
@@ -270,13 +386,21 @@ void clearActive() {
     stopRush();
     peaceT = waveT = bumpWaveT = 0.0f;
     punchT = 0.0f;
+    strikeAt = -1.0f;
     bursts.clear();
+    removeFlashLights();
+    flashes.clear();
+    fx.clear();
     combo = 0;
 }
 
 void equip() {
-    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll", "po/roar", "po/swirl", "po/boom", "po/hurt", "po/death"})
+    for (const char* name : {"po/swing", "po/hit", "po/bump", "po/gong", "po/finger", "po/roll", "po/roar", "po/swirl", "po/boom", "po/hurt", "po/hurt2", "po/death",
+                             "po/v_dragon", "po/v_fat", "po/v_peace",
+                             "po/q_impact", "po/q_coil", "po/q_finale", "po/whoosh", "po/smack", "po/bounce", "po/tumble"})
         preloadSound(name);
+    voiceUntil = 0.0f;
+    say("po/v_dragon", 2.6f);
     clearActive();
 }
 
@@ -428,26 +552,64 @@ glm::mat4 armPose(const glm::mat4& view, glm::vec3 fist, glm::vec3 elbow, glm::v
     return view * basis * glm::scale(glm::mat4(1), {S, mirror ? -S : S, S}) * glm::translate(glm::mat4(1), {-0.38f, 0.0f, 0.0f});
 }
 
+// 주먹 뻗기 곡선 (0 자세 → 1 다 뻗음): 앞 28% 에 확 뻗고 나머지에 천천히 거둔다
+float punchExtend() {
+    if (punchT <= 0.0f) return 0.0f;
+    const float s = 1.0f - punchT / PUNCH_TIME;
+    if (s < 0.28f) { const float t = s / 0.28f; return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t); }
+    return 1.0f - glm::smoothstep(0.28f, 1.0f, s);
+}
+// 배치기 곡선: 처음 30% 에 배를 내밀고 나머지에 돌아온다
+float bumpCurve() {
+    if (rush != Rush::Bump) return 0.0f;
+    const float s = 1.0f - rushT / BUMP_DURATION;
+    return s < 0.3f ? glm::smoothstep(0.0f, 0.3f, s) : 1.0f - glm::smoothstep(0.3f, 1.0f, s);
+}
+// 구르기 진행 0..1
+float rollProgress() { return rush == Rush::Roll ? 1.0f - rushT / ROLL_DURATION : 0.0f; }
+
+// 화면 연출: 배치기는 앞으로 쏠림, 주먹은 살짝 반동 + 맞히면 떨림 (구르기는 화면을 돌리지 않는다)
+float cameraPitchOffset() {
+    // 맞힌 순간 화면이 짧게 떨린다 (shakeT 0.12 → 0)
+    const float shake = shakeT > 0.0f ? shakeSize * (shakeT / 0.12f) * sinf(shakeT * 110.0f) : 0.0f;
+    return -0.10f * bumpCurve() + 0.02f * punchExtend() + shake;
+}
+// 시야각 펀치: 주먹은 살짝 당겨 들어가고 (3타는 더), 배치기는 확 넓어진다
+float cameraFov() {
+    const float kick = -(combo == 3 ? 7.0f : 3.5f) * punchExtend() + 16.0f * bumpCurve() + 8.0f * sinf(PI * rollProgress());
+    return fabsf(kick) < 0.01f ? 0.0f : gfx.fov + player.camFov + kick;
+}
+
 void drawHand(const glm::mat4& invView, float bobX, float bobY) {
     const float prayer = glm::smoothstep(0.0f, 0.18f, PEACE_DURATION - peaceT) *
         glm::smoothstep(0.0f, 0.18f, peaceT);
-    const float swing = punchT / 0.22f;
-    const float rolling = rush == Rush::Roll ? 1.0f : 0.0f;
-    const float rollPhase = rolling * (ROLL_DURATION - rushT) * 17.0f;
-    const float bump = rush == Rush::Bump ? sinf(PI * rushT / BUMP_DURATION) : 0.0f;
+    const float ext = punchExtend();
+    const float rolling = rush == Rush::Roll ? glm::smoothstep(0.0f, 0.12f, rollProgress()) * (1.0f - glm::smoothstep(0.85f, 1.0f, rollProgress())) : 0.0f;
+    const float bump = bumpCurve();
     const glm::mat4 view = invView * TRS({bobX * (1.0f - prayer), bobY * (1.0f - prayer), 0}, {1, 1, 1});
     // 털이 까맣게 뭉개지지 않게 조금 밝히고 윤기. 내면의 평화 동안은 금빛
     const Material furMat{glm::mix(glm::vec3(1.0f), glm::vec3(1.35f, 1.15f, 0.75f), prayer * 0.5f), 0.45f, 20.0f, prayer * 0.08f, PAT_MODEL};
     for (int hand = 0; hand < 2; ++hand) {
         const float side = hand == 0 ? -1.0f : 1.0f;
-        const float punch = combo == 3 || hand == combo - 1 ? sinf(PI * swing) : 0.0f;
-        // 쿵푸 자세: 주먹을 얼굴 아래 앞으로 들고, 치면 가운데로 곧게 뻗는다
-        glm::vec3 fist(side * (0.25f - 0.15f * punch), -0.19f + 0.02f * punch, -0.62f - 0.30f * punch - bump * 0.15f);
-        fist = glm::mix(fist, glm::vec3(side * 0.20f, -0.40f + 0.035f * sinf(rollPhase + hand * PI), -0.50f), rolling);
+        const bool striking = combo == 3 || hand == combo - 1;
+        const float punch = striking ? ext : 0.0f;
+        const float chamber = striking ? 0.0f : ext;     // 안 치는 손은 허리로 당긴다
+        // 쿵푸 자세: 주먹을 얼굴 아래 앞으로 들고, 치면 화면 가운데로 곧게 깊이 뻗는다 (3타는 두 주먹이 나란히)
+        const glm::vec3 guard(side * 0.25f, -0.19f, -0.62f);
+        const glm::vec3 jab(side * (combo == 3 ? 0.09f : 0.04f), -0.10f, -1.05f);
+        glm::vec3 fist = glm::mix(guard, jab, punch) + glm::vec3(side * 0.04f, -0.07f, 0.14f) * chamber;
+        glm::vec3 elbow = glm::mix(glm::vec3(side * 0.56f, -0.74f, -0.30f), glm::vec3(side * 0.30f, -0.36f, -0.62f), punch);
+        // 배치기: 두 팔을 양옆 뒤로 활짝 젖힌다 (배를 내미는 자세)
+        fist = glm::mix(fist, glm::vec3(side * 0.62f, -0.50f, -0.30f), bump);
+        elbow = glm::mix(elbow, glm::vec3(side * 0.70f, -0.75f, 0.05f), bump);
+        // 구르기: 두 주먹을 가슴 앞에 웅크려 붙인다
+        fist = glm::mix(fist, glm::vec3(side * 0.13f, -0.28f, -0.40f), rolling);
+        elbow = glm::mix(elbow, glm::vec3(side * 0.42f, -0.55f, -0.18f), rolling);
         fist = glm::mix(fist, glm::vec3(side * 0.075f, -0.22f, -0.58f), prayer);
-        const glm::vec3 elbow(side * (0.56f - 0.2f * punch), -0.74f + 0.2f * punch, -0.30f - 0.3f * punch);
         // 손가락 쪽: 평소 안쪽·뒤 (말아 쥔 손가락이 보인다), 칠 때 아래 (손등·주먹), 합장 때 서로 마주 본다
         glm::vec3 palm = glm::normalize(glm::mix(glm::vec3(-side * 0.7f, 0.1f, 1.0f), glm::vec3(-side * 0.6f, -1.0f, 0.0f), punch));
+        palm = glm::normalize(glm::mix(palm, glm::vec3(-side * 0.2f, -0.3f, -1.0f), bump));
+        palm = glm::normalize(glm::mix(palm, glm::vec3(-side * 0.5f, 0.0f, 1.0f), rolling));
         palm = glm::normalize(glm::mix(palm, glm::vec3(-side, 0.0f, 0.0f), prayer));
         const glm::mat4 pose = armPose(view, fist, elbow, palm, hand == 1);
         drawModel(fistModel(), pose, furMat);
@@ -710,35 +872,98 @@ void drawBurst(const Burst& b) {
     const glm::vec3 view = glm::normalize(eyePosition() - b.pos);
     const glm::vec3 u = glm::normalize(glm::cross(view, glm::vec3(0, 1, 0))), v = glm::cross(u, view);
     const bool big = b.kind == BurstKind::Finisher;
-    const float size = big ? 1.5f : b.kind == BurstKind::Bump ? 1.2f : 0.9f;
-    const glm::vec3 color = big ? GOLD_GLOW * 1.2f : AIR_GLOW;
-    energyStroke(b.pos - v * 0.01f, b.pos + v * 0.01f, size * (0.25f + 0.35f * out), 2.4f * fade, color);
-    glowArc(b.pos, u, v, size * out, 0.09f * (1.0f - k) + 0.02f, 1.8f * fade, color);
-    if (big) glowArc(b.pos + b.dir * 0.3f * out, u, v, size * 0.6f * out, 0.05f, 1.0f * fade, GOLD_GLOW);
+    const float size = big ? 2.2f : b.kind == BurstKind::Bump ? 1.6f : 1.1f;
+    const glm::vec3 color = big ? GOLD_GLOW * 1.3f : AIR_GLOW;
+    energyStroke(b.pos - v * 0.01f, b.pos + v * 0.01f, size * (0.3f + 0.4f * out), 3.0f * fade, color);
+    glowArc(b.pos, u, v, size * out, 0.12f * (1.0f - k) + 0.025f, 2.2f * fade, color);
+    // 메아리 고리: 조금 늦게 더 크게
+    const float echo = glm::clamp(k * 1.4f - 0.2f, 0.0f, 1.0f);
+    if (echo > 0.0f) glowArc(b.pos, u, v, size * 1.5f * echo, 0.05f * (1.0f - echo) + 0.01f, 1.2f * (1.0f - echo), color);
+    if (big) {
+        glowArc(b.pos + b.dir * 0.3f * out, u, v, size * 0.6f * out, 0.06f, 1.3f * fade, GOLD_GLOW);
+        // 3타: 발밑까지 내려찍는 바닥 충격파
+        const float floorY = groundHeightAt(b.pos, 0.3f);
+        if (floorY > VOID_Y + 1.0f && b.pos.y - floorY < 3.0f)
+            glowArc(glm::vec3(b.pos.x, floorY + 0.05f, b.pos.z), glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), 0.4f + 2.6f * out, 0.08f * fade + 0.02f, 1.6f * fade, GOLD_GLOW, 0.0f, 1.0f, 40);
+    }
     for (int i = 0; i < (big ? 12 : 8); ++i) {
         const float a = i * 2.39996f + (float)b.kind;
         const glm::vec3 d = u * cosf(a) + v * sinf(a);
         const float len = size * (0.5f + 0.4f * sinf(i * 7.3f));
-        energyStroke(b.pos + d * len * (0.3f + out * 0.8f), b.pos + d * len * (0.6f + out * 1.3f), 0.03f, 1.6f * fade, color);
+        energyStroke(b.pos + d * len * (0.3f + out * 0.8f), b.pos + d * len * (0.6f + out * 1.6f), 0.04f, 2.0f * fade, color);
     }
 }
 
-// 주먹 궤적: 휘두르는 동안 손 앞에서 가운데로 휘는 공기 호
-void drawPunchTrail() {
-    if (punchT <= 0.0f) return;
-    const float k = 1.0f - punchT / 0.22f, fade = sinf(PI * k);
-    const glm::vec3 eye = eyePosition(), f = forwardDir();
-    const glm::vec3 r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0))), up = glm::cross(r, f);
-    for (int hand = 0; hand < 2; ++hand) {
-        if (combo != 3 && hand != combo - 1) continue;
-        const float side = hand == 0 ? -1.0f : 1.0f;
-        glm::vec3 prev{};
-        for (int i = 0; i <= 10; ++i) {
-            const float t = (float)i / 10 * k;
-            const glm::vec3 p = eye + f * (0.7f + 1.1f * t) + r * side * 0.3f * (1.0f - t) - up * (0.2f - 0.05f * t);
-            if (i) energyStroke(prev, p, 0.02f + 0.03f * t, 0.5f * fade * t, combo == 3 ? GOLD_GLOW : AIR_GLOW);
-            prev = p;
+// 붓 획 하나: a → b 로 굵기가 가늘어지는 세 마디 (수묵 붓끝)
+void brushStroke(glm::vec3 a, glm::vec3 b, float width, float alpha, glm::vec3 color) {
+    for (int i = 0; i < 3; ++i) {
+        const glm::vec3 p0 = glm::mix(a, b, i / 3.0f), p1 = glm::mix(a, b, (i + 1) / 3.0f);
+        const float w = width * (1.0f - i * 0.3f);
+        const glm::mat4 model = glm::translate(glm::mat4(1), (p0 + p1) * 0.5f) * orientTo(glm::normalize(p1 - p0)) *
+            glm::scale(glm::mat4(1), {w, w, glm::length(p1 - p0) + w});
+        glUniform3f(glow.color, color.r, color.g, color.b);
+        glUniformMatrix4fv(glow.model, 1, GL_FALSE, &model[0][0]);
+        glUniform2f(glow.p, alpha, 0.0f);
+        glDrawArrays(GL_TRIANGLES, 0, ballMesh().count);
+    }
+}
+
+// 평타 맞은 자리: 수묵 먹물이 튀는 타격 (보통 섞기로 검게). 붓 획이 주먹 방향 쪽으로 쏠려 확 뻗었다가 옅어지고,
+// 먹 방울이 흩날린다. 3타는 크게 + 붓으로 그린 원(엔소)이 한 바퀴 그려진다
+void drawInkBurst(const Burst& b) {
+    const float k = b.age / BURST_TIME, grow = 1.0f - (1.0f - std::min(1.0f, k * 4.0f)) * (1.0f - std::min(1.0f, k * 4.0f));
+    const float alpha = 1.6f * (1.0f - glm::smoothstep(0.35f, 1.0f, k));   // 1 을 넘겨 가운데를 꽉 찬 먹색으로
+    glm::vec3 view = glm::normalize(eyePosition() - b.pos);
+    const glm::vec3 at = b.pos + view * std::min(0.6f, glm::distance(eyePosition(), b.pos) * 0.4f);   // 적 몸 앞 (몸에 가려지지 않게)
+    const glm::vec3 u = glm::normalize(glm::cross(view, glm::vec3(0, 1, 0))), v = glm::cross(u, view);
+    const bool big = b.kind == BurstKind::Finisher;
+    const float size = big ? 1.5f : 0.9f;
+    const glm::vec3 ink(0.025f, 0.02f, 0.03f);
+    // 주먹 방향을 화면 평면에 눕힌 쪽 (먹이 그쪽으로 더 길게 튄다)
+    glm::vec3 push = b.dir - view * glm::dot(b.dir, view);
+    push = glm::length(push) > 0.05f ? glm::normalize(push) : v;
+    const int count = big ? 11 : 7;
+    for (int i = 0; i < count; ++i) {
+        const float a = i * 2.39996f + b.pos.x * 3.1f;
+        const glm::vec3 d = glm::normalize(u * cosf(a) + v * sinf(a) + push * 0.6f);
+        const float len = size * (0.45f + 0.55f * glm::fract(sinf(i * 12.9898f + b.pos.z) * 43758.5f)) * (0.4f + 0.6f * grow);
+        const float delay = i * 0.012f / BURST_TIME;    // 획이 한꺼번에가 아니라 차례로 튄다
+        if (k < delay) continue;
+        brushStroke(at + d * size * 0.12f, at + d * (size * 0.12f + len * std::min(1.0f, (k - delay) * 5.0f)), size * 0.16f * (1.0f - 0.5f * k), alpha, ink);
+        // 획 끝에서 떨어져 나간 먹 방울
+        const glm::vec3 drop = at + d * (size * 0.2f + len * (1.1f + 0.9f * k)) - glm::vec3(0, 0.4f * k * k, 0);
+        brushStroke(drop, drop + d * 0.01f, size * 0.07f, alpha, ink);
+    }
+    if (big) {   // 엔소: 붓 원을 0.1 초 동안 한 바퀴 (끝은 비워 둔다)
+        const float sweep = std::min(1.0f, k * 3.0f) * 0.88f;
+        const int n = (int)(sweep * 28.0f);
+        for (int i = 0; i < n; ++i) {
+            const float a0 = 2.0f * PI * i / 32.0f + 1.2f, a1 = 2.0f * PI * (i + 1) / 32.0f + 1.2f;
+            const float r = size * 1.25f, w = size * (0.13f - 0.08f * i / 28.0f);
+            brushStroke(at + r * (u * cosf(a0) + v * sinf(a0)), at + r * (u * cosf(a1) + v * sinf(a1)), w, alpha, ink);
         }
+    }
+}
+
+// 평타 금빛 속: 먹 위에 작은 금빛 섬광과 가는 빛살 넷 (더하기 섞기)
+void drawInkCore(const Burst& b) {
+    const float k = b.age / BURST_TIME, fade = (1.0f - k) * (1.0f - k);
+    const glm::vec3 view = glm::normalize(eyePosition() - b.pos);
+    const glm::vec3 u = glm::normalize(glm::cross(view, glm::vec3(0, 1, 0))), v = glm::cross(u, view);
+    const float size = b.kind == BurstKind::Finisher ? 1.3f : 0.75f;
+    const glm::vec3 at = b.pos + view * std::min(0.65f, glm::distance(eyePosition(), b.pos) * 0.42f);
+    const float pop = std::max(0.0f, 1.0f - k * 3.5f);    // 처음 0.09 초 하얗게 터지는 속
+    energyStroke(at - v * 0.01f, at + v * 0.01f, size * 0.35f * (1.0f - 0.5f * k), 2.6f * fade);
+    energyStroke(at - v * 0.01f, at + v * 0.01f, size * 0.18f, 4.0f * pop, glm::vec3(1.0f, 0.95f, 0.85f));
+    // 렌즈 가로 줄빛 (아나모픽 플레어)
+    energyStroke(at - u * size * (0.6f + 1.4f * (1.0f - pop)), at + u * size * (0.6f + 1.4f * (1.0f - pop)), 0.012f, 2.2f * pop, glm::vec3(1.0f, 0.8f, 0.5f));
+    // 날카로운 충격파 고리 하나: 0.15 초에 확 퍼지며 가늘어진다
+    const float ring = std::min(1.0f, k * 2.2f);
+    if (ring < 1.0f) glowArc(at, u, v, size * (0.2f + 0.9f * (1.0f - (1.0f - ring) * (1.0f - ring))), 0.025f * (1.0f - ring) + 0.004f, 1.3f * (1.0f - ring), glm::vec3(1.0f, 0.9f, 0.75f), 0.0f, 1.0f, 40);
+    for (int i = 0; i < 4; ++i) {
+        const float a = PI * 0.25f + i * PI * 0.5f;
+        const glm::vec3 d = u * cosf(a) + v * sinf(a);
+        energyStroke(at + d * size * 0.1f, at + d * size * (0.5f + 0.6f * k), 0.025f, 2.0f * fade);
     }
 }
 
@@ -747,10 +972,23 @@ void drawBumpWave() {
     if (bumpWaveT <= 0.0f) return;
     const float k = 1.0f - bumpWaveT / BUMP_WAVE_TIME, out = 1.0f - (1.0f - k) * (1.0f - k), fade = (1.0f - k);
     const glm::vec3 side = glm::normalize(glm::cross(bumpDir, glm::vec3(0, 1, 0)));
+    // 앞으로 밀려 나가는 공기 벽: 가는 호 세 겹이 차례로 (뒤 겹일수록 늦고 옅게)
     for (int layer = 0; layer < 3; ++layer) {
-        const glm::vec3 c = bumpOrigin + glm::vec3(0, 0.35f + 0.38f * layer, 0) + bumpDir * (0.2f + 1.2f * out);
-        glowArc(c, side, bumpDir, 0.5f + 2.4f * out - layer * 0.25f, 0.09f * fade + 0.02f, 1.3f * fade, AIR_GLOW, -0.18f, 0.18f, 14);
+        const float t = glm::clamp(k * 1.5f - layer * 0.15f, 0.0f, 1.0f), o = 1.0f - (1.0f - t) * (1.0f - t);
+        if (t <= 0.0f || t >= 1.0f) continue;
+        const glm::vec3 c = bumpOrigin + glm::vec3(0, 0.75f, 0) + bumpDir * (0.3f + 1.6f * o);
+        glowArc(c, side, bumpDir, 0.6f + 3.0f * o, 0.035f * (1.0f - t) + 0.006f, 1.8f * (1.0f - t) * (1.0f - layer * 0.25f), AIR_GLOW, -0.16f, 0.16f, 20);
     }
+    // 배 앞 세로 충격파 고리 (0.15 초에 확) + 하얀 속
+    const float ring = std::min(1.0f, k * 2.5f);
+    if (ring < 1.0f) {
+        glowArc(bumpOrigin + glm::vec3(0, 0.8f, 0) + bumpDir * (0.7f + 1.2f * ring), side, glm::vec3(0, 1, 0), 0.3f + 1.3f * (1.0f - (1.0f - ring) * (1.0f - ring)),
+                0.03f * (1.0f - ring) + 0.005f, 2.0f * (1.0f - ring), glm::vec3(1.0f, 0.9f, 0.75f), 0.0f, 1.0f, 36);
+        const glm::vec3 core = bumpOrigin + glm::vec3(0, 0.8f, 0) + bumpDir * 0.8f;
+        energyStroke(core - side * 0.01f, core + side * 0.01f, 0.35f, 3.0f * std::max(0.0f, 1.0f - k * 4.0f), glm::vec3(1.0f, 0.95f, 0.85f));
+    }
+    // 바닥을 쓸고 퍼지는 가는 충격파 고리
+    glowArc(bumpOrigin + glm::vec3(0, 0.04f, 0), side, bumpDir, 0.4f + 3.2f * out, 0.025f * fade + 0.004f, 1.2f * fade, glm::vec3(1.0f, 0.85f, 0.6f), 0.0f, 1.0f, 48);
 }
 
 // 내면의 평화: 발밑 금빛 연꽃(여덟 꽃잎·두 겹 원, 천천히 돈다) + 몸을 휘감아 오르는 빛줄기 여섯
@@ -774,13 +1012,27 @@ void drawPeace() {
             prevR = base - n * w;
         }
     }
-    for (int ribbon = 0; ribbon < 6; ++ribbon) {
-        const float phase = glm::fract(globalTime * 0.55f + ribbon / 6.0f);
+    // 발밑에서 바깥으로 번지는 기운 파동 (0.5초마다)
+    for (int pulse = 0; pulse < 2; ++pulse) {
+        const float t = glm::fract(globalTime * 2.0f + pulse * 0.5f);
+        glowArc(c + up * 0.02f, x, z, 0.6f + 2.6f * t, 0.05f * (1.0f - t) + 0.01f, 1.2f * strength * (1.0f - t), GOLD_GLOW, 0.0f, 1.0f, 40);
+    }
+    // 몸을 둘러 솟는 빛기둥 (세로 획 열둘, 위로 갈수록 옅게)
+    for (int i = 0; i < 12; ++i) {
+        const float a = -spin * 1.5f + i * PI / 6.0f, flicker = 0.6f + 0.4f * sinf(globalTime * 7.0f + i * 1.7f);
+        const glm::vec3 base = player.pos + glm::vec3(cosf(a) * 1.15f, 0.05f, sinf(a) * 1.15f);
+        energyStroke(base, base + up * 1.0f, 0.03f, 0.9f * strength * flicker);
+        energyStroke(base + up * 1.0f, base + up * 2.2f, 0.02f, 0.4f * strength * flicker);
+    }
+    // 머리 위 후광 고리
+    glowArc(player.pos + up * 2.15f, x, z, 0.45f + 0.05f * sinf(globalTime * 3.0f), 0.04f, 1.3f * strength, GOLD_GLOW, 0.0f, 1.0f, 24);
+    for (int ribbon = 0; ribbon < 8; ++ribbon) {
+        const float phase = glm::fract(globalTime * 0.55f + ribbon / 8.0f);
         glm::vec3 prev{};
         for (int i = 0; i <= 8; ++i) {
             const float h = phase * 1.9f - i * 0.06f;
             if (h < 0.0f) break;
-            const float a = ribbon * PI / 3.0f + globalTime * 1.6f + h * 2.4f;
+            const float a = ribbon * PI / 4.0f + globalTime * 1.6f + h * 2.4f;
             const glm::vec3 p = player.pos + glm::vec3(cosf(a) * 1.4f, h, sinf(a) * 1.4f);
             if (i) energyStroke(prev, p, 0.045f * (1.0f - i / 9.0f), 1.5f * strength * sinf(PI * phase) * (1.0f - i / 9.0f));
             prev = p;
@@ -794,9 +1046,22 @@ void drawRollWind() {
     const float k = 1.0f - rushT / ROLL_DURATION, fade = sinf(PI * k);
     const glm::vec3 dir(rushDir.x, 0, rushDir.y), side = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0)));
     const glm::vec3 c = player.pos + glm::vec3(0, 0.75f, 0);
+    // 몸을 감아 도는 바람 칼날 셋: 머리는 굵고 꼬리로 가늘어진다
     for (int ring = 0; ring < 3; ++ring) {
-        const float start = k * 3.0f + ring / 3.0f;
-        glowArc(c + side * ((float)ring - 1.0f) * 0.35f, dir, glm::vec3(0, 1, 0), 1.0f, 0.045f, 1.2f * fade, AIR_GLOW, start, start + 0.35f, 12);
+        const float start = k * 3.2f + ring / 3.0f;
+        for (int i = 0; i < 12; ++i) {
+            const float t = i / 12.0f, a0 = 2.0f * PI * (start - 0.38f * t), a1 = 2.0f * PI * (start - 0.38f * (t + 1.0f / 12.0f));
+            const glm::vec3 o = c + side * ((float)ring - 1.0f) * 0.3f;
+            energyStroke(o + 1.0f * (dir * cosf(a0) + glm::vec3(0, sinf(a0), 0)), o + 1.0f * (dir * cosf(a1) + glm::vec3(0, sinf(a1), 0)),
+                         0.035f * (1.0f - t) + 0.004f, 1.8f * fade * (1.0f - t), ring == 1 ? GOLD_GLOW : AIR_GLOW);
+        }
+    }
+    // 뒤로 길게 끌리는 바람 줄 (속도선)
+    for (int i = 0; i < 10; ++i) {
+        const float sideOff = sinf(i * 2.7f) * 0.9f, height = 0.15f + 1.3f * glm::fract(i * 0.618f);
+        const float slide = glm::fract(k * 2.5f + i * 0.13f);
+        const glm::vec3 p = player.pos + side * sideOff + glm::vec3(0, height, 0) - dir * (0.4f + 2.0f * slide);
+        energyStroke(p, p - dir * (0.8f + 0.6f * fade), 0.012f, 1.4f * fade * (1.0f - slide), AIR_GLOW);
     }
 }
 
@@ -804,8 +1069,32 @@ void drawRollWind() {
 void drawEffects() {
     if (!glowReady()) return;
     const GlowScope scope;
-    for (const auto& b : bursts) drawBurst(b);
-    drawPunchTrail();
+    // 평타: 먼저 먹물 (보통 섞기, 미리 곱한 알파), 그 위에 금빛 (더하기)
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto& p : fx) {
+        if (p.kind != 1) continue;
+        const float k = p.age / p.life, r = p.size * (0.5f + 1.2f * sqrtf(k));
+        brushStroke(p.pos, p.pos + glm::vec3(0, 0.001f, 0), r * 1.3f, 0.8f * (1.0f - k) * (1.0f - k), glm::vec3(0.06f, 0.055f, 0.06f));
+    }
+    for (const auto& p : fx) {     // 흙먼지 (부풀며 옅어짐) · 돌 부스러기 (늘인 획)
+        const float k = p.age / p.life;
+        if (p.kind == 2)
+            brushStroke(p.pos, p.pos + glm::vec3(0, 0.001f, 0), p.size * (0.6f + 1.4f * sqrtf(k)), 0.5f * (1.0f - k) * (1.0f - k), glm::vec3(0.36f, 0.31f, 0.24f));
+        else if (p.kind == 3)
+            brushStroke(p.pos, p.pos - p.vel * 0.02f, 0.018f * p.size, 1.4f * (1.0f - k * k), glm::vec3(0.16f, 0.12f, 0.09f));
+    }
+    for (const auto& b : bursts) if (b.kind != BurstKind::Bump) drawInkBurst(b);
+    glBlendFunc(GL_ONE, GL_ONE);
+    for (const auto& p : fx) {     // 불티: 흰 금 → 주황으로 식으며, 빠를수록 길게
+        if (p.kind != 0) continue;
+        const float k = p.age / p.life;
+        const glm::vec3 hot = glm::mix(glm::vec3(1.0f, 0.9f, 0.6f), glm::vec3(1.0f, 0.38f, 0.06f), k);
+        energyStroke(p.pos, p.pos - p.vel * 0.028f, 0.011f * p.size, 2.6f * (1.0f - k), hot);
+    }
+    for (const auto& b : bursts) {
+        if (b.kind == BurstKind::Bump) drawBurst(b);
+        else drawInkCore(b);
+    }
     drawBumpWave();
     drawPeace();
     drawRollWind();
@@ -884,6 +1173,8 @@ AbilityDef definition() {
     ability.enterRoom = clearActive;
     ability.reset = reset;
     ability.drawHand = drawHand;
+    ability.cameraPitchOffset = cameraPitchOffset;
+    ability.cameraFovOverride = cameraFov;
     ability.drawEffects = drawEffects;
     ability.drawHud = drawHud;
     return ability;
