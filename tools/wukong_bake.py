@@ -109,6 +109,19 @@ def body():
     write("body", "body", transform(v, M), t)
 
 
+def cloud():
+    """근두운: 머리(상서구름 소용돌이)가 +Z, 꼬리가 -Z, 길이 1. 원점 = 몸통 한가운데 윗면 (발 딛는 곳)"""
+    v, t = bake("cloud.glb", 1024)
+    p = v[:, :3]
+    R = np.array([[0, 0, 1.0], [0, 1, 0], [-1, 0, 0]]) / np.ptp(p[:, 0])     # Meshy 는 꼬리가 +X → (x,y,z) → (z, y, -x)
+    q = p @ R.T
+    mid = np.abs(q[:, 2] - np.median(q[:, 2])) < 0.12
+    M = np.eye(4)
+    M[:3, :3] = R
+    M[:3, 3] = -np.array([np.median(q[:, 0]), q[mid, 1].max(), np.median(q[:, 2])])
+    write("cloud", "cloud", transform(v, M), t)
+
+
 # (클립 이름, 파일, glb 안 동작 이름). ability_13.cpp 의 enum CloneClip 순서. 달리기는 리깅 작업에 딸려 오는 기본 동작(body_run.glb)
 CLONE_CLIPS = [("Combat_Stance", "body_anim.glb", "Combat_Stance"), ("Attack", "body_anim.glb", "Attack"),
                ("Left_Slash", "body_anim.glb", "Left_Slash"), ("Thrust_Slash", "body_anim.glb", "Thrust_Slash"),
@@ -260,6 +273,8 @@ if __name__ == "__main__":
         body()
     if (RAW / "body_anim.glb").exists():
         clone()
+    if (RAW / "cloud.glb").exists():
+        cloud()
     sounds()
     total = sum(f.stat().st_size for f in OUT.glob("*.*"))
     print(f"[wukong_bake] OK {total / 1e6:.2f} MB -> {OUT}")
