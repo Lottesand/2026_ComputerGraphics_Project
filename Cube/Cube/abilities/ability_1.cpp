@@ -508,8 +508,8 @@ static void capDrawHand(const glm::mat4& invView, float bx, float by) {
     if (!held) { fist(1.0f, pr, pl, "arm_r_fist"); return; }
     // 오른팔 + 방패: 평소 ↔ 가드를 섞는다. 방패치기는 앞으로 밀어낸다
     float sp = cap.meleeSide == 0 ? punch : 0.0f, g = glm::smoothstep(0.0f, 1.0f, guardBlend);
-    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.2f, -0.2f, -0.46f), glm::vec3(0.1f, -0.16f, -0.55f), sp), glm::vec3(0.08f, -0.2f, -0.45f), g) + bob;
-    glm::mat4 A = invView * capArm(w, glm::mix(0.3f + 0.2f * sp, PI * 0.5f, g), glm::mix(0.55f + 0.25f * sp, 0.0f, g), glm::mix(-1.1f, -PI * 0.5f, g));
+    glm::vec3 w = glm::mix(glm::mix(glm::vec3(0.2f, -0.2f, -0.46f), glm::vec3(0.1f, -0.16f, -0.55f), sp), glm::vec3(0.0f, -0.27f, -0.5f), g) + bob;
+    glm::mat4 A = invView * capArm(w, glm::mix(0.3f + 0.2f * sp, 1.15f, g), glm::mix(0.55f + 0.25f * sp, 0.6f, g), glm::mix(-1.1f, -PI * 0.5f, g));
     drawArm("arm_r_grip", A);
     // 방패: 아래팔 등(+Y) 쪽에 앞면이 바깥을 보게
     drawShield(A * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.09f, -0.17f)) * glm::rotate(glm::mat4(1.0f), -PI * 0.5f, glm::vec3(1, 0, 0)) *
