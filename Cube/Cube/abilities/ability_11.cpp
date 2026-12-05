@@ -280,39 +280,78 @@ void roundedLink(const glm::mat4& pose, glm::vec3 from, glm::vec3 to, float widt
     rounded(link, {}, {width, width, length + width * 0.48f}, material);
 }
 
-// 길리 잎: 진격거 거목숲(room_21.frag leaf)과 같은 잎 모양 — 끝이 뾰족한 타원(폭 0.42L(1-t^2)^0.75(1-0.25t)), 가운데 잎맥이 살짝 접힌다.
-// 소매 둘레(반지름 0.5 원통, z -0.5~0.4)에 잎을 붙여 바깥·뒤로 뻗고 끝이 아래로 처진다. 색(짙은 초록·초록·노란 연두)별로 메쉬 셋
-const std::array<Mesh, 3>& ghillieLeaves() {
+// 길리 가닥: 배그 길리 슈트처럼 마대(황마) 실 가닥. 끝으로 가늘어지는 리본이 dir 로 뻗다가 down 쪽으로 처진다 (앞뒤 양면)
+void pushStrand(std::vector<float>& data, glm::vec3 root, glm::vec3 dir, glm::vec3 down, float len, float width, float sag, float twist) {
+    constexpr int SEG = 5;
+    const auto at = [&](float t) { return root + dir * len * t + down * sag * len * t * t; };
+    glm::vec3 side = glm::cross(dir, down);
+    side = glm::length(side) < 1e-3f ? glm::vec3(1, 0, 0) : glm::normalize(side);
+    side = glm::normalize(side * cosf(twist) + glm::normalize(glm::cross(side, dir)) * sinf(twist));
+    for (int k = 0; k < SEG; ++k) {
+        const float t0 = static_cast<float>(k) / SEG, t1 = static_cast<float>(k + 1) / SEG;
+        const glm::vec3 p0 = at(t0), p1 = at(t1);
+        const float w0 = width * (1.0f - 0.65f * t0), w1 = width * (1.0f - 0.65f * t1);
+        const glm::vec3 n = glm::normalize(glm::cross(side, p1 - p0));
+        const glm::vec3 a = p0 - side * w0, b = p0 + side * w0, c = p1 + side * w1, d = p1 - side * w1;
+        for (auto q : {a, b, c, a, c, d}) pushVert(data, q, n);
+        for (auto q : {a, c, b, a, d, c}) pushVert(data, q, -n);
+    }
+}
+
+// 마대 실 색 넷: 짙은 올리브, 올리브 드랩, 바랜 카키, 흙갈색
+const Material& jute(int i) {
+    static const Material m[4] = {
+        {{0.16f, 0.20f, 0.09f}, 0.04f, 8.0f, 0.06f, PAT_PLAIN},
+        {{0.30f, 0.33f, 0.15f}, 0.04f, 8.0f, 0.06f, PAT_PLAIN},
+        {{0.42f, 0.39f, 0.23f}, 0.04f, 8.0f, 0.06f, PAT_PLAIN},
+        {{0.27f, 0.21f, 0.12f}, 0.04f, 8.0f, 0.06f, PAT_PLAIN}};
+    return m[i];
+}
+
+// 소매 가닥: 반지름 0.5 원통(z -0.5~0.4) 둘레에 뿌리를 두고 바깥으로 뻗다가 어깨 쪽(+z)으로 쓸려 눕는다 (팔을 눕혀도 모양이 같게). 색별 메쉬 넷
+const std::array<Mesh, 4>& sleeveStrands() {
     static const auto meshes = [] {
-        std::array<std::vector<float>, 3> vertices;
-        for (int i = 0; i < 120; ++i) {
-            const float angle = i * 2.39996f, r1 = glm::fract(i * 0.618034f), r2 = glm::fract(i * 0.75488f);
+        std::array<std::vector<float>, 4> v;
+        for (int i = 0; i < 1100; ++i) {
+            const float angle = i * 2.39996f, r1 = glm::fract(i * 0.618034f), r2 = glm::fract(i * 0.75488f), r3 = glm::fract(i * 0.5698f);
             const glm::vec3 radial(cosf(angle), sinf(angle), 0);
-            const glm::vec3 base = radial * 0.47f + glm::vec3(0, 0, glm::mix(-0.5f, 0.4f, r2));
-            // 잎 방향: 바깥 + 뒤(+z, 어깨 쪽) + 아래로 처짐, 잎마다 조금씩 비튼다
-            const glm::vec3 along = glm::normalize(radial * 0.9f + glm::vec3(0, -0.55f - 0.3f * r1, 0.35f + 0.3f * (r1 - 0.5f)));
-            const glm::vec3 across = glm::normalize(glm::cross(along, radial) + radial * (r2 - 0.5f) * 0.6f);
-            const glm::vec3 normal = glm::normalize(glm::cross(across, along));
-            const float L = 0.18f + 0.14f * r1;   // 잎 길이의 절반
-            auto& data = vertices[(i * 7) % 3];
-            constexpr int SEG = 8;
-            for (int k = 0; k < SEG; ++k) {
-                const auto edge = [&](float t, float side) {
-                    const float w = 0.42f * L * std::pow(std::max(1.0f - t * t, 0.0f), 0.75f) * (1.0f - 0.25f * t);
-                    const float droop = -0.25f * L * (t + 1.0f) * (t + 1.0f) * 0.25f;   // 끝으로 갈수록 아래로 휜다
-                    return base + along * L * (t + 1.0f) + across * w * side + normal * (0.08f * w * (1.0f - std::abs(side)) ) + glm::vec3(0, droop, 0);
-                };
-                const float t0 = -1.0f + 2.0f * k / SEG, t1 = -1.0f + 2.0f * (k + 1) / SEG;
-                for (float side : {-1.0f, 1.0f}) {
-                    const glm::vec3 m0 = edge(t0, 0.0f), m1 = edge(t1, 0.0f), e0 = edge(t0, side), e1 = edge(t1, side);
-                    for (auto q : {m0, e0, e1, m0, e1, m1}) pushVert(data, q, normal);
-                    for (auto q : {m0, e1, e0, m0, m1, e1}) pushVert(data, q, -normal);
-                }
-            }
+            const glm::vec3 root = radial * (0.40f + 0.06f * r3) + glm::vec3(0, 0, glm::mix(-0.5f, 0.4f, r2));
+            const glm::vec3 dir = glm::normalize(radial * (0.7f + 0.3f * r3) + glm::vec3((r1 - 0.5f) * 0.4f, (r2 - 0.5f) * 0.4f, 0.3f + 0.3f * r1));
+            pushStrand(v[(i * 7 + (i >> 3)) % 4], root, dir, {0, 0, 1}, 0.12f + 0.20f * r1, 0.006f + 0.006f * r3, 0.7f, r2 * PI);
         }
-        return std::array<Mesh, 3>{uploadMesh(vertices[0]), uploadMesh(vertices[1]), uploadMesh(vertices[2])};
+        return std::array<Mesh, 4>{uploadMesh(v[0]), uploadMesh(v[1]), uploadMesh(v[2]), uploadMesh(v[3])};
     }();
     return meshes;
+}
+
+// 두건 가닥 (카메라 기준 m): 머리 위 테두리(z -0.3, 화면 위 끝 y 0.23 바로 위)에서 눈앞으로 늘어지고, 양쪽 관자놀이로 갈수록 길다.
+// 화면 양옆 끝에도 볼을 따라 내려오는 가닥
+const std::array<Mesh, 4>& hoodStrands() {
+    static const auto meshes = [] {
+        std::array<std::vector<float>, 4> v;
+        for (int i = 0; i < 800; ++i) {
+            const float u = glm::fract(i * 0.618034f), r1 = glm::fract(i * 0.75488f), r2 = glm::fract(i * 0.5698f);
+            const float x = (u - 0.5f) * 0.95f, edge = std::pow(std::abs(u - 0.5f) * 2.0f, 2.0f);
+            glm::vec3 root(x, 0.25f + 0.02f * r2 - 0.03f * edge, -0.30f - 0.06f * r1);
+            glm::vec3 dir = glm::normalize(glm::vec3((r1 - 0.5f) * 0.5f + x * 0.4f, -1.0f, 0.15f + (r2 - 0.5f) * 0.3f));
+            float len = 0.015f + 0.04f * r1 * r1 + 0.08f * edge * (0.5f + r2);
+            if (i % 5 == 0) {   // 옆 가닥: 화면 양끝에서 볼을 따라
+                const float s = r2 < 0.5f ? -1.0f : 1.0f;
+                root = {s * (0.44f + 0.04f * r1), 0.22f - 0.32f * u, -0.30f - 0.05f * r2};
+                dir = glm::normalize(glm::vec3(-s * (0.15f + 0.3f * r1), -1.0f, 0.1f));
+                len = 0.04f + 0.08f * r1;
+            }
+            pushStrand(v[(i * 3 + (i >> 2)) % 4], root, dir, {0, -1, 0}, len, 0.0016f + 0.0018f * r2, 0.3f, r2 * PI);
+        }
+        return std::array<Mesh, 4>{uploadMesh(v[0]), uploadMesh(v[1]), uploadMesh(v[2]), uploadMesh(v[3])};
+    }();
+    return meshes;
+}
+
+// 길리를 입고 벗을 때 0.3초 동안 번진다 (1 = 다 입음)
+float cloakFade() {
+    const float now = static_cast<float>(globalTime);
+    return hidden() ? std::min({1.0f, (cloakUntil - now) * 3.0f, (now - cloakUntil + CLOAK_TIME) * 3.0f}) : 0.0f;
 }
 
 Model* part(const char* name) { return loadModel(DIR, name, true); }
@@ -328,18 +367,13 @@ void drawArm(const glm::mat4& view, glm::vec3 elbow, glm::vec3 held, float side,
             * glm::translate(glm::mat4(1), {0, 0, -0.42f - 0.6f * k}) * glm::rotate(glm::mat4(1), PI * 0.5f, {0, 1, 0}),
             modelMaterial(glm::vec3(1.35f)));   // 어두운 방에서도 소매·장갑이 보이게
     if (!hidden()) return;
-    // 길리 슈트 소매: 진격거 숲 잎(짙은 초록·초록·노란 연두)을 팔 앞뒤 세 군데에 겹겹이 붙이고, 잎 끝이 흔들린다
-    const Material fiber[3] = {
-        {{0.09f, 0.20f, 0.06f}, 0.15f, 18.0f, 0.04f, PAT_PLAIN},
-        {{0.19f, 0.34f, 0.09f}, 0.15f, 18.0f, 0.04f, PAT_PLAIN},
-        {{0.38f, 0.50f, 0.13f}, 0.15f, 18.0f, 0.04f, PAT_PLAIN}
-    };
+    // 길리 슈트 소매: 마대 실 가닥을 팔 앞뒤 세 군데에 덥수룩하게 겹쳐 붙이고, 가닥 끝이 흔들린다
     for (int ring = 0; ring < 3; ++ring) {
-        const float along = -0.50f - 0.45f * ring, fat = 1.18f + 0.08f * ring;
+        const float along = -0.50f - 0.45f * ring, fat = 1.05f + 0.06f * ring;
         const glm::mat4 sleeve = glm::rotate(arm * TRS({0, 0, along * ARM_SIZE},
             glm::vec3(0.40f * ARM_THICK / 1.3f * fat, 0.38f * ARM_THICK / 1.3f * fat, 0.85f) * ARM_SIZE),
-            1.3f * ring + sinf(globalTime * 5.0f + held.x * 6.0f + ring) * 0.11f, {0, 0, 1});
-        for (int i = 0; i < 3; ++i) drawMesh(ghillieLeaves()[(i + ring) % 3], sleeve, fiber[i]);
+            1.3f * ring + sinf(globalTime * 4.0f + held.x * 6.0f + ring) * 0.08f, {0, 0, 1});
+        for (int i = 0; i < 4; ++i) drawMesh(sleeveStrands()[i], sleeve, jute((i + ring) % 4));
     }
 }
 
@@ -368,6 +402,15 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
     const float ads = aimBlend();
     // 걸을 때 흔들림은 조준할수록 없앤다: 조준경이 화면 한가운데에 딱 고정되게
     const glm::mat4 view = glm::translate(invView, glm::vec3(bx * 0.7f, by * 0.7f, 0) * (1.0f - ads));
+    if (const float fade = cloakFade() * (1.0f - glm::smoothstep(0.75f, 1.0f, zoom)); fade > 0.0f)
+        for (int i = 0; i < 4; ++i) {
+            // 두건은 머리에 붙어 걸음 흔들림 없이, 입을 때 위에서 내려온다. 가닥 끝(아래)일수록 좌우로 흔들린다
+            glm::mat4 sway = glm::translate(glm::mat4(1), {0, 0.12f * (1.0f - fade), 0});
+            const float k = sinf(globalTime * (1.3f + 0.3f * i) + i * 1.7f) * 0.12f + bx * 3.0f;
+            sway = sway * glm::translate(glm::mat4(1), {-k * 0.25f, 0, 0});
+            sway[1][0] = k;   // x += k*y: 뿌리(y 0.25) 기준으로 끝이 더 흔들림 (위 translate 가 뿌리 쪽 밀림을 되돌린다)
+            drawMesh(hoodStrands()[i], invView * sway, jute(i));
+        }
     if (usingKit()) {
         // 구급상자를 두 손으로 앞에 들고, 쓰는 동안 조금씩 흔든다
         const float k = 1.0f - healT / HEAL_TIME;
@@ -379,13 +422,15 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         return;
     }
     if (holdingGrenade()) {
-        // 오른 주먹이 수류탄 아랫부분을 감싸 쥔다 (수류탄은 주먹 바로 위·앞에). 왼손은 평소 화면 왼쪽 아래, 핀을 뽑을 때만 고리로 올라온다
-        const glm::vec3 fist(0.22f, -0.31f, -0.60f), center = fist + glm::vec3(-0.005f, 0.06f, -0.035f);
-        drawGrenade(glm::rotate(glm::translate(view, center), -0.12f, {0, 0, 1}), 0.14f);
-        drawArm(view, {0.44f, -0.74f, -0.30f}, fist, 1.0f, 0.3f);
+        // 오른손을 손바닥이 위로 오게 눕혀 수류탄을 감싸 쥔다: 손가락이 몸통을 덮고 위쪽(안전손잡이·핀 고리)만 손가락 위로 나온다.
+        // 왼손은 평소 화면 밖, 핀을 뽑을 때만 고리로 올라온다
+        const glm::vec3 fist(0.20f, -0.24f, -0.68f), center = fist + glm::vec3(0.07f, 0.075f, 0.02f);
+        drawGrenade(glm::rotate(glm::translate(view, center), 0.3f, {0, 0, 1}), 0.17f);
+        drawArm(view, {0.42f, -0.64f, -0.35f}, fist, 1.0f, -1.6f);
         const float pull = pinHeld ? glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f) : 0.0f;
-        drawArm(view, glm::mix(glm::vec3(-0.46f, -0.86f, -0.30f), glm::vec3(-0.30f, -0.70f, -0.32f), pull),
-            glm::mix(glm::vec3(-0.24f, -0.44f, -0.58f), center + glm::vec3(-0.07f, 0.06f, 0.01f), pull), -1.0f, 0.4f);
+        if (pull > 0.0f)
+            drawArm(view, glm::mix(glm::vec3(-0.50f, -0.95f, -0.30f), glm::vec3(-0.20f, -0.66f, -0.40f), pull),
+                glm::mix(glm::vec3(-0.40f, -0.62f, -0.55f), center + glm::vec3(-0.05f, 0.10f, 0.0f), pull), -1.0f, 0.4f);
         return;
     }
     // 배그 1인칭처럼: 총을 시선과 거의 평행하게 낮게 들어 총구가 화면 가운데 조금 아래, 개머리 쪽은 화면 오른쪽 아래 끝
@@ -590,9 +635,8 @@ void drawHud(Batch2D& b, int w, int h) {
     const float ui = h / 480.0f, x = w * 0.5f, y = h * 0.5f;
     const float scopeFade = glm::smoothstep(0.75f, 1.0f, zoom);   // 총의 조준경이 눈앞까지 올라온 뒤 확대 화면으로
     if (hidden() && scopeFade < 1.0f) {
-        // 길리 은신 화면: 아래와 옆 가장자리에 흔들리는 풀잎 다발, 옅은 녹색 기운. 켜질 때·꺼질 때 0.3초 동안 번진다
-        const float now = static_cast<float>(globalTime);
-        const float fade = std::min({1.0f, (cloakUntil - now) * 3.0f, (now - cloakUntil + CLOAK_TIME) * 3.0f}) * (1.0f - scopeFade);
+        // 길리 은신 화면: 가장자리 녹갈색 그늘 (두건 가닥은 drawHand 에서 3D 로)
+        const float fade = cloakFade() * (1.0f - scopeFade);
         // 가장자리로 갈수록 짙어지는 녹갈색 그늘 (띠를 겹쳐 그라데이션)
         for (int i = 0; i < 10; ++i) {
             const float band = (i + 1) * 0.022f, al = 0.045f * fade;
@@ -601,53 +645,6 @@ void drawHud(Batch2D& b, int w, int h) {
             b.rect(0, h * (1.0f - band), static_cast<float>(w), h * band, c);
             b.rect(0, 0, w * band * 0.6f, static_cast<float>(h), c);
             b.rect(w * (1.0f - band * 0.6f), 0, w * band * 0.6f, static_cast<float>(h), c);
-        }
-        // 잎 하나 (진격거 숲 잎 모양): 짙은 테두리 잎 위에 조금 작은 본색 잎, 가운데 잎맥
-        const auto leaf = [&](glm::vec2 base, glm::vec2 dir, float L, glm::vec3 col, float alpha) {
-            const glm::vec2 d = glm::normalize(dir), side(-d.y, d.x);
-            const auto shape = [&](float scale, glm::vec3 c) {
-                constexpr int SEG = 10;
-                for (int k = 0; k < SEG; ++k) {
-                    const float t0 = -1.0f + 2.0f * k / SEG, t1 = -1.0f + 2.0f * (k + 1) / SEG;
-                    const auto wid = [&](float t) { return 0.42f * L * std::pow(std::max(1.0f - t * t, 0.0f), 0.75f) * (1.0f - 0.25f * t) * scale; };
-                    const glm::vec2 m0 = base + d * L * (t0 + 1.0f), m1 = base + d * L * (t1 + 1.0f);
-                    const glm::vec4 cc(c * (0.85f + 0.25f * (t1 + 1.0f) * 0.5f), alpha);   // 끝으로 갈수록 조금 밝게
-                    b.tri(m0 - side * wid(t0), m0 + side * wid(t0), m1 + side * wid(t1), cc);
-                    b.tri(m0 - side * wid(t0), m1 + side * wid(t1), m1 - side * wid(t1), cc);
-                }
-            };
-            shape(1.0f, col * 0.55f);
-            shape(0.78f, col);
-            const glm::vec2 r0 = base + d * L * 0.1f, r1 = base + d * L * 1.8f;
-            const float rib = std::max(0.8f, L * 0.025f);
-            b.tri(r0 - side * rib, r0 + side * rib, r1, glm::vec4(col * 0.6f, alpha));
-        };
-        const glm::vec3 tone[5] = {{0.09f, 0.20f, 0.06f}, {0.15f, 0.29f, 0.07f}, {0.22f, 0.37f, 0.09f}, {0.36f, 0.48f, 0.12f}, {0.30f, 0.33f, 0.12f}};
-        // 두건: 화면 위 가장자리에서 늘어진 잎 (뒤 줄은 크고 어둡게, 앞 줄은 작고 밝게). 양쪽 모서리 쪽이 더 깊게 내려온다
-        for (int layer = 0; layer < 2; ++layer)
-            for (int i = 0; i < 46; ++i) {
-                const float u = (i + 0.5f * layer + 0.4f * glm::fract(i * 0.618f)) / 46.0f;
-                const float r = glm::fract(i * 0.7549f + layer * 0.31f);
-                const float edge = std::pow(std::abs(u - 0.5f) * 2.0f, 1.6f);
-                const float L = h * (0.035f + 0.03f * r) * (layer ? 0.8f : 1.0f) * fade;
-                const float drop = h * (0.01f + 0.16f * edge + 0.03f * r) * fade;
-                const float sway = sinf(now * 1.7f + i * 0.9f + layer) * 0.15f;
-                const glm::vec2 base(w * u, h + 6.0f - drop);
-                leaf(base, {sway + (u - 0.5f) * 0.9f + (r - 0.5f) * 0.8f, -1.0f}, L, tone[(i + layer * 2) % 5] * (layer ? 1.1f : 0.8f), 0.97f * fade);
-                if (edge > 0.15f) leaf(base + glm::vec2(0, drop * 0.5f), {(r - 0.5f) * 1.6f, -1.0f}, L * 0.9f, tone[(i * 3) % 5] * 0.85f, 0.97f * fade);
-            }
-        // 양옆·아래 모서리: 안쪽 위로 뻗은 잎 다발
-        for (int i = 0; i < 80; ++i) {
-            const float t = glm::fract(i * 0.618034f), r = glm::fract(i * 0.754878f);
-            glm::vec2 base, in;
-            if (t < 0.5f) { base = {w * (t < 0.25f ? t / 0.25f * 0.26f : 1.0f - (t - 0.25f) / 0.25f * 0.26f), -6.0f}; in = {0, 1}; }
-            else if (t < 0.75f) { base = {-6.0f, h * 0.65f * (t - 0.5f) / 0.25f}; in = {1, 0.25f}; }
-            else { base = {w + 6.0f, h * 0.65f * (t - 0.75f) / 0.25f}; in = {-1, 0.25f}; }
-            const glm::vec2 side(in.y, -in.x);
-            const float corner = 1.0f - std::min(base.x / w, 1.0f - base.x / w) * 2.0f;
-            const float L = h * (0.035f + 0.04f * r) * (0.7f + 0.6f * corner) * fade;
-            const float sway = sinf(now * 2.1f + i * 1.7f) * 0.12f + (r - 0.5f) * 1.1f;
-            leaf(base, in + side * sway, L, tone[i % 5], 0.97f * fade);
         }
     }
     const glm::vec4 white(0.88f, 0.92f, 0.84f, 1.0f);
