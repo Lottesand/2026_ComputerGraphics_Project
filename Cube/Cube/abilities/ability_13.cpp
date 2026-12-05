@@ -41,12 +41,148 @@ bool wasDead = false;
 float lastHurtT = 0;
 glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamForward{}, cloneAim{}, cloudDir{};
 float slamFloor = 0, cloneAttack = 0;
+enum SwingKind { SWEEP, RISE, SMASH };
+int combo = 0;        // LMB 몇 번째 타 (Swings 번호)
 std::vector<glm::vec4> cloudTrail;      // 근두운 금빛 꼬리: xyz 위치, w 찍힌 시각
 
 glm::vec3 sideOf(glm::vec3 forward) { return glm::cross(forward, glm::vec3(0, 1, 0)); }
 glm::vec3 cloneOffset(float side) { return sideOf(flatForward()) * (side * 1.33f) + flatForward() * 2.1f; }
 glm::vec3 cloneFeet(float side) { return clippedEnd(player.pos + glm::vec3(0, 1.0f, 0),
     player.pos + glm::vec3(0, 1.0f, 0) + cloneOffset(side)) - glm::vec3(0, 1.0f, 0); }
+
+// 분신 뼈대 동작: tools/wukong_bake.py clone() 이 Meshy 리깅 + 동작 라이브러리 4개를 굽는다 (clone.mesh, clone_anim.bin).
+// 엔진에 스키닝이 없어 겐지(능력 3)처럼 CPU 로 정점을 섞어 매번 올린다
+enum CloneClip { CC_IDLE, CC_SMASH, CC_SLASH, CC_THRUST, CC_COUNT };
+const char* const CloneClipNames[CC_COUNT] = {"Combat_Stance", "Attack", "Left_Slash", "Thrust_Slash"};
+constexpr int CloneHand = 15;                                   // 오른손 뼈 (굽기가 찍는 번호)
+const glm::vec3 CloneStaffDir{-0.112f, 0.857f, 0.503f};          // 오른손 뼈 공간의 봉 방향: 대기 자세에서 앞·위를 겨눈다
+constexpr float CloneStrikeSpeed = 1.35f, CloneFade = 0.12f;
+struct CloneRig {
+    struct Clip { float fps = 30, hitT = 0; int frames = 0; std::vector<glm::vec4> rows; };     // 프레임 × 뼈 × 3 행
+    bool ok = false;
+    int bones = 0;
+    std::vector<float> bind, posed;
+    std::vector<uint16_t> joints;
+    std::vector<uint8_t> weights;
+    std::vector<glm::vec3> bindPos;
+    Clip clip[CC_COUNT];
+};
+int cloneClip = CC_IDLE, cloneFrom = CC_IDLE;
+float cloneClipT = 0, cloneFromT = 0, cloneFadeT = 1;
+
+bool readBytes(const std::string& name, std::vector<char>& data) {
+    for (const char* base : {"", "Cube/"}) {
+        std::ifstream file(std::string(base) + DIR + name, std::ios::binary);
+        if (!file.is_open()) continue;
+        data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        return true;
+    }
+    return false;
+}
+
+CloneRig& cloneRig() {
+    static CloneRig rig = [] {
+        CloneRig r;
+        std::vector<char> mesh, anim;
+        if (!part("clone") || !readBytes("clone.mesh", mesh) || !readBytes("clone_anim.bin", anim)) return r;
+        size_t at = 4;
+        auto take = [&](const std::vector<char>& d, void* out, size_t bytes) {
+            if (at + bytes > d.size()) return false;
+            memcpy(out, d.data() + at, bytes);
+            at += bytes;
+            return true;
+        };
+        uint32_t nv = 0, ni = 0, bones = 0, clips = 0, nv2 = 0;
+        if (!take(mesh, &nv, 4) || !take(mesh, &ni, 4)) return r;
+        r.bind.resize((size_t)nv * 8);
+        if (!take(mesh, r.bind.data(), r.bind.size() * 4)) return r;
+        at = 4;
+        if (memcmp(anim.data(), "CUBA", 4) != 0 || !take(anim, &bones, 4) || !take(anim, &clips, 4) || !take(anim, &nv2, 4) ||
+            nv2 != nv || clips != CC_COUNT || bones <= CloneHand) return r;
+        r.bones = (int)bones;
+        r.joints.resize((size_t)nv * 4);
+        r.weights.resize((size_t)nv * 4);
+        r.bindPos.resize(bones);
+        if (!take(anim, r.joints.data(), r.joints.size() * 2) || !take(anim, r.weights.data(), r.weights.size()) ||
+            !take(anim, r.bindPos.data(), bones * 12)) return r;
+        for (auto& c : r.clip) {
+            char name[16];
+            uint32_t frames = 0;
+            if (!take(anim, name, 16) || !take(anim, &c.fps, 4) || !take(anim, &frames, 4) || !take(anim, &c.hitT, 4) || !frames) return r;
+            if (strncmp(name, CloneClipNames[&c - r.clip], 16) != 0) return r;      // 굽기 순서와 enum 이 어긋남
+            c.frames = (int)frames;
+            c.rows.resize((size_t)frames * bones * 3);
+            if (!take(anim, c.rows.data(), c.rows.size() * 16)) return r;
+        }
+        for (uint16_t j : r.joints) if (j >= bones) return r;
+        r.posed = r.bind;
+        r.ok = at == anim.size();
+        return r;
+    }();
+    return rig;
+}
+
+float cloneClipLength(int clip) {
+    const CloneRig::Clip& c = cloneRig().clip[clip];
+    return c.frames > 1 ? (c.frames - 1) / c.fps : 0.0f;
+}
+
+void playCloneClip(int clip, float t) {
+    cloneFrom = cloneClip;
+    cloneFromT = cloneClipT;
+    cloneFadeT = 0;
+    cloneClip = clip;
+    cloneClipT = t;
+}
+
+// 클립 clip 의 t 초 뼈 행렬 (대기는 반복)
+void samplePose(int clip, float t, std::vector<glm::vec4>& out) {
+    const CloneRig& r = cloneRig();
+    const CloneRig::Clip& c = r.clip[clip];
+    const float length = cloneClipLength(clip);
+    if (clip == CC_IDLE && length > 0) t = fmodf(t, length);
+    const float frame = glm::clamp(t * c.fps, 0.0f, (float)(c.frames - 1));
+    const int f0 = (int)frame, f1 = std::min(f0 + 1, c.frames - 1);
+    out.resize((size_t)r.bones * 3);
+    for (size_t i = 0; i < out.size(); ++i)
+        out[i] = glm::mix(c.rows[(size_t)f0 * r.bones * 3 + i], c.rows[(size_t)f1 * r.bones * 3 + i], frame - f0);
+}
+
+// 분신 하나의 자세를 정점 버퍼에 올리고 오른손 봉 양끝(모델 공간)을 돌려준다
+void skinClone(float offset, glm::vec3& staffA, glm::vec3& staffB) {
+    CloneRig& r = cloneRig();
+    static std::vector<glm::vec4> pose, from;
+    samplePose(cloneClip, cloneClipT + (cloneClip == CC_IDLE ? offset : 0.0f), pose);
+    const float fade = glm::smoothstep(0.0f, CloneFade, cloneFadeT);
+    if (fade < 1) {
+        samplePose(cloneFrom, cloneFromT + (cloneFrom == CC_IDLE ? offset : 0.0f), from);
+        for (size_t i = 0; i < pose.size(); ++i) pose[i] = glm::mix(from[i], pose[i], fade);
+    }
+    const size_t count = r.bind.size() / 8;
+    for (size_t v = 0; v < count; ++v) {
+        glm::vec4 m[3]{};
+        for (int k = 0; k < 4; ++k) {
+            const float w = r.weights[v * 4 + k] * (1.0f / 255.0f);
+            if (w <= 0) continue;
+            const glm::vec4* b = &pose[(size_t)r.joints[v * 4 + k] * 3];
+            for (int row = 0; row < 3; ++row) m[row] += b[row] * w;
+        }
+        const float* in = &r.bind[v * 8];
+        float* out = &r.posed[v * 8];
+        const glm::vec4 p(in[0], in[1], in[2], 1), n(in[3], in[4], in[5], 0);
+        const glm::vec3 normal = glm::normalize(glm::vec3(glm::dot(m[0], n), glm::dot(m[1], n), glm::dot(m[2], n)) + 1e-9f);
+        for (int row = 0; row < 3; ++row) out[row] = glm::dot(m[row], p);
+        out[3] = normal.x; out[4] = normal.y; out[5] = normal.z;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, part("clone")->mesh.vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, r.posed.size() * sizeof(float), r.posed.data());
+    const glm::vec4* hand = &pose[CloneHand * 3];
+    const glm::vec4 bp(r.bindPos[CloneHand], 1), sd(CloneStaffDir, 0);
+    const glm::vec3 grip(glm::dot(hand[0], bp), glm::dot(hand[1], bp), glm::dot(hand[2], bp));
+    const glm::vec3 dir = glm::normalize(glm::vec3(glm::dot(hand[0], sd), glm::dot(hand[1], sd), glm::dot(hand[2], sd)));
+    staffA = grip - dir * 0.35f;
+    staffB = grip + dir * 0.75f;
+}
 
 glm::mat4 camMatrix() {
     const glm::vec3 eye = eyePosition();
@@ -294,6 +430,10 @@ void copyStrike(glm::vec3 point, float reach, bool thrust) {
     if (cloneTime <= 0) return;
     cloneAim = point;
     cloneAttack = thrust ? 0.32f : 0.25f;
+    if (cloneRig().ok) {      // 맞는 순간 조금 앞부터 틀어 봉이 닿는 때와 피해가 맞물리게
+        const int clip = thrust ? CC_THRUST : combo == SMASH ? CC_SMASH : CC_SLASH;
+        playCloneClip(clip, std::max(0.0f, cloneRig().clip[clip].hitT - 0.18f));
+    }
     for (float side : {-1.0f, 1.0f}) {
         const glm::vec3 start = cloneFeet(side) + glm::vec3(0, 1.30f, 0);
         const glm::vec3 delta = point - start;
@@ -314,7 +454,6 @@ Pose mixPose(const Pose& a, const Pose& b, float t) { return {glm::mix(a.hand, b
 
 // LMB 3단: 오른쪽 → 왼쪽 가로 베기, 왼쪽 아래 → 오른쪽 위 올려치기, 머리 위에서 내려찍기
 // t: 키 시각 (0 대기 → 1 뒤로 젖힘 → 2 맞는 순간 → 3 끝까지 휘두름 → 4 대기로 돌아옴)
-enum SwingKind { SWEEP, RISE, SMASH };
 struct Swing { float t[5]; Pose key[5]; float hitT, nextT, damage, reach, arc; SwingKind kind; };
 const Swing Swings[3] = {
     {{0, 0.08f, 0.16f, 0.24f, 0.42f},
@@ -327,7 +466,6 @@ const Swing Swings[3] = {
      {IdlePose, {{0.18f, -0.24f, -0.70f}, 0.05f, 1.25f}, {{0.04f, -0.40f, -0.68f}, 0.0f, -0.30f},
       {{0.04f, -0.50f, -0.60f}, 0.0f, -0.58f}, IdlePose}, 0.21f, 0.42f, 1.70f, 3.8f, 0.55f, SMASH},
 };
-int combo = 0;
 float swingT = -1, comboWindow = 0;
 bool swingHit = false;
 
@@ -565,6 +703,9 @@ void split() {
 
 void spawnClones() {
     cloneTime = CloneLife;
+    cloneClip = cloneFrom = CC_IDLE;
+    cloneClipT = 0;
+    cloneFadeT = 1;
     playSound("wukong/clone");
     for (float side : {-1.0f, 1.0f}) {
         const glm::vec3 feet = cloneFeet(side);
@@ -634,6 +775,8 @@ float cloudFade() {
 void clearRoom() {
     thrustPose = cloneTime = cloudTime = cloneAttack = charge = trailWait = puffWait = hitStop = kick = comboWindow = 0;
     slamAge = splitAge = swingT = -1;
+    cloneClip = cloneFrom = CC_IDLE;
+    cloneFadeT = 1;
     charging = false;
     particles.clear();
     cloudTrail.clear();
@@ -671,6 +814,10 @@ void tick(float realDt) {
     const bool hadClones = cloneTime > 0;
     for (float* timer : {&meleeReady, &thrustReady, &slamReady, &cloneReady, &cloudReady,
         &thrustPose, &cloneTime, &cloneAttack, &comboWindow}) *timer = std::max(0.0f, *timer - dt);
+    cloneFadeT += dt;
+    cloneFromT += dt;
+    cloneClipT += cloneClip == CC_IDLE ? dt : dt * CloneStrikeSpeed;
+    if (cloneClip != CC_IDLE && cloneRig().ok && cloneClipT >= cloneClipLength(cloneClip)) playCloneClip(CC_IDLE, 0);
     if (hadClones && cloneTime <= 0) vanishClones();
     if (charging && abilityHeld(AK_RMB)) {
         charge = std::min(ChargeTime, charge + dt);
@@ -862,11 +1009,22 @@ void drawWorld() {
         const float born = glm::clamp((CloneLife - cloneTime) / 0.18f, 0.0f, 1.0f);
         const float pop = (glm::mix(0.15f, 1.0f, glm::smoothstep(0.0f, 1.0f, born)) + 0.12f * sinf(PI * born)) *
             glm::mix(0.3f, 1.0f, glm::smoothstep(0.0f, 0.2f, cloneTime));
-        // 칠 때: 적 쪽으로 몸을 돌리고, 앞으로 내딛으며 상체를 숙인다 (리깅이 없어 몸 전체를 기울인다)
-        const float strike = cloneAttack > 0 ? sinf(PI * glm::clamp(cloneAttack / 0.32f, 0.0f, 1.0f)) : 0.0f;
         const glm::vec3 toAim = cloneAim - feet;
-        const float turn = strike > 0 && glm::length(glm::vec2(toAim.x, toAim.z)) > 0.1f ?
-            atan2f(toAim.x, toAim.z) - atan2f(forward.x, forward.z) : 0.0f;
+        const float aimYaw = glm::length(glm::vec2(toAim.x, toAim.z)) > 0.1f ? atan2f(toAim.x, toAim.z) - atan2f(forward.x, forward.z) : 0.0f;
+        if (cloneRig().ok) {      // 뼈대 동작: 치는 동안 적 쪽으로 몸을 돌리고, 봉은 오른손 뼈를 따라간다
+            const float fade = glm::smoothstep(0.0f, CloneFade, cloneFadeT);
+            const float facing = cloneClip != CC_IDLE ? (cloneFrom != CC_IDLE ? 1.0f : fade) : (cloneFrom != CC_IDLE ? 1.0f - fade : 0.0f);
+            const glm::mat4 body = model * glm::rotate(glm::mat4(1), facing * atan2f(sinf(aimYaw), cosf(aimYaw)), glm::vec3(0, 1, 0)) *
+                glm::scale(glm::mat4(1), glm::vec3(CloneHeight * pop));
+            glm::vec3 a, b;
+            skinClone(side * 0.4f, a, b);
+            drawModel(part("clone"), body, cloneMat);
+            staff(glm::mat4(1), glm::vec3(body * glm::vec4(a, 1)), glm::vec3(body * glm::vec4(b, 1)), StaffDiameter * 1.15f);
+            continue;
+        }
+        // 칠 때: 적 쪽으로 몸을 돌리고, 앞으로 내딛으며 상체를 숙인다 (뼈대 동작을 못 읽었을 때: 몸 전체를 기울인다)
+        const float strike = cloneAttack > 0 ? sinf(PI * glm::clamp(cloneAttack / 0.32f, 0.0f, 1.0f)) : 0.0f;
+        const float turn = strike > 0 ? aimYaw : 0.0f;
         const glm::mat4 body = glm::translate(model, glm::vec3(0, 0, 0.35f * strike)) *
             glm::rotate(glm::mat4(1), glm::mix(0.0f, atan2f(sinf(turn), cosf(turn)), strike), glm::vec3(0, 1, 0)) *
             glm::rotate(glm::mat4(1), 0.22f * strike, glm::vec3(1, 0, 0)) *
@@ -1159,6 +1317,7 @@ void test() {
     check(std::find(std::begin(invSlots), std::end(invSlots), 12) != std::end(invSlots), "eight-slot debug grant");
     equipItem(12);
     check(part("arm") && part("staff_cap") && part("staff_shaft") && part("body"), "meshy arm and staff models load");
+    check(cloneRig().ok, "clone rig and four motion clips load");
     check(fxReady(), "effect shader compiles and links");
     testFrame("shot_ability_13_hand.ppm");
     // LMB 3단: 휘두르는 도중에 맞고, 세 번째 내려찍기가 가장 세다
