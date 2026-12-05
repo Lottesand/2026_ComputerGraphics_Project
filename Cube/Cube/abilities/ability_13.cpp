@@ -19,7 +19,7 @@ float rnd() { return (float)rand() / (float)RAND_MAX; }
 float rnd(float a, float b) { return a + (b - a) * rnd(); }
 
 constexpr float ChargeTime = 0.70f, ShortReach = 4.0f, LongReach = 15.0f;
-constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 2.475f;
+constexpr float ThrustCooldown = 2.0f, StaffDiameter = 0.052f, CloudTime = 2.475f, CloudLength = 3.6f;
 // 거대 봉은 손에 쥔 채 커진다. 눈 바로 앞이라 너무 굵으면 화면을 다 가린다
 constexpr float GiantLength = 23.0f, GiantDiameter = 0.55f, ShockRadius = 4.3f;
 constexpr float RaiseEnd = 0.38f, FallStart = 0.58f, ImpactTime = 1.04f, SlamEnd = 1.48f;
@@ -42,7 +42,7 @@ bool charging = false;
 bool wasDead = false;
 float lastHurtT = 0;
 glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamForward{}, cloudDir{};
-float slamFloor = 0;
+float slamFloor = 0, cloudBank = 0;      // cloudBank: 근두운이 도는 쪽으로 기운 각도
 std::vector<glm::vec4> cloudTrail;      // 근두운 금빛 꼬리: xyz 위치, w 찍힌 시각
 // 분신 뼈대 동작: tools/wukong_bake.py clone() 이 Meshy 리깅 + 공격 동작 4개와 달리기를 굽는다 (clone.mesh, clone_anim.bin).
 // 엔진에 스키닝이 없어 겐지(능력 3)처럼 CPU 로 정점을 섞어 매번 올린다
@@ -841,7 +841,10 @@ glm::vec3 motion(float dt, glm::vec3 velocity) {
         sideOf(aim) * (pressed(GLFW_KEY_D) - pressed(GLFW_KEY_A));
     const glm::vec3 target = glm::length(wish) > 0.01f ? glm::normalize(wish) : aim;
     const glm::vec3 mix = glm::mix(cloudDir, target, std::min(1.0f, dt * 7.0f));
+    const glm::vec3 before = cloudDir;
     cloudDir = glm::length(mix) > 0.01f ? glm::normalize(mix) : target;
+    const float turn = dt > 0 ? glm::cross(before, cloudDir).y / dt : 0.0f;      // 왼쪽으로 돌면 +
+    cloudBank = glm::mix(cloudBank, glm::clamp(-turn * 0.25f, -0.4f, 0.4f), std::min(1.0f, dt * 6.0f));
     const float lift = cloudTime > CloudTime - 0.32f ? 5.4f : 0.0f;
     const float rise = pressed(GLFW_KEY_SPACE) - pressed(GLFW_KEY_LEFT_CONTROL);
     const float fade = glm::smoothstep(0.0f, 0.28f, cloudTime);
@@ -1069,6 +1072,18 @@ void drawBlow(const glm::mat4& view) {
 }
 
 void drawWorld() {
+    if (cloudTime > 0) {      // 근두운 3D 모델 (Meshy): 발밑에 떠서 출렁이고, 도는 쪽으로 기울고, 나타날 때 튀어 커진다
+        const float fade = cloudFade(), now = (float)globalTime;
+        const float pop = glm::mix(0.25f, 1.0f, fade) + 0.15f * sinf(PI * glm::smoothstep(CloudTime, CloudTime - 0.3f, cloudTime));
+        static const Material cloudMat = [] { Material m = modelMaterial({1.08f, 0.9f, 0.66f}); m.emissive = 0.24f; return m; }();
+        // 몸통을 앞으로 내밀고 발을 0.45 m 묻어, 앞을 볼 때도 소용돌이 앞머리가 화면 아래에 걸린다
+        const glm::mat4 m = glm::translate(glm::mat4(1), player.pos + cloudDir * 1.3f + glm::vec3(0, 0.45f + 0.06f * sinf(now * 3.1f), 0)) *
+            glm::rotate(glm::mat4(1), atan2f(cloudDir.x, cloudDir.z), glm::vec3(0, 1, 0)) *
+            glm::rotate(glm::mat4(1), cloudBank, glm::vec3(0, 0, 1)) *
+            glm::rotate(glm::mat4(1), 0.05f * sinf(now * 2.3f), glm::vec3(1, 0, 0)) *
+            glm::scale(glm::mat4(1), glm::vec3(CloudLength * pop));
+        drawModel(part("cloud"), m, cloudMat);
+    }
     if (thrustPose > 0) {
         const float stretch = glm::smoothstep(0.0f, 0.13f, thrustPose) *
             glm::smoothstep(0.0f, 0.055f, 0.26f - thrustPose);
@@ -1254,33 +1269,9 @@ void buildEffects() {
         ribbon(left, mid, gold * 2.0f, 0.9f);
         ribbon(right, mid, gold * 2.0f, 0.9f);
     }
-    // 근두운 몸통: 발밑에 상서구름 두 겹(꼬리가 뒤로) + 뭉게구름 덩이 + 아래에서 비치는 금빛.
-    // 1인칭에서는 화면 아래에 뭉게구름 앞머리와 양옆으로 말려 나가는 상서구름
-    if (cloudTime > 0) {
-        const float fade = cloudFade(), now = (float)globalTime;
-        const glm::vec3 base = player.pos - glm::vec3(0, 0.25f, 0), side = sideOf(cloudDir);
-        const glm::vec4 cream(glm::mix(cloudColor, gold, 0.2f) * 1.1f, fade);      // 상서구름은 금빛이 살짝 돈다
-        quad(glowVerts, base - glm::vec3(0, 0.2f, 0), camRight * 2.0f, camUp * 1.3f, glm::vec4(gold * 1.4f, 0.35f * fade), 1);
-        for (int k = 0; k < 9; ++k) {
-            const float a = k * 2.0f * PI / 9 + now * 0.8f;
-            const glm::vec3 at = base + side * cosf(a) * 0.9f + cloudDir * sinf(a) * 0.7f + glm::vec3(0, 0.12f * sinf(a * 2.0f), 0);
-            const float flip = k % 2 ? -1.0f : 1.0f;
-            quad(smokeVerts, at, camRight * 0.8f * flip, camUp * 0.8f, glm::vec4(cloudColor, 0.9f * fade), puffStill(k));
-        }
-        for (int k = 0; k < 2; ++k) {      // 바닥에 눕힌 상서구름: 머리가 앞, 꼬리가 뒤로 흐른다
-            const glm::vec3 at = base + glm::vec3(0, -0.08f + 0.1f * k + 0.04f * sinf(now * 2.0f + k), 0) - cloudDir * 0.9f + side * (k ? 0.35f : -0.35f);
-            quad(smokeVerts, at, -cloudDir * 1.9f, side * (k ? -0.5f : 0.5f), cream, 6);
-        }
-        for (int k = 0; k < 5; ++k) {
-            const float x = (k - 2) * 0.36f, wave = 0.03f * sinf(now * 3.0f + k);
-            const glm::vec3 at = toWorld({x, -0.76f + wave + 0.04f * (k % 2), -1.05f - 0.1f * (k % 2)});
-            quad(smokeVerts, at, camRight * 0.36f * (k % 2 ? -1.0f : 1.0f), camUp * 0.36f, glm::vec4(cloudColor, fade), puffStill(k));
-        }
-        for (float sd : {-1.0f, 1.0f}) {     // 양옆 상서구름 (꼬리가 화면 밖으로)
-            const glm::vec3 at = toWorld({sd * 0.62f, -0.62f + 0.025f * sinf(now * 2.5f + sd), -1.0f});
-            quad(smokeVerts, at, camRight * 0.75f * sd, camUp * 0.19f, cream, 6);
-        }
-    }
+    // 근두운 몸통은 drawWorld 의 3D 모델. 여기서는 그 아래에서 비치는 금빛
+    if (cloudTime > 0)
+        quad(glowVerts, player.pos + cloudDir * 1.3f - glm::vec3(0, 0.7f, 0), camRight * 2.8f, camUp * 1.5f, glm::vec4(gold * 1.4f, 0.35f * cloudFade()), 1);
     // 파티클
     for (const Particle& p : particles) {
         const float t = p.age / p.life;
@@ -1403,7 +1394,7 @@ void test() {
     debugGiveItem(12);
     check(std::find(std::begin(invSlots), std::end(invSlots), 12) != std::end(invSlots), "eight-slot debug grant");
     equipItem(12);
-    check(part("arm") && part("staff_cap") && part("staff_shaft") && part("body"), "meshy arm and staff models load");
+    check(part("arm") && part("staff_cap") && part("staff_shaft") && part("body") && part("cloud"), "meshy arm staff body and cloud models load");
     check(cloneRig().ok, "clone rig and five motion clips load");
     check(fxReady(), "effect shader compiles and links");
     testFrame("shot_ability_13_hand.ppm");
