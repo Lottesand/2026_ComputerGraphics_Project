@@ -1500,10 +1500,15 @@ void shotScript(int frame, int w, int h) {
         for (int cell = 0; cell < 13; ++cell) {
             if (cell == HUB_CELL) continue;
             currentCell = cell;
-            recordAugmentClear(cell);
-            recordAugmentClear(cell);  // revisiting a cleared room must not advance the schedule.
+            roomCleared[cell] = false;
+            player.dead = false;
+            debugSpawnEnemy(1);
+            debugClearRoom();
+            debugClearRoom();  // Repeated input must not advance the schedule.
+            correctSchedule = correctSchedule && roomCleared[cell] && enemies.empty() && augPickupActive;
             ++clears;
-            startAugmentPick();
+            player.pos = augPickupPos;
+            tryInteract();
             int specialCards = 0;
             for (int i = 0; i < augOfferCount; ++i) specialCards += augments[augOffer[i]].skill;
             const bool milestone = clears == 3 || clears == 6 || clears == 9;

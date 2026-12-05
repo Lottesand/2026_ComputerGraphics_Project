@@ -1345,6 +1345,24 @@ void updateDebris(float dt) {
     sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.life <= 0.0f; }), sparks.end());
 }
 
+static void completeRoom() {
+    roomCleared[currentCell] = true;
+    recordAugmentClear(currentCell);
+    player.hp = std::min(stats.maxHp, player.hp + stats.clearHeal);
+    bannerText = "ROOM CLEAR - TAKE THE AUGMENT [F]";
+    bannerT = 3.0f;
+    placeAugmentPickup();
+    maybeStartEncounter();
+}
+
+void debugClearRoom() {
+    if (currentCell == HUB_CELL || player.dead || roomCleared[currentCell]) return;
+    enemies.clear();
+    bullets.clear();
+    wave = ROOM_WAVES;
+    completeRoom();
+}
+
 void update(float realDt) {
     globalTime += realDt;
     fadeT = std::max(0.0f, fadeT - realDt * 1.4f);
@@ -1387,14 +1405,7 @@ void update(float realDt) {
     // 정해진 웨이브를 다 막으면 방 클리어 → 이 방의 포털이 열린다
     if (!roomCleared[currentCell] && !player.dead) {
         if (wave >= ROOM_WAVES && enemies.empty()) {
-            roomCleared[currentCell] = true;
-            recordAugmentClear(currentCell);
-            bannerText = "ROOM CLEAR - PORTALS OPEN";
-            bannerT = 3.0f;
-            player.hp = std::min(stats.maxHp, player.hp + stats.clearHeal);
-            bannerText = "ROOM CLEAR - TAKE THE AUGMENT [F]";
-            placeAugmentPickup();
-            maybeStartEncounter();
+            completeRoom();
         } else if (wave < ROOM_WAVES && (int)enemies.size() <= WAVE_NEXT_AT) {
             waveTimer -= realDt;
             if (waveTimer <= 0.0f) {
