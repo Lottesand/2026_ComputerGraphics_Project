@@ -728,6 +728,16 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 - 소리: 원작 게임 출처가 없으니 도라에몽 도구 소리·프로존 얼음 소리는 ElevenLabs(커넥터 연결됨) 효과음 생성이나 Splice 로 만들고, 쓴 프롬프트·출처를 이 절에 적는다.
 - 이 PC 에서 확인한 것: Meshy 는 커넥터·MCP 로 연결돼 있지 않다 (2026-12-04). Weave(Figma) 커넥터 안 3D 모델은 Figma 계정 연결이 안 돼 못 썼다.
 
+#### 5 도라에몽 진행 (2026-12-06, 브랜치 `ability/5-doraemon-1206`)
+- **모델** `assets/characters/doraemon/` (각 512 텍스처): `python -E tools/doraemon_meshy_gen.py` — Meshy text-to-image(nano-banana-2) → image-to-3d(smart topology meshy-t2, meshy-n1). 프롬프트는 스크립트 안. 105 크레딧.
+  `arm` 파란 팔 + 흰 공 손(손 -X, 어깨 +X, 5.4k 삼각형) · `cannon` 공기포(포구 -X) · `light` 빅라이트(렌즈 -X, 손잡이 -Y) · `door` 어디로든 문(y 위) · `copter` 대나무 헬리콥터(y 위).
+  굽기 `python -E tools/bake_model.py <raw>/<이름>3d/model.glb --name <이름> --out Cube/Cube/assets/characters/doraemon --tex 512`. 원본은 `raw/` (커밋 안 함). 모델이 없으면 예전 코드 도형.
+- **소리** `assets/sounds/doraemon/` 8개 (약 0.76 MB): Unity AI ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧) → `python -E tools/doraemon_sounds.py`.
+  `air` 공기포 펑 · `air_hit` 맞음 · `pocket` 도구 꺼내기(키를 처음 눌러 바꿀 때) · `light` 빅라이트 · `door` 문 설치·삭제 · `warp` 문 통과 · `cloth` 타임보자기 · `copter` 비행 반복.
+- **이펙트** `ability_5.cpp` 셰이더 `FX_VS/FX_FS` (더하기 섞기): 공기 고리(일렁이는 충격파 테두리, 탄은 고리 넷 꼬리), 맞은 자리 공기 껍질, 빅라이트 노란 빛기둥·시계 반짝임,
+  열린 문 안 분홍·하늘 소용돌이, 타임보자기는 빨강·파랑 나선 시간 공 + 거꾸로 도는 시계 셋 + 멈춘 적 머리 위 시계. 타임보자기 천은 빨강/파랑 양면 + 흰 시계 무늬.
+- 확인: `--viewshot 5 lmbhold|e3|rmb|q|shift`. 설치된 문(월드)·열린 문 소용돌이는 viewshot 동작이 없어 화면으로 못 봤다.
+
 ### 작업 순서 (각각 따로 세션·브랜치: `ability/1-captain`, `ability/5-doraemon`, `ability/8-frozone`)
 1. 에셋 뽑기·생성 도구를 `tools/` 에 만들고 결과를 `assets/characters/<이름>/`, `assets/sounds/<이름>/` 에 굽는다.
 2. `ability_N.cpp` 의 `drawHand` 를 지금의 단순 도형 대신 구운 모델로 바꾼다 (마리오 `ability_7.cpp` 의 `drawHand`·`armMatrix` 참고).

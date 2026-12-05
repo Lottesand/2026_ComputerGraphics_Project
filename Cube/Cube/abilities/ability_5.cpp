@@ -26,6 +26,7 @@ const Material white{ glm::vec3(0.87f, 0.91f, 0.94f), 0.20f, 22.0f, 0.0f, PAT_PL
 const Material casing{ glm::vec3(0.26f, 0.30f, 0.43f), 0.55f, 38.0f, 0.0f, PAT_BRUSHED };
 const Material pink{ glm::vec3(0.84f, 0.26f, 0.51f), 0.34f, 26.0f, 0.03f, PAT_PLAIN };
 const Material trim{ glm::vec3(1.0f, 0.66f, 0.28f), 0.42f, 30.0f, 0.10f, PAT_PLAIN };
+const Material blueCloth{ glm::vec3(0.10f, 0.32f, 0.80f), 0.25f, 24.0f, 0.0f, PAT_PLAIN };
 const Material red{ glm::vec3(0.65f, 0.095f, 0.18f), 0.25f, 24.0f, 0.0f, PAT_PLAIN };
 const Material energy{ glm::vec3(0.35f, 0.88f, 1.0f), 0.14f, 16.0f, 1.0f, PAT_PLAIN };
 
@@ -45,8 +46,24 @@ struct AirShot {
     float damage = 0.75f;
 };
 
+// 이펙트 조각: 0 공기 고리(포구·벽), 1 맞은 자리 공기 껍질, 2 빅라이트 반짝임, 3 문 섬광, 4 시계 문양(타임보자기)
+struct Fx {
+    int kind;
+    glm::vec3 pos, dir;
+    float age, life, size;
+};
+
 std::array<Door, 2> doors;
 std::vector<AirShot> shots;
+std::vector<Fx> fx;
+int copterLoop = 0;
+
+// Meshy 로 만든 손·도구 (ABILITIES.md 능력 5). 없으면 예전 코드 도형
+Model* asset(const char* name) { return loadModel("assets/characters/doraemon/", name, true); }
+
+void addFx(int kind, glm::vec3 pos, glm::vec3 dir, float life, float size) {
+    fx.push_back({kind, pos, dir, 0.0f, life, size});
+}
 AbilityKey equipped = AK_COUNT;
 float airReadyAt = 0.0f, lightReadyAt = 0.0f, clothReadyAt = 0.0f;
 float airKick = 0.0f, lightFlash = 0.0f, clothTime = 0.0f, flightTime = 0.0f;
@@ -161,6 +178,8 @@ void placeDoor() {
     *slot = door;
     previousCenter = bodyCenter();
     spawnSparks(door.center, pink.color, 12, 2.0f);
+    addFx(3, door.center, door.normal, 0.5f, 1.0f);
+    playSoundAt("doraemon/door", door.center, 0.8f);
 }
 
 Door* aimedDoor() {
@@ -212,6 +231,9 @@ void tickDoors(float dt) {
             portalLock = 0.45f;
             spawnSparks(doors[i].center, pink.color, 15, 2.8f);
             spawnSparks(other.center, energy.color, 15, 2.8f);
+            addFx(3, doors[i].center, doors[i].normal, 0.45f, 1.0f);
+            addFx(3, other.center, other.normal, 0.45f, 1.0f);
+            playSound("doraemon/warp", 0.8f);
             break;
         }
     }
@@ -248,7 +270,9 @@ void fireAir() {
     shots.push_back({muzzle, direction, 30.0f});
     if (hasSpecialAugment(SpecialAugment::TwinShot))
         shots.push_back({muzzle, twinShotDirection(direction), 30.0f, 0.375f});
-    spawnSparks(muzzle, energy.color, 10, 2.0f);
+    addFx(0, muzzle, direction, 0.28f, 0.42f);
+    addFx(0, muzzle + direction * 0.25f, direction, 0.22f, 0.30f);
+    playSound("doraemon/air", 0.55f, 0.94f + 0.12f * (rand() / (float)RAND_MAX));
 }
 
 void tickAir(float dt) {
@@ -277,10 +301,14 @@ void tickAir(float dt) {
                     else enemy->pos = destination;
                 }
             }
-            spawnSparks(center, energy.color, 15, 3.4f);
+            spawnSparks(center, energy.color, 8, 3.4f);
+            addFx(1, center, shot.dir, 0.35f, 1.0f);
+            addFx(0, center, shot.dir, 0.3f, 0.9f);
+            playSoundAt("doraemon/air_hit", center, 0.7f);
             shot.remaining = 0.0f;
         } else if (wall) {
-            spawnSparks(end, energy.color, 8, 2.0f);
+            addFx(0, end, shot.dir, 0.3f, 0.8f);
+            addFx(1, end, shot.dir, 0.25f, 0.6f);
             shot.remaining = 0.0f;
         } else {
             shot.pos = end;
@@ -304,8 +332,12 @@ void useLight() {
         enemy->enlargedUntil = globalTime + LIGHT_TIME;
         lightReadyAt = globalTime + specialCooldown(LIGHT_COOLDOWN);
         lightEnd = enemy->pos + glm::vec3(0, ENEMY_H * 0.7f, 0);
+        lightFlash = 0.45f;
         spawnSparks(lightEnd, trim.color, 22, 3.1f);
-    }
+        for (int i = 0; i < 10; ++i)
+            addFx(2, lightEnd, glm::sphericalRand(1.0f), 0.6f + 0.05f * i, 0.5f + 0.05f * i);
+        playSound("doraemon/light", 0.8f);
+    } else playSound("doraemon/light", 0.45f, 1.2f);
 }
 
 void unfoldCloth() {
@@ -320,6 +352,7 @@ void unfoldCloth() {
     clothTime = specialDuration(CLOTH_TIME);
     clothReadyAt = globalTime + specialCooldown(CLOTH_COOLDOWN);
     spawnSparks(clothCenter, pink.color, 18, 2.7f);
+    playSoundAt("doraemon/cloth", clothCenter, 0.9f);
 }
 
 float timeAt(glm::vec3 pos) {
@@ -337,6 +370,11 @@ void startFlight() {
 }
 
 void tickFlight(float dt) {
+    if (flightTime > 0.0f && !copterLoop) copterLoop = loopSound("doraemon/copter", 0.35f);
+    if (flightTime <= 0.0f && copterLoop) {
+        stopSound(copterLoop);
+        copterLoop = 0;
+    }
     if (flightTime <= 0.0f) {
         if (player.onGround) flightAvailable = true;
         return;
@@ -360,6 +398,7 @@ bool select(AbilityKey key) {
     if (equipped == key) return true;
     equipped = key;
     qPending = false;
+    playSound("doraemon/pocket", 0.6f);   // 주머니에서 도구 꺼내기
     return false;
 }
 
@@ -395,6 +434,9 @@ void release(AbilityKey key) {
 void clearRoom() {
     doors = {};
     shots.clear();
+    fx.clear();
+    if (copterLoop) stopSound(copterLoop);
+    copterLoop = 0;
     clothTime = airKick = lightFlash = 0.0f;
     if (flightTime > 0.0f) player.vel.y = std::min(0.0f, player.vel.y);
     flightTime = portalLock = 0.0f;
@@ -426,6 +468,7 @@ void tick(float dt) {
         }
         clothCenter = ROOM_C + change * (clothCenter - ROOM_C);
         shots.clear();
+        fx.clear();
         lightFlash = 0.0f;
         portalLock = 0.45f;
         orientation = worldOrient;
@@ -435,9 +478,15 @@ void tick(float dt) {
         qHold += dt;
         if (qHold >= specialPrep(DOOR_HOLD)) {
             qPending = false;
-            if (Door* target = aimedDoor()) *target = Door{};
+            if (Door* target = aimedDoor()) {
+                addFx(3, target->center, target->normal, 0.4f, 1.0f);
+                playSoundAt("doraemon/door", target->center, 0.6f, 0.7f);
+                *target = Door{};
+            }
         }
     }
+    for (auto& f : fx) f.age += dt;
+    fx.erase(std::remove_if(fx.begin(), fx.end(), [](const Fx& f) { return f.age >= f.life; }), fx.end());
     airKick = std::max(0.0f, airKick - dt);
     lightFlash = std::max(0.0f, lightFlash - dt);
     clothTime = std::max(0.0f, clothTime - dt);
@@ -557,17 +606,22 @@ void doorModel(const glm::mat4& model, bool open) {
     drawMesh(roundMesh(), panel * TRS({1.40f, -0.13f, 0.075f}, glm::vec3(0.13f)), trim);
 }
 
+// 타임보자기: 한쪽 빨강, 반대쪽 파랑, 흰 시계 무늬 (원작 그대로)
 void clothModel(const glm::mat4& model) {
-    part(model, {}, {1.0f, 0.028f, 1.0f}, red);
-    part(model, {}, {0.92f, 0.034f, 0.92f}, pink);
-    for (const glm::vec2 p : {glm::vec2(0), glm::vec2(-0.26f, -0.25f), glm::vec2(0.26f, 0.25f)}) {
-        drawMesh(roundMesh(), model * TRS({p.x, 0.023f, p.y}, {0.22f, 0.025f, 0.22f}), white);
+    part(model, {0, -0.012f, 0}, {1.0f, 0.022f, 1.0f}, blueCloth);
+    part(model, {}, {0.98f, 0.028f, 0.98f}, red);
+    for (const glm::vec2 p : {glm::vec2(0), glm::vec2(-0.26f, -0.25f), glm::vec2(0.26f, 0.25f), glm::vec2(-0.26f, 0.25f), glm::vec2(0.26f, -0.25f)}) {
+        drawMesh(roundMesh(), model * TRS({p.x, 0.023f, p.y}, {0.2f, 0.025f, 0.2f}), white);
         part(model, {p.x, 0.039f, p.y - 0.025f}, {0.017f, 0.008f, 0.065f}, casing);
         part(model, {p.x + 0.025f, 0.039f, p.y}, {0.065f, 0.008f, 0.017f}, casing);
     }
 }
 
 void rotor(const glm::mat4& model, float angle) {
+    if (Model* m = asset("copter")) {   // 모델 높이 1 (y 위), 바닥 접시가 y -0.47
+        drawModel(m, glm::rotate(model, angle, glm::vec3(0, 1, 0)) * TRS({0, 0.15f, 0}, glm::vec3(0.32f)), modelMaterial(glm::vec3(1.2f)));
+        return;
+    }
     part(model, {0, 0.14f, 0}, {0.045f, 0.24f, 0.045f}, trim);
     drawMesh(roundMesh(), model * TRS({0, 0.028f, 0}, {0.16f, 0.071f, 0.16f}), trim);
     const glm::mat4 head = glm::rotate(glm::translate(model, glm::vec3(0, 0.27f, 0)), angle, glm::vec3(0, 1, 0));
@@ -575,63 +629,288 @@ void rotor(const glm::mat4& model, float angle) {
     drawMesh(roundMesh(), head * TRS({}, {0.093f, 0.068f, 0.093f}), casing);
 }
 
+// 어디로든 문 모델: 높이 1, 폭 0.64, 깊이 0.63(받침). 문틀 크기(폭 1.8, 높이 2.54)에 맞추고 받침은 얇게
+void meshDoor(const glm::mat4& pose, float scale) {
+    if (Model* m = asset("door")) drawModel(m, pose * glm::scale(glm::mat4(1), glm::vec3(2.8f, 2.54f, 0.9f) * scale), modelMaterial(glm::vec3(1.1f)));
+    else doorModel(pose * glm::scale(glm::mat4(1), glm::vec3(scale)), false);
+}
+
 void drawWorld() {
-    const bool open = doors[0].installed && doors[1].installed;
     for (const auto& door : doors) {
         if (!door.installed) continue;
         const glm::mat4 pose(glm::vec4(door.right, 0), glm::vec4(door.up, 0),
             glm::vec4(door.normal, 0), glm::vec4(door.center, 1));
-        doorModel(pose, open);
-    }
-    if (shadowPass) return;
-    for (const auto& shot : shots) {
-        const glm::mat4 pose = glm::translate(glm::mat4(1.0f), shot.pos) * orientTo(shot.dir);
-        drawMesh(ringMesh(), glm::scale(pose, glm::vec3(0.47f, 0.47f, 0.045f)), energy);
-    }
-    if (lightFlash > 0.0f) line(lightStart, lightEnd, 0.024f + 0.14f * lightFlash, trim);
-    if (clothTime > 0.0f) {
-        const float openCloth = std::max(0.04f, glm::smoothstep(0.0f, 0.32f, specialDuration(CLOTH_TIME) - clothTime));
-        const glm::mat4 center = glm::translate(glm::mat4(1.0f), clothCenter);
-        const float radius = CLOTH_RADIUS * openCloth;
-        for (const glm::vec3 normal : {glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1)}) {
-            const glm::mat4 frame = center * orientTo(normal);
-            for (float latitude : {-0.60f, 0.0f, 0.60f}) {
-                const float diameter = 2.0f * radius * sqrtf(1.0f - latitude * latitude);
-                const glm::mat4 rim = frame * glm::translate(glm::mat4(1.0f), {0, 0, latitude * radius});
-                drawMesh(ringMesh(), glm::scale(rim, glm::vec3(diameter, diameter, 0.035f)), pink);
-            }
-        }
+        meshDoor(pose, 1.0f);
     }
 }
 
-void drawHand(const glm::mat4& view, float bx, float by) {
-    const glm::mat4 arm = glm::translate(view, glm::vec3(0.28f + bx, -0.28f - by, -0.60f + 0.35f * airKick));
-    drawMesh(sleeveMesh(), arm, sleeve);
-    drawMesh(roundMesh(), arm * TRS({-0.014f, 0.013f, -0.014f}, glm::vec3(0.191f, 0.186f, 0.183f)), white);
-    switch (equipped) {
-    case AK_LMB:
-        drawMesh(ringMesh(), arm * TRS({0, 0, -0.105f}, {0.25f, 0.25f, 0.30f}), casing);
-        drawMesh(ringMesh(), arm * TRS({0, 0, -0.25f}, {0.269f, 0.269f, 0.046f}), M_DARK);
-        part(arm, {-0.045f, 0.11f, -0.105f}, {0.024f, 0.022f, 0.22f}, energy);
-        break;
-    case AK_RMB:
-        part(arm, {0, 0.033f, -0.105f}, {0.135f, 0.13f, 0.26f}, red);
-        part(arm, {0, 0.047f, -0.253f}, {0.21f, 0.185f, 0.077f}, trim);
-        part(arm, {0, 0.048f, -0.295f}, {0.167f, 0.148f, 0.018f}, white);
-        for (float x : {-0.051f, 0.0f, 0.051f}) part(arm, {x, 0.05f, -0.306f}, {0.009f, 0.13f, 0.009f}, casing);
-        break;
-    case AK_Q: {
-        const glm::mat4 model = glm::translate(arm, glm::vec3(0, 0.11f, -0.072f)) *
-            glm::rotate(glm::mat4(1.0f), 0.38f, glm::vec3(0, 1, 0)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(0.132f));
-        doorModel(model, false);
-        break;
+// ---- 이펙트 (반투명 패스, 더하기 섞기). 모양은 모두 셰이더가 지역 좌표로 그린다 ----
+const char* const FX_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uVP, uModel;
+out vec3 vL, vN, vW;
+void main() {
+    vL = aPos;
+    vec4 w = uModel * vec4(aPos, 1.0);
+    vW = w.xyz;
+    vN = mat3(transpose(inverse(uModel))) * aNormal;
+    gl_Position = uVP * w;
+}
+)";
+// 0 공기 고리 (판): 퍼지며 일렁이는 투명한 충격파 테두리 + 속 아지랑이
+// 1 공기 껍질 (공): 가장자리만 밝은 부푼 공기 방울
+// 2 빛줄기 (공을 늘인 획): 정면일수록 진한 노란 빛
+// 3 시계 (판): 테두리 + 눈금 12개 + 거꾸로 도는 바늘 둘
+// 4 시간 소용돌이 (공): 빨강·파랑 나선이 거꾸로 감기고 시계 눈금 띠가 돈다
+// 5 문 너머 (판): 분홍·하늘 소용돌이 구멍
+const char* const FX_FS = R"(#version 330 core
+in vec3 vL, vN, vW;
+out vec4 frag;
+uniform int uMode;
+uniform vec3 uEye, uColor;
+uniform float uT, uTime, uA;
+const float PI = 3.14159265;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y);
+}
+void main() {
+    float fres = abs(dot(normalize(vN), normalize(uEye - vW)));
+    vec2 p = vL.xy * 2.0;
+    float r = length(p), ang = atan(p.y, p.x);
+    vec3 col = uColor;
+    float a = 0.0;
+    if (uMode == 0) {
+        float wob = 0.06 * (n2(vec2(ang * 3.0, uTime * 6.0)) - 0.5);
+        float edge = mix(0.35, 0.95, sqrt(uT)) + wob;
+        a = exp(-pow((r - edge) / 0.07, 2.0)) * 1.1;
+        a += 0.25 * smoothstep(edge, 0.0, r) * n2(p * 5.0 + uTime * 3.0);
+        a *= 1.0 - uT;
+        col = mix(uColor, vec3(1.0), exp(-pow((r - edge) / 0.025, 2.0)));
+    } else if (uMode == 1) {
+        a = pow(1.0 - fres, 2.5) * (1.0 - uT) * 1.6;
+    } else if (uMode == 2) {
+        a = pow(fres, 2.0);
+        col = mix(uColor, vec3(1.0, 1.0, 0.9), pow(fres, 6.0));
+    } else if (uMode == 3) {
+        float ring = smoothstep(0.06, 0.0, abs(r - 0.88)) + 0.6 * smoothstep(0.03, 0.0, abs(r - 0.74));
+        float tick = mod(ang + PI / 12.0, PI / 6.0) - PI / 12.0;
+        float ticks = smoothstep(0.05, 0.0, abs(tick) * r) * step(0.62, r) * step(r, 0.8);
+        float hand1 = uTime * -5.0, hand2 = uTime * -0.6;
+        vec2 d1 = vec2(cos(hand1), sin(hand1)), d2 = vec2(cos(hand2), sin(hand2));
+        float l1 = dot(p, d1), l2 = dot(p, d2);
+        float hands = smoothstep(0.035, 0.0, abs(dot(p, vec2(-d1.y, d1.x)))) * step(0.0, l1) * step(l1, 0.7)
+                    + smoothstep(0.05, 0.0, abs(dot(p, vec2(-d2.y, d2.x)))) * step(0.0, l2) * step(l2, 0.45);
+        a = ring + ticks + hands + smoothstep(0.08, 0.0, r);
+        a += 0.12 * smoothstep(0.95, 0.5, r);
+        col = mix(uColor, vec3(1.0, 0.95, 0.8), clamp(hands + ticks, 0.0, 1.0));
+    } else if (uMode == 4) {
+        vec3 d = normalize(vL);
+        float lon = atan(d.z, d.x), lat = d.y;
+        float sw = sin(lon * 3.0 + lat * 9.0 + uTime * 5.0);
+        float band = smoothstep(0.6, 1.0, sw);
+        float tickBand = step(abs(lat - sin(uTime * 0.7) * 0.4), 0.05) * step(0.85, fract(lon * 24.0 / (2.0 * PI) - uTime * 0.8));
+        col = mix(vec3(0.85, 0.1, 0.18), vec3(0.15, 0.45, 1.0), 0.5 + 0.5 * sin(lon * 3.0 + lat * 9.0 + uTime * 5.0 + 1.6));
+        a = (band * 0.45 + pow(1.0 - fres, 3.0) * 0.9) + tickBand * 1.2;
+        col = mix(col, vec3(1.0, 0.95, 0.85), tickBand);
+    } else {
+        vec2 q = vL.xy * vec2(2.0, 2.0);
+        float rr = length(q);
+        float sw = sin(atan(q.y, q.x) * 4.0 + rr * 10.0 - uTime * 7.0);
+        col = mix(vec3(1.0, 0.45, 0.75), vec3(0.4, 0.85, 1.0), 0.5 + 0.5 * sw);
+        a = (0.35 + 0.35 * sw) * smoothstep(1.0, 0.6, max(abs(q.x), abs(q.y))) + 0.5 * smoothstep(0.5, 0.0, rr);
     }
+    a = clamp(a, 0.0, 3.0) * uA;
+    frag = vec4(col * a, a);
+}
+)";
+struct FxGl { GLuint prog = 0; GLint vp = -1, model = -1, mode = -1, eye = -1, color = -1, t = -1, time = -1, a = -1; bool tried = false; } fxGl;
+
+bool fxReady() {
+    if (fxGl.tried) return fxGl.prog != 0;
+    fxGl.tried = true;
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, FX_VS, "doraemon_fx.vert");
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, FX_FS, "doraemon_fx.frag");
+    if (!vs || !fs) return false;
+    fxGl.prog = glCreateProgram();
+    glAttachShader(fxGl.prog, vs);
+    glAttachShader(fxGl.prog, fs);
+    glLinkProgram(fxGl.prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(fxGl.prog, GL_LINK_STATUS, &linked);
+    if (!linked) { glDeleteProgram(fxGl.prog); fxGl.prog = 0; return false; }
+    for (auto [loc, name] : {std::pair{&fxGl.vp, "uVP"}, {&fxGl.model, "uModel"}, {&fxGl.mode, "uMode"}, {&fxGl.eye, "uEye"},
+                             {&fxGl.color, "uColor"}, {&fxGl.t, "uT"}, {&fxGl.time, "uTime"}, {&fxGl.a, "uA"}})
+        *loc = glGetUniformLocation(fxGl.prog, name);
+    return true;
+}
+
+const Mesh& discMesh() {   // 양면 판 (-0.5..0.5, z 0)
+    static const Mesh mesh = [] {
+        std::vector<float> verts;
+        const glm::vec3 a(-0.5f, -0.5f, 0), b(0.5f, -0.5f, 0), c(0.5f, 0.5f, 0), d(-0.5f, 0.5f, 0);
+        pushQuad(verts, a, b, c, d);
+        pushQuad(verts, d, c, b, a);
+        return uploadMesh(verts);
+    }();
+    return mesh;
+}
+
+void fxDraw(const Mesh& mesh, const glm::mat4& model, int mode, glm::vec3 color, float t, float alpha) {
+    glUniformMatrix4fv(fxGl.model, 1, GL_FALSE, &model[0][0]);
+    glUniform1i(fxGl.mode, mode);
+    glUniform3f(fxGl.color, color.r, color.g, color.b);
+    glUniform1f(fxGl.t, t);
+    glUniform1f(fxGl.a, alpha);
+    glBindVertexArray(mesh.vao);
+    glDrawArrays(GL_TRIANGLES, 0, mesh.count);
+}
+
+glm::mat4 facing(glm::vec3 pos, glm::vec3 dir, float size) {
+    return glm::translate(glm::mat4(1), pos) * orientTo(dir) * glm::scale(glm::mat4(1), glm::vec3(size));
+}
+
+void drawEffects() {
+    if (!fxReady()) return;
+    GLint program = 0, src = GL_ONE, dst = GL_ZERO;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    const GLboolean blend = glIsEnabled(GL_BLEND), cull = glIsEnabled(GL_CULL_FACE);
+    GLboolean depthWrite = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+    glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+    glUseProgram(fxGl.prog);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glUniformMatrix4fv(fxGl.vp, 1, GL_FALSE, &sceneVP[0][0]);
+    const glm::vec3 eye = eyePosition(), air(0.55f, 0.85f, 1.0f);
+    glUniform3f(fxGl.eye, eye.x, eye.y, eye.z);
+    glUniform1f(fxGl.time, globalTime);
+
+    // 공기포 탄: 앞 큰 고리 + 뒤로 작아지는 고리 셋 (꼬리), 각각 일렁인다
+    for (const auto& shot : shots) {
+        const float travelled = 30.0f - shot.remaining;
+        for (int i = 0; i < 4; ++i) {
+            const float back = i * 0.55f;
+            if (back > travelled) break;
+            const float size = (0.95f - 0.17f * i) * std::min(1.0f, 0.5f + travelled * 0.12f);
+            fxDraw(discMesh(), facing(shot.pos - shot.dir * back, shot.dir, size), 0, air, 0.55f + 0.1f * i, 0.9f - 0.2f * i);
+        }
+        fxDraw(roundMesh(), facing(shot.pos, shot.dir, 0.5f) * glm::scale(glm::mat4(1), {1, 1, 1.8f}), 1, air, 0.3f, 0.5f);
+    }
+    for (const auto& f : fx) {
+        const float k = f.age / f.life;
+        switch (f.kind) {
+        case 0: fxDraw(discMesh(), facing(f.pos, f.dir, f.size * (0.6f + 1.8f * sqrtf(k))), 0, air, k, 1.0f); break;
+        case 1: fxDraw(roundMesh(), facing(f.pos, f.dir, f.size * (0.4f + 1.6f * sqrtf(k))), 1, air, k, 1.0f); break;
+        case 2: {
+            const glm::vec3 p = f.pos + f.dir * (1.6f * sqrtf(k));
+            fxDraw(discMesh(), facing(p, eye - p, 0.25f * f.size * (1.0f - k)), 3, glm::vec3(1.0f, 0.8f, 0.25f), 0, 1.4f * (1.0f - k));
+            break;
+        }
+        case 3: fxDraw(discMesh(), facing(f.pos + f.dir * 0.1f, f.dir, 2.6f * (0.6f + 0.8f * k)), 5, pink.color, k, 1.5f * (1.0f - k)); break;
+        default: break;
+        }
+    }
+    // 빅라이트: 손 → 대상 노란 빛기둥 (안쪽 흰 속빛)
+    if (lightFlash > 0.0f) {
+        const glm::vec3 delta = lightEnd - lightStart;
+        const float length = glm::length(delta), s = std::min(1.0f, lightFlash / 0.17f);
+        if (length > 0.01f) {
+            const glm::mat4 base = glm::translate(glm::mat4(1), (lightStart + lightEnd) * 0.5f) * orientTo(delta / length);
+            fxDraw(roundMesh(), base * glm::scale(glm::mat4(1), {0.55f * s, 0.55f * s, length}), 2, glm::vec3(1.0f, 0.75f, 0.2f), 0, 0.8f * s);
+            fxDraw(roundMesh(), base * glm::scale(glm::mat4(1), {0.16f * s, 0.16f * s, length}), 2, glm::vec3(1.0f, 0.95f, 0.6f), 0, 1.6f * s);
+        }
+    }
+    // 열린 문 두 개: 문 안쪽에 소용돌이 구멍
+    if (doors[0].installed && doors[1].installed) {
+        for (const auto& door : doors) {
+            const glm::mat4 pose(glm::vec4(door.right, 0), glm::vec4(door.up, 0), glm::vec4(door.normal, 0), glm::vec4(door.center, 1));
+            fxDraw(discMesh(), pose * glm::translate(glm::mat4(1), {0, -0.05f, 0.2f}) * glm::scale(glm::mat4(1), {1.4f, 2.2f, 1}), 5, pink.color, 0, 0.55f);
+        }
+    }
+    // 타임보자기: 감싼 자리에 빨강·파랑 시간 소용돌이 공 + 둘레를 거꾸로 도는 시계 셋
+    if (clothTime > 0.0f) {
+        const float total = specialDuration(CLOTH_TIME);
+        const float open = std::max(0.04f, glm::smoothstep(0.0f, 0.32f, total - clothTime));
+        const float fade = std::min(1.0f, clothTime / 0.4f), radius = CLOTH_RADIUS * open;
+        fxDraw(roundMesh(), glm::translate(glm::mat4(1), clothCenter) * glm::scale(glm::mat4(1), glm::vec3(2.0f * radius)), 4, red.color, 0, 0.7f * fade);
+        for (int i = 0; i < 3; ++i) {
+            const float a = -globalTime * 0.9f + i * 2.0944f;
+            const glm::vec3 p = clothCenter + glm::vec3(cosf(a), 0.25f * sinf(globalTime + i), sinf(a)) * radius * 0.7f;
+            fxDraw(discMesh(), facing(p, eye - p, 1.3f * open), 3, glm::vec3(1.0f, 0.75f, 0.3f), 0, 1.2f * fade);
+        }
+        for (const auto& enemy : enemies) {   // 멈춘 적 머리 위 작은 시계
+            if (!enemy.alive || timeAt(enemy.pos) > 0.5f) continue;
+            const glm::vec3 p = enemy.pos + glm::vec3(0, ENEMY_H * enemyScale(enemy) + 0.45f, 0);
+            fxDraw(discMesh(), facing(p, eye - p, 0.6f), 3, glm::vec3(0.5f, 0.8f, 1.0f), 0, 1.3f * fade);
+        }
+    }
+
+    glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(depthWrite);
+    if (cull) glEnable(GL_CULL_FACE);
+    glBlendFunc(src, dst);
+    if (!blend) glDisable(GL_BLEND);
+    glBindVertexArray(0);
+    glUseProgram(program);
+}
+
+// 1인칭 손: Meshy 팔 모델은 손(흰 공)이 -X, 어깨가 +X. 손 중심이 모델 x -0.33
+glm::mat4 armFrame(const glm::mat4& view, glm::vec3 hand, glm::vec3 elbow) {
+    const glm::vec3 x = glm::normalize(elbow - hand);   // 모델 +X = 손 → 어깨
+    const glm::vec3 z = glm::normalize(glm::cross(x, glm::vec3(0, 1, 0)));
+    const glm::vec3 y = glm::cross(z, x);
+    return glm::translate(view, hand) * glm::mat4(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(0, 0, 0, 1));
+}
+
+void drawHand(const glm::mat4& view, float bx, float by) {
+    const glm::vec3 hand(0.27f + bx, -0.27f - by, -0.58f + 0.35f * airKick);
+    const glm::vec3 elbow = hand + glm::vec3(0.30f, -0.26f, 0.36f);
+    Model* arm = asset("arm");
+    if (!arm) {   // 모델이 없으면 예전 도형 손
+        const glm::mat4 old = glm::translate(view, hand);
+        drawMesh(sleeveMesh(), old, sleeve);
+        drawMesh(roundMesh(), old * TRS({-0.014f, 0.013f, -0.014f}, glm::vec3(0.191f, 0.186f, 0.183f)), white);
+    }
+    constexpr float S = 0.5f;   // 팔 모델 1 = 0.5 m
+    const glm::mat4 frame = armFrame(view, hand, elbow);
+    if (arm) drawModel(arm, frame * glm::scale(glm::mat4(1), glm::vec3(S)) * glm::translate(glm::mat4(1), {0.33f, 0, 0}), modelMaterial(glm::vec3(1.15f)));
+    const glm::mat4 palm = glm::translate(view, hand);
+    switch (equipped) {
+    case AK_LMB:   // 공기포: 팔뚝에 끼운 원통, 포구(-X)가 손 앞
+        if (Model* m = asset("cannon"))
+            drawModel(m, frame * glm::translate(glm::mat4(1), {0.05f, 0, 0}) * glm::scale(glm::mat4(1), glm::vec3(0.46f)), modelMaterial(glm::vec3(1.1f)));
+        else {
+            drawMesh(ringMesh(), palm * TRS({0, 0, -0.105f}, {0.25f, 0.25f, 0.30f}), casing);
+            drawMesh(ringMesh(), palm * TRS({0, 0, -0.25f}, {0.269f, 0.269f, 0.046f}), M_DARK);
+        }
+        break;
+    case AK_RMB:   // 빅라이트: 손잡이(-Y)를 쥐고 렌즈(-X)가 앞
+        if (Model* m = asset("light"))
+            drawModel(m, palm * glm::rotate(glm::mat4(1), -PI * 0.5f, glm::vec3(0, 1, 0)) * glm::rotate(glm::mat4(1), -0.12f, glm::vec3(0, 0, 1)) *
+                glm::scale(glm::mat4(1), glm::vec3(0.22f)) * glm::translate(glm::mat4(1), {-0.1f, 0.45f, 0}), modelMaterial(glm::vec3(1.1f)));
+        else {
+            part(palm, {0, 0.033f, -0.105f}, {0.135f, 0.13f, 0.26f}, red);
+            part(palm, {0, 0.047f, -0.253f}, {0.21f, 0.185f, 0.077f}, trim);
+        }
+        break;
+    case AK_Q:
+        meshDoor(glm::translate(palm, glm::vec3(-0.04f, 0.2f, -0.08f)) * glm::rotate(glm::mat4(1.0f), 0.38f, glm::vec3(0, 1, 0)), 0.13f);
+        break;
     case AK_E:
-        clothModel(arm * TRS({0, 0.034f, -0.099f}, {0.24f, 0.24f, 0.26f}));
+        clothModel(palm * TRS({0, 0.06f, -0.06f}, {0.26f, 0.26f, 0.28f}) * glm::rotate(glm::mat4(1), 0.25f, glm::vec3(1, 0, 0)));
         break;
     case AK_SHIFT:
-        if (flightTime <= 0.0f) rotor(arm, 0.16f);
+        if (flightTime <= 0.0f) rotor(glm::translate(palm, {0, 0.07f, 0}), 0.16f);
         break;
     default:
         break;
@@ -674,6 +953,7 @@ AbilityDef definition() {
     ability.enterRoom = clearRoom;
     ability.reset = reset;
     ability.drawWorld = drawWorld;
+    ability.drawEffects = drawEffects;
     ability.drawHand = drawHand;
     ability.drawHud = drawHud;
     ability.enemyTimeAt = timeAt;
