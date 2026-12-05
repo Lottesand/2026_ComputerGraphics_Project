@@ -114,6 +114,8 @@ def sounds():
     from sound_convert import process, write_wav
     src = ROOT / "Cube" / "Cube" / "assets" / "sounds" / "wukong"
     for f in sorted((src / "raw").glob("*.wav")):
+        if f.stem in ("swing", "hit", "slam", "land"):      # 이 넷은 wukong_sounds.py 가 마블 라이벌즈 소리로 굽는다
+            continue
         with wave.open(str(f)) as w:
             ch, sr = w.getnchannels(), w.getframerate()
             x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32).reshape(-1, ch).mean(1) / 32768
