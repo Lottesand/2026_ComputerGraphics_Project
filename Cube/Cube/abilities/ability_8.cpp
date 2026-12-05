@@ -1,5 +1,6 @@
 // 능력 8: 냉기 분사, 얼음 파편, 급속 냉동, 얼음 경사로와 활주
 #include "../cube.h"
+#include "../special_augments.h"
 
 namespace {
 
@@ -17,7 +18,7 @@ const Material pale{glm::vec3(0.76f, 0.87f, 0.92f), 0.31f, 30.0f, 0.06f, PAT_PLA
 const Material ice{glm::vec3(0.18f, 0.55f, 0.80f), 0.61f, 63.0f, 0.16f, PAT_CRYSTAL};
 const Material frostGlow{glm::vec3(0.42f, 0.88f, 1.0f), 0.27f, 30.0f, 1.05f, PAT_PLAIN};
 
-struct ShardShot { glm::vec3 pos, dir; float remaining; };
+struct ShardShot { glm::vec3 pos, dir; float remaining; float damageScale = 1.0f; };
 struct Trail { glm::vec3 pos; float time; };
 struct FrostWave { glm::vec3 origin{}, dir{}; float age = 0.0f; bool active = false; };
 
@@ -81,6 +82,8 @@ void fireShard() {
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
     shots.push_back({start, dir, 34.0f});
+    if (hasSpecialAugment(SpecialAugment::TwinShot))
+        shots.push_back({start, twinShotDirection(dir), 34.0f, 0.5f});
 }
 
 void tickShots(float dt) {
@@ -104,7 +107,7 @@ void tickShots(float dt) {
         if (target) {
             const bool frozen = target->frozenUntil > globalTime;
             if (frozen) target->frozenUntil = 0.0f;
-            damageEnemy(*target, frozen ? 1.25f : 0.5f, shot.dir);
+            damageEnemy(*target, (frozen ? 1.25f : 0.5f) * shot.damageScale, shot.dir);
             spawnSparks(target->pos + glm::vec3(0, 1.0f, 0), frostGlow.color, frozen ? 26 : 9, frozen ? 6.0f : 3.0f);
             shot.remaining = 0.0f;
         } else if (wall) {
@@ -121,12 +124,12 @@ void tickShots(float dt) {
 
 void flashFreeze() {
     if (globalTime < flashReady) return;
-    flashReady = globalTime + FLASH_COOLDOWN;
+    flashReady = globalTime + specialCooldown(FLASH_COOLDOWN);
     wave = {eyePosition(), forwardDir(), 0.0f, true};
     const auto inCone = [&](glm::vec3 pos) {
         const glm::vec3 offset = pos - wave.origin;
         const float distance = glm::length(offset);
-        return distance <= 18.0f && glm::dot(offset, wave.dir) >= distance * 0.64f &&
+        return distance <= specialRadius(18.0f) && glm::dot(offset, wave.dir) >= distance * 0.64f &&
             !segmentBlocked(wave.origin, pos);
     };
     for (auto& enemy : enemies) {
@@ -190,8 +193,8 @@ void createRamp() {
     const auto& last = steps.back();
     rampEnd = last.center + glm::vec3(0, last.size.y * 0.5f + 0.035f, 0) + axis * (STEP_LENGTH * 0.36f);
     boxes.insert(boxes.end(), steps.begin(), steps.end());
-    rampTime = RAMP_TIME;
-    rampReady = globalTime + RAMP_COOLDOWN;
+    rampTime = specialDuration(RAMP_TIME);
+    rampReady = globalTime + specialCooldown(RAMP_COOLDOWN);
     spawnSparks(start + glm::vec3(0, 0.3f, 0), frostGlow.color, 28, 5.0f);
 }
 
@@ -213,7 +216,7 @@ glm::vec2 groundVelocity(float dt, glm::vec2 wish, glm::vec2 adjusted) {
     if (sliding) {
         const glm::vec3 forward = flatForward();
         const glm::vec2 direction = glm::length(wish) > 0.01f ? glm::normalize(wish) : glm::vec2(forward.x, forward.z);
-        drift = glm::mix(drift, direction * GLIDE_SPEED, std::min(1.0f, 4.8f * dt));
+        drift = glm::mix(drift, direction * specialTravel(GLIDE_SPEED), std::min(1.0f, 4.8f * dt));
         return drift;
     }
     drift = glm::mix(drift, adjusted, std::min(1.0f, 3.6f * dt));
@@ -316,7 +319,7 @@ void drawWorld() {
     }
     if (wave.active) {
         const float age = wave.age / 0.52f;
-        const float distance = 18.0f * age;
+        const float distance = specialRadius(18.0f) * age;
         const glm::vec3 turn(0, 1, 0);
         const auto point = [&](float at) {
             const glm::vec3 dir = glm::vec3(glm::rotate(glm::mat4(1.0f), at * 0.87f, turn) * glm::vec4(wave.dir, 0));

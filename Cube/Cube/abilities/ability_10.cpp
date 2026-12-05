@@ -1,4 +1,5 @@
 #include "cube.h"
+#include "../special_augments.h"
 
 namespace {
 constexpr float CHARGE_TIME = 0.32f;
@@ -24,6 +25,7 @@ const Material blue{{0.20f, 0.58f, 1.0f}, 0.0f, 8.0f, 1.1f, PAT_PLAIN};
 struct Bolt {
     glm::vec3 pos, direction;
     float remaining;
+    float damage = 0.6f;
 };
 std::vector<Bolt> bolts;
 struct StagWave { glm::vec3 center; float time; };
@@ -32,7 +34,7 @@ bool charging = false, stagBlocked = true;
 unsigned stagSerial = 0;
 float charge = 0.0f, kick = 0.0f;
 float flight = 0.0f, descent = 0.0f, guard = 0.0f;
-float trace = 0.0f, stagTime = 0.0f, stagTravel = 0.0f;
+float trace = 0.0f, stagTime = 0.0f, stagTravel = 0.0f, stagDuration = STAG_DURATION;
 float shotReady = 0.0f, precisionReady = 0.0f, stagReady = 0.0f, guardReady = 0.0f, flightReady = 0.0f;
 glm::vec3 traceStart{}, traceEnd{}, stagStart{}, stagDir{};
 
@@ -72,8 +74,12 @@ void stupefy() {
     const glm::vec3 start = clipToWall(eye, muzzle());
     const glm::vec3 aim = clipToWall(eye, eye + direction * 55.0f);
     const glm::vec3 travel = aim - start;
-    if (glm::dot(travel, direction) > 0.01f)
-        bolts.push_back({start, glm::normalize(travel), 55.0f});
+    if (glm::dot(travel, direction) > 0.01f) {
+        const glm::vec3 shot = glm::normalize(travel);
+        bolts.push_back({start, shot, 55.0f});
+        if (hasSpecialAugment(SpecialAugment::TwinShot))
+            bolts.push_back({start, twinShotDirection(shot), 55.0f, 0.3f});
+    }
 }
 
 void beginPrecision() {
@@ -85,8 +91,8 @@ void beginPrecision() {
 void releaseSpell(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
     charging = false;
-    if (charge < CHARGE_TIME) return;
-    precisionReady = globalTime + 2.3f;
+    if (charge < specialPrep(CHARGE_TIME)) return;
+    precisionReady = globalTime + specialCooldown(2.3f);
     kick = 0.25f;
     const glm::vec3 eye = eyePosition(), dir = forwardDir();
     traceStart = clipToWall(eye, muzzle());
@@ -106,7 +112,7 @@ void releaseSpell(AbilityKey key) {
 
 void patronus() {
     if (globalTime < stagReady || charging) return;
-    stagReady = globalTime + 12.0f;
+    stagReady = globalTime + specialCooldown(12.0f);
     kick = 0.25f;
     stagDir = forwardDir();
     const glm::vec3 eye = eyePosition();
@@ -114,14 +120,15 @@ void patronus() {
     stagStart = spawn;
     stagBlocked = glm::distance(eye, spawn) < 1.399f;
     stagTravel = 0.0f;
-    stagTime = stagBlocked ? STAG_DURATION : 0.0f;
+    stagDuration = specialDuration(STAG_DURATION);
+    stagTime = stagBlocked ? stagDuration : 0.0f;
     ++stagSerial;
     spawnSparks(stagStart, silver.color, 16, 3.1f);
 }
 
 void protego() {
     if (guard > 0.0f || globalTime < guardReady) return;
-    guardReady = globalTime + 6.0f;
+    guardReady = globalTime + specialCooldown(6.0f);
     guard = GUARD_TIME;
 }
 
@@ -146,7 +153,7 @@ float shieldIntersection(glm::vec3 from, glm::vec3 to) {
 
 void advanceStag(float dt) {
     const float previous = stagTime;
-    stagTime = std::min(STAG_DURATION + STAG_FADE_TIME, stagTime + dt);
+    stagTime = std::min(stagDuration + STAG_FADE_TIME, stagTime + dt);
     if (stagBlocked || stagTime <= previous) return;
     const glm::vec3 from = stagStart + stagDir * stagTravel;
     const float step = (stagTime - previous) * STAG_SPEED;
@@ -158,12 +165,12 @@ void advanceStag(float dt) {
     if (stagBlocked) {
         // Start the fade at contact and count only the part of this frame after that contact.
         const float contactTime = previous + travel / STAG_SPEED;
-        stagTime = std::min(STAG_DURATION + STAG_FADE_TIME,
-            std::max(STAG_DURATION, contactTime) + std::max(0.0f, stagTime - contactTime));
+        stagTime = std::min(stagDuration + STAG_FADE_TIME,
+            std::max(stagDuration, contactTime) + std::max(0.0f, stagTime - contactTime));
     }
     stagTravel += travel;
     // During the timed fade the stag continues moving visually after its attack window.
-    const float damageTravel = std::min(travel, std::max(0.0f, STAG_DURATION - previous) * STAG_SPEED);
+    const float damageTravel = std::min(travel, std::max(0.0f, stagDuration - previous) * STAG_SPEED);
     if (damageTravel <= 0.0f) return;
     const glm::vec3 end = from + stagDir * damageTravel;
     for (auto& enemy : enemies) {
@@ -179,7 +186,7 @@ void advanceStag(float dt) {
             const glm::vec3 point = nearby.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
             const glm::vec3 delta = point - center;
             const float distance = glm::length(delta);
-            if (distance <= STAG_WAVE_RADIUS && !segmentBlocked(center, point))
+            if (distance <= specialRadius(STAG_WAVE_RADIUS) && !segmentBlocked(center, point))
                 damageEnemy(nearby, 1.0f, distance > 0.001f ? delta / distance : stagDir);
         }
     }
@@ -189,7 +196,7 @@ void advanceStag(float dt) {
 void endFlight() {
     flight = 0.0f;
     descent = 0.85f;
-    flightReady = globalTime + 5.0f;
+    flightReady = globalTime + specialCooldown(5.0f);
 }
 
 void toggleFlight() {
@@ -209,14 +216,14 @@ void applyFlight(float dt, glm::vec3 wish, glm::vec3& velocity) {
     }
     const float vertical = static_cast<float>(glfwGetKey(gWindow, GLFW_KEY_SPACE) == GLFW_PRESS) -
         static_cast<float>(glfwGetKey(gWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS);
-    const float speed = charging ? 9.0f : 19.0f;
+    const float speed = specialTravel(charging ? 9.0f : 19.0f);
     glm::vec3 target = glm::length(wish) > 0.01f ? glm::normalize(wish) * speed : glm::vec3(0);
     target.y = vertical * 9.0f;
     velocity = glm::mix(velocity, target, std::min(1.0f, 9.0f * dt));
 }
 
 void update(float dt) {
-    if (charging) charge = std::min(CHARGE_TIME, charge + dt);
+    if (charging) charge = std::min(specialPrep(CHARGE_TIME), charge + dt);
     guard = std::max(0.0f, guard - dt);
     kick = std::max(0.0f, kick - dt);
     trace = std::max(0.0f, trace - dt);
@@ -236,7 +243,7 @@ void update(float dt) {
         const glm::vec3 end = clipToWall(bolt.pos, intended);
         if (Enemy* enemy = firstHit(bolt.pos, end)) {
             spawnSparks(enemy->pos + glm::vec3(0, ENEMY_H * 0.5f, 0), red.color, 8, 2.8f);
-            damageEnemy(*enemy, 0.6f, bolt.direction);
+            damageEnemy(*enemy, bolt.damage, bolt.direction);
             bolt.remaining = 0.0f;
         } else {
             bolt.pos = end;
@@ -250,7 +257,7 @@ void clearActive() {
     if (flight > 0.0f) endFlight();
     charging = false;
     charge = kick = guard = trace = descent = stagTravel = 0.0f;
-    stagTime = STAG_DURATION + STAG_FADE_TIME;
+    stagTime = stagDuration + STAG_FADE_TIME;
     stagBlocked = true;
     bolts.clear();
     stagWaves.clear();
@@ -350,7 +357,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         stroke(view, near + glm::vec3(0.024f, 0, 0), tip + glm::vec3(0.016f, -0.04f, 0.04f), 0.014f, bark);
         drawGrip(view, {-0.42f, -0.54f, -0.36f}, glm::mix(near, tip, 0.62f), tip - near, -1.0f);
     }
-    const float aim = charging ? glm::smoothstep(0.0f, CHARGE_TIME, charge) : 0.0f;
+    const float aim = charging ? glm::smoothstep(0.0f, specialPrep(CHARGE_TIME), charge) : 0.0f;
     const glm::vec3 grip = glm::mix(glm::vec3(0.32f, -0.28f, -0.57f), glm::vec3(0.23f, -0.20f, -0.67f), aim);
     const glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(-0.38f, 0.35f, -0.84f),
         glm::vec3(-0.25f, 0.22f, -1.0f), aim) + glm::vec3(0, kick * 0.65f + (guard > 0.0f ? 0.19f * glm::smoothstep(0.0f, 0.35f, guard) : 0.0f), 0));
@@ -423,7 +430,7 @@ void drawWorld() {
     }
     for (const auto& wave : stagWaves) {
         const float fade = wave.time / STAG_WAVE_TIME;
-        const float radius = glm::mix(0.25f, STAG_WAVE_RADIUS, 1.0f - fade);
+        const float radius = glm::mix(0.25f, specialRadius(STAG_WAVE_RADIUS), 1.0f - fade);
         Material crest = silver;
         crest.emissive *= fade;
         constexpr int segments = 26;
@@ -434,8 +441,8 @@ void drawWorld() {
         for (int i = 0; i < segments; ++i)
             stroke(world, point(i), point(i + 1), 0.19f * fade, crest);
     }
-    if (stagTime < STAG_DURATION + STAG_FADE_TIME) {
-        const float fade = glm::smoothstep(0.0f, STAG_FADE_TIME, STAG_DURATION + STAG_FADE_TIME - stagTime);
+    if (stagTime < stagDuration + STAG_FADE_TIME) {
+        const float fade = glm::smoothstep(0.0f, STAG_FADE_TIME, stagDuration + STAG_FADE_TIME - stagTime);
         const float bob = stagBlocked ? 0.0f : sinf(stagTime * 24.0f) * 0.12f;
         drawStag(stagStart + stagDir * stagTravel + glm::vec3(0, bob, 0), !stagBlocked, fade);
     }
@@ -475,7 +482,7 @@ void drawHud(Batch2D& b, int w, int h) {
     status("[Q] PATRONUS", stagReady - globalTime, 16, false);
     status("[E] PROTEGO", guard > 0.0f ? guard : guardReady - globalTime, 30, guard > 0.0f);
     status("[SHIFT] BROOM", flight > 0.0f ? flight : flightReady - globalTime, 44, flight > 0.0f);
-    if (charging) status(charge >= CHARGE_TIME ? "RELEASE TO CAST" : "CHARGING", 0.0f, 58, true);
+    if (charging) status(charge >= specialPrep(CHARGE_TIME) ? "RELEASE TO CAST" : "CHARGING", 0.0f, 58, true);
 }
 
 AbilityDef definition() {

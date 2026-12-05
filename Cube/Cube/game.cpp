@@ -1102,6 +1102,7 @@ void update(float realDt) {
     if (!roomCleared[currentCell] && !player.dead) {
         if (wave >= ROOM_WAVES && enemies.empty()) {
             roomCleared[currentCell] = true;
+            recordAugmentClear(currentCell);
             bannerText = "ROOM CLEAR - PORTALS OPEN";
             bannerT = 3.0f;
             player.hp = std::min(stats.maxHp, player.hp + stats.clearHeal);

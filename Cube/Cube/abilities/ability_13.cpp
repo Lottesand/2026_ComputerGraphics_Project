@@ -1,5 +1,6 @@
 // 능력 13: 여의봉, 분신과 근두운
 #include "ability_shapes.h"
+#include "../special_augments.h"
 
 namespace {
 using namespace abilityShapes;
@@ -95,19 +96,19 @@ void beginThrust() {
     charging = true;
 }
 
-float thrustReach() { return glm::mix(ShortReach, LongReach, charge / ChargeTime); }
+float thrustReach() { return glm::mix(ShortReach, LongReach, charge / specialPrep(ChargeTime)); }
 
 void release(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
     const float reach = thrustReach();
     charging = false;
-    thrustReady = ThrustCooldown;
+    thrustReady = specialCooldown(ThrustCooldown);
     thrustPose = 0.26f;
     thrustStart = eyePosition() - glm::vec3(0, 0.10f, 0);
     thrustEnd = clippedEnd(thrustStart, thrustStart + forwardDir() * reach);
     thrustGrip = clippedEnd(thrustStart, thrustStart + sideOf(flatForward()) * 0.22f +
         forwardDir() * 0.62f - glm::vec3(0, 0.28f, 0));
-    const glm::vec3 point = hitLine(thrustStart, thrustEnd, glm::mix(0.85f, 1.37f, charge / ChargeTime), 0.26f);
+    const glm::vec3 point = hitLine(thrustStart, thrustEnd, glm::mix(0.85f, 1.37f, charge / specialPrep(ChargeTime)), 0.26f);
     copyStrike(point, reach, true);
     spawnSparks(thrustEnd, goldGlow.color, 12, 4.8f);
 }
@@ -131,7 +132,7 @@ void giantSlam() {
     if (slamReady > 0 || splitAge >= 0) return;
     charging = false;
     thrustPose = 0;
-    slamReady = 11.0f;
+    slamReady = specialCooldown(11.0f);
     slamAge = 0;
     slamForward = flatForward();
     const glm::vec3 start = player.pos + glm::vec3(0, 1.0f, 0);
@@ -154,12 +155,12 @@ void giantHit() {
         const glm::vec3 delta = center - nearest;
         const glm::vec3 flat(delta.x, 0, delta.z);
         const float distance = glm::length(flat);
-        if (distance > ShockRadius || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
+        if (distance > specialRadius(ShockRadius) || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
         const glm::vec3 dir = distance > 0.01f ? flat / distance : slamForward;
         const bool direct = distance <= pose.diameter * 0.5f + ENEMY_R && fabsf(delta.y) <= 1.40f;
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, direct ? 3.35f : 0.85f, dir);
-        if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * 2.1f) - center;
+        if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * specialPush(2.1f)) - center;
         spawnSparks(center, goldGlow.color, direct ? 16 : 8, 5.0f);
     }
     const int bursts = std::max(1, (int)ceilf(reach / 1.8f));
@@ -169,20 +170,20 @@ void giantHit() {
 
 void split() {
     if (cloneReady > 0 || slamAge >= 0) return;
-    cloneReady = 11.0f;
+    cloneReady = specialCooldown(11.0f);
     splitAge = 0;
     charging = false;
     thrustPose = 0;
 }
 
 void spawnClones() {
-    cloneTime = 4.5f;
+    cloneTime = specialDuration(4.5f);
     for (float side : {-1.0f, 1.0f}) spawnSparks(cloneFeet(side) + glm::vec3(0, 0.8f, 0), goldGlow.color, 23, 4.3f);
 }
 
 void ride() {
     if (cloudReady > 0) return;
-    cloudReady = 7.0f;
+    cloudReady = specialCooldown(7.0f);
     cloudTime = CloudTime;
     cloudDir = flatForward();
     trailWait = 0;
@@ -201,7 +202,7 @@ glm::vec3 motion(float dt, glm::vec3 velocity) {
     const float lift = cloudTime > CloudTime - 0.32f ? 5.4f : 0.0f;
     const float rise = pressed(GLFW_KEY_SPACE) - pressed(GLFW_KEY_LEFT_CONTROL);
     const float fade = glm::smoothstep(0.0f, 0.28f, cloudTime);
-    return glm::vec3(cloudDir.x * 13.5f * fade, lift + rise * 4.5f, cloudDir.z * 13.5f * fade);
+    return glm::vec3(cloudDir.x * specialTravel(13.5f) * fade, lift + rise * 4.5f, cloudDir.z * specialTravel(13.5f) * fade);
 }
 
 void clearRoom() {
@@ -215,7 +216,7 @@ void reset() { clearRoom(); meleeReady = thrustReady = slamReady = cloneReady = 
 void tick(float dt) {
     for (float* timer : {&meleeReady, &thrustReady, &slamReady, &cloneReady, &cloudReady,
         &meleePose, &thrustPose, &cloneTime, &cloneAttack}) *timer = std::max(0.0f, *timer - dt);
-    if (charging && abilityHeld(AK_RMB)) charge = std::min(ChargeTime, charge + dt);
+    if (charging && abilityHeld(AK_RMB)) charge = std::min(specialPrep(ChargeTime), charge + dt);
     if (slamAge >= 0) {
         const float prev = slamAge;
         slamAge += dt;
@@ -386,7 +387,7 @@ void drawWorld() {
 }
 
 void drawHand(const glm::mat4& view, float bx, float by) {
-    const float melee = sinf(PI * meleePose / 0.28f), reach = charging ? charge / ChargeTime : 0.0f;
+    const float melee = sinf(PI * meleePose / 0.28f), reach = charging ? charge / specialPrep(ChargeTime) : 0.0f;
     const glm::vec3 bob(bx, by, 0), rightElbow(0.49f, -0.67f, -0.28f), leftElbow(-0.46f, -0.64f, -0.29f);
     if (splitAge >= 0) {
         drawBlow(view, leftElbow, bob + glm::vec3(0.33f, -0.52f, -0.63f), bx, by);
@@ -420,7 +421,7 @@ void drawHand(const glm::mat4& view, float bx, float by) {
 
 void drawHud(Batch2D& b, int w, int h) {
     if (!charging && cloudTime <= 0) return;
-    const float ratio = charging ? charge / ChargeTime : cloudTime / CloudTime;
+    const float ratio = charging ? charge / specialPrep(ChargeTime) : cloudTime / CloudTime;
     const float left = w * 0.5f - 54, y = h * 0.37f;
     b.rect(left, y, 108, 4, glm::vec4(0.17f, 0.14f, 0.12f, 0.80f));
     b.rect(left, y, 108 * ratio, 4, glm::vec4(charging ? edge.color : mist.color, 0.92f));

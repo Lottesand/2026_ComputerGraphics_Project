@@ -71,12 +71,12 @@ static void drawAugmentPicker(Batch2D& b, int w, int h) {
         float x, y, cw, ch;
         augmentCardRect(i, w, h, x, y, cw, ch);
         bool hv = i == hover;
-        glm::vec4 edge = hv ? glm::vec4(1.0f, 0.85f, 0.2f, 1.0f) : glm::vec4(0.3f, 0.9f, 1.0f, 0.8f);
+        glm::vec4 edge = hv || a.skill ? glm::vec4(1.0f, 0.85f, 0.2f, 1.0f) : glm::vec4(0.3f, 0.9f, 1.0f, 0.8f);
         float t = (hv ? 3.0f : 2.0f) * ui;
         b.rect(x - t, y - t, cw + 2 * t, ch + 2 * t, edge);
         b.rect(x, y, cw, ch, hv ? glm::vec4(0.12f, 0.14f, 0.2f, 0.97f) : glm::vec4(0.06f, 0.08f, 0.12f, 0.95f));
         float pad = 14 * ui, top = y + ch - pad;
-        drawText(b, x + pad, top - 10 * ui, 1.5f * ui, "[" + std::to_string(i + 1) + "]  " + (a.skill ? "SKILL" : "STAT"), glm::vec4(1, 1, 1, 0.55f));
+        drawText(b, x + pad, top - 10 * ui, 1.5f * ui, "[" + std::to_string(i + 1) + "]  " + (a.skill ? "SPECIAL" : "STAT"), glm::vec4(1, 1, 1, 0.55f));
         std::vector<std::string> nm = wrapText(a.name, cw - 2 * pad, 2.4f * ui);
         float ty = top - 46 * ui;
         for (const auto& l : nm) { drawText(b, x + pad, ty, 2.4f * ui, l, edge); ty -= 24 * ui; }

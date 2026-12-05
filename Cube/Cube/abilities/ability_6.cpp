@@ -1,6 +1,7 @@
 // 능력 6: 바람 검격, 장막, 공중 연속 베기, 회오리, 대상 돌진 (야스오)
 // 손·검 = 원작 모델, 효과 = 원작 VfxSystemDefinitionData 를 그대로 재생 (ABILITIES.md 능력 6 절)
 #include "../cube.h"
+#include "../special_augments.h"
 #include <map>
 #include <set>
 #include <sstream>
@@ -619,8 +620,8 @@ void castWall() {
     if (segmentBlocked(start, end, &hit) && hit < 0.36f) return;
     const glm::vec3 pad = glm::mix(start, end, std::min(hit, 1.0f));
     wall = {pad - glm::vec3(0, 0.82f, 0), -forward,
-        glm::cross(forward, glm::vec3(0, 1, 0)), WALL_TIME};
-    wallReadyAt = globalTime + WALL_COOLDOWN;
+        glm::cross(forward, glm::vec3(0, 1, 0)), specialDuration(WALL_TIME)};
+    wallReadyAt = globalTime + specialCooldown(WALL_COOLDOWN);
     spawnSparks(wall.base + glm::vec3(0, 1, 0), wind.color, 20, 3.5f);
     if (wallFx) fxStop(wallFx);
     wallFx = fxPlay("wall", wall.base, forward, WALL_FX_SCALE);
@@ -651,7 +652,7 @@ float intercept(glm::vec3 start, glm::vec3 end) {
 
 void dash() {
     if (globalTime < dashReadyAt || finishTime > 0.0f) return;
-    Enemy* enemy = aimEnemy(12.0f, false);
+    Enemy* enemy = aimEnemy(specialTravel(12.0f), false);
     if (!enemy || enemy->windDashUntil > globalTime) return;
     const glm::vec3 horizontal(enemy->pos.x - player.pos.x, 0, enemy->pos.z - player.pos.z);
     if (glm::dot(horizontal, horizontal) < 0.01f) return;
@@ -660,7 +661,7 @@ void dash() {
     const glm::vec3 end = slideTo(desired);
     if (glm::distance(end, enemy->pos) > 2.0f || glm::dot(end - enemy->pos, forward) < 0.10f) return;
     dashReadyAt = globalTime + 0.24f;
-    enemy->windDashUntil = globalTime + DASH_TARGET_COOLDOWN;
+    enemy->windDashUntil = globalTime + specialCooldown(DASH_TARGET_COOLDOWN);
     dashStart = player.pos + glm::vec3(0, 0.85f, 0);
     dashEnd = end + glm::vec3(0, 0.85f, 0);
     dashTime = DASH_MOTION;
@@ -684,7 +685,7 @@ void finish() {
     if (!enemy) return;
     const glm::vec3 end = slideTo(enemy->pos - flatForward() * 1.25f + glm::vec3(0, 0.28f, 0));
     if (glm::distance(end, enemy->pos) > 2.1f) return;
-    finishReadyAt = globalTime + FINISH_COOLDOWN;
+    finishReadyAt = globalTime + specialCooldown(FINISH_COOLDOWN);
     finishTime = FINISH_TIME;
     playFp(FP_R);
     finishCenter = enemy->pos + glm::vec3(0, ENEMY_H * 0.48f, 0);

@@ -1,5 +1,6 @@
 // 능력 3: 표창, 용검, 튕겨내기, 질풍참
 #include "../cube.h"
+#include "../special_augments.h"
 #include <cstring>
 #include <iterator>
 
@@ -115,6 +116,7 @@ void hit(Enemy& enemy, float damage, glm::vec3 dir) {
 struct Shuriken {
     glm::vec3 pos, dir;
     float life = SHURIKEN_LIFE;
+    float damage = SHURIKEN_DAMAGE;
 };
 
 std::vector<Shuriken> shuriken;
@@ -162,7 +164,10 @@ void throwMotion(Clip clip, const char* sound) {
 void throwShuriken(glm::vec3 dir) {
     const glm::vec3 origin = clearRelease(fromView(throwAnchor * glm::vec3(VIEW_SCALE, VIEW_SCALE, 1.0f)));
     const glm::vec3 aim = eyePosition() + dir * 25.0f;
-    shuriken.push_back({ origin, glm::normalize(aim - origin) });
+    const glm::vec3 direction = glm::normalize(aim - origin);
+    shuriken.push_back({origin, direction});
+    if (hasSpecialAugment(SpecialAugment::TwinShot))
+        shuriken.push_back({origin, twinShotDirection(direction), SHURIKEN_LIFE, SHURIKEN_DAMAGE * 0.5f});
 }
 
 void slash() {
@@ -250,7 +255,7 @@ void startDash() {
     if (dashLeft > 0.0f) return;
     dashDir = forwardDir();
     dashOrigin = player.pos;
-    dashLeft = DASH_RANGE;
+    dashLeft = specialTravel(DASH_RANGE);
     playClip(bladeTime > 0.0f ? CLIP_DASH_BLADE : CLIP_DASH);
     // 원작 3인칭 질풍참 클립(350F)에 붙은 두 소리를 돌진 시작에 같이 튼다:
     // dash = 0.12초에 정점인 칼 울림 "슉" (돌진 0.25초 안에 끝남), dash_slash = 0.04초·0.34초 베는 소리 (도착 직후 두 번째 베기)
@@ -304,7 +309,7 @@ void updateDash(float dt) {
             if (!enemy.alive || enemy.spawnT < 0.5f ||
                 !segHitsCylinder(start + height, end + height, enemy.pos, ENEMY_R + PLAYER_R, ENEMY_H)) continue;
             // 이미 지난 구간에 걸린 적은 같은 돌진에서 다시 때리지 않는다.
-            if (dashLeft < DASH_RANGE &&
+            if (dashLeft < specialTravel(DASH_RANGE) &&
                 segHitsCylinder(dashOrigin + height, start + height, enemy.pos, ENEMY_R + PLAYER_R, ENEMY_H)) continue;
             if (!segmentBlocked(end + height, enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f)))
                 hit(enemy, 1.0f, dashDir);
@@ -338,7 +343,7 @@ void updateShuriken(float dt) {
             }
         }
         if (nearest) {
-            hit(*nearest, SHURIKEN_DAMAGE, shot.dir);
+            hit(*nearest, shot.damage, shot.dir);
             shot.life = 0.0f;
         } else if (wall) {
             spawnSparks(end, glow.color, 4, 2.0f);

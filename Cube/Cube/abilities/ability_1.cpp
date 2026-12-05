@@ -1,6 +1,7 @@
 // 능력 1: 캡틴 아메리카
 // 좌클 방패/주먹 번갈아 근접, 우클 가드(정면 반사, 6번 막으면 깨짐), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드
 #include "ability_1.h"
+#include "../special_augments.h"
 
 CapState cap;
 const int GUARD_MAX = 6;            // 이만큼 막으면 가드가 깨진다
@@ -55,7 +56,7 @@ void capMelee() {
         if (d > 0.3f && glm::dot(to / d, fH) < 0.35f) continue;
         spawnSparks(e.pos + glm::vec3(0, 1.2f, 0), held ? glm::vec3(0.9f, 0.9f, 1.0f) : glm::vec3(1.0f, 0.7f, 0.4f), 6, 3.0f);
         damageEnemy(e, dmg, fH);
-        if (e.alive) e.pos += fH * 0.8f;    // 살아남으면 밀려난다
+        if (e.alive) e.pos += fH * specialPush(0.8f);    // 살아남으면 밀려난다
     }
 }
 
@@ -209,7 +210,7 @@ static void updateShield(float dt) {
     case SH_HOME: {
         glm::vec3 d = eye - cap.sPos;
         float L = glm::length(d);
-        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = Q_COOLDOWN; break; }
+        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = specialCooldown(Q_COOLDOWN); break; }
         glm::vec3 p1 = cap.sPos + d / L * std::min(step, L);
         shieldSweep(cap.sPos, p1);
         cap.sPos = p1;

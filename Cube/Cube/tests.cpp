@@ -1,6 +1,7 @@
 // 확인용 모드: --shot 스크립트 테스트, --bench 성능 측정
 #include "cube.h"
 #include "abilities/ability_1.h"
+#include "special_augments.h"
 
    // 시작 직후 드라이버 준비(셰이더·텍스처 업로드) 시간이 섞이지 않도록 예열을 넉넉히
 
@@ -1325,6 +1326,59 @@ void shotScript(int frame, int w, int h) {
         bool wheelIntact = std::size(invSlots) == 8 && encounterItem < 0 && bannerText == "ABILITY WHEEL FULL";
         for (int item = 0; item < (int)std::size(invSlots); ++item) wheelIntact = wheelIntact && invSlots[item] == item;
         std::cout << "[test] ability roster preserves full eight-slot wheel" << (wheelIntact ? " ok\n" : " FAIL\n");
+        resetAugments();
+        const int priorCell = currentCell;
+        bool correctSchedule = true, differentSpecials = true, grantedSpecials = true;
+        std::vector<int> offeredSpecials;
+        int clears = 0;
+        for (int cell = 0; cell < 13; ++cell) {
+            if (cell == HUB_CELL) continue;
+            currentCell = cell;
+            recordAugmentClear(cell);
+            recordAugmentClear(cell);  // revisiting a cleared room must not advance the schedule.
+            ++clears;
+            startAugmentPick();
+            int specialCards = 0;
+            for (int i = 0; i < augOfferCount; ++i) specialCards += augments[augOffer[i]].skill;
+            const bool milestone = clears == 3 || clears == 6 || clears == 9;
+            correctSchedule = correctSchedule && augOfferCount == 3 && specialCards == int(milestone);
+            if (milestone && specialCards == 1) {
+                const int choice = augOfferCount - 1, id = augOffer[choice];
+                differentSpecials = differentSpecials &&
+                    std::find(offeredSpecials.begin(), offeredSpecials.end(), id) == offeredSpecials.end();
+                offeredSpecials.push_back(id);
+                const unsigned before = stats.specialAugments;
+                chooseAugment(choice);
+                grantedSpecials = grantedSpecials && stats.specialAugments != before && ownedAugments.back() == id;
+            } else {
+                chooseAugment(0);
+            }
+        }
+        std::cout << "[test] special augments only offered on clears 3, 6, 9"
+                  << (correctSchedule && offeredSpecials.size() == 3 ? " ok\n" : " FAIL\n");
+        std::cout << "[test] special augments award unique persistent effects"
+                  << (differentSpecials && grantedSpecials ? " ok\n" : " FAIL\n");
+        stats.specialAugments = (1u << 6) - 1u;
+        const auto closeEnough = [](float a, float b) { return fabsf(a - b) < 0.001f; };
+        const bool configuredEffects = hasSpecialAugment(SpecialAugment::TwinShot) &&
+            closeEnough(specialCooldown(1.5f), 1.5f) && closeEnough(specialCooldown(5.0f), 4.0f) &&
+            closeEnough(specialCooldown(15.0f), 13.0f) && closeEnough(specialDuration(10.0f), 13.0f) &&
+            closeEnough(specialPush(10.0f), 13.5f) && closeEnough(specialRadius(10.0f), 12.0f) &&
+            closeEnough(specialTravel(10.0f), 12.5f) && closeEnough(specialPrep(4.0f), 3.0f);
+        boxes.clear();
+        enemies.clear();
+        player = Player{};
+        equipItem(9);
+        addEnemy({0, 0, -5.0f});
+        enemies.front().hp = 10.0f;
+        abilityKey(AK_LMB, true);
+        abilityUpdate(0.16f);
+        std::cout << "[test] special twin shot adds a half-damage hero projectile"
+                  << (closeEnough(enemies.front().hp, 9.1f) ? " ok\n" : " FAIL\n");
+        resetAugments();
+        currentCell = priorCell;
+        std::cout << "[test] special augment modifiers and run reset"
+                  << (configuredEffects && stats.specialAugments == 0 ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }

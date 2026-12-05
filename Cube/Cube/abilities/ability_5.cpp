@@ -1,5 +1,6 @@
 // 능력 5: 공기포, 빅라이트, 통과형 문, 타임보자기, 헬리콥터
 #include "../cube.h"
+#include "../special_augments.h"
 
 #include <array>
 
@@ -40,6 +41,7 @@ struct Surface {
 struct AirShot {
     glm::vec3 pos, dir;
     float remaining;
+    float damage = 0.5f;
 };
 
 std::array<Door, 2> doors;
@@ -242,7 +244,10 @@ void fireAir() {
     float wallTime;
     if (segmentBlocked(eye, muzzle, &wallTime)) muzzle = glm::mix(eye, muzzle, std::max(0.0f, wallTime - 0.03f));
     const glm::vec3 aim = eye + forward * 24.0f;
-    shots.push_back({muzzle, glm::normalize(aim - muzzle), 30.0f});
+    const glm::vec3 direction = glm::normalize(aim - muzzle);
+    shots.push_back({muzzle, direction, 30.0f});
+    if (hasSpecialAugment(SpecialAugment::TwinShot))
+        shots.push_back({muzzle, twinShotDirection(direction), 30.0f, 0.25f});
     spawnSparks(muzzle, energy.color, 10, 2.0f);
 }
 
@@ -256,12 +261,12 @@ void tickAir(float dt) {
         if (wall) end = glm::mix(shot.pos, end, wallTime);
         if (Enemy* enemy = firstEnemy(shot.pos, end, 0.15f)) {
             const glm::vec3 center = enemy->pos + glm::vec3(0, ENEMY_H * 0.48f, 0);
-            damageEnemy(*enemy, 0.5f, shot.dir);
+            damageEnemy(*enemy, shot.damage, shot.dir);
             if (enemy->alive) {
                 const glm::vec2 horizontal(shot.dir.x, shot.dir.z);
                 const float len = glm::length(horizontal);
                 if (len > 0.001f) {
-                    const glm::vec3 delta(2.0f * horizontal.x / len, 0, 2.0f * horizontal.y / len);
+                    const glm::vec3 delta(specialPush(2.0f) * horizontal.x / len, 0, specialPush(2.0f) * horizontal.y / len);
                     const float edge = ROOM_HALF - ENEMY_R;
                     const glm::vec3 destination = glm::clamp(enemy->pos + delta,
                         glm::vec3(-edge, enemy->pos.y, -edge), glm::vec3(edge, enemy->pos.y, edge));
@@ -297,7 +302,7 @@ void useLight() {
     lightFlash = 0.17f;
     if (Enemy* enemy = firstEnemy(eye, far, 0.05f)) {
         enemy->enlargedUntil = globalTime + LIGHT_TIME;
-        lightReadyAt = globalTime + LIGHT_COOLDOWN;
+        lightReadyAt = globalTime + specialCooldown(LIGHT_COOLDOWN);
         lightEnd = enemy->pos + glm::vec3(0, ENEMY_H * 0.7f, 0);
         spawnSparks(lightEnd, trim.color, 22, 3.1f);
     }
@@ -308,8 +313,8 @@ void unfoldCloth() {
     const Surface surface = aimSurface(23.0f);
     clothCenter = surface.hit ? surface.pos + surface.normal * 0.09f : eyePosition() + forwardDir() * 9.0f;
     clothNormal = surface.hit ? surface.normal : glm::vec3(0, 1, 0);
-    clothTime = CLOTH_TIME;
-    clothReadyAt = globalTime + CLOTH_COOLDOWN;
+    clothTime = specialDuration(CLOTH_TIME);
+    clothReadyAt = globalTime + specialCooldown(CLOTH_COOLDOWN);
     spawnSparks(clothCenter, pink.color, 18, 2.7f);
 }
 
@@ -340,7 +345,7 @@ void tickFlight(float dt) {
     const glm::vec3 forward = horizontalForward(), right = glm::cross(forward, glm::vec3(0, 1, 0));
     const auto key = [](int code) { return glfwGetKey(gWindow, code) == GLFW_PRESS ? 1.0f : 0.0f; };
     glm::vec3 wish = forward * (key(GLFW_KEY_W) - key(GLFW_KEY_S)) + right * (key(GLFW_KEY_D) - key(GLFW_KEY_A));
-    if (glm::length(wish) > 0.01f) wish = glm::normalize(wish) * 7.0f;
+    if (glm::length(wish) > 0.01f) wish = glm::normalize(wish) * specialTravel(7.0f);
     player.vel.x = wish.x;
     player.vel.z = wish.z;
     const glm::vec3 head = player.pos + glm::vec3(0, PLAYER_H - 0.04f, 0);
@@ -379,7 +384,7 @@ void pressShift() {
 void release(AbilityKey key) {
     if (key == AK_Q && qPending) {
         qPending = false;
-        if (qHold < DOOR_HOLD) placeDoor();
+        if (qHold < specialPrep(DOOR_HOLD)) placeDoor();
     }
 }
 
@@ -425,7 +430,7 @@ void tick(float dt) {
     }
     if (qPending && abilityHeld(AK_Q)) {
         qHold += dt;
-        if (qHold >= DOOR_HOLD) {
+        if (qHold >= specialPrep(DOOR_HOLD)) {
             qPending = false;
             if (Door* target = aimedDoor()) *target = Door{};
         }
@@ -581,7 +586,7 @@ void drawWorld() {
     }
     if (lightFlash > 0.0f) line(lightStart, lightEnd, 0.024f + 0.14f * lightFlash, trim);
     if (clothTime > 0.0f) {
-        const float openCloth = std::max(0.04f, glm::smoothstep(0.0f, 0.32f, CLOTH_TIME - clothTime));
+        const float openCloth = std::max(0.04f, glm::smoothstep(0.0f, 0.32f, specialDuration(CLOTH_TIME) - clothTime));
         const glm::mat4 rim = glm::translate(glm::mat4(1.0f), clothCenter + clothNormal * 0.06f) * orientTo(clothNormal);
         const glm::mat4 fabric = glm::rotate(rim, PI * 0.5f, glm::vec3(1, 0, 0));
         clothModel(glm::scale(fabric, glm::vec3(openCloth * 3.6f, 3.6f, openCloth * 3.6f)));

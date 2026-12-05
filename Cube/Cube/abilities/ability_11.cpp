@@ -1,4 +1,5 @@
 #include "cube.h"
+#include "../special_augments.h"
 #include <array>
 
 namespace {
@@ -37,7 +38,7 @@ void aimRifle() { if (!holdingGrenade() && !usingKit()) aim = true; }
 void cloak() {
     if (globalTime < cloakReady) return;
     cloakUntil = globalTime + CLOAK_TIME;
-    cloakReady = globalTime + 15.0f;
+    cloakReady = globalTime + specialCooldown(15.0f);
     for (auto& enemy : enemies) { enemy.aimT = 0.0f; enemy.atkT = 0.0f; }
 }
 
@@ -114,7 +115,7 @@ void startHeal() {
     reloadT = 0.0f;
     healStart = player.pos;
     hitAt = player.hurtT;
-    healT = HEAL_TIME;
+    healT = specialPrep(HEAL_TIME);
 }
 
 void release(AbilityKey key) {
@@ -124,7 +125,7 @@ void release(AbilityKey key) {
 }
 
 void detonate(glm::vec3 pos) {
-    grenadeReady = globalTime + 9.0f;
+    grenadeReady = globalTime + specialCooldown(9.0f);
     grenade = Throwable::None;
     burstPos = pos;
     burstT = BURST_TIME;
@@ -132,10 +133,10 @@ void detonate(glm::vec3 pos) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemy.pos + glm::vec3(0, 0.7f, 0), delta = center - pos;
         const float dist = glm::length(delta);
-        if (dist <= BLAST && !segmentBlocked(pos, center))
-            damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / BLAST), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
+        if (dist <= specialRadius(BLAST) && !segmentBlocked(pos, center))
+            damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / specialRadius(BLAST)), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
     }
-    if (glm::distance(pos, eyePosition()) <= BLAST && !segmentBlocked(pos, eyePosition())) hurtPlayer();
+    if (glm::distance(pos, eyePosition()) <= specialRadius(BLAST) && !segmentBlocked(pos, eyePosition())) hurtPlayer();
     spawnSparks(pos, blastColor, 110, 14.0f);
     spawnSparks(pos, {1.0f, 0.81f, 0.36f}, 48, 10.0f);
 }
@@ -150,11 +151,11 @@ void tick(float dt) {
         if (!abilityHeld(AK_SHIFT) || glm::distance(healStart, player.pos) > 0.15f || player.hurtT > hitAt) healT = 0.0f;
         else if ((healT -= dt) <= 0.0f) {
             player.hp = std::min(stats.maxHp, player.hp + 1);
-            healReady = globalTime + 12.0f;
+            healReady = globalTime + specialCooldown(12.0f);
         }
         hitAt = player.hurtT;
     }
-    if (pinHeld && grenade == Throwable::Held && (pinT += dt) >= PIN_HOLD) { arm(); return; }
+    if (pinHeld && grenade == Throwable::Held && (pinT += dt) >= specialPrep(PIN_HOLD)) { arm(); return; }
     if (grenade == Throwable::Thrown) {
         const float motionDt = std::min(dt, fuse);
         grenadeVel.y -= 14.0f * motionDt;
@@ -173,7 +174,7 @@ void tick(float dt) {
         }
         for (auto& enemy : enemies) {
             if (!enemy.alive || enemy.rusher || enemy.drone ||
-                glm::distance(grenadePos, enemy.pos + glm::vec3(0, 0.65f, 0)) > BLAST) continue;
+                glm::distance(grenadePos, enemy.pos + glm::vec3(0, 0.65f, 0)) > specialRadius(BLAST)) continue;
             enemy.avoidFrom = grenadePos;
             enemy.avoidUntil = globalTime + 0.35f;
         }
@@ -365,7 +366,7 @@ void drawHand(const glm::mat4& invView, float bx, float by) {
         const glm::vec3 center(0.265f, -0.28f, -0.72f);
         drawGrip(view, {0.56f, -0.58f, -0.37f}, {0.35f, -0.39f, -0.61f},
             center + glm::vec3(0.035f, -0.033f, 0.009f), 1.0f);
-        const float pull = pinHeld ? glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f) : 0.0f;
+        const float pull = pinHeld ? glm::clamp(pinT / specialPrep(PIN_HOLD), 0.0f, 1.0f) : 0.0f;
         drawGrip(view, {-0.48f, -0.58f, -0.37f}, {-0.18f, -0.35f, -0.58f},
             glm::mix(glm::vec3(-0.05f, -0.28f, -0.70f), center + glm::vec3(-0.12f, 0.05f, 0.01f), pull),
             -1.0f, true);
@@ -494,11 +495,11 @@ void drawHud(Batch2D& b, int w, int h) {
     drawText(b, 18 * ui, 20 * ui, ui, "KAR98K  " + std::to_string(ammo) + " / 5", white);
     if (hidden()) drawTextCentered(b, x, y + 38 * ui, ui, "GHILLIE ACTIVE", white);
     if (pinHeld && grenade == Throwable::Held)
-        b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f), 3 * ui, white);
+        b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / specialPrep(PIN_HOLD), 0.0f, 1.0f), 3 * ui, white);
     if (grenade == Throwable::Armed || grenade == Throwable::Thrown)
         drawTextCentered(b, x, y - 40 * ui, ui, "GRENADE " + std::to_string(static_cast<int>(ceilf(fuse))), white);
     if (usingKit())
-        b.rect(x - 27 * ui, y - 28 * ui, 54 * ui * (1.0f - healT / HEAL_TIME), 3 * ui, white);
+        b.rect(x - 27 * ui, y - 28 * ui, 54 * ui * (1.0f - healT / specialPrep(HEAL_TIME)), 3 * ui, white);
 }
 
 AbilityDef definition() {

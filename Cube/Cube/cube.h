@@ -387,7 +387,10 @@ const float RIDE_ROPE = 5.5f;
 // ===================================================================
 // 증강: 방을 깰 때마다 3개 중 하나 → 이번 판 동안 영구 강화. 값은 증강 전 기본 스탯
 // ===================================================================
+enum class SpecialAugment { TwinShot, QuickReuse, Lingering, Impact, Momentum, QuickPrep };
+
 struct Stats {
+    unsigned specialAugments = 0;
     float fireInterval = 0.22f, bulletSpeed = 75.0f;
     float moveMul = 1.0f, sprintMul = 1.0f, jump = 6.5f;
     float focusDrain = 0.22f, focusRegen = 0.12f;
@@ -398,7 +401,7 @@ struct Stats {
 struct Augment {
     std::string name, desc;
     int line, tier;     // 계열 번호, 단계 (1 부터)
-    bool skill;         // 스킬 강화 (아직 없음) / 스탯 강화
+    bool skill;         // 특수 증강 / 일반 스탯 강화
 };   // 기차에 매달려 갈 때 줄 길이
 
 // ---------------- 전역 변수 ----------------
@@ -610,6 +613,7 @@ const char* augLineName(int line);
 int augLineTiers(int line);
 void startAugmentPick();
 void placeAugmentPickup();
+void recordAugmentClear(int cell);
 bool nearAugmentPickup();
 void tryInteract();
 void chooseAugment(int k);
