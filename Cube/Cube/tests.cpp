@@ -606,6 +606,19 @@ void shotScript(int frame, int w, int h) {
         const glm::vec3 icePoint = frozoneIcePoint(2, &iceN, &iceT);
         check(frozone->enemyBulletBarrier(icePoint + iceN * 3.0f, icePoint - iceN * 3.0f) >= 0.0f, "ice wall blocks enemy shots");
 
+        // 적이 얼음 벽을 지나가지 못한다: 벽 한가운데 세우면 밖으로 밀려난다
+        glm::vec3 wallN(0.0f), wallT(0.0f), wallPoint(0.0f);
+        for (int k = 0; k < iceNodes && wallN == glm::vec3(0.0f); ++k) {
+            const glm::vec3 p = frozoneIcePoint(k, &wallN, &wallT);
+            if (fabsf(wallN.y) < 0.5f) wallPoint = p;
+            else wallN = glm::vec3(0.0f);
+        }
+        spawn(wallPoint - wallN * 0.3f - glm::vec3(0, 0.95f, 0));
+        abilityUpdate(1.0f / 60.0f);
+        const float pushed = glm::dot(enemies.back().pos + glm::vec3(0, 0.95f, 0) - wallPoint, wallN);
+        check(wallN != glm::vec3(0.0f) && (pushed > ENEMY_R - 0.01f || pushed < -ENEMY_R - 0.1f), "ice wall pushes enemies out");
+        enemies.clear();
+
         // 얼음 벽에 붙어 Shift + W: 벽을 타고 위로 빨라진다
         player.pos = icePoint + iceN * (PLAYER_R * (1.0f - fabsf(iceN.y))) + glm::vec3(0, PLAYER_H * std::min(iceN.y, 0.0f), 0);
         player.vel = glm::vec3(0);
@@ -620,6 +633,18 @@ void shotScript(int frame, int w, int h) {
         }
         abilityTestHold[AK_SHIFT] = false;
         check(frozoneRiding() && climb > 8.0f, "shift skates up the ice wall");
+
+        // 좌클 냉기 줄기 가까이 있는 적은 언다
+        player.pos = glm::vec3(0);
+        player.pitch = -0.2f;
+        spawn({0, 0, -4});
+        abilityTestHold[AK_LMB] = true;
+        abilityKey(AK_LMB, true);
+        for (int i = 0; i < 45; ++i) abilityUpdate(1.0f / 60.0f);
+        abilityTestHold[AK_LMB] = false;
+        abilityKey(AK_LMB, false);
+        check(enemies.back().frozenUntil > globalTime, "frost beam freezes nearby enemy");
+        enemies.clear();
 
         abilityKey(AK_E, true);
         for (int i = 0; i < 80; ++i) abilityUpdate(1.0f / 60.0f);

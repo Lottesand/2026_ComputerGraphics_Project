@@ -65,6 +65,8 @@ glm::vec3 muzzle(float side) {
     return hand;
 }
 
+void freeze(Enemy& enemy, float seconds);
+
 // ---------------------------------------------------------------- 얼음 길
 float nodeAge(const Node& node) { return globalTime - node.born; }
 float melt(const Node& node) { return glm::clamp((ICE_LIFE - nodeAge(node)) / MELT, 0.0f, 1.0f); }
@@ -150,6 +152,21 @@ void tickDraw(float dt) {
         addNode(stroke, last + glm::normalize(brush - last) * SEG);
         waterLevel -= SEG * WATER_PER_M;
         if (stroke.nodes.size() % 3 == 0) spawnSparks(stroke.nodes.back().p, frostGlow.color, 3, 2.2f);
+    }
+    // 냉기 줄기 가까이(손 → 붓) 있는 적은 서리가 쌓여 0.5초면 언다
+    const glm::vec3 hand = muzzle(1.0f);
+    for (auto& enemy : enemies) {
+        if (!enemy.alive || enemy.spawnT < 0.5f || enemy.frozenUntil > globalTime) continue;
+        const glm::vec3 center = enemy.pos + glm::vec3(0, ENEMY_H * 0.5f, 0);
+        const glm::vec3 span = brush - hand;
+        const float u = glm::clamp(glm::dot(center - hand, span) / std::max(1e-4f, glm::dot(span, span)), 0.0f, 1.0f);
+        const float beam = glm::distance(center, hand + span * u);
+        if (beam > 1.4f && glm::distance(center, brush) > 2.2f) continue;
+        if (globalTime - enemy.frostTouchedAt > 1.0f) enemy.frost = 0.0f;
+        enemy.frostTouchedAt = globalTime;
+        enemy.frost += 2.0f * dt;
+        if (enemy.frost >= 1.0f) freeze(enemy, 3.0f);
+        else if (fmodf(globalTime, 0.1f) < dt) spawnSparks(center, frostGlow.color, 2, 2.0f);
     }
     // 붓을 거의 멈추고 누르고 있으면 그 근처 얼음이 뒤쪽으로 두꺼워지고 넓어진다 (방벽 쌓기)
     if (glm::length(move) < 3.0f * dt && waterLevel > 0.0f) {
@@ -262,6 +279,40 @@ void iceVelocity(float dt, glm::vec3 wish, glm::vec3& velocity) {
         riding = false;
         detachUntil = globalTime + 0.4f;
         spawnSparks(player.pos, frostGlow.color, 12, 4.0f);
+    }
+}
+
+// 적은 얼음 벽을 지나가지 못한다: 몸(세 높이)이 판 안에 들어가면 가까운 면 쪽으로 수평으로 밀어낸다.
+// 바닥처럼 누운 부분(|n.y| > 0.7)은 밟고 넘어가도 되게 둔다
+void pushEnemies() {
+    for (auto& enemy : enemies) {
+        if (!enemy.alive) continue;
+        for (const auto& stroke : strokes) {
+            for (size_t i = 0; i + 1 < stroke.nodes.size(); ++i) {
+                const Node& a = stroke.nodes[i];
+                const Node& b = stroke.nodes[i + 1];
+                const glm::vec3 n = glm::normalize(a.n + b.n);
+                if (fabsf(n.y) > 0.7f) continue;
+                const glm::vec3 span = b.p - a.p;
+                const float length2 = glm::dot(span, span);
+                const float w = std::min(widthOf(a), widthOf(b)), thick = std::min(thickOf(a), thickOf(b));
+                if (length2 < 1e-6f || w < 0.05f) continue;
+                for (const float y : {0.3f, 0.95f, 1.6f}) {
+                    const glm::vec3 c = enemy.pos + glm::vec3(0, y, 0);
+                    const float u = glm::clamp(glm::dot(c - a.p, span) / length2, -0.05f, 1.05f);
+                    if (u <= -0.05f || u >= 1.05f) continue;       // 마디 이음매에서 빠지지 않게 조금 겹친다
+                    const glm::vec3 s = glm::mix(a.p, b.p, u);
+                    const glm::vec3 side = glm::normalize(glm::mix(a.side, b.side, u));
+                    const float depth = glm::dot(c - s, n);
+                    if (fabsf(glm::dot(c - s, side)) > w + ENEMY_R || depth > ENEMY_R || depth < -thick - ENEMY_R) continue;
+                    const float push = depth > -thick * 0.5f ? ENEMY_R - depth : -thick - ENEMY_R - depth;
+                    glm::vec3 flat(n.x, 0.0f, n.z);
+                    flat /= std::max(1e-4f, glm::length(flat));
+                    enemy.pos += flat * (push / std::max(0.3f, glm::length(glm::vec3(n.x, 0, n.z))));
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -480,6 +531,7 @@ void tick(float dt) {
     }
     tickShots(dt);
     tickChunks(dt);
+    pushEnemies();
 }
 
 // ---------------------------------------------------------------- 그리기
