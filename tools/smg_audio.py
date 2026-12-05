@@ -3,6 +3,8 @@
   python -E tools/smg_audio.py names [글자]          효과음 이름 목록 (smr.baa 의 bstn, 글자가 들어간 것만)
   python -E tools/smg_audio.py trace <이름>           이름 → 효과음 표 → 시퀀스 → 뱅크·악기·음 → 파형 (어떻게 찾았는지 출력)
   python -E tools/smg_audio.py export                 아래 EXPORT 표의 효과음을 Cube/Cube/assets/sounds/mario/<엔진 이름>.wav 로
+  python -E tools/smg_audio.py clean                  (원본 덤프가 없을 때) 이미 구운 mario/*.wav 의 앨리어싱 잡음 띠를 걷는다
+  python -E tools/smg_audio.py resampletest           리샘플러 자체 확인 (원본 필요 없음)
 
 읽음: out/smg/smr.baa (tools/smg_extract.py 가 디스크에서 꺼낸 오디오 표), out/smg/disc/files/AudioRes/Waves/*.aw (파형)
 형식 (닌텐도 JAudio2, 젤다 황혼·선샤인과 같은 계열):
@@ -181,7 +183,39 @@ TICK = 60.0 / (120.0 * 48.0)     # 효과음 시퀀스 1틱 (공통 서브루틴
 OUT_RATE = 32000
 MAX_LEN = 2.5                    # 효과음 하나 최대 길이 (초)
 HIGHPASS = 110.0                 # 이 아래 저음은 걷어 낸다 (마리오 목소리 기본음은 200Hz 위)
-PEAK = 0.55                      # 내보낼 때 봉우리 크기 (0.98 로 꽉 채우면 깨져 들린다)
+PEAK = 0.69                      # 내보낼 때 봉우리 크기 (예전 0.55 + tanh 결과와 같은 크기)
+CLEAN_CUT = 9000.0               # clean: 이미 구운 파일에서 이 위(앨리어싱 잡음 띠)를 걷는다
+
+
+def lowpass(x, fc, taps=255):
+    """창 씌운 sinc 저역 통과 (위상 0). fc = 샘플당 주기 (0~0.5)"""
+    t = np.arange(taps) - taps // 2
+    h = 2 * fc * np.sinc(2 * fc * t) * np.blackman(taps)
+    return np.convolve(x, h / h.sum(), "same")
+
+
+def resample(src, ratio, n):
+    """src 를 ratio 배 빠르게 읽어 n 샘플. 예전엔 np.interp 만 써서 음을 올릴 때(목소리 뱅크 8배 등) 접힌 앨리어싱이
+    '치익' 잡음으로 들렸다 → 올릴 땐 먼저 새 나이퀴스트 아래로 거르고, 내릴 땐 선형 보간이 만든 상(image)을 걸러 낸다"""
+    if ratio > 1.0:
+        src = lowpass(src, 0.45 / ratio)
+    x = np.interp(np.arange(n) * ratio, np.arange(len(src)), src)
+    return lowpass(x, 0.45 * ratio) if ratio < 0.95 else x
+
+
+def clean():
+    """원본 덤프 없이 이미 구운 mario/*.wav 의 잡음 띠(CLEAN_CUT 위)를 걷는다. 원본이 있으면 export 가 낫다"""
+    for f in sorted(os.listdir(OUT)):
+        if not f.endswith(".wav"):
+            continue
+        p = os.path.join(OUT, f)
+        with wave.open(p) as w:
+            rate, x = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float64)
+        before = np.abs(x).max()
+        y = lowpass(x, CLEAN_CUT / rate)
+        y *= before / max(np.abs(y).max(), 1.0)          # 크기는 그대로
+        write_wav(p, np.clip(np.round(y), -32768, 32767), rate)
+        print("  %-18s %d Hz" % (f, rate))
 
 
 def render(d, ch, banks, wss, tracks, pick=None, max_len=None, highpass=None):
@@ -210,7 +244,7 @@ def render(d, ch, banks, wss, tracks, pick=None, max_len=None, highpass=None):
             n = int(min(len(src) / ratio, OUT_RATE * MAX_LEN))
             if n <= 0:
                 continue
-            x = np.interp(np.arange(n) * ratio, np.arange(len(src)), src)
+            x = resample(src, ratio, n)
             gain = (vel / 127.0) * (rvol if 0 < rvol < 4 else 1.0)
             s = int(tick * TICK * OUT_RATE)
             if s >= len(buf):
@@ -234,8 +268,7 @@ def render(d, ch, banks, wss, tracks, pick=None, max_len=None, highpass=None):
         buf[-f:] *= np.linspace(1, 0, f) ** 2
     peak = np.abs(buf).max()
     if peak > 0:
-        buf *= PEAK / peak
-    buf = np.tanh(buf * 1.2) / np.tanh(1.2)       # 남은 각진 봉우리를 둥글게 (작은 소리는 거의 그대로)
+        buf *= PEAK / peak          # (예전 tanh 누르기는 맑은 음에 일그러짐을 더해서 뺐다)
     fade = min(len(buf), int(OUT_RATE * 0.01))
     if fade > 1:
         buf[-fade:] *= np.linspace(1, 0, fade)
@@ -345,6 +378,14 @@ def write_wav(path, pcm, rate):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["clean"]:
+        clean(); sys.exit()
+    if sys.argv[1:2] == ["resampletest"]:      # 12 kHz 사인을 2배 올리면 출력 나이퀴스트(16k) 위라 사라져야 한다 (선형 보간만이면 8k 로 접힌다)
+        t = np.arange(64000) / 32000.0
+        y = resample(np.sin(2 * np.pi * 12000 * t), 2.0, 30000)[1000:-1000]
+        z = resample(np.sin(2 * np.pi * 1000 * t), 2.0, 30000)[1000:-1000]
+        assert np.sqrt(np.mean(y ** 2)) < 0.01 and np.sqrt(np.mean(z ** 2)) > 0.6, (np.sqrt(np.mean(y ** 2)), np.sqrt(np.mean(z ** 2)))
+        print("resampletest OK"); sys.exit()
     d = open(BAA, "rb").read()
     ch = baa_chunks(d)
     if sys.argv[1:2] == ["export"]:
