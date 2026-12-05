@@ -433,6 +433,7 @@ extern Player player;
 extern std::vector<Box> localBoxes;
 extern std::vector<Box> boxes;
 extern std::vector<LightSrc> localLights;
+extern std::vector<LightSrc> fxLights;      // 이번 프레임만 켜는 빛 (능력 이펙트, 세계 좌표). uploadLights 가 쓰고 비운다
 extern std::vector<Enemy> enemies;
 extern std::vector<Bullet> bullets;
 extern std::vector<Shard> shards;
