@@ -24,7 +24,7 @@ ROOF_H = 2.6        # 지붕 난간 높이 (점프 2.2m 보다 높게)
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Cube", "Cube", "assets", "rooms", "16")
 AREAS = {"castle": (0.0, 48.03, -34.5)}     # 정문 앞 시작점
 # room_16.cpp DOOR_SHUT: 정문 문틀 구멍을 막는 닫힌 나무 문 (가운데 x y z, 크기). 찾을 때 같이 넣는다
-DOOR_SHUT = (0.0, 49.0, -37.5, 2.0, 2.0, 1.0)
+DOOR_SHUT = (0.0, 49.375, -37.5, 3.1, 2.75, 1.0)
 
 
 def read_boxes(path):
