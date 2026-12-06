@@ -50,4 +50,4 @@ void draw() {
 
 }  // namespace r12
 
-REGISTER_ROOM(RoomDef{ 12, "KING'S ROW", "rooms/level_mesh.frag", r12::build, nullptr, r12::draw, STYLE_OW });     // 오버워치 후처리 (AO·블룸·톤·색 보정·FXAA, composite_fragment.glsl owMain)
+REGISTER_ROOM(RoomDef{ 12, "KING'S ROW", "rooms/level_mesh.frag", r12::build, nullptr, r12::draw, STYLE_OW, nullptr, "rooms/room_12_post.glsl" });     // 오버워치 실제 게임 화면 후처리 (rooms/room_12_post.glsl → rooms/ow_post.glsl)

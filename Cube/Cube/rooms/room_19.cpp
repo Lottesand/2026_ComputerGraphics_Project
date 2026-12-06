@@ -43,4 +43,4 @@ void draw() {
 
 }  // namespace r19
 
-REGISTER_ROOM(RoomDef{ 19, "ILIOS WELL", "rooms/level_mesh.frag", r19::build, nullptr, r19::draw, STYLE_OW });     // 오버워치 후처리 (AO·블룸·톤·색 보정·FXAA, composite_fragment.glsl owMain)
+REGISTER_ROOM(RoomDef{ 19, "ILIOS WELL", "rooms/level_mesh.frag", r19::build, nullptr, r19::draw, STYLE_OW, nullptr, "rooms/room_19_post.glsl" });     // 오버워치 실제 게임 화면 후처리 (rooms/room_19_post.glsl → rooms/ow_post.glsl)
