@@ -44,7 +44,8 @@ def main(bin_dir, out):
         for f in files:
             p = os.path.join(ROOT, f)
             ext = os.path.splitext(f)[1].lower()
-            if not f or not os.path.isfile(p) or ext in SKIP: continue
+            # assets/ 의 .txt 는 게임이 읽는 데이터 (마리오·야스오 효과, 방 18 건물 배치, 방 24 소품, 캡틴 리그)
+            if not f or not os.path.isfile(p) or (ext in SKIP and not (ext == ".txt" and "/assets/" in f)): continue
             rel = f[len("Cube/Cube/"):]
             if rel.startswith(("abilities/", "Cube/")) and ext not in (".glsl", ".frag", ".vert"): continue
             data = ima_wav(p) if ext == ".wav" else half_normal(p) if ext == ".png" and "normal" in f else None
