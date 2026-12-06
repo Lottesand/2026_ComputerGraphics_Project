@@ -136,19 +136,29 @@ static const Mesh* softMesh(glm::vec3 h, float rc, float rv) {
 static bool gHide = false;   // 참이면 soft() 는 보이지 않는 충돌만 남긴다 (그 자리에 Meshy 모델을 둘 때)
 static const char* DIR = "assets/rooms/26/";
 static void hspan(glm::vec3 a, glm::vec3 b) { Box x{ (a + b) * 0.5f, glm::abs(b - a), Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 }, true }; x.hidden = true; localBoxes.push_back(x); }
-// 둥근 기둥 (가운데 cx, cz, 반지름 r, 높이 y0~y1) 의 충돌. 엔진 충돌은 축 정렬 상자뿐이라 원을 x 방향·z 방향 가는 띠(폭 약 1.5m)로 채운다.
-// 띠 길이는 띠 바깥 가장자리의 현 길이: 원 밖으로 나가는 곳이 없고 (보이지 않는 벽 없음), 두 방향이 서로의 계단 틈을 메운다
-static void hround(float cx, float cz, float r, float y0, float y1) {
-    const int n = std::max(2, 2 * (int)ceilf(r / 1.5f));
-    const float step = 2.0f * r / n;
+// 모서리가 둥근 상자 (가운데 cx, cz, 반폭 hx, hz, 모서리 반지름 rc, 높이 y0~y1) 의 충돌. rc = hx = hz 면 원기둥.
+// 엔진 충돌은 축 정렬 상자뿐이라 가운데 십자 두 상자 + 둥근 모서리 쪽을 x·z 방향 가는 띠(폭 1.5m 이하)로 채운다.
+// 띠 길이는 띠 바깥 가장자리에서 잰 폭: 모양 밖으로 나가는 곳이 없고 (보이지 않는 벽 없음), 두 방향이 서로의 계단 틈을 메운다
+static void hrrect(float cx, float cz, float hx, float hz, float rc, float y0, float y1) {
+    rc = std::min({ rc, hx, hz });
+    if (rc < 0.8f) { hspan({ cx - hx, y0, cz - hz }, { cx + hx, y1, cz + hz }); return; }
+    const float ix = hx - rc, iz = hz - rc;
+    if (iz > 0.05f) hspan({ cx - hx, y0, cz - iz }, { cx + hx, y1, cz + iz });
+    if (ix > 0.05f) hspan({ cx - ix, y0, cz - hz }, { cx + ix, y1, cz + hz });
+    const int n = (int)ceilf(rc / 1.5f);
     for (int i = 0; i < n; ++i) {
-        float a0 = -r + step * i, a1 = a0 + step, outer = std::max(fabsf(a0), fabsf(a1));
-        float hw = sqrtf(std::max(0.0f, r * r - outer * outer));
-        if (hw < 0.2f) continue;
-        hspan({ cx - hw, y0, cz + a0 }, { cx + hw, y1, cz + a1 });
-        hspan({ cx + a0, y0, cz - hw }, { cx + a1, y1, cz + hw });
+        float o0 = rc * i / n, o1 = rc * (i + 1) / n;          // 둥근 쪽 안에서 띠의 안·바깥 거리
+        float w = sqrtf(std::max(0.0f, rc * rc - o1 * o1));     // 바깥 가장자리에서 원이 남기는 폭
+        if (w < 0.2f) continue;
+        for (float sg : { -1.0f, 1.0f }) {
+            float a0 = sg * (iz + o0), a1 = sg * (iz + o1);
+            hspan({ cx - ix - w, y0, cz + std::min(a0, a1) }, { cx + ix + w, y1, cz + std::max(a0, a1) });
+            a0 = sg * (ix + o0); a1 = sg * (ix + o1);
+            hspan({ cx + std::min(a0, a1), y0, cz - iz - w }, { cx + std::max(a0, a1), y1, cz + iz + w });
+        }
     }
 }
+static void hround(float cx, float cz, float r, float y0, float y1) { hrrect(cx, cz, r, r, r, y0, y1); }
 // Meshy 모델 (bake_model --size --ground 로 실제 크기): p = 바닥 가운데, yaw 도. 모델이 없으면 false → 아래 둥근 메쉬가 그대로 보인다
 static bool prop(const char* name, glm::vec3 p, float yawDeg) {
     Model* m = loadModel(DIR, name);
@@ -156,12 +166,12 @@ static bool prop(const char* name, glm::vec3 p, float yawDeg) {
     return m != nullptr;
 }
 
-// 두 모서리 (a, b) 로 둥근 물건. 충돌은 보이지 않는 상자 하나
+// 두 모서리 (a, b) 로 둥근 물건. 충돌은 같은 둥근 모서리 모양 (hrrect)
 static void soft(glm::vec3 a, glm::vec3 b, const Material& m, float rc, float rv, bool solid = true) {
     glm::vec3 c = (a + b) * 0.5f, s = glm::abs(b - a);
     if (bo::inPortal(c) || bo::inSpawnHole(c, s)) return;
     if (!gHide) softItems.push_back({ softMesh(s * 0.5f, rc, rv), glm::translate(glm::mat4(1.0f), c), m });
-    if (solid) { addBox(c, s, m, true); localBoxes.back().hidden = true; }
+    if (solid) hrrect(c.x, c.z, s.x * 0.5f, s.z * 0.5f, rc, c.y - s.y * 0.5f, c.y + s.y * 0.5f);   // 그린 모양대로 모서리를 둥글게 막는다
 }
 // 돌린 둥근 물건 (충돌 없음): M = 가운데로 옮기고 돌리는 행렬, s = 크기
 static void softM(const glm::mat4& M, glm::vec3 s, const Material& m, float rc, float rv) { softItems.push_back({ softMesh(s * 0.5f, rc, rv), M, m }); }
@@ -272,7 +282,7 @@ static void build() {
     gHide = prop("chair", { -13.0f, 0.0f, 22.0f }, CHAIR_YAW);
     if (gHide) {                                                                            // Meshy 의자 (좌판 31, 등판 51, 바퀴 다리 넷): 모양대로
         // 다리 넷: 가운데 (-12.3, 22.25) 에서 비스듬히 뻗는다. 팔은 바닥에서 3.4m 떠 있고 끝(12~17m)에 바퀴. 팔 방향마다 작은 상자를 늘어놓는다
-        hspan({ -14.8f, 4.0f, 19.75f }, { -9.8f, 8.0f, 24.75f });
+        hround(-12.3f, 22.25f, 2.5f, 4.0f, 8.0f);
         for (float deg : { -137.0f, -47.0f, 40.0f, 123.0f }) {
             const glm::vec2 c0(-12.3f, 22.25f), d(cosf(glm::radians(deg)), sinf(glm::radians(deg)));
             auto piece = [&](float r0, float r1, float wd, float y0, float y1) {
@@ -283,7 +293,7 @@ static void build() {
             glm::vec2 w = c0 + d * 14.5f;
             hround(w.x, w.y, 2.5f, 0.0f, 5.0f);                                                // 바퀴 (둥글게)
         }
-        hspan({ -14.1f, 4.0f, 20.4f }, { -10.5f, 20.5f, 24.1f });                           // 기둥
+        hround(-12.3f, 22.25f, 1.85f, 4.0f, 20.5f);                                       // 기둥 (둥글게)
         hspan({ -24.2f, 20.5f, 17.0f }, { -7.4f, 25.7f, 28.0f });                           // 좌판 아래 틀
         hspan({ -24.2f, 25.7f, 8.2f }, { -0.8f, 31.0f, 35.1f });                            // 좌판
         hspan({ -16.0f, 31.0f, 7.4f }, { -8.6f, 38.5f, 8.9f });                             // 등판 받침
