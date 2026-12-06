@@ -61,7 +61,11 @@ glm::mat3 quarterTurn(int axis, int turns) {
     return r;
 }
 
+int scrambleTurns = 20;
+static std::vector<glm::ivec3> cubeHistory;     // 맞춘 상태에서 지금까지 돌린 (축, 줄, 회수). 조립 연출이 거꾸로 돌린다
+
 void initCube() {
+    cubeHistory.clear();
     for (int z = -1; z <= 1; ++z)
         for (int y = -1; y <= 1; ++y)
             for (int x = -1; x <= 1; ++x)
@@ -81,6 +85,34 @@ void turnSlice(int axis, int layer, int turns) {
             c.pos = glm::ivec3(glm::round(r * glm::vec3(c.pos)));
             c.orient = r * c.orient;
         }
+    cubeHistory.push_back({ axis, layer, turns });
+}
+
+void scrambleCube(int turns) {
+    initCube();
+    std::mt19937 r(std::random_device{}());
+    for (int i = 0, last = -1; i < turns; ++i) {
+        int axis = last < 0 ? (int)(r() % 3) : (int)(r() % 2);
+        if (last >= 0) axis += axis >= last;        // 같은 축을 잇달아 돌리지 않는다 (서로 상쇄되지 않게)
+        last = axis;
+        const int t = (int)(r() % 3);
+        turnSlice(axis, r() % 2 ? 1 : -1, t == 2 ? 2 : (t ? 1 : -1));
+    }
+}
+
+// 맞춘 상태로 되돌리는 순서: 거꾸로, 반대로 돌리고, 같은 줄을 잇달아 돌린 것은 합친다
+std::vector<glm::ivec3> solveMoves() {
+    std::vector<glm::ivec3> out;
+    for (auto it = cubeHistory.rbegin(); it != cubeHistory.rend(); ++it) {
+        glm::ivec3 m(it->x, it->y, -it->z);
+        if (!out.empty() && out.back().x == m.x && out.back().y == m.y) { out.back().z += m.z; m.z = 0; }
+        else out.push_back(m);
+        int& t = out.back().z;
+        t = ((t % 4) + 4) % 4;
+        if (t == 3) t = -1;
+        if (t == 0) out.pop_back();
+    }
+    return out;
 }
 
 // 방의 한 면(face)에서 안쪽으로 솟는 구조물을 무작위로 배치

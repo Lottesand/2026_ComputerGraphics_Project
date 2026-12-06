@@ -659,6 +659,9 @@ void createTextures();
 void addBox(glm::vec3 c, glm::vec3 s, const Material& m, bool solid = true);
 glm::mat3 quarterTurn(int axis, int turns);
 void initCube();
+std::vector<glm::ivec3> solveMoves();          // 맞춘 상태로 되돌리는 (축, 줄, 회수) 순서
+extern int scrambleTurns;                        // 새 판에서 섞는 수 (측정·테스트 모드는 0: 늘 같은 배치)
+void scrambleCube(int turns);                   // 새 판: 바깥 줄만 무작위로 돌린다 (허브는 가운데 그대로)
 int cubieAt(glm::ivec3 p);
 void turnSlice(int axis, int layer, int turns);
 void addFaceProps(int face, std::mt19937& r, const Theme& t);
@@ -763,6 +766,9 @@ void openCubeView();
 void applyCubeToWorld();
 void leaveCubeInput();
 void closeCubeView();
+// 방 26개를 다 깨면 큐브 화면에서 섞은 순서를 거꾸로 돌려 맞추고, 허브를 빛낸다. hubBeacon 은 보스를 깰 때까지 켜져 있다
+void startAssembly();
+extern bool assembling, hubBeacon;
 void enterCell(int id);
 void update(float realDt);
 GLuint makeTex(int w, int h, GLenum internalFmt, GLenum fmt, GLenum type);

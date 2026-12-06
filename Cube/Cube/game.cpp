@@ -400,15 +400,20 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     if (id != HUB_CELL) {       // 지난 방 이후 얻은 능력만큼 이 방부터 새 적이 나온다
         const std::string news = refreshEnemyUnlocks();
         if (!news.empty()) { bannerText += "   NEW ENEMY: " + news; bannerT = 4.0f; }
+        if (hubBeacon) bannerText += "   - GO TO THE HUB";
     }
 }
+
+static float assembleIn = -1.0f;    // 마지막 방을 깨고 조립 연출이 시작되기까지
 
 void restartRun() {
     resetBoss(true);
     resetTransform();
     resetEnemyUnlocks();
     resetItems();
-    initCube();
+    scrambleCube(scrambleTurns);     // 섞인 큐브로 시작한다. 26방을 다 깨면 조립 연출로 맞춰진다
+    assembling = hubBeacon = false;
+    assembleIn = -1.0f;
     for (bool& c : roomCleared) c = false;
     roomCleared[HUB_CELL] = true;
     currentCell = HUB_CELL;
@@ -1427,6 +1432,13 @@ static void completeRoom() {
     bannerText = "ROOM CLEAR - PORTALS OPEN";
     bannerT = 3.0f;
     recordAbilityRoomClear();
+    int cleared = 0;
+    for (int c = 0; c < 27; ++c) cleared += c != HUB_CELL && roomCleared[c];
+    if (cleared >= 26 && !hubBeacon) {
+        assembleIn = 2.5f;
+        bannerText = "ALL ROOMS CLEAR - THE CUBE ASSEMBLES";
+        bannerT = 2.5f;
+    }
 }
 
 void debugClearRoom() {
@@ -1443,6 +1455,7 @@ void update(float realDt) {
     tunnelT = std::max(0.0f, tunnelT - realDt / 0.4f);
     arrivalHoleT = std::max(0.0f, arrivalHoleT - realDt * 0.7f);
     if (cubeView) { updateCubeView(realDt); return; }
+    if (assembleIn > 0.0f && !player.dead && (assembleIn -= realDt) <= 0.0f) startAssembly();
     if (rotAnimActive) {
         rotAnimT += realDt / 1.1f;
         if (rotAnimT >= 1.0f) rotAnimActive = false;

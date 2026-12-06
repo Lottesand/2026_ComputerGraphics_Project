@@ -84,7 +84,6 @@ struct Boss {
     float segAng[3] = { 0.0f, 0.0f, 0.0f };
 };
 Boss B;
-bool everScrambled = false;
 int lastCell = -1;
 const int BOX_TAG = 0;          // 보스가 boxes 에 넣은 상자의 owner
 
@@ -868,6 +867,7 @@ void finishBoss() {
     B.stage = ST_DEAD;
     B.stageT = 0.0f;
     B.done = true;
+    hubBeacon = false;      // 허브로 부르는 빛을 끈다
     glassBurst(BC, glm::vec3(0, 1, 0), typeColor(BT_RAID), 120, glm::vec3(PILLAR_W, PILLAR_H * 0.5f, PILLAR_W), 2.0f);
     spawnSparks(BC, glm::vec3(1.0f, 0.95f, 0.7f), 60, 12.0f);
     playSound("enemy/glass", 1.0f, 0.3f);
@@ -1114,6 +1114,7 @@ void bossSelfTest() {
     auto check = [&](bool c, const char* what) { if (!c) { ok = false; std::cout << "[boss] FAIL " << what << "\n"; } };
     Cubie saved[27];
     std::copy(cubies, cubies + 27, saved);
+    const std::vector<glm::ivec3> undo = solveMoves();      // 돌린 기록도 되살려야 조립 연출이 맞게 돈다
     initCube();
     check(cubeSolved(), "fresh cube solved");
     turnSlice(0, 1, 1);
@@ -1122,6 +1123,15 @@ void bossSelfTest() {
     check(cubeSolved(), "turned back solved");
     turnSlice(1, 0, 1);         // 가운데 층: 면 가운데 칸 4개가 옆 면으로 옮겨 가므로 안 맞는다
     check(!cubeSolved(), "middle slice not solved");
+    scrambleCube(20);
+    check(!cubeSolved() && cubies[HUB_CELL].orient == glm::mat3(1.0f), "scrambled cube, hub untouched");
+    for (const glm::ivec3& m : solveMoves()) turnSlice(m.x, m.y, m.z);
+    check(cubeSolved(), "solve moves undo the scramble");
+    initCube();
+    for (auto it = undo.rbegin(); it != undo.rend(); ++it) turnSlice(it->x, it->y, -it->z);
+    bool same = true;
+    for (int i = 0; i < 27; ++i) same = same && cubies[i].pos == saved[i].pos && cubies[i].orient == saved[i].orient;
+    check(same, "cube state restored from its moves");
     std::copy(saved, saved + 27, cubies);
     for (const glm::mat3& O : { glm::mat3(1.0f), quarterTurn(0, 1) * quarterTurn(1, 1) })
         for (int f = 0; f < 6; ++f)
@@ -1173,7 +1183,6 @@ void resetBoss(bool newRun) {
     B = Boss{};
     B.done = done && !newRun;
     boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.owner == &BOX_TAG; }), boxes.end());
-    if (newRun) everScrambled = false;
 }
 
 void debugStartBoss() {
@@ -1191,12 +1200,9 @@ void debugBossSkip() {
 }
 
 void updateBoss(float dt) {
-    if (!everScrambled && !cubeSolved()) everScrambled = true;
     if (currentCell != HUB_CELL) { lastCell = currentCell; return; }
     if (lastCell != HUB_CELL && lastCell >= 0 && B.stage == ST_OFF && !B.done) {
-        int cleared = 0;
-        for (int c = 0; c < 27; ++c) cleared += c != HUB_CELL && roomCleared[c];
-        if (cubeSolved() && (everScrambled || cleared >= 26)) startBossFight();     // 판정은 들어오는 순간 한 번
+        if (hubBeacon && cubeSolved()) startBossFight();     // 방을 다 깨고 큐브가 조립된 뒤, 허브에 들어오는 순간 한 번
     }
     lastCell = currentCell;
     if (B.stage == ST_OFF) return;
@@ -1397,7 +1403,41 @@ void drawBossHud(Batch2D& b, int w, int h) {
 
 // --bossshot [페이즈 0~5] [폴더]: 자체 검사 → 보스 시작 → 그 페이즈로 건너뛰고 스크린샷 3장
 // type 0~5: 그 면 패턴 (0 물량 1 스나 2 공중 3 파쿠르 4 틱뎀 5 레이드), -1: 기둥만 멀리서, -2: 레이드에서 위 토막이 떨어지는 장면
+// --bossshot -3: 방 22 하나만 남기고 다 깬 상태에서 그 방을 깨 조립 연출 → 허브 포털 → 허브에 들어가 보스 시작까지
+static bool assemblyShotStep(int w, int h, const std::string& dir) {
+    static double t0 = -1.0;
+    static int saved = 0;
+    const double now = glfwGetTime();
+    if (t0 < 0.0) {
+        t0 = now;
+        godMode = true;
+        bossSelfTest();
+        for (bool& c : roomCleared) c = true;
+        roomCleared[22] = false;
+        travelTo(22, glm::vec3(0.0f));
+        debugClearRoom();
+    }
+    helpT = 0.0f;
+    const double times[5] = { 3.4, 6.5, 11.5, 15.5, 19.5 };
+    if (!cubeView && now - t0 > 13.0) {
+        if (currentCell != HUB_CELL) {
+            for (const glm::vec3& D : FACE_DIRS)
+                if (portalTarget(D) == HUB_CELL) { player.pos = ROOM_C - D * 30.0f - glm::vec3(0, ROOM_HALF - 1.0f, 0); player.pos.y = 1.0f; aimAt(portalWorldPos(D)); }
+            if (now - t0 > 16.5) travelTo(HUB_CELL, glm::vec3(0.0f));
+        }
+    }
+    if (saved < 5 && now - t0 > times[saved]) {
+        const std::string path = dir + "/asmshot_" + std::to_string(saved) + ".ppm";
+        saveScreenshot(w, h, path);
+        std::cout << "[asmshot] " << path << " cubeView " << cubeView << " beacon " << hubBeacon << " solved " << cubeSolved()
+                  << " cell " << currentCell << " boss " << (B.stage != ST_OFF) << "\n";
+        ++saved;
+    }
+    return saved < 5 && now - t0 < 30.0;
+}
+
 bool bossShotStep(int w, int h, int type, const std::string& dir) {
+    if (type == -3) return assemblyShotStep(w, h, dir);
     static double t0 = -1.0;
     static int saved = 0;
     static bool broke = false;

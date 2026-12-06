@@ -471,6 +471,7 @@ void drawPortals(int fw, int fh) {
         // 벽 포털은 고리 두께만큼 방 안쪽으로 띄운다. 떠 있는 고리는 그 자리 그대로
         glm::vec3 c = portalWorldPos(D) - D * (wall ? 0.35f : 0.0f);
         float pulse = open ? 1.0f + 0.02f * sinf(globalTime * 3.0f) + 0.12f * flash : 1.0f;
+        if (open && to == HUB_CELL && hubBeacon) pulse *= 1.3f + 0.08f * sinf(globalTime * 5.0f);    // 조립 뒤 허브로 가는 포털을 키운다
         glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * orientTo(D) * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_R * pulse));
         glUniform3fv(U(prog, "color"), 1, glm::value_ptr(portalColor(D)));
         glUniform1f(U(prog, "layer"), hasThumb[to] ? (float)to : -1.0f);
@@ -649,9 +650,12 @@ void uploadLights(glm::vec3 eye) {
             }
     // 열린 포털은 면 색 빛으로 둘레를 물들인다 (벽 포털은 방 안쪽으로 조금 띄운 자리에서)
     if (portalsOn() && roomCleared[currentCell] && !thumbShot)
-        for (const auto& D : FACE_DIRS)
-            if (portalTarget(D) >= 0)
-                cand.push_back({ portalWorldPos(D) - D * 2.0f, portalColor(D) * 4.0f, 18.0f });
+        for (const auto& D : FACE_DIRS) {
+            if (portalTarget(D) < 0) continue;
+            cand.push_back({ portalWorldPos(D) - D * 2.0f, portalColor(D) * 4.0f, 18.0f });
+            if (hubBeacon && portalTarget(D) == HUB_CELL)       // 조립 뒤 허브 포털은 금빛으로 방을 크게 물들인다
+                cand.push_back({ portalWorldPos(D) - D * 6.0f, glm::vec3(1.0f, 0.8f, 0.45f) * (7.0f + 3.0f * sinf(globalTime * 5.0f)), 45.0f });
+        }
     if (arrow.active) cand.push_back({ arrow.pos, glm::vec3(1.0f, 0.15f, 0.08f) * 3.0f, 9.0f });
     if (arrowPickupActive) cand.push_back({ arrowPickupPos + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.15f, 0.08f) * 2.0f, 6.0f });
     if (encounterPlaced) cand.push_back({ encounterPos + glm::vec3(0, 1.6f, 0), glm::vec3(1.0f, 0.25f, 0.9f) * 3.0f, 11.0f });

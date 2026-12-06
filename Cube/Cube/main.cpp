@@ -18,6 +18,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     if (action != GLFW_PRESS) return;
     if (settingsOpen) { settingsKey(key); firstMouse = true; return; }
     if (cubeView) {
+        if (assembling) return;         // 조립 연출은 끝까지 본다
         bool idle = dragMode == DRAG_NONE;
         if ((key == GLFW_KEY_TAB || key == GLFW_KEY_ESCAPE) && idle) { closeCubeView(); firstMouse = true; }
         else if (key == GLFW_KEY_ENTER && idle && hoverCell >= 0) { enterCell(hoverCell); firstMouse = true; }
@@ -123,7 +124,8 @@ int main(int argc, char** argv) {
     gWindow = window;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(benchMode || tourMode || loadMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
-    if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
+    if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) loadSettings();
+    if (benchMode || tourMode || shotMode || loadMode || viewMode) scrambleTurns = 0;     // 테스트는 맞춘 큐브에서 (방 방향에 따라 결과가 흔들리지 않게)     // 측정·테스트는 기본 설정 그대로
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
