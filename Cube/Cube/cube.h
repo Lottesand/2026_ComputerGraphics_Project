@@ -333,14 +333,24 @@ const int MAX_LIGHTS = 24;
 // ===================================================================
 // HUD
 // ===================================================================
+// 꼭짓점 하나 = x, y, r, g, b, a, u, v (u < 0 이면 텍스처 없이 색만. 글자·아이콘은 HUD 아틀라스 좌표)
 struct Batch2D {
+    static const int STRIDE = 8;
     std::vector<float> tris;
+    void vert(float x, float y, const glm::vec4& c, float u = -1.0f, float v = -1.0f) {
+        tris.insert(tris.end(), { x, y, c.r, c.g, c.b, c.a, u, v });
+    }
     void rect(float x, float y, float w, float h, const glm::vec4& c) {
         float v[6][2] = { { x, y }, { x + w, y }, { x + w, y + h }, { x, y }, { x + w, y + h }, { x, y + h } };
-        for (auto& p : v) tris.insert(tris.end(), { p[0], p[1], c.r, c.g, c.b, c.a });
+        for (auto& p : v) vert(p[0], p[1], c);
     }
     void tri(glm::vec2 a, glm::vec2 b, glm::vec2 c, const glm::vec4& col) {
-        for (glm::vec2 p : { a, b, c }) tris.insert(tris.end(), { p.x, p.y, col.r, col.g, col.b, col.a });
+        for (glm::vec2 p : { a, b, c }) vert(p.x, p.y, col);
+    }
+    // 축 정렬 텍스처 사각형: (x0,y0)~(x1,y1) 에 아틀라스 uv0~uv1
+    void quadUV(float x0, float y0, float x1, float y1, glm::vec2 uv0, glm::vec2 uv1, const glm::vec4& c) {
+        vert(x0, y0, c, uv0.x, uv1.y); vert(x1, y0, c, uv1.x, uv1.y); vert(x1, y1, c, uv1.x, uv0.y);
+        vert(x0, y0, c, uv0.x, uv1.y); vert(x1, y1, c, uv1.x, uv0.y); vert(x0, y1, c, uv0.x, uv0.y);
     }
 };
 
