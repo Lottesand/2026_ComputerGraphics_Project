@@ -60,10 +60,14 @@ def main():
             lines[li] = l
         n, tr = sp["steps"], sp["tread"]
         lines.append("g ground")
-        # 세 변 (서·동·남): 땅 0 에서 바닥 -D 까지 돌 단 하나
-        TI.add_quad(lines, V, T, F, [(x1, -D, z1), (x0, -D, z1), (x0, 0, z1), (x1, 0, z1)], "steps_stone", 1.0)
-        TI.add_quad(lines, V, T, F, [(x0, -D, z1), (x0, -D, z0), (x0, 0, z0), (x0, 0, z1)], "steps_stone", 1.0)
-        TI.add_quad(lines, V, T, F, [(x1, -D, z0), (x1, -D, z1), (x1, 0, z1), (x1, 0, z0)], "steps_stone", 1.0)
+        # 세 변 (서·동·남): 두 단 돌 계단 (12/06 사용자 사진: 광장 둘레가 낮은 두 단). 가장자리 앞면 0 → -D/2, 안쪽 0.6m 디딤 위 -D/2
+        h2, w2 = D / 2, 0.6
+        TI.add_quad(lines, V, T, F, [(x1, -h2, z1), (x0, -h2, z1), (x0, 0, z1), (x1, 0, z1)], "steps_stone", 1.0)
+        TI.add_quad(lines, V, T, F, [(x0, -h2, z1), (x0, -h2, z0), (x0, 0, z0), (x0, 0, z1)], "steps_stone", 1.0)
+        TI.add_quad(lines, V, T, F, [(x1, -h2, z0), (x1, -h2, z1), (x1, 0, z1), (x1, 0, z0)], "steps_stone", 1.0)
+        TI.add_box(lines, V, T, F, (x0, -D, z1 - w2), (x1, -h2, z1), "steps_stone")
+        TI.add_box(lines, V, T, F, (x0, -D, z0), (x0 + w2, -h2, z1), "steps_stone")
+        TI.add_box(lines, V, T, F, (x1 - w2, -D, z0), (x1, -h2, z1), "steps_stone")
         # 북쪽 (종합교육관 쪽): 광장 폭 그대로 넓은 계단. 첫 단 앞면 (땅 0 → 첫 단 위), k 번째 단 윗면 -(k+1)*rise
         rise = D / n
         TI.add_quad(lines, V, T, F, [(x0, -rise, z0), (x1, -rise, z0), (x1, 0, z0), (x0, 0, z0)], "steps_stone", 1.0)
