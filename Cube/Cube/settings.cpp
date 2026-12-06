@@ -107,7 +107,7 @@ void drawSettings(Batch2D& b, int w, int h) {
         { "FIELD OF VIEW", std::to_string((int)gfx.fov) },
         { "MOUSE SENSITIVITY", sens },
         { "SOUND VOLUME", pct(gfx.volume) },
-        { "RESUME", "" },
+        { titleOpen ? "BACK" : "RESUME", "" },
         { "QUIT GAME", "" },
     };
     float y = py + ph - 100 * ui;

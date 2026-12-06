@@ -896,7 +896,7 @@ void renderFrame(int w, int h) {
     drawTransparent(eye);
 
     glClear(GL_DEPTH_BUFFER_BIT);
-    drawViewModel(view);
+    if (!titleOpen) drawViewModel(view);     // 타이틀 화면에서는 손·총을 숨긴다
 
     gpuMark(2);
     // 3) 블룸 (끄면 블룸 텍스처를 검게)
