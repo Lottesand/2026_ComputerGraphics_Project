@@ -673,14 +673,94 @@ void finishBoss() {
 // ---------------- 그리기 ----------------
 void drawBar(const glm::mat4& M, glm::vec3 c, glm::vec3 s, const Material& m) { drawMesh(cubeMesh, M * TRS(c, s), m); }
 
-// Meshy 파츠 (assets/boss, 길이 1 로 구움). 기둥은 위·가운데·아래 토막을 같은 행렬로 그리면 맞물린다
-enum BossPart { BP_BOT, BP_MID, BP_TOP, BP_CORE, BP_MIRROR, BP_SHARD_A, BP_SHARD_B, BP_COUNT };
-const char* PART_NAME[BP_COUNT] = { "pillar_bot", "pillar_mid", "pillar_top", "core", "mirror", "shard_a", "shard_b" };
+// Meshy 파츠 (assets/boss, 길이 1 로 구움)
+enum BossPart { BP_CORE, BP_MIRROR, BP_SHARD_A, BP_SHARD_B, BP_COUNT };
+const char* PART_NAME[BP_COUNT] = { "core", "mirror", "shard_a", "shard_b" };
 const Model* part(int i) {
     static const Model* m[BP_COUNT];
     static bool tried = false;
     if (!tried) { tried = true; for (int k = 0; k < BP_COUNT; ++k) m[k] = loadModel("assets/boss/", PART_NAME[k], true); }
     return m[i];
+}
+
+// 기둥 몸체 (컨셉 그림 그대로): 위 1/3 이 가장 넓고 아래로 긴 가시인 방추. 겉에 각진 검은 유리 판이 겹겹이 붙고
+// 판 테두리마다 가는 빛 선 (대부분 금빛 흰색, 일부 면 색), 앞뒤 가운데로 흰 빛 틈. 단위 크기(높이 1), 아래·가운데·위 3토막
+const int SEG = 3, LINE_GROUPS = 8;     // 선 묶음: 0 금빛, 1~6 면 종류 색, 7 가운데 흰 틈
+const float SEG_CUT[2] = { -0.2f, 0.15f };
+const int TONES = 3;                    // 판 밝기 3단계: 거울처럼 주변을 비추는 판이 섞여 유리로 보이게
+struct PillarMesh { Mesh body[SEG][TONES]; Mesh line[SEG][LINE_GROUPS]; bool built = false; } PM;
+int segOf(float y) { return y < SEG_CUT[0] ? 0 : y < SEG_CUT[1] ? 1 : 2; }
+float pillarR(float t) { return t < 0.7f ? 0.085f * powf(t / 0.7f, 0.9f) : 0.085f * powf((1.0f - t) / 0.3f, 0.6f); }   // t 0 아래 끝 .. 1 위 끝
+
+void buildPillar() {
+    PM.built = true;
+    std::mt19937 rng(1234);
+    auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    std::vector<float> body[SEG][TONES], line[SEG][LINE_GROUPS];
+    int tone = 0;
+    auto tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+        glm::vec3 n = glm::cross(b - a, c - a);
+        if (glm::length(n) < 1e-9f) return;
+        const glm::vec3 m = (a + b + c) / 3.0f;
+        if (glm::dot(n, glm::vec3(m.x, 0, m.z)) < 0.0f) std::swap(b, c);     // 바깥을 보게
+        pushTri(body[segOf(m.y)][tone], a, b, c);
+    };
+    auto edge = [&](glm::vec3 a, glm::vec3 b, glm::vec3 n, int g, float w) {
+        const glm::vec3 side = glm::normalize(glm::cross(b - a, n)) * w;
+        a += n * 0.001f; b += n * 0.001f;
+        auto& d = line[segOf((a.y + b.y) * 0.5f)][g];
+        pushQuad(d, a - side, b - side, b + side, a + side);
+        pushQuad(d, a + side, b + side, b - side, a - side);
+    };
+    auto group = [&]() { return U(0, 1) < 0.8f ? 0 : 1 + (int)U(0, 5.99f); };
+    auto surf = [&](float t, float ang) { const float r = pillarR(std::clamp(t, 0.0f, 1.0f)); return glm::vec3(cosf(ang) * r, t - 0.5f, sinf(ang) * r); };
+    // 바탕: 줄마다 반 칸씩 엇갈린 고리 → 세로로 긴 마름모 면. 꼭짓점을 흔들어 면마다 기울기가 달라 빛을 따로 받는다
+    const int L = 11, N = 7;
+    glm::vec3 P[L + 1][N];
+    for (int i = 0; i <= L; ++i)
+        for (int j = 0; j < N; ++j) {
+            const float t = (float)i / L, jit = (i == 0 || i == L) ? 0.0f : 1.0f;
+            P[i][j] = surf(t + U(-0.015f, 0.015f) * jit, (j + 0.5f * (i % 2) + U(-0.15f, 0.15f) * jit) * 2.0f * PI / N) * glm::vec3(1.0f + U(-0.2f, 0.15f) * jit, 1, 1.0f + U(-0.2f, 0.15f) * jit);
+        }
+    for (int i = 0; i < L; ++i)
+        for (int j = 0; j < N; ++j) {
+            // 아래 줄 j, j+1 과 위 줄 사이 삼각형 두 개 (엇갈림 방향은 줄 홀짝으로)
+            const int o = i % 2;
+            const glm::vec3 a = P[i][j], b = P[i][(j + 1) % N], c = P[i + 1][(j + o) % N], d = P[i + 1][(j + 1 + o) % N];
+            const glm::vec3 n = glm::normalize(glm::vec3(a.x + b.x + c.x, 0, a.z + b.z + c.z) + glm::vec3(1e-5f, 0, 0));
+            tone = U(0, 1) < 0.6f ? 0 : U(0, 1) < 0.75f ? 1 : 2;
+            tri(a, b, c);
+            tone = U(0, 1) < 0.6f ? 0 : U(0, 1) < 0.75f ? 1 : 2;
+            tri(b, d, c);
+            if (U(0, 1) < 0.75f) edge(a, c, n, group(), 0.0011f);     // 비스듬한 선만 그려 마름모 그물
+            if (U(0, 1) < 0.75f) edge(b, c, n, group(), 0.0011f);
+            if (U(0, 1) < 0.2f) edge(a, b, n, group(), 0.0010f);
+        }
+    // 삐죽 나온 칼날 판 (겉선을 들쭉날쭉하게): 바탕 면 위에 비스듬히 선 좁은 마름모
+    for (int k = 0; k < 40; ++k) {
+        const float t = U(0.1f, 0.92f), ang = U(0, 2.0f * PI), r = pillarR(t);
+        const float h = U(0.06f, 0.13f), w = U(0.25f, 0.45f);
+        const glm::vec3 n(cosf(ang), 0, sinf(ang));
+        const bool up = U(0, 1) < 0.5f;
+        const glm::vec3 top = surf(t + h * 0.5f, ang) + n * (up ? r * U(0.25f, 0.5f) : 0.002f);
+        const glm::vec3 bot = surf(t - h * 0.5f, ang) + n * (up ? 0.002f : r * U(0.25f, 0.5f));
+        const glm::vec3 lft = surf(t, ang - w * 0.5f) + n * 0.002f, rgt = surf(t, ang + w * 0.5f) + n * 0.002f;
+        const glm::vec3 ridge = (top + bot + lft + rgt) * 0.25f + n * r * 0.15f;
+        tone = (int)U(0, 2.99f);
+        tri(top, lft, ridge); tri(lft, bot, ridge); tri(bot, rgt, ridge); tri(rgt, top, ridge);
+        const int g = group();
+        edge(top, lft, n, g, 0.0011f); edge(top, rgt, n, g, 0.0011f); edge(bot, lft, n, g, 0.0011f); edge(bot, rgt, n, g, 0.0011f);
+    }
+    for (int side = 0; side < 2; ++side)        // 앞뒤 가운데 흰 빛 틈
+        for (int i = 1; i < L - 1; ++i) {
+            const float t0 = (float)i / L, t1 = (float)(i + 1) / L;
+            const glm::vec3 n(side ? -1.0f : 1.0f, 0, 0);
+            edge(n * (pillarR(t0) * 1.08f + 0.003f) + glm::vec3(0, t0 - 0.5f, 0), n * (pillarR(t1) * 1.08f + 0.003f) + glm::vec3(0, t1 - 0.5f, 0), n, 7, 0.0026f);
+        }
+    for (int k = 0; k < SEG; ++k) {
+        for (int t = 0; t < TONES; ++t) PM.body[k][t] = uploadMesh(body[k][t]);
+        for (int g = 0; g < LINE_GROUPS; ++g) PM.line[k][g] = uploadMesh(line[k][g]);
+    }
 }
 
 void drawMirror(const Mirror& m, int index) {
@@ -731,40 +811,35 @@ void drawPillar() {
     if (B.stage == ST_DYING) glow += B.stageT * 6.0f;
     for (const Train& T : B.trains)
         if ((T.a < 0 || T.b < 0) && (T.stage == 0 || !T.aimed) && fmodf(globalTime * 8.0f, 1.0f) < 0.5f) glow = 6.0f;
-    const Material obs{ glm::vec3(0.035f, 0.035f, 0.045f), 1.5f, 150.0f, 0.0f, PAT_PLAIN };
     const Material slit{ B.stage == ST_DYING ? glm::vec3(1.0f) : col, 0.0f, 1.0f, glow, PAT_PLAIN };
-    if (part(BP_BOT) && part(BP_MID) && part(BP_TOP) && part(BP_CORE)) {
-        // 세 토막이 따로 흔들리며 벌어진 틈으로 가운데 빛 결정이 보인다
-        const glm::vec3 c(BC.x + frand(-shake, shake), BC.y + yOff, BC.z + frand(-shake, shake));
-        const glm::mat4 R = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), B.t * 0.15f, glm::vec3(0, 1, 0));
-        const glm::vec3 S(PILLAR_H);
-        for (int k = BP_BOT; k <= BP_TOP; ++k) {
-            const float gap = (k - BP_MID) * (0.9f + 0.35f * sinf(globalTime * 1.7f + k));
-            const glm::mat4 Mk = R * glm::translate(glm::mat4(1.0f), glm::vec3(0, gap, 0)) * glm::rotate(glm::mat4(1.0f), 0.08f * sinf(globalTime * 0.9f + k * 2.0f), glm::vec3(0, 1, 0));
-            drawModel(part(k), Mk * glm::scale(glm::mat4(1.0f), S), Material{ glm::vec3(1.0f), 1.5f, 150.0f, glow * 0.04f, PAT_MODEL });
+    if (!PM.built) buildPillar();
+    // 세 토막이 따로 흔들리며 벌어진 틈으로 가운데 빛 결정이 보인다
+    const glm::vec3 c(BC.x + frand(-shake, shake), BC.y + yOff, BC.z + frand(-shake, shake));
+    const glm::mat4 R = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), B.t * 0.15f, glm::vec3(0, 1, 0));
+    const Material glass[TONES] = { { glm::vec3(0.05f, 0.055f, 0.07f), 2.2f, 220.0f, 0.7f, PAT_PLAIN },
+                                    { glm::vec3(0.1f, 0.11f, 0.14f), 2.0f, 160.0f, 0.55f, PAT_PLAIN },
+                                    { glm::vec3(0.2f, 0.22f, 0.27f), 1.8f, 120.0f, 0.6f, PAT_PLAIN } };
+    for (int k = 0; k < SEG; ++k) {
+        const float gap = (k - 1) * (0.7f + 0.3f * sinf(globalTime * 1.7f + k));
+        const glm::mat4 Mk = R * glm::translate(glm::mat4(1.0f), glm::vec3(0, gap, 0)) * glm::rotate(glm::mat4(1.0f), 0.06f * sinf(globalTime * 0.9f + k * 2.0f), glm::vec3(0, 1, 0)) *
+                             glm::scale(glm::mat4(1.0f), glm::vec3(PILLAR_H));
+        for (int t = 0; t < TONES; ++t) drawMesh(PM.body[k][t], Mk, glass[t]);
+        if (shadowPass) continue;
+        for (int g = 0; g < LINE_GROUPS; ++g) {
+            const bool cur = g >= 1 && g <= 6 && g - 1 == curType();
+            const glm::vec3 lc = g == 0 ? glm::vec3(1.0f, 0.72f, 0.38f) : g == 7 ? slit.color * 0.3f + glm::vec3(0.7f) : typeColor(g - 1);
+            const float e = g == 0 ? 0.55f : g == 7 ? 1.5f + glow * 0.3f : cur ? glow * 0.6f : 0.8f;
+            drawMesh(PM.line[k][g], Mk, Material{ lc, 0.0f, 1.0f, e, PAT_PLAIN });
         }
-        drawModel(part(BP_CORE), R * glm::scale(glm::mat4(1.0f), glm::vec3(PILLAR_H * 1.1f, PILLAR_H * 0.9f, PILLAR_H * 1.1f)),
-                  Material{ slit.color, 0.0f, 1.0f, glow, PAT_MODEL });
-        // 떠도는 흑요석 파편
-        for (int i = 0; i < 12; ++i) {
-            const float a = i * 2.39996f + B.t * (0.25f + 0.04f * (i % 3)), r = 9.0f + 5.0f * ((i * 7) % 5) / 4.0f;
-            const glm::vec3 p = c + glm::vec3(cosf(a) * r, -PILLAR_H * 0.4f + PILLAR_H * 0.8f * ((i * 5) % 12) / 11.0f + sinf(globalTime + i), sinf(a) * r);
-            const glm::mat4 Ms = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), globalTime * 0.6f + i, glm::normalize(glm::vec3(1, i % 4, 2)));
-            drawModel(part(i % 2 ? BP_SHARD_B : BP_SHARD_A), Ms * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f + (i % 3))), Material{ glm::vec3(1.0f), 1.5f, 150.0f, 0.0f, PAT_MODEL });
-        }
-        return;
     }
-    const int N = 9;
-    const float segH = PILLAR_H / N;
-    for (int k = 0; k < N; ++k) {
-        const float fm = (k + 0.5f) / N;
-        const float w = PILLAR_W * (0.15f + powf(sinf(PI * fm), 0.7f));
-        const glm::vec3 c(BC.x + frand(-shake, shake), BC.y - PILLAR_H * 0.5f + fm * PILLAR_H + yOff, BC.z + frand(-shake, shake));
-        const glm::mat4 R = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), PI * 0.25f + B.t * 0.15f, glm::vec3(0, 1, 0));
-        drawMesh(cubeMesh, R * glm::scale(glm::mat4(1.0f), glm::vec3(w, segH * 1.02f, w)), obs);
-        if (shadowPass || k == 0 || k == N - 1) continue;
-        drawMesh(cubeMesh, R * glm::scale(glm::mat4(1.0f), glm::vec3(0.16f, segH * 1.03f, w + 0.06f)), slit);    // 세로 빛 틈 (네 면 가운데)
-        drawMesh(cubeMesh, R * glm::scale(glm::mat4(1.0f), glm::vec3(w + 0.06f, segH * 1.03f, 0.16f)), slit);
+    if (part(BP_CORE))
+        drawModel(part(BP_CORE), R * glm::scale(glm::mat4(1.0f), glm::vec3(PILLAR_H * 0.4f, PILLAR_H * 0.85f, PILLAR_H * 0.4f)), Material{ slit.color, 0.0f, 1.0f, glow * 0.35f, PAT_MODEL });
+    // 떠도는 흑요석 파편
+    for (int i = 0; i < 12 && part(BP_SHARD_A) && part(BP_SHARD_B); ++i) {
+        const float a = i * 2.39996f + B.t * (0.25f + 0.04f * (i % 3)), r = 9.0f + 5.0f * ((i * 7) % 5) / 4.0f;
+        const glm::vec3 p = c + glm::vec3(cosf(a) * r, -PILLAR_H * 0.4f + PILLAR_H * 0.8f * ((i * 5) % 12) / 11.0f + sinf(globalTime + i), sinf(a) * r);
+        const glm::mat4 Ms = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), globalTime * 0.6f + i, glm::normalize(glm::vec3(1, i % 4, 2)));
+        drawModel(part(i % 2 ? BP_SHARD_B : BP_SHARD_A), Ms * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f + (i % 3))), Material{ glm::vec3(1.0f), 1.5f, 150.0f, 0.0f, PAT_MODEL });
     }
 }
 
@@ -937,9 +1012,12 @@ void updateBoss(float dt) {
     }
 }
 
+static bool shotPillarOnly = false;     // --bossshot -1: 기둥만 가까이서 본다
+
 void drawBoss() {
     if (B.stage == ST_OFF || currentCell != HUB_CELL) return;
     if (B.stage != ST_DEAD) drawPillar();
+    if (shotPillarOnly) return;
     for (int i = 0; i < (int)B.mirrors.size(); ++i)
         if (B.mirrors[i].alive && B.stage != ST_DEAD) drawMirror(B.mirrors[i], i);
     drawTrainsBoss();
@@ -995,15 +1073,15 @@ bool bossShotStep(int w, int h, int phase, const std::string& dir) {
         godMode = true;
         bossSelfTest();
         debugStartBoss();
-        jumpToPhase(phase);
-        B.phaseT = 3.1f;     // 바로 열차 기믹이 돌게 (포탈 장면 확인)
-        B.trainCd = 0.0f;
+        jumpToPhase(std::max(phase, 0));
+        shotPillarOnly = phase < 0;
+        if (phase >= 0) { B.phaseT = 3.1f; B.trainCd = 0.0f; }     // 바로 열차 기믹이 돌게 (포탈 장면 확인). 음수면 기둥만 보는 장면
     }
     helpT = 0.0f;
-    if (!rotAnimActive && now - t0 < 2.9) { player.pos = glm::vec3(0.0f, 1.0f, 26.0f); player.vel = glm::vec3(0.0f); }   // 보스 가까이에서 찍는다
+    if (!rotAnimActive && now - t0 < 2.9) { player.pos = phase < 0 ? glm::vec3(0.0f, 24.0f, 20.0f) : glm::vec3(0.0f, 1.0f, 26.0f); player.vel = glm::vec3(0.0f); }   // 보스 가까이에서 찍는다
     if (!rotAnimActive && B.stage != ST_OFF) {
         int i = pickMirror(curType());
-        aimAt(!B.trains.empty() ? B.trains[0].bPos : i >= 0 ? B.mirrors[i].c : BC);
+        aimAt(phase < 0 ? BC : !B.trains.empty() ? B.trains[0].bPos : i >= 0 ? B.mirrors[i].c : BC);
     }
     if (!rotAnimActive && now - t0 > 3.0 + saved * 0.6 && saved < 3) {
         const std::string path = dir + "/bossshot_" + std::to_string(phase) + "_" + std::to_string(saved) + ".ppm";
