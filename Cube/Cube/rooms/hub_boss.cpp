@@ -991,7 +991,8 @@ void drawMirror(const Mirror& m, int index, const glm::mat4& spin = glm::mat4(1.
     const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), m.n));
     const glm::mat4 M = glm::translate(glm::mat4(1.0f), m.c) * spin * glm::mat4(glm::vec4(x, 0), glm::vec4(0, 1, 0, 0), glm::vec4(m.n, 0), glm::vec4(0, 0, 0, 1));
     glm::vec3 col = typeColor(m.ring);
-    float glow = active ? 2.6f : 0.5f;
+    float glow = active ? 4.5f : 0.5f;     // 지금 기믹 거울: 테두리를 굵고 진하게
+    const float et = active ? 0.24f : 0.06f;
     const float k = m.hp / m.maxHp;
     const int crack = k < 1.0f / 3.0f ? 2 : k < 2.0f / 3.0f ? 1 : 0;
     if (crack == 1 && active) glow *= 0.6f + 0.4f * sinf(globalTime * 12.0f);
@@ -1011,8 +1012,8 @@ void drawMirror(const Mirror& m, int index, const glm::mat4& spin = glm::mat4(1.
             drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0), glm::vec3(t, m.h, 0.3f), frame);
         }
         if (shadowPass) continue;
-        drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0.17f), glm::vec3(m.w + t * 2.0f, 0.06f, 0.03f), edge);
-        drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0.17f), glm::vec3(0.06f, m.h, 0.03f), edge);
+        drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0.17f), glm::vec3(m.w + t * 2.0f + et, et, 0.03f), edge);
+        drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0.17f), glm::vec3(et, m.h + t * 2.0f, 0.03f), edge);
     }
     if (shadowPass || crack == 0) return;
     const Material line{ glm::vec3(0.9f, 0.95f, 1.0f), 0.0f, 1.0f, 2.0f, PAT_PLAIN };
@@ -1153,11 +1154,12 @@ float bossProxyScale(const Enemy& e) {
 }
 
 float bossGloom() {
+    const float MAX_GLOOM = 0.6f;     // 다 어두워져도 허브 빛의 절반쯤은 남긴다 (render.cpp 가 0.8 을 곱한다: 52% 밝기). 거울·적이 보이게
     switch (B.stage) {
     case ST_OFF: return 0.0f;
-    case ST_INTRO: return std::min(1.0f, B.stageT / 2.2f);       // 열차가 깨지며 불이 꺼져 간다
-    case ST_DEAD: return std::max(0.0f, 1.0f - B.stageT / 3.0f);  // 처치 뒤 빛이 돌아온다
-    default: return 1.0f;
+    case ST_INTRO: return MAX_GLOOM * std::min(1.0f, B.stageT / 2.2f);       // 열차가 깨지며 불이 꺼져 간다
+    case ST_DEAD: return MAX_GLOOM * std::max(0.0f, 1.0f - B.stageT / 3.0f);  // 처치 뒤 빛이 돌아온다
+    default: return MAX_GLOOM;
     }
 }
 

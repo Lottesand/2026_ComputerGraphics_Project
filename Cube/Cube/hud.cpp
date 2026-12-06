@@ -11,7 +11,7 @@
 // 글자는 예전부터 쓰던 5x7 비트맵 글꼴
 // ===================================================================
 namespace {
-const int ATLAS = 1024, ICON = 128;
+const int ATLAS = 2048, ICON = 128;     // 아이콘 256칸 (능력별 무기 아이콘까지 64개를 넘는다)
 const char INF_CH = '';             // ∞ 자리 (탄약 무한)
 struct Glyph { char c; unsigned char rows[7]; };
 const Glyph FONT[] = {
@@ -490,8 +490,9 @@ void renderHUD(int w, int h) {
         float S = 44 * ui, gap = 9 * ui, y0 = 30 * ui, right = w - 26 * ui;
         // 무기 (윤곽 아이콘이 있으면 그것, 없으면 선으로)
         float gw = 104 * ui, gx = right - gw;
-        if (icons.count("weapon")) {
-            auto& uv = icons["weapon"];
+        const std::string wIcon = icons.count("a" + std::to_string(abId) + "_weapon") ? "a" + std::to_string(abId) + "_weapon" : "weapon";   // 능력마다 무기 그림
+        if (icons.count(wIcon)) {
+            auto& uv = icons[wIcon];
             b.quadUV(gx, y0 - 30 * ui, gx + gw, y0 - 30 * ui + gw, uv.first, uv.second, glm::vec4(1, 1, 1, 0.92f));
         } else {
             const glm::vec2 gun[] = { {0.00f,0.17f},{0.10f,0.20f},{0.14f,0.24f},{0.52f,0.24f},{0.56f,0.28f},{0.70f,0.28f},
