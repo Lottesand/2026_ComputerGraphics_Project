@@ -216,17 +216,18 @@ static void clump(glm::vec3 c, glm::vec3 rad, int n, float size) {
     }
 }
 
-// 잎 충돌 (덮개·가지 끝 뭉치): 잎 판마다 잎이 그려지는 타원(room_21.frag leaf() 의 잎 자리 |위치/반폭|² < 0.8 쯤)에 0.7m 간격 점을 찍고,
-// 점이 1m² 넘게 지나는 2m 칸만 숨은 상자. 판 사이 빈틈·잎 바깥은 비어 있어 보이는 그대로 막히고 줄도 잎에만 걸린다
-static std::vector<size_t> leafCards;   // 충돌을 다는 잎 판 (덮개·가지 끝 뭉치. 바닥 고사리는 빼고)
-static void leafHit(const std::vector<size_t>& ids) {
-    const float V = 2.0f;
+// 잎 충돌: 잎 판마다 잎이 그려지는 타원(room_21.frag leaf() 의 잎 자리 |위치/반폭|² < 0.8 쯤)에 0.35V 간격 점을 찍고,
+// 점이 칸 넓이의 1/4 넘게 지나는 V 칸만 숨은 상자. 판 사이 빈틈·잎 바깥은 비어 있어 보이는 그대로 막히고 줄도 잎에만 걸린다.
+// 덮개·가지 끝 뭉치는 V = 2m, 작은 바닥 고사리 덤불은 0.75m
+static std::vector<size_t> leafCards;   // 덮개·가지 끝 뭉치 잎 판
+static void leafHit(const std::vector<size_t>& ids, float V) {
+    const float step = 0.35f * V;
     auto key = [](glm::ivec3 c) { return ((int64_t)(c.y + 1024) << 42) | ((int64_t)(c.z + 1024) << 21) | (int64_t)(c.x + 1024); };
     std::unordered_map<int64_t, int> hits;
     for (size_t id : ids) {
         const glm::mat4& M = cards[id].m;
         float sx = glm::length(glm::vec3(M[0])), sz = glm::length(glm::vec3(M[2]));
-        int nu = (int)ceilf(sx / 0.7f), nw = (int)ceilf(sz / 0.7f);
+        int nu = (int)ceilf(sx / step), nw = (int)ceilf(sz / step);
         for (int i = 0; i <= nu; ++i)
             for (int j = 0; j <= nw; ++j) {
                 float u = float(i) / nu - 0.5f, w = float(j) / nw - 0.5f;
@@ -697,7 +698,7 @@ static void build() {
         }
     }
 
-    leafHit(leafCards);
+    leafHit(leafCards, 2.0f);
 
     // ---------- 조사병단 발판 ----------
     int lanterns = 0;
@@ -771,13 +772,17 @@ static void build() {
         }
         ++made;
     }
-    for (int i = 0; i < 70; ++i) {   // 고사리 덤불 (충돌 없음)
+    std::vector<size_t> fernCards;
+    for (int i = 0; i < 70; ++i) {   // 고사리 덤불
         glm::vec2 c(rf(-86, 86), rf(-86, 86));
         if (onRoad(c.x, c.y, 0.5f)) continue;
         float s = rf(1.2f, 3.0f), a = rf(0, 6.28f);
         (void)a;
+        size_t c0 = cards.size();
         clump({ c.x, groundH(c.x, c.y) + s * 0.4f, c.y }, { s * 0.6f, s * 0.3f, s * 0.6f }, 5, s * 1.4f);   // 바닥 덤불도 잎 판 뭉치
+        for (size_t k = c0; k < cards.size(); ++k) fernCards.push_back(k);
     }
+    leafHit(fernCards, 0.75f);
 
     // ---------- 함정 길목: 부서진 보급 마차, 짐수레 바퀴, 상자 더미 (빈 땅을 절반 넘게 남긴다) ----------
     {
