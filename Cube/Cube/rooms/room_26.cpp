@@ -136,12 +136,18 @@ static const Mesh* softMesh(glm::vec3 h, float rc, float rv) {
 static bool gHide = false;   // 참이면 soft() 는 보이지 않는 충돌만 남긴다 (그 자리에 Meshy 모델을 둘 때)
 static const char* DIR = "assets/rooms/26/";
 static void hspan(glm::vec3 a, glm::vec3 b) { Box x{ (a + b) * 0.5f, glm::abs(b - a), Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 }, true }; x.hidden = true; localBoxes.push_back(x); }
-// 둥근 기둥 (가운데 cx, cz, 반지름 r, 높이 y0~y1) 의 충돌: 가로·세로·45° 상자 셋을 겹쳐 원에 가깝게 (네모 상자 하나면 모서리가 허공에서 막힌다)
+// 둥근 기둥 (가운데 cx, cz, 반지름 r, 높이 y0~y1) 의 충돌. 엔진 충돌은 축 정렬 상자뿐이라 원을 x 방향·z 방향 가는 띠(폭 약 1.5m)로 채운다.
+// 띠 길이는 띠 바깥 가장자리의 현 길이: 원 밖으로 나가는 곳이 없고 (보이지 않는 벽 없음), 두 방향이 서로의 계단 틈을 메운다
 static void hround(float cx, float cz, float r, float y0, float y1) {
-    const float a = r * 0.92f, b = r * 0.39f, d = r * 0.707f;
-    hspan({ cx - a, y0, cz - b }, { cx + a, y1, cz + b });
-    hspan({ cx - b, y0, cz - a }, { cx + b, y1, cz + a });
-    hspan({ cx - d, y0, cz - d }, { cx + d, y1, cz + d });
+    const int n = std::max(2, 2 * (int)ceilf(r / 1.5f));
+    const float step = 2.0f * r / n;
+    for (int i = 0; i < n; ++i) {
+        float a0 = -r + step * i, a1 = a0 + step, outer = std::max(fabsf(a0), fabsf(a1));
+        float hw = sqrtf(std::max(0.0f, r * r - outer * outer));
+        if (hw < 0.2f) continue;
+        hspan({ cx - hw, y0, cz + a0 }, { cx + hw, y1, cz + a1 });
+        hspan({ cx + a0, y0, cz - hw }, { cx + a1, y1, cz + hw });
+    }
 }
 // Meshy 모델 (bake_model --size --ground 로 실제 크기): p = 바닥 가운데, yaw 도. 모델이 없으면 false → 아래 둥근 메쉬가 그대로 보인다
 static bool prop(const char* name, glm::vec3 p, float yawDeg) {
@@ -274,7 +280,8 @@ static void build() {
                 hspan({ c.x - hs.x, y0, c.y - hs.y }, { c.x + hs.x, y1, c.y + hs.y });
             };
             for (int k = 0; k < 4; ++k) piece(2.0f + k * 2.5f, 4.5f + k * 2.5f, 2.6f, 4.2f - k * 0.3f, 7.4f - k * 0.5f);   // 팔
-            piece(12.0f, 17.0f, 3.0f, 0.0f, 5.0f);                                             // 바퀴
+            glm::vec2 w = c0 + d * 14.5f;
+            hround(w.x, w.y, 2.5f, 0.0f, 5.0f);                                                // 바퀴 (둥글게)
         }
         hspan({ -14.1f, 4.0f, 20.4f }, { -10.5f, 20.5f, 24.1f });                           // 기둥
         hspan({ -24.2f, 20.5f, 17.0f }, { -7.4f, 25.7f, 28.0f });                           // 좌판 아래 틀
