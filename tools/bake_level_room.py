@@ -25,7 +25,7 @@
 배경(invert_crop): crop 밖으로 잘라낸 것만 모은다. skip: 이름(무리)에 이 글자가 들어간 면은 버린다
 문 열기(SM64): 문짝마다 경첩(폭 방향 한쪽 끝)을 축으로 90도 돌리고, 충돌에서 뺀다. 쌍문은 양쪽으로 연다
 """
-import argparse, ctypes, hashlib, io, math, os, struct
+import argparse, ctypes, hashlib, io, math, os, re, struct
 from collections import defaultdict
 import numpy as np
 from PIL import Image
@@ -720,7 +720,8 @@ a = ap.parse_args()
 out = os.path.join(ROOMS, "%02d" % a.room)
 os.makedirs(out, exist_ok=True)
 for old in os.listdir(out):     # 예전 결과 (텍스처 수가 바뀌었을 수 있음)
-    if old.endswith((".cmesh", "_col.bin")) or (old.endswith((".png", ".jpg")) and "_t" in old):
+    # 굽기 텍스처는 <이름>_tNN.jpg|png 뿐 ("_t" 만 보면 lib_table_color.jpg 같은 모델 그림까지 지운다)
+    if old.endswith((".cmesh", "_col.bin")) or re.search(r"_t\d+\.(png|jpg)$", old):
         os.remove(os.path.join(out, old))
 for A in PRESETS[a.room]:
     CELL, HQ = A["cell"], A["hq"]

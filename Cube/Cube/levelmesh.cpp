@@ -186,7 +186,8 @@ static bool readLevel(const std::string& base, LevelMesh& L) {
     double tA = nowMs();
     // 1) 충돌은 처음부터 다른 스레드에서 (풀기 + 상자 만들기)
     std::vector<Box> col;
-    std::thread colThread([&]() { if (!readCollision(findAsset(base + "_col.bin"), col)) col.clear(); });
+    bool colOk = false;     // 충돌 없이 구운 배경 (상자 0개) 도 성공. 파일이 없거나 깨졌을 때만 실패
+    std::thread colThread([&]() { colOk = readCollision(findAsset(base + "_col.bin"), col); if (!colOk) col.clear(); });
     struct Joiner { std::thread& t; ~Joiner() { if (t.joinable()) t.join(); } } colJoin{ colThread };
     std::string data = readMaybeCompressed(findAsset(base + ".cmesh"));
     loadStat[0] += nowMs() - tA;
@@ -299,7 +300,7 @@ static bool readLevel(const std::string& base, LevelMesh& L) {
     L.col = std::move(col);
     loadStat[3] += nowMs() - tE;
     loadStat[4] += nowMs() - tA;
-    return !L.parts.empty() && !L.col.empty();
+    return !L.parts.empty() && colOk;
 }
 
 LevelMesh* loadLevelMesh(const std::string& dir, const std::string& name) {

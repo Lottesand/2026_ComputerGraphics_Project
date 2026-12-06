@@ -12,7 +12,7 @@
 //   벽: 학교 VR 투어 360° 사진 13곳을 벽에 투영 (tools/tuk_vr_pose.py 로 카메라 자리·방향을 풀고 tools/tuk_vr_project.py), 못 본 벽은 드론 사진
 //   실내 (tools/tuk_interiors.py, 실내 360° 사진을 상자에 투영, 바깥벽에 문을 뚫었다):
 //         체육관 (남쪽 문 → 농구 코트), 종합교육관 1층 도서관·열람실 (앞벽 문 두 개), 제2기숙사 1층 2인실·4인실 (남쪽 문)
-//   입체: 중앙광장은 1.5m 꺼진 광장 + 사방 계단·벽돌 담 (tools/tuk_terrain.py), 종합교육관 가운데 2층 높이 통로가 앞뒤로 뚫림,
+//   입체: 중앙광장은 0.6m 꺼지고 종합교육관 쪽(북)에 광장 폭 넓은 계단, 나머지 세 변은 낮은 돌 단 (tools/tuk_terrain.py SUNKEN), 종합교육관 가운데 2층 높이 통로가 앞뒤로 뚫림,
 //         공학관 E동 서쪽 끝 큰 흰 지붕판 + 흰 기둥 (tools/tuk_interiors.py PASSAGES·EXTRA_BOXES). 벽 사진은 3D 나무에 가린 곳은 안 쓴다
 //   없는 건물: 제2기숙사 (2017년, 55m) 는 브이월드에 없어 OSM 외곽선으로 세웠다 (tools/tuk_interiors.py MISSING)
 //   포털: 벽 가운데는 공중 높이라 닿지 않아서, 빈 땅 위·옥상 위 공중에 띄운 고리 6개 (방 좌표, +x -x +y -y +z -z)
@@ -69,7 +69,7 @@ void build() {
     addLevelCollision(vworld);
     addLevelCollision(interior);
     addLevelCollision(procbld);
-    // 방 바닥 외벽 (윗면 y -2.6, 꺼진 중앙광장(-1.5) 보다도 아래라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
+    // 방 바닥 외벽 (윗면 y -2.6, 땅 아래라 안 보인다): 테스트가 방 구조물을 다 지우고 빈 방에서 싸울 때 딛는 바닥
     Box floor{ glm::vec3(0.0f, -3.1f, 0.0f), glm::vec3(HALF.x * 2.0f + 2.0f, 1.0f, HALF.z * 2.0f + 2.0f),
                Material{ glm::vec3(0.3f), 0.0f, 1.0f, 0.0f, PAT_PLAIN }, true };
     floor.shellDir = glm::vec3(0.0f, -1.0f, 0.0f);
