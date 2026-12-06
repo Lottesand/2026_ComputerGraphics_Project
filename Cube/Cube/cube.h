@@ -739,6 +739,7 @@ void debugClearRoom();           // 디버그 (Shift+5): 현재 전투 방 즉�
 void updateBoss(float dt);                      // update() 에서 매 프레임 (적·총알 다음)
 void drawBoss();                                // drawWorld 에서 (그림자 패스 포함)
 void drawBossHud(Batch2D& b, int w, int h);
+void drawBossEnding(Batch2D& b, int w, int h);  // 보스 처치 뒤 엔딩 자막 (HUD 맨 위에)
 void resetBoss(bool newRun);                    // 방 이동(false), 새 판(true)
 void debugStartBoss();                          // Ctrl+9
 void debugBossSkip();                           // Ctrl+0: 지금 고리를 바로 깬다

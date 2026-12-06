@@ -48,7 +48,9 @@ enum Stage { ST_OFF, ST_INTRO, ST_FIGHT, ST_BREAK, ST_DYING, ST_DEAD };
 
 struct Boss {
     Stage stage = ST_OFF;
-    bool done = false, endingShown = false;
+    bool done = false;
+    glm::vec3 endPos{ 0.0f }, endLook{ 0.0f };      // 엔딩 동안 붙잡아 두는 자리와 처음 보던 곳
+    float clearTime = 0.0f;
     int order[BT_COUNT] = { 0, 1, 2, 3, 4, 5 };
     int phase = 0;
     float stageT = 0.0f, phaseT = 0.0f, t = 0.0f;
@@ -85,6 +87,11 @@ struct Boss {
 };
 Boss B;
 int lastCell = -1;
+float runClock = 0.0f;          // 이번 판 플레이 시간 (엔딩 자막의 CLEAR TIME)
+
+// 엔딩 (처치 뒤 ST_DEAD 의 stageT): 2초부터 여섯 포탈이 차례로 켜져 빛줄기가 가운데로 뻗고,
+// 모인 빛에서 작은 큐브가 조립되며 번쩍, 그 뒤 위아래 검은 띠와 자막. END_FREE 에 조작이 풀린다
+const float END_BEAM0 = 2.0f, END_BEAM_GAP = 0.6f, END_CORE0 = 5.8f, END_CORE_T = 1.4f, END_TEXT0 = 8.0f, END_FREE = 17.0f;
 const int BOX_TAG = 0;          // 보스가 boxes 에 넣은 상자의 owner
 
 int curType() { return B.order[std::min(B.phase, BT_COUNT - 1)]; }
@@ -880,6 +887,9 @@ void finishBoss() {
     B.platforms.clear();
     fadeColor = glm::vec3(1.0f);
     fadeT = 1.0f;
+    B.endPos = player.pos;
+    B.endLook = eyePosition() + forwardDir() * 60.0f;
+    B.clearTime = runClock;
     bannerText = "MIRROR WARDEN SHATTERED";
     bannerT = 4.0f;
 }
@@ -1182,6 +1192,7 @@ void resetBoss(bool newRun) {
     const bool done = B.done;     // 처치 기록은 판이 끝날 때까지 남긴다 (허브에 다시 와도 보스가 또 나오지 않게)
     B = Boss{};
     B.done = done && !newRun;
+    if (newRun) runClock = 0.0f;
     boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.owner == &BOX_TAG; }), boxes.end());
 }
 
@@ -1200,6 +1211,7 @@ void debugBossSkip() {
 }
 
 void updateBoss(float dt) {
+    if (!B.done) runClock += dt;
     if (currentCell != HUB_CELL) { lastCell = currentCell; return; }
     if (lastCell != HUB_CELL && lastCell >= 0 && B.stage == ST_OFF && !B.done) {
         if (hubBeacon && cubeSolved()) startBossFight();     // 방을 다 깨고 큐브가 조립된 뒤, 허브에 들어오는 순간 한 번
@@ -1230,10 +1242,24 @@ void updateBoss(float dt) {
         break;
     case ST_DEAD:
         if (B.stageT < 1.2f) timeScale = std::min(timeScale, 0.3f);      // 처치 순간 1.2초 느리게
-        if (B.stageT > 4.0f && !B.endingShown) {
-            B.endingShown = true;
-            bannerText = "THE CUBE IS WHOLE";
-            bannerT = 5.0f;
+        for (int i = 0; i < 6; ++i)         // 포탈이 켜질 때마다 한 음씩 높아지는 유리 소리
+            if (const float at = END_BEAM0 + i * END_BEAM_GAP; B.stageT >= at && B.stageT - dt < at) playSound("enemy/glass", 0.55f, 1.3f + i * 0.15f);
+        if (const float at = END_CORE0 + END_CORE_T; B.stageT >= at && B.stageT - dt < at) {      // 작은 큐브가 맞물리는 순간
+            playSound("enemy/glass", 1.0f, 0.45f);
+            spawnSparks(BC, glm::vec3(1.0f, 0.85f, 0.5f), 90, 16.0f);
+            fadeColor = glm::vec3(1.0f, 0.92f, 0.75f);
+            fadeT = 0.55f;
+        }
+        if (B.stageT > END_BEAM0 && B.stageT < END_FREE) {
+            // 엔딩 동안 카메라는 선로·기둥에 안 가리게 가운데 높이로 떠올라 큐브를 보고, 끝나기 전 제자리로 내려온다
+            glm::vec3 side = B.endPos - BC;
+            side.y = 0.0f;
+            side = glm::length(side) > 1.0f ? glm::normalize(side) : glm::vec3(0, 0, 1);
+            const glm::vec3 vantage = BC + side * 58.0f - glm::vec3(0, EYE_H + 4.0f, 0);
+            const float up = glm::smoothstep(END_BEAM0, END_BEAM0 + 2.5f, B.stageT), down = glm::smoothstep(END_FREE - 2.0f, END_FREE, B.stageT);
+            player.pos = glm::mix(glm::mix(B.endPos, vantage, up), B.endPos, down);
+            player.vel = glm::vec3(0.0f);
+            aimAt(glm::mix(glm::mix(B.endLook, BC, up), B.endLook, down));
         }
         break;
     default: break;
@@ -1334,6 +1360,70 @@ void drawPortals() {
     }
 }
 
+// 엔딩 그리기: 여섯 포탈 빛줄기가 가운데로 뻗고, 그 끝에서 3x3x3 작은 큐브가 흩어졌다 맞물리며 돈다
+void drawEnding() {
+    const float t = B.stageT;
+    for (int i = 0; i < 6; ++i) {
+        const float k = t - (END_BEAM0 + i * END_BEAM_GAP);
+        if (k < 0.0f) continue;
+        const glm::vec3 D = FACE_DIRS[i], col = portalColor(D), pos = portalWorldPos(D) - D * 3.0f;
+        const float grow = glm::clamp(k / 0.5f, 0.0f, 1.0f), pulse = 0.5f + 0.5f * sinf(globalTime * 6.0f + i);
+        drawVortex(pos, -D, 6.0f + 8.0f * grow, col, 1.0f);
+        const glm::vec3 d = (BC - pos) * grow;
+        const float L = glm::length(d), w = (0.3f + 0.9f * grow) * (0.8f + 0.4f * pulse);
+        if (L > 0.5f)
+            drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), pos + d * 0.5f) * orientTo(d) * glm::scale(glm::mat4(1.0f), glm::vec3(w, w, L)),
+                     Material{ col, 0.0f, 1.0f, 4.0f + 3.0f * pulse, PAT_PLAIN });
+        fxLights.push_back({ pos - D * 6.0f, col * 5.0f, 60.0f });
+    }
+    const float c = t - END_CORE0;
+    if (c <= 0.0f) return;
+    const bool locked = c > END_CORE_T;
+    const float spread = 1.0f + 2.0f * (1.0f - glm::smoothstep(0.0f, END_CORE_T, c)), s = 6.0f;
+    const float size = s * 0.9f * std::min(1.0f, c / 0.5f), glow = locked ? 2.0f + 1.5f * sinf(globalTime * 3.0f) : 3.5f;
+    const glm::mat4 R = glm::translate(glm::mat4(1.0f), BC) * glm::rotate(glm::mat4(1.0f), globalTime * 0.6f, glm::normalize(glm::vec3(0.4f, 1.0f, 0.2f)));
+    for (int z = -1; z <= 1; ++z)
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                const glm::vec3 p((float)x, (float)y, (float)z);
+                glm::vec3 col(1.0f, 0.95f, 0.85f);       // 가운데 칸(허브)은 흰빛, 나머지는 바깥쪽 면 색
+                float best = 0.5f;
+                for (int f = 0; f < 6; ++f) if (glm::dot(FACE_DIRS[f], p) > best) { best = glm::dot(FACE_DIRS[f], p); col = FACE_COLORS[f]; }
+                drawMesh(cubeMesh, R * TRS(p * s * spread, glm::vec3(size)), Material{ col, 0.0f, 1.0f, glow, PAT_PLAIN });
+            }
+    fxLights.push_back({ BC, glm::vec3(1.0f, 0.9f, 0.7f) * (locked ? 8.0f : 4.0f), 90.0f });
+}
+
+// 엔딩 자막 (HUD 맨 위): 위아래 검은 띠, 어둡게 깔고 한 줄씩. 조작이 풀린 뒤에도 새 판 안내는 남는다
+void drawBossEnding(Batch2D& b, int w, int h) {
+    if (B.stage != ST_DEAD || currentCell != HUB_CELL) return;
+    const float t = B.stageT, ui = h / 720.0f, cx = w * 0.5f;
+    const float out = 1.0f - glm::smoothstep(END_FREE, END_FREE + 2.0f, t);
+    const float bar = 70.0f * ui * glm::smoothstep(END_BEAM0, END_BEAM0 + 1.0f, t) * out;
+    b.rect(0, 0, (float)w, bar, glm::vec4(0, 0, 0, 1));
+    b.rect(0, h - bar, (float)w, bar, glm::vec4(0, 0, 0, 1));
+    b.rect(0, 0, (float)w, (float)h, glm::vec4(0, 0, 0, 0.7f * glm::smoothstep(END_TEXT0, END_TEXT0 + 1.5f, t) * out));
+    auto line = [&](float at, float y, float s, const std::string& str, glm::vec4 col) {
+        col.a *= glm::smoothstep(at, at + 0.8f, t) * out;
+        if (col.a > 0.0f) drawTextCentered(b, cx, y, s * ui, str, col);
+    };
+    int rooms = 0, abil = 0;
+    for (int c = 0; c < 27; ++c) rooms += c != HUB_CELL && roomCleared[c];
+    for (int i = 0; i < ITEM_COUNT; ++i) abil += abilityObtained(i);
+    const int sec = (int)B.clearTime;
+    char tm[32];
+    snprintf(tm, sizeof tm, "%d:%02d", sec / 60, sec % 60);
+    const glm::vec4 gold(1.0f, 0.82f, 0.4f, 1.0f), white(1.0f, 1.0f, 1.0f, 0.95f), dim(0.8f, 0.85f, 0.95f, 0.85f);
+    line(END_TEXT0, h * 0.64f, 5.0f, "THE CUBE IS WHOLE", gold);
+    line(END_TEXT0 + 1.5f, h * 0.55f, 2.2f, "MIRROR WARDEN DEFEATED", white);
+    line(END_TEXT0 + 2.5f, h * 0.47f, 1.8f, std::string("CLEAR TIME   ") + tm, dim);
+    line(END_TEXT0 + 3.0f, h * 0.43f, 1.8f, "ROOMS   " + std::to_string(rooms) + "/26", dim);
+    line(END_TEXT0 + 3.5f, h * 0.39f, 1.8f, "ABILITIES   " + std::to_string(abil) + "/" + std::to_string(ITEM_COUNT), dim);
+    line(END_TEXT0 + 5.0f, h * 0.28f, 2.6f, "THANK YOU FOR PLAYING", glm::vec4(0.45f, 0.92f, 1.0f, 1.0f));
+    if (t > END_TEXT0 + 6.5f)
+        drawTextCentered(b, cx, 96.0f * ui, 1.8f * ui, "[SHIFT+R] NEW RUN", glm::vec4(1, 1, 1, 0.55f + 0.4f * sinf(globalTime * 4.0f)));
+}
+
 static bool shotPillarOnly = false;     // --bossshot -1: 기둥만 가까이서 본다
 
 void drawBoss() {
@@ -1350,6 +1440,7 @@ void drawBoss() {
     if (shadowPass) return;
     drawPatternFx();
     drawPortals();
+    if (B.stage == ST_DEAD) drawEnding();
     if (B.sniper != -2 && !player.dead) {   // 저격 조준선: 빨간 저격수(render.cpp)와 같은 방식, 색만 파랑. 벽·장애물에 막히면 거기까지
         glm::vec3 to = B.sniperAim;
         float tHit = 1.0f;
@@ -1434,8 +1525,34 @@ static bool assemblyShotStep(int w, int h, const std::string& dir) {
     return saved < 5 && now - t0 < 30.0;
 }
 
+// --bossshot -4: 보스를 바로 처치해 엔딩 (빛줄기 → 작은 큐브 조립 → 자막 → 조작 풀림)
+static bool endingShotStep(int w, int h, const std::string& dir) {
+    static double t0 = -1.0;
+    static int saved = 0;
+    const double now = glfwGetTime();
+    if (t0 < 0.0) {
+        t0 = now;
+        godMode = true;
+        bossSelfTest();
+        debugStartBoss();
+        player.pos = glm::vec3(0.0f, 1.0f, 55.0f);
+        aimAt(BC);
+        finishBoss();
+    }
+    helpT = 0.0f;
+    const float times[5] = { 4.0f, 6.6f, 7.6f, 14.5f, 19.5f };     // 보스 stageT 기준
+    if (saved < 5 && B.stage == ST_DEAD && B.stageT > times[saved]) {
+        const std::string path = dir + "/endshot_" + std::to_string(saved) + ".ppm";
+        saveScreenshot(w, h, path);
+        std::cout << "[endshot] " << path << " t " << B.stageT << " clear " << B.clearTime << "\n";
+        ++saved;
+    }
+    return saved < 5 && now - t0 < 40.0;
+}
+
 bool bossShotStep(int w, int h, int type, const std::string& dir) {
     if (type == -3) return assemblyShotStep(w, h, dir);
+    if (type == -4) return endingShotStep(w, h, dir);
     static double t0 = -1.0;
     static int saved = 0;
     static bool broke = false;

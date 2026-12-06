@@ -203,6 +203,7 @@ void renderHUD(int w, int h) {
     }
     if (nearEncounter())
         drawTextCentered(b, cx, h * 0.38f, 2.4f * ui, "[F] INVESTIGATE", glm::vec4(1.0f, 0.4f, 0.95f, 1.0f));
+    drawBossEnding(b, w, h);
     if (wheelOpen) drawWheel(b, w, h);
     if (settingsOpen) drawSettings(b, w, h);
 
