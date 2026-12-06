@@ -241,6 +241,7 @@ void tryGrapple() {
         grap.active = grap.portal = true;
         grap.anchor = ph;
         player.onGround = false;
+        playSound("base/web_shoot", 0.7f, frand(0.95f, 1.05f));
         return;
     }
     if (!hit) return;
@@ -252,6 +253,7 @@ void tryGrapple() {
     }
     grap = g;
     player.onGround = false;
+    playSound("base/web_shoot", 0.7f, frand(0.95f, 1.05f));
 }
 
 // ===================================================================
@@ -827,6 +829,7 @@ void firePlayer() {
     bullets.push_back({muzzle, direction * stats.bulletSpeed, true, true, 3.0f});
     player.fireCd = stats.fireInterval;
     player.recoil = 1.0f;
+    playSound("base/shot", 0.55f, frand(0.95f, 1.05f));
     player.muzzleT = 0.05f;
 }
 
@@ -898,6 +901,7 @@ void updatePlayer(float dt) {
         // 스윙 중에 놓으면 진행 방향 + 위로 살짝 튕겨 나간다 (다음 줄을 걸 시간을 번다)
         if (!grap.onTrain && !grap.portal && glm::length(player.vel) > 8.0f)
             player.vel += (glm::normalize(player.vel) * 3.0f + glm::vec3(0, 5.0f, 0)) * stats.releasePop;
+        playSound("base/web_release", 0.5f, frand(0.95f, 1.05f));
         releaseGrapple();
     }
     grappleWasDown = hold;

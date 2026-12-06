@@ -300,7 +300,7 @@ void renderHUD(int w, int h) {
         for (size_t i = from; i + T <= b.tris.size(); i += T) {
             bool corner = true;
             for (int v = 0; v < 3; ++v)
-                if (b.tris[i + v * Batch2D::STRIDE] < w * 0.55f || b.tris[i + v * Batch2D::STRIDE + 1] > h * 0.42f) corner = false;
+                if (b.tris[i + v * Batch2D::STRIDE] < w * 0.65f || b.tris[i + v * Batch2D::STRIDE + 1] > h * 0.42f) corner = false;
             if (corner)
                 for (int v = 0; v < 3; ++v) b.tris[i + v * Batch2D::STRIDE + 1] += 110 * ui;
         }
