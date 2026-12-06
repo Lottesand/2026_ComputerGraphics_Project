@@ -1,9 +1,10 @@
 """방 16 (마리오 64 성) 허공 가장자리 막기: 충돌 상자(<구역>_col.bin)에서 걸어서·뛰어서 닿는 바닥을 찾고,
 그 바닥 바로 옆이 허공(아래에 디딜 곳이 전혀 없음)인 칸마다 보이는 벽 상자를 세운다 → <구역>_fence.bin (CCOL 형식 그대로).
 
-실행: python -I tools/room16_fence.py         (Cube/Cube/assets/rooms/16 의 castle, inside 둘 다)
-  마당: 둘레 절벽 꼭대기, 호수 모서리 (물 판이 섬 밖까지 뻗고 호수 바닥이 허공에 닿음)
-  성 안: 원작 추출에서 벽이 빠진 지하·복도 바닥 가장자리
+실행: python -I tools/room16_fence.py         (Cube/Cube/assets/rooms/16 의 castle)
+  둘레 절벽 꼭대기, 호수 모서리 (물 판이 섬 밖까지 뻗고 호수 바닥이 허공에 닿음), 성 지붕·탑 가장자리 (웹스윙으로 올라감)
+  지붕은 아래가 땅이어도 8m 넘게 떨어지는 가장자리에 2.6m 난간
+  찾기 시작점: 정문 앞 + 칸마다 맨 위 바닥 (지붕·탑 꼭대기처럼 걸어서는 못 가도 줄로 내려앉는 곳)
 벽은 허공 쪽 칸(0.5m)에 바닥 1m 아래부터 바닥 위 WALL_H 까지 (위에 천장이 있으면 천장까지). 같은 줄·같은 높이 칸은 하나로 합친다.
 만든 벽까지 넣고 다시 찾아서 새는 곳이 없을 때까지 되풀이한다.
 """
@@ -16,11 +17,14 @@ R = 90.0            # 방 반경
 STEP_UP = 2.2       # 한 번에 오를 수 있는 높이 (점프 6.5~8.9 m/s, 중력 18 → 1.2~2.2m)
 BODY = 1.8          # 몸 높이
 WALL_H = 4.5        # 바닥 위 벽 높이 (점프로 못 넘게)
+# 성 지붕·탑: 이 상자(x, z) 안, 이 높이 위 바닥에서 DROP 보다 깊이 떨어지는 가장자리도 막는다 (아래는 땅이지만 지붕에서 못 떨어지게)
+ROOF = ((-42.0, -88.0), (42.0, -28.0), 55.0)
+DROP = 8.0
+ROOF_H = 2.6        # 지붕 난간 높이 (점프 2.2m 보다 높게)
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Cube", "Cube", "assets", "rooms", "16")
-AREAS = {"castle": (0.0, 48.03, -34.5), "inside": (-13.23, 45.0, 13.0)}    # 정문 안쪽 시작점 (room_16.cpp GROUNDS_DOOR, INSIDE_DOOR)
-# 정문 (room_16.cpp): 문턱을 지나면 구역이 바뀌므로 문 앞뒤 칸에는 벽을 세우지 않는다 (x, y, z, 문 폭 절반 + 여유)
-DOORS = {"castle": (0.0, 48.03, -37.55), "inside": (-13.23, 45.0, 16.02)}
-DOOR_KEEP = (3.0, 3.0, 4.0)     # x, y, z 반폭
+AREAS = {"castle": (0.0, 48.03, -34.5)}     # 정문 앞 시작점
+# room_16.cpp DOOR_SHUT: 정문 문틀 구멍을 막는 닫힌 나무 문 (가운데 x y z, 크기). 찾을 때 같이 넣는다
+DOOR_SHUT = (0.0, 49.0, -37.5, 2.0, 2.0, 1.0)
 
 
 def read_boxes(path):
@@ -40,23 +44,33 @@ def raster(B):
     return cells
 
 
-def find_leaks(cells, start):
+def on_roof(c, h):
+    x, z = c[0] * S - R + S / 2, c[1] * S - R + S / 2
+    return ROOF[0][0] < x < ROOF[1][0] and ROOF[0][1] < z < ROOF[1][1] and h > ROOF[2]
+
+
+def find_leaks(cells, start, tops, orig):
     def free(c, y0, y1):
         return all(not (a < y1 and b > y0) for a, b in cells.get(c, ()))
 
-    def floors(c):
-        return sorted({round(b, 2) for a, b in cells.get(c, ())})
+    def floors(c):      # 디딜 곳은 원래 충돌 윗면만 (세운 벽 꼭대기는 줄 걸고 올라서는 곳이라 따지지 않는다: 안 그러면 벽이 밖으로 자란다)
+        return sorted({round(b, 2) for a, b in orig.get(c, ())})
 
     si, sj = int((start[0] + R) / S), int((start[2] + R) / S)
     h0 = max(h for h in floors((si, sj)) if h <= start[1] + 1 and free((si, sj), h + 0.05, h + BODY))
-    s0 = (si, sj, h0)
-    seen, q, leaks = {s0}, deque([s0]), {}
+    seeds = {(si, sj, h0)}
+    for c, top in tops.items():                 # 칸마다 원래 맨 위 바닥 (새로 세운 벽 꼭대기는 빼서 벽이 밖으로 자라지 않게)
+        if free(c, top + 0.05, top + BODY):
+            seeds.add((c[0], c[1], top))
+    seen, q, leaks = set(seeds), deque(seeds), {}
     while q:
         i, j, h = q.popleft()
         for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             c = (i + di, j + dj)
             cand = [f for f in floors(c) if f <= h + STEP_UP and free(c, f + 0.05, f + BODY) and free(c, max(f, h) + 0.05, max(f, h) + BODY)]
-            if cand:
+            if cand and on_roof(c, h) and max(cand) < h - DROP:
+                leaks[c] = min(leaks.get(c, 1e9), h)
+            elif cand:
                 nd = (c[0], c[1], max(cand))
                 if nd not in seen:
                     seen.add(nd)
@@ -69,7 +83,7 @@ def find_leaks(cells, start):
 def walls_for(cells, leaks):
     out = []
     for (i, j), h in leaks.items():
-        top = h + WALL_H
+        top = h + (ROOF_H if on_roof((i, j), h) else WALL_H)
         for a, b in cells.get((i, j), ()):       # 위에 천장(상자 밑면)이 있으면 거기까지
             if a > h + BODY and a < top:
                 top = a
@@ -103,18 +117,15 @@ def walls_for(cells, leaks):
 
 def main():
     for name, start in AREAS.items():
-        B = read_boxes(os.path.join(DIR, name + "_col.bin"))
+        B = np.vstack([read_boxes(os.path.join(DIR, name + "_col.bin")), np.array([DOOR_SHUT], np.float32)])
         fence = []
+        orig = raster(B)
+        tops = {c: round(max(b for a, b in iv), 2) for c, iv in orig.items()}
         for it in range(6):
             allb = np.vstack([B, np.array(fence, np.float32).reshape(-1, 6)]) if fence else B
             cells = raster(allb)
-            leaks, reached = find_leaks(cells, start)
+            leaks, reached = find_leaks(cells, start, tops, orig)
             print(f"{name} pass {it}: reached {reached} leak cells {len(leaks)}")
-            if not leaks:
-                break
-            d = DOORS[name]
-            leaks = {c: h for c, h in leaks.items()
-                     if not (abs(c[0] * S - R + S / 2 - d[0]) < DOOR_KEEP[0] and abs(h - d[1]) < DOOR_KEEP[1] and abs(c[1] * S - R + S / 2 - d[2]) < DOOR_KEEP[2])}
             if not leaks:
                 break
             fence += walls_for(cells, leaks)
