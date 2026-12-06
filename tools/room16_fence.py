@@ -3,7 +3,7 @@
 
 실행: python -I tools/room16_fence.py         (Cube/Cube/assets/rooms/16 의 castle)
   둘레 절벽 꼭대기, 호수 모서리 (물 판이 섬 밖까지 뻗고 호수 바닥이 허공에 닿음), 성 지붕·탑 가장자리 (웹스윙으로 올라감)
-  지붕은 아래가 땅이어도 8m 넘게 떨어지는 가장자리에 2.6m 난간
+  지붕은 아래가 땅이어도 8m 넘게 떨어지는 가장자리에도 같은 벽
   찾기 시작점: 정문 앞 + 칸마다 맨 위 바닥 (지붕·탑 꼭대기처럼 걸어서는 못 가도 줄로 내려앉는 곳)
 벽은 허공 쪽 칸(0.5m)에 바닥 1m 아래부터 바닥 위 WALL_H 까지 (위에 천장이 있으면 천장까지). 같은 줄·같은 높이 칸은 하나로 합친다.
 만든 벽까지 넣고 다시 찾아서 새는 곳이 없을 때까지 되풀이한다.
@@ -16,11 +16,13 @@ S = 0.5             # 칸 (m)
 R = 90.0            # 방 반경
 STEP_UP = 2.2       # 한 번에 오를 수 있는 높이 (점프 6.5~8.9 m/s, 중력 18 → 1.2~2.2m)
 BODY = 1.8          # 몸 높이
-WALL_H = 4.5        # 바닥 위 벽 높이 (점프로 못 넘게)
+WALL_H = 4.5        # 바닥 위 벽 높이 (점프 2.2m + 몸이 넘어서는 계단 높이 STEP_H 0.6m 보다 넉넉히)
+DEPTH = 10.0        # 벽 아래 끝: 바닥 이만큼 아래 (벽 바로 옆 좁은 틈으로 떨어지면 벽 밑으로 빠진다. 3m 면 탑 꼭대기에서 빠졌다)
+GROW = 0.25         # 벽 상자를 xz 로 이만큼씩 두껍게: 비스듬한 가장자리의 칸이 모서리끼리만 닿으면 그 틈으로 빠진다
 # 성 지붕·탑: 이 상자(x, z) 안, 이 높이 위 바닥에서 DROP 보다 깊이 떨어지는 가장자리도 막는다 (아래는 땅이지만 지붕에서 못 떨어지게)
-ROOF = ((-42.0, -88.0), (42.0, -28.0), 55.0)
+ROOF = ((-46.0, -88.0), (46.0, -28.0), 55.0)
 DROP = 8.0
-ROOF_H = 2.6        # 지붕 난간 높이 (점프 2.2m 보다 높게)
+NEAR = 2.0          # 지붕 벽 꼭대기는 이 반경 안 가장 높은 바닥 + WALL_H
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Cube", "Cube", "assets", "rooms", "16")
 AREAS = {"castle": (0.0, 48.03, -34.5)}     # 정문 앞 시작점
 # room_16.cpp DOOR_SHUT: 정문 문틀 구멍을 막는 닫힌 나무 문 (가운데 x y z, 크기). 찾을 때 같이 넣는다
@@ -80,14 +82,18 @@ def find_leaks(cells, start, tops, orig):
     return leaks, len(seen)
 
 
-def walls_for(cells, leaks):
+def walls_for(cells, leaks, tops):
     out = []
+    near = int(NEAR / S)
     for (i, j), h in leaks.items():
-        top = h + (ROOF_H if on_roof((i, j), h) else WALL_H)
+        top = h + WALL_H
+        if on_roof((i, j), h):      # 지붕: 둘레 2m 안 가장 높은 원래 바닥 기준 (높이가 다른 난간끼리 계단이 되어 밟고 넘지 않게)
+            top = max([h] + [t for di in range(-near, near + 1) for dj in range(-near, near + 1)
+                             if (t := tops.get((i + di, j + dj))) is not None and t < h + 6.0]) + WALL_H
         for a, b in cells.get((i, j), ()):       # 위에 천장(상자 밑면)이 있으면 거기까지
             if a > h + BODY and a < top:
                 top = a
-        out.append((i, j, h - 1.0, top))
+        out.append((i, j, h - (1.0 if on_roof((i, j), h) else DEPTH), top))     # 지붕 난간은 성 벽면을 덮지 않게 얕게
     # 같은 x 줄(또는 z 줄)에서 이웃하고 높이가 같은 칸끼리 합친다
     out.sort(key=lambda w: (round(w[2], 1), round(w[3], 1), w[0], w[1]))
     boxes, used = [], set()
@@ -111,7 +117,7 @@ def walls_for(cells, leaks):
             used.add((i + di * k, j + dj * k))
         x0, z0 = i * S - R, j * S - R
         sx, sz = S * (n if di else 1), S * (n if dj else 1)
-        boxes.append((x0 + sx / 2, (y0 + y1) / 2, z0 + sz / 2, sx, y1 - y0, sz))
+        boxes.append((x0 + sx / 2, (y0 + y1) / 2, z0 + sz / 2, sx + 2 * GROW, y1 - y0, sz + 2 * GROW))
     return boxes
 
 
@@ -128,7 +134,7 @@ def main():
             print(f"{name} pass {it}: reached {reached} leak cells {len(leaks)}")
             if not leaks:
                 break
-            fence += walls_for(cells, leaks)
+            fence += walls_for(cells, leaks, tops)
         with open(os.path.join(DIR, name + "_fence.bin"), "wb") as f:
             f.write(b"CCOL" + struct.pack("<I", len(fence)))
             f.write(np.array(fence, "<f4").tobytes())
