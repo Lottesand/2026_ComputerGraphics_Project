@@ -328,6 +328,7 @@ int portalTarget(glm::vec3 D) {
 // D 방향으로 나가서 칸 id 로 들어간다. 큐브 방향과 월드 방향이 같으므로 반대쪽(-D) 벽 근처에서 나타난다
 void travelTo(int id, glm::vec3 D, bool viaTrain) {
     releaseGrapple();
+    resetBoss(false);
     currentCell = id;
     worldOrient = cubies[id].orient;
     buildLocalWorld(id);
@@ -403,6 +404,7 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
 }
 
 void restartRun() {
+    resetBoss(true);
     resetTransform();
     resetEnemyUnlocks();
     resetItems();
@@ -521,6 +523,7 @@ void updateTrainRide(float dt) {
 float snipeCharge(const Enemy& e) { return e.elite ? SNIPE_CHARGE * 0.6f : SNIPE_CHARGE; }
 
 float enemyScale(const Enemy& e) {
+    if (e.kind == EK_MIRROR) return bossProxyScale(e);
     return (e.enlargedUntil > globalTime ? 1.5f : 1.0f) * (e.mutant ? 1.5f : 1.0f);
 }
 
@@ -715,6 +718,7 @@ static float hitSoundT[3] = { -1e9f, -1e9f, -1e9f }, deathSoundT[4] = { -1e9f, -
 // 죽으면 15조각이 각각 그 자리에서 쪼개져 날아간다: 조각마다 파편 몇 개를 그 조각의 상자 안에 뿌리고 맞은 방향 + 몸 바깥으로
 void killEnemy(Enemy& e, glm::vec3 hitDir) {
     e.alive = false;
+    if (e.kind == EK_MIRROR) return;    // 보스 거울: 죽지 않고 거울 1 피해로 바뀐다 (updateBoss 가 읽고 되살린다)
     ++kills;
     onEnemyKilledItems(e.pos);
     const glm::vec3 skin = e.rusher ? M_RUSHER.color : M_ENEMY.color, glow = e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color;
@@ -1122,7 +1126,7 @@ void updateEnemies(float dt) {
     std::vector<glm::vec3> before(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i) before[i] = enemies[i].pos;
     for (auto& e : enemies) {
-        if (!e.alive) continue;
+        if (!e.alive || e.kind == EK_MIRROR) continue;     // 보스 거울은 updateBoss 가 옮긴다
         const float worldDt = dt;
         const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
         if (dt <= 0.0f) continue;
@@ -1470,6 +1474,7 @@ void update(float realDt) {
     updateEnemies(worldDt);
     updateBullets(worldDt);
     updateDebris(worldDt);
+    updateBoss(worldDt);
 
     // 정해진 웨이브를 다 막으면 방 클리어 → 이 방의 포털이 열린다
     if (!roomCleared[currentCell] && !player.dead) {

@@ -1,0 +1,907 @@
+// 허브 최종 보스 "거울 관리자 (Mirror Warden)". 기획은 저장소 루트 BOSS.md
+// 허브(칸 13)에서만 돈다. 보스 몸과 거울은 월드 좌표(중력 아래 = -y, 바닥 y = 0)에 두어 허브가 돌아도 늘 같은 자리에 있다.
+// 거울 한 장마다 대리 적(Enemy, kind EK_MIRROR)을 enemies 에 하나 두어 총알·능력이 별도 코드 없이 거울을 맞힌다.
+#include "cube.h"
+
+namespace {
+
+enum BossType { BT_SWARM = 0, BT_SNIPER, BT_AIR, BT_PARKOUR, BT_TICK, BT_RAID, BT_COUNT };
+// 유형 → 허브 면(방 좌표 FACE_DIRS 번호). 색은 FACE_COLORS[면]: 빨강 물량, 파랑 스나, 흰색 공중, 초록 파쿠르, 주황 틱뎀, 노랑 레이드(원래 바닥)
+const int TYPE_FACE[BT_COUNT] = { 0, 5, 2, 4, 1, 3 };
+const char* const TYPE_NAME[BT_COUNT] = { "SWARM", "SNIPER", "AIR", "PARKOUR", "TICK", "RAID" };
+const int RING_COUNT[BT_COUNT] = { 8, 6, 8, 4, 8, 0 };
+const float RING_HP[BT_COUNT] = { 14.0f, 10.0f, 12.0f, 12.0f, 12.0f, 0.0f };
+const float PILLAR_HP = 150.0f;
+const float PROXY_HP = 1000.0f;        // 대리 적 HP. 줄어든 만큼이 거울 피해
+const float MAX_HIT = 8.0f;            // 한 거울이 한 프레임에 받는 최대 피해 (한 방 능력이 한 장을 바로 지우지 않게)
+const float KILL_DMG = 1.0f;           // killEnemy 로 바로 죽이는 공격(기본 총알 등) = 거울 1 피해
+const uint8_t PILLAR_VAR = 255;
+const glm::vec3 BC(0.0f, 26.0f, 0.0f); // 기둥 가운데 (월드)
+const float PILLAR_H = 22.0f, PILLAR_W = 4.2f;
+const glm::vec3 TRAIN_FLASH(0.2f, 1.0f, 0.95f);
+const float IN_LEN = 45.0f, OUT_LEN = 100.0f;
+const int TRAIN_CARS = 4;
+
+struct Mirror {
+    int ring = 0, slot = 0;
+    float hp = 0.0f, maxHp = 1.0f, hitT = 0.0f, warnT = 0.0f;
+    bool alive = true, proxied = false;
+    glm::vec3 c{ 0.0f }, n{ 0, 0, 1 };
+    float w = 3.0f, h = 6.0f;
+};
+struct Train {
+    int stage = 0;                  // 0 예고, 1 달림, 2 끝
+    float t = 0.0f, s = 0.0f, speed = 40.0f;
+    int a = -1, b = -1;             // 들어갈·나올 거울 번호 (-1 이면 기둥)
+    glm::vec3 aPos{ 0.0f }, bPos{ 0.0f }, inDir{ 1, 0, 0 }, outDir{ 1, 0, 0 };
+    bool primary = true, aimed = false, hit = false;
+};
+struct Homer { glm::vec3 pos, vel; float life; };
+struct Stone { glm::vec3 c; bool fake; };
+
+enum Stage { ST_OFF, ST_INTRO, ST_FIGHT, ST_BREAK, ST_DYING, ST_DEAD };
+
+struct Boss {
+    Stage stage = ST_OFF;
+    bool done = false, endingShown = false;
+    int order[BT_COUNT] = { 0, 1, 2, 3, 4, 5 };
+    int phase = 0;
+    float stageT = 0.0f, phaseT = 0.0f, t = 0.0f;
+    float pillarHp = PILLAR_HP, pillarHit = 0.0f;
+    bool pillarProxied = false;
+    float trainCd = 6.0f, attackCd = 2.0f, spawnCd = 3.0f, cloneCd = 4.0f;
+    int sniper = -2;                // 조준 중인 거울 (-1 기둥, -2 없음)
+    float sniperT = 0.0f;
+    glm::vec3 sniperFrom{ 0.0f }, sniperAim{ 0.0f };
+    float floorT = 0.0f, floorTick = 0.0f;
+    bool floorHot = false;
+    std::vector<Mirror> mirrors;
+    std::vector<Train> trains;
+    std::vector<Homer> homers;
+    std::vector<Stone> stones;
+    std::vector<glm::vec3> platforms;
+};
+Boss B;
+bool everScrambled = false;
+int lastCell = -1;
+const int BOX_TAG = 0;          // 보스가 boxes 에 넣은 상자의 owner
+
+int curType() { return B.order[std::min(B.phase, BT_COUNT - 1)]; }
+glm::vec3 typeColor(int ty) { return FACE_COLORS[TYPE_FACE[ty]]; }
+glm::vec3 chestPos() { return player.pos + glm::vec3(0, 1.1f, 0); }
+bool fighting() { return B.stage == ST_FIGHT; }
+
+// 큐브 여섯 면이 각각 한 색인지 (DESIGN.md 1절: 겉면 색만 본다)
+bool cubeSolved() {
+    for (int f = 0; f < 6; ++f) {
+        const glm::vec3 d = FACE_DIRS[f];
+        int want = -1;
+        for (const Cubie& c : cubies) {
+            if (glm::dot(glm::vec3(c.pos), d) < 0.5f) continue;
+            const glm::vec3 local = glm::transpose(c.orient) * d;
+            int lf = 0;
+            for (int k = 0; k < 6; ++k)
+                if (glm::dot(local, FACE_DIRS[k]) > 0.5f) lf = k;
+            if (want < 0) want = lf;
+            else if (want != lf) return false;
+        }
+    }
+    return true;
+}
+
+// 허브 방향 O 에서 방 좌표 면 face 가 바닥(월드 -y)이 되는 새 방향
+glm::mat3 faceDown(const glm::mat3& O, int face) {
+    const glm::vec3 v = O * FACE_DIRS[face], down(0, -1, 0);
+    if (glm::length(v - down) < 0.1f) return O;
+    const glm::mat3 cands[] = { quarterTurn(0, 1), quarterTurn(0, 3), quarterTurn(2, 1), quarterTurn(2, 3), quarterTurn(0, 2) };
+    for (const glm::mat3& R : cands)
+        if (glm::length(R * v - down) < 0.1f) return R * O;
+    return O;
+}
+
+void rotateHubTo(int face) {
+    cubies[HUB_CELL].orient = faceDown(cubies[HUB_CELL].orient, face);
+    applyCubeToWorld();     // 바뀌었으면 1.1초 회전 연출 (그동안 update 가 멈춘다)
+}
+
+// ---------------- 거울 배치 ----------------
+void ringPose(int ring, int slot, bool active, glm::vec3& c, glm::vec3& n, float& w, float& h) {
+    const int count = std::max(RING_COUNT[ring], 1);
+    const float base = slot * 2.0f * PI / count, tt = B.t;
+    float a, r, y;
+    if (!active) {      // 뒤에서 작게·흐리게: 고리마다 높이를 달리 해 기둥을 감싼다
+        const float dir = ring % 2 ? 1.0f : -1.0f;
+        a = base + tt * 0.45f * dir + ring;
+        r = 5.0f + ring * 0.55f;
+        y = BC.y - 8.0f + ring * 3.3f;
+        w = 1.5f; h = 2.8f;
+    } else {
+        w = 3.0f; h = 6.0f;
+        switch (ring) {
+        case BT_SWARM:   a = base + tt * 0.22f; r = 11.0f; y = 5.0f + 1.2f * sinf(tt * 1.3f + slot); break;
+        case BT_SNIPER:  a = base + tt * 0.07f; r = 38.0f; y = 18.0f + 11.0f * (slot % 3); break;
+        case BT_AIR:     a = base + tt * 0.16f; r = 18.0f; y = 24.0f + 10.0f * (slot % 2); break;
+        case BT_PARKOUR: a = base + tt * 0.25f; r = 5.5f;  y = 37.0f; break;
+        default:         a = base + tt * 0.30f; r = 16.0f; y = 10.0f + 10.0f * (slot % 2); break;
+        }
+    }
+    n = glm::vec3(cosf(a), 0.0f, sinf(a));
+    c = glm::vec3(BC.x, y, BC.z) + n * r;
+}
+
+void layoutMirrors() {
+    const float k = glm::smoothstep(0.0f, 1.5f, B.phaseT);    // 지금 고리는 1.5초에 걸쳐 앞으로 나온다
+    for (Mirror& m : B.mirrors) {
+        const bool active = m.ring == curType() && (B.stage == ST_FIGHT || B.stage == ST_BREAK);
+        glm::vec3 c0, n0, c1, n1;
+        float w0, h0, w1, h1;
+        ringPose(m.ring, m.slot, false, c0, n0, w0, h0);
+        if (!active) { m.c = c0; m.n = n0; m.w = w0; m.h = h0; continue; }
+        ringPose(m.ring, m.slot, true, c1, n1, w1, h1);
+        m.c = glm::mix(c0, c1, k);
+        m.n = glm::normalize(glm::mix(n0, n1, k) + glm::vec3(0.0001f));
+        m.w = glm::mix(w0, w1, k);
+        m.h = glm::mix(h0, h1, k);
+    }
+}
+
+int pickMirror(int ring) {
+    std::vector<int> c;
+    for (int i = 0; i < (int)B.mirrors.size(); ++i)
+        if (B.mirrors[i].alive && (ring < 0 || B.mirrors[i].ring == ring)) c.push_back(i);
+    return c.empty() ? -1 : c[(size_t)frand(0.0f, (float)c.size() - 0.001f)];
+}
+
+int minionCount() {
+    int n = 0;
+    for (const Enemy& e : enemies) n += e.alive && e.kind != EK_MIRROR;
+    return n;
+}
+
+// ---------------- 피해와 깨짐 ----------------
+void glassBurst(glm::vec3 c, glm::vec3 n, glm::vec3 tint, int count, glm::vec3 half, float speed) {
+    for (int i = 0; i < count; ++i) {
+        const bool glow = i % 5 == 0;
+        Shard s;
+        s.pos = c + glm::vec3(frand(-1, 1), frand(-1, 1), frand(-1, 1)) * half;
+        s.vel = n * frand(1.0f, 5.0f) * speed + glm::vec3(frand(-3, 3), frand(-1, 4), frand(-3, 3));
+        s.axis = glm::normalize(glm::vec3(frand(-1, 1), frand(-1, 1), frand(-1, 1)) + glm::vec3(0.001f));
+        s.angle = frand(0, 6.28f);
+        s.angVel = frand(3, 12);
+        s.size = frand(0.25f, 0.7f);
+        s.life = frand(5, 8);
+        s.glow = glow;
+        s.color = glow ? tint : glm::vec3(0.72f, 0.78f, 0.88f) * frand(0.6f, 1.0f);
+        shards.push_back(s);
+    }
+    if (shards.size() > 900) shards.erase(shards.begin(), shards.begin() + (shards.size() - 900));
+}
+
+void shatterMirror(Mirror& m) {
+    m.alive = false;
+    glassBurst(m.c, m.n, typeColor(m.ring), 60, glm::vec3(m.w * 0.5f, m.h * 0.5f, m.w * 0.5f), 1.0f);
+    spawnSparks(m.c, typeColor(m.ring), 20, 6.0f);
+}
+
+void hurtMirror(Mirror& m, float dmg, bool gated) {
+    if (!m.alive || dmg <= 0.0f) return;
+    if (gated) {
+        const float d = glm::distance(chestPos(), m.c);
+        if (m.ring == BT_PARKOUR && d > 12.0f) {     // 꼭대기 거울은 가까이 올라가야 깨진다
+            spawnSparks(m.c + m.n * 0.3f, glm::vec3(0.5f, 0.7f, 1.0f), 4, 2.0f);
+            return;
+        }
+        if (m.ring == BT_SWARM && d < 7.0f) dmg *= 2.0f;    // 물량전: 근접·광역 보너스
+    }
+    m.hp -= std::min(dmg, MAX_HIT);
+    m.hitT = 0.15f;
+    if (m.hp <= 0.0f) shatterMirror(m);
+}
+
+void hurtPillar(float dmg) {
+    if (B.pillarHp <= 0.0f) return;
+    B.pillarHp -= std::min(dmg, MAX_HIT);
+    B.pillarHit = 0.15f;
+    if (B.pillarHp <= 0.0f) {
+        B.pillarHp = 0.0f;
+        B.stage = ST_DYING;
+        B.stageT = 0.0f;
+        bannerText = "THE WARDEN CRACKS";
+        bannerT = 2.0f;
+    }
+}
+
+// 대리 적이 받은 피해: HP 가 줄어든 만큼 + killEnemy 로 죽었거나(alive false) 지워졌으면(nullptr) 1
+float proxyTaken(const Enemy* e) {
+    if (!e) return KILL_DMG;
+    return (PROXY_HP - e->hp) + (e->alive ? 0.0f : KILL_DMG);
+}
+
+void setProxy(Enemy& e, uint8_t var, glm::vec3 center) {
+    e.kind = EK_MIRROR;
+    e.var = var;
+    e.alive = true;
+    e.hp = PROXY_HP;
+    e.rusher = e.drone = false;
+    e.spawnT = 1.0f;
+    e.shootCd = e.atkCd = 1.0e9f;
+    e.frozenUntil = e.windLiftUntil = e.windDashUntil = e.enlargedUntil = 0.0f;
+    e.vel = glm::vec3(0.0f);
+    e.pos = center - glm::vec3(0, ENEMY_H * bossProxyScale(e) * 0.5f, 0);
+}
+
+void syncProxies() {
+    const size_t n = B.mirrors.size();
+    std::vector<Enemy*> px(n, nullptr);
+    Enemy* pillar = nullptr;
+    for (Enemy& e : enemies) {
+        if (e.kind != EK_MIRROR) continue;
+        if (e.var == PILLAR_VAR) pillar = &e;
+        else if ((size_t)e.var < n) px[e.var] = &e;
+    }
+    for (size_t i = 0; i < n; ++i)
+        if (B.mirrors[i].proxied) hurtMirror(B.mirrors[i], proxyTaken(px[i]), true);
+    if (B.pillarProxied) hurtPillar(proxyTaken(pillar));
+
+    // 이번 프레임 맞을 수 있는 것만 대리 적을 둔다. 필요 없어진 것은 죽여 두면 다음 updateEnemies 가 지운다
+    std::vector<size_t> add;
+    for (size_t i = 0; i < n; ++i) {
+        Mirror& m = B.mirrors[i];
+        const bool want = fighting() && m.alive && m.ring == curType() && B.phaseT > 1.0f;
+        if (want) { if (px[i]) setProxy(*px[i], (uint8_t)i, m.c); else add.push_back(i); }
+        else if (px[i]) px[i]->alive = false;
+        m.proxied = want;
+    }
+    const bool wantPillar = fighting() && curType() == BT_RAID && B.phaseT > 1.0f && B.pillarHp > 0.0f;
+    if (wantPillar && pillar) setProxy(*pillar, PILLAR_VAR, BC);
+    else if (pillar) pillar->alive = false;
+    B.pillarProxied = wantPillar;
+    // push_back 은 위 포인터를 무효로 만들므로 맨 끝에
+    for (size_t i : add) { enemies.push_back(Enemy{}); setProxy(enemies.back(), (uint8_t)i, B.mirrors[i].c); }
+    if (wantPillar && !pillar) { enemies.push_back(Enemy{}); setProxy(enemies.back(), PILLAR_VAR, BC); }
+}
+
+// ---------------- 보스 상자 (스나이퍼 장애물, 공중 발판, 파쿠르 징검다리) ----------------
+void syncBoxes() {
+    std::vector<Box> want;
+    const Material obs{ glm::vec3(0.03f, 0.03f, 0.04f), 1.3f, 120.0f, 0.0f, PAT_PLAIN };
+    const Material plat{ glm::vec3(0.5f, 0.56f, 0.66f), 1.1f, 110.0f, 0.12f, PAT_PLAIN };
+    if (B.stage == ST_FIGHT || B.stage == ST_BREAK) {
+        if (curType() == BT_SNIPER)
+            for (int j = 0; j < 8; ++j) {
+                const float a = j * PI * 0.25f + B.t * (j % 2 ? 0.32f : -0.22f);
+                want.push_back(Box{ glm::vec3(cosf(a) * 24.0f, 20.0f, sinf(a) * 24.0f), glm::vec3(5.0f, 32.0f, 5.0f), obs, true });
+            }
+        for (const glm::vec3& p : B.platforms) want.push_back(Box{ p, glm::vec3(3.0f, 0.5f, 3.0f), plat, true });
+        for (const Stone& s : B.stones)
+            if (!s.fake) want.push_back(Box{ s.c, glm::vec3(3.2f, 0.35f, 3.2f), plat, true });
+    }
+    std::vector<int> mine;
+    for (int i = 0; i < (int)boxes.size(); ++i)
+        if (boxes[i].owner == &BOX_TAG) mine.push_back(i);
+    for (Box& b : want) { b.owner = &BOX_TAG; b.moving = true; }     // moving: 충돌 격자에 넣지 않고 늘 검사
+    if (mine.size() == want.size()) {       // 같은 수면 그 자리에서 옮긴다 (번호가 안 바뀌어 충돌 격자를 다시 만들지 않는다)
+        for (size_t k = 0; k < mine.size(); ++k) boxes[mine[k]] = want[k];
+        return;
+    }
+    boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.owner == &BOX_TAG; }), boxes.end());
+    boxes.insert(boxes.end(), want.begin(), want.end());    // 상자 수가 바뀌어 다음 nearBoxes 가 격자를 다시 만든다
+}
+
+// ---------------- 공격 ----------------
+void spawnMinion(glm::vec3 p, int k) {     // k: 1 돌격병, 2 사수, 4 저격수
+    Enemy e{};
+    e.rusher = k == 1;
+    e.kind = k == 4 ? EK_SNIPER : EK_BASIC;
+    e.hp = 1.0f;
+    e.alive = true;
+    e.spawnT = 0.6f;
+    e.shootCd = frand(1.5f, 3.0f);
+    e.strafe = frand(0, 1) < 0.5f ? -1.0f : 1.0f;
+    e.pos = p;
+    if (float g = groundHeightAt(p + glm::vec3(0, 0.5f, 0), 0.7f); g > VOID_Y * 0.5f) e.pos.y = g;
+    else e.pos.y = 0.0f;
+    glm::vec3 d = player.pos - e.pos;
+    e.yaw = atan2f(-d.x, -d.z);
+    enemies.push_back(e);
+}
+
+void fireBullet(glm::vec3 from, float speed) {
+    const glm::vec3 d = glm::normalize(chestPos() - from + glm::vec3(0.0001f));
+    bullets.push_back(Bullet{ from, d * speed, false, true, 5.0f });
+}
+
+void swarmTick(float dt, glm::vec3 pillarSrc, bool fromPillar) {
+    B.spawnCd -= dt;
+    if (B.spawnCd <= 0.0f) {
+        B.spawnCd = 3.0f;
+        if (fromPillar) {
+            if (minionCount() < 20)
+                for (int k = 0; k < 2; ++k) spawnMinion(pillarSrc + glm::vec3(frand(-6, 6), 0, frand(-6, 6)), 1);
+        } else
+            for (int k = 0; k < 2; ++k)
+                if (int i = pickMirror(BT_SWARM); i >= 0 && B.mirrors[i].warnT <= 0.0f) B.mirrors[i].warnT = 0.6f;
+    }
+    for (Mirror& m : B.mirrors) {
+        if (m.warnT <= 0.0f) continue;
+        m.warnT -= dt;
+        if (m.warnT <= 0.0f && m.alive && minionCount() < 20)
+            for (int k = 0; k < 2; ++k) spawnMinion(m.c + m.n * 2.0f + glm::vec3(frand(-1, 1), 0, frand(-1, 1)), 1);
+    }
+}
+
+void sniperTick(float dt, bool fromPillar) {
+    if (B.sniper == -2) {
+        B.attackCd -= dt;
+        if (B.attackCd > 0.0f) return;
+        const int i = fromPillar ? -1 : pickMirror(BT_SNIPER);
+        if (!fromPillar && i < 0) return;
+        B.sniper = i;
+        B.sniperT = SNIPE_CHARGE;
+    }
+    if (B.sniper >= 0 && !B.mirrors[B.sniper].alive) { B.sniper = -2; B.attackCd = 0.8f; return; }
+    B.sniperFrom = B.sniper >= 0 ? B.mirrors[B.sniper].c + B.mirrors[B.sniper].n * 0.4f : BC + glm::vec3(0, 4.0f, 0);
+    B.sniperT -= dt;
+    if (B.sniperT > 0.4f) B.sniperAim = player.pos + glm::vec3(0, 1.25f, 0);     // 가슴 (눈이면 선이 카메라를 덮는다). 마지막 0.4초는 고정 (피할 틈)
+    if (B.sniperT > 0.0f) return;
+    const glm::vec3 d = glm::normalize(B.sniperAim - B.sniperFrom + glm::vec3(0.0001f));
+    float tWall = 1.0f;
+    const glm::vec3 end = B.sniperFrom + d * 160.0f;
+    const bool blocked = segmentBlocked(B.sniperFrom + d * 1.5f, end, &tWall);
+    const glm::vec3 hitP = B.sniperFrom + d * 1.5f + (end - B.sniperFrom - d * 1.5f) * (blocked ? tWall : 1.0f);
+    if (!player.dead && segHitsCylinder(B.sniperFrom + d * 1.5f, hitP, player.pos, PLAYER_R + 0.15f, PLAYER_H) && !abilityBlocksHit(d, nullptr))
+        hurtPlayer();
+    spawnSparks(hitP, glm::vec3(0.4f, 0.7f, 1.0f), 10, 4.0f);
+    B.sniper = -2;
+    B.attackCd = fromPillar ? 1.5f : 0.8f;
+}
+
+void floorTick(float dt) {
+    B.floorHot = true;
+    if (player.onGround && player.pos.y < 2.0f && !player.dead) B.floorT += dt;
+    else B.floorT = std::max(0.0f, B.floorT - dt * 2.0f);
+    if (B.floorT < 2.0f) { B.floorTick = 0.0f; return; }
+    B.floorTick -= dt;
+    if (B.floorTick <= 0.0f) { hurtPlayerFromEnvironment(); B.floorTick = 0.9f; }
+}
+
+void homerTick(float dt, float rate, glm::vec3 pillarSrc, bool fromPillar) {
+    B.attackCd -= dt;
+    while (B.attackCd <= 0.0f) {
+        B.attackCd += 1.0f / rate;
+        if (B.homers.size() >= 90) continue;
+        glm::vec3 p = pillarSrc, out(frand(-1, 1), 0, frand(-1, 1));
+        if (!fromPillar) {
+            const int i = pickMirror(BT_TICK);
+            if (i < 0) break;
+            p = B.mirrors[i].c;
+            out = B.mirrors[i].n;
+        }
+        B.homers.push_back({ p + out * 1.0f, out * 9.0f + glm::vec3(0, 4.0f, 0), 5.0f });
+    }
+}
+
+void updateHomers(float dt) {
+    const glm::vec3 chest = chestPos();
+    for (Homer& h : B.homers) {
+        h.life -= dt;
+        const glm::vec3 want = glm::normalize(chest - h.pos + glm::vec3(0.0001f));
+        glm::vec3 v = glm::normalize(h.vel + glm::vec3(0.0001f));
+        const float ang = acosf(glm::clamp(glm::dot(v, want), -1.0f, 1.0f));
+        if (ang > 1e-4f) v = glm::normalize(glm::mix(v, want, std::min(1.0f, 2.0f * dt / ang)) + glm::vec3(0.0001f));
+        h.vel = v * 23.0f;
+        h.pos += h.vel * dt;
+        if (!player.dead && glm::distance(h.pos, chest) < 0.9f) {
+            if (!abilityBlocksHit(v, nullptr)) hurtPlayer();
+            spawnSparks(h.pos, glm::vec3(1.0f, 0.5f, 0.1f), 6, 3.0f);
+            h.life = 0.0f;
+        }
+    }
+    B.homers.erase(std::remove_if(B.homers.begin(), B.homers.end(), [](const Homer& h) { return h.life <= 0.0f; }), B.homers.end());
+}
+
+// ---------------- 열차 기믹 ----------------
+glm::vec3 pillarPoint() {
+    const float a = frand(0, 2.0f * PI);
+    return BC + glm::vec3(cosf(a) * 3.0f, frand(-6.0f, 6.0f), sinf(a) * 3.0f);
+}
+
+void launchTrains() {
+    const int ty = curType();
+    const int pairs = ty == BT_RAID ? 2 : 1;
+    const int exits = ty == BT_RAID ? 2 : 1 + B.phase / 2;
+    const float speed = 40.0f + 5.0f * std::min(B.phase, 4);
+    std::vector<int> used;
+    for (int p = 0; p < pairs; ++p) {
+        Train base;
+        base.speed = speed;
+        base.a = pickMirror(-1);
+        base.aPos = base.a >= 0 ? B.mirrors[base.a].c : pillarPoint();
+        const float ia = frand(0, 2.0f * PI);
+        base.inDir = glm::vec3(cosf(ia), 0, sinf(ia));
+        const int each = pairs == 1 ? exits : 1;
+        for (int k = 0; k < each; ++k) {
+            Train T = base;
+            T.primary = k == 0;
+            T.b = -1;
+            for (int tries = 0; tries < 8; ++tries) {       // 지금 고리에서 아직 안 쓴 거울
+                const int i = pickMirror(ty);
+                if (i >= 0 && i != T.a && std::find(used.begin(), used.end(), i) == used.end()) { T.b = i; break; }
+            }
+            if (T.b >= 0) used.push_back(T.b);
+            T.bPos = T.b >= 0 ? B.mirrors[T.b].c : pillarPoint();
+            B.trains.push_back(T);
+        }
+    }
+}
+
+bool carPose(const Train& T, int i, glm::vec3& p, glm::vec3& d) {
+    if (T.stage != 1) return false;
+    float u = T.s - CAR_LEN * 0.5f - i * (CAR_LEN + CAR_GAP);
+    if (u < 0.0f) return false;
+    if (u < IN_LEN) {
+        if (!T.primary) return false;
+        d = -T.inDir;
+        p = T.aPos + T.inDir * IN_LEN + d * u;
+        return true;
+    }
+    u -= IN_LEN;
+    if (!T.aimed || u > OUT_LEN) return false;
+    d = T.outDir;
+    p = T.bPos + d * u;
+    return true;
+}
+
+glm::mat4 carMat(glm::vec3 p, glm::vec3 d) {
+    const glm::vec3 ref = fabsf(d.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
+    const glm::vec3 z = glm::normalize(glm::cross(d, ref)), y = glm::cross(z, d);
+    return glm::mat4(glm::vec4(d, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(p, 1));
+}
+
+void updateTrains(float dt) {
+    for (Train& T : B.trains) {
+        T.t += dt;
+        if (T.stage == 0) {
+            if (T.a >= 0) T.aPos = B.mirrors[T.a].c;
+            if (T.t >= 1.4f) T.stage = 1;
+        }
+        if (T.stage != 1) continue;
+        T.s += T.speed * dt;
+        if (!T.aimed) {
+            if (T.b >= 0) T.bPos = B.mirrors[T.b].c;
+            if (T.s >= IN_LEN) {    // 머리가 거울 A 에 닿은 순간 거울 B 에서 튀어나온다. B 는 깨지며 4 피해
+                T.aimed = true;
+                glm::vec3 d = chestPos() - T.bPos;
+                d = glm::normalize(d + glm::vec3(0.0001f));
+                d.y = std::max(d.y, -0.6f);
+                T.outDir = glm::normalize(d);
+                if (T.b >= 0) {
+                    Mirror& m = B.mirrors[T.b];
+                    if (m.alive && m.ring == curType()) hurtMirror(m, 4.0f, false);
+                    glassBurst(T.bPos, T.outDir, TRAIN_FLASH, 15, glm::vec3(1.5f), 1.5f);
+                }
+            }
+        }
+        for (int i = 0; i < TRAIN_CARS && !T.hit && !player.dead; ++i) {
+            glm::vec3 p, d;
+            if (!carPose(T, i, p, d)) continue;
+            const glm::mat4 C = carMat(p, d);
+            const glm::vec3 q = chestPos() - p;
+            if (fabsf(glm::dot(q, d)) < CAR_LEN * 0.5f + 0.4f && fabsf(glm::dot(q, glm::vec3(C[1]))) < CAR_H * 0.5f + 0.9f &&
+                fabsf(glm::dot(q, glm::vec3(C[2]))) < CAR_W * 0.5f + 0.4f) {
+                T.hit = true;
+                if (!abilityBlocksHit(d, nullptr)) {
+                    hurtPlayer();
+                    player.vel += d * 18.0f + glm::vec3(0, 6.0f, 0);
+                    player.onGround = false;
+                }
+            }
+        }
+        if (T.s - (TRAIN_CARS - 0.5f) * (CAR_LEN + CAR_GAP) > IN_LEN + OUT_LEN) T.stage = 2;
+    }
+    B.trains.erase(std::remove_if(B.trains.begin(), B.trains.end(), [](const Train& T) { return T.stage == 2; }), B.trains.end());
+}
+
+bool trainWarns(int mirror) {
+    for (const Train& T : B.trains)
+        if ((T.stage == 0 || !T.aimed) && (T.a == mirror || T.b == mirror)) return true;
+    return false;
+}
+
+// ---------------- 페이즈 ----------------
+void beginPhase() {
+    B.stage = ST_FIGHT;
+    B.phaseT = 0.0f;
+    const int ty = curType();
+    enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [](const Enemy& e) { return e.kind != EK_MIRROR; }), enemies.end());
+    B.homers.clear();
+    B.trains.clear();
+    B.stones.clear();
+    B.platforms.clear();
+    B.trainCd = 5.0f; B.attackCd = 2.0f; B.spawnCd = 2.0f; B.cloneCd = 2.0f;
+    B.sniper = -2;
+    B.floorT = 0.0f;
+    if (ty == BT_AIR || ty == BT_RAID)      // 공중 발판 12장 (레이드에서도 바닥이 달아오를 때 쓴다)
+        for (int k = 0; k < 12; ++k) {
+            const float a = k * 2.4f + frand(-0.3f, 0.3f), r = 9.0f + (k % 4) * 6.0f;
+            B.platforms.push_back(glm::vec3(cosf(a) * r, 6.0f + k * 2.0f, sinf(a) * r));
+        }
+    if (ty == BT_PARKOUR)       // 나선 징검다리 20장 + 4단마다 바깥으로 "비친 가짜" 한 장
+        for (int i = 0; i < 20; ++i) {
+            const float a = i * 0.32f, y = 3.0f + i * 1.6f;
+            B.stones.push_back({ glm::vec3(cosf(a) * 12.0f, y, sinf(a) * 12.0f), false });
+            if (i % 4 == 2) B.stones.push_back({ glm::vec3(cosf(a + 0.3f) * 17.0f, y + 0.8f, sinf(a + 0.3f) * 17.0f), true });
+        }
+    bannerText = "MIRROR " + std::to_string(B.phase + 1) + "/6 - " + TYPE_NAME[ty];
+    bannerT = 2.5f;
+}
+
+void nextPhase() {
+    ++B.phase;
+    rotateHubTo(TYPE_FACE[curType()]);
+    beginPhase();
+}
+
+void startBossFight() {
+    B = Boss{};
+    B.stage = ST_INTRO;
+    std::mt19937 orderRng{ std::random_device{}() };    // 게임 rng 는 고정 시드라 켤 때마다 순서가 같다 → 판마다 새로
+    std::shuffle(B.order, B.order + 5, orderRng);       // 앞 5면은 무작위, 레이드는 늘 마지막
+    B.order[5] = BT_RAID;
+    for (int ty = 0; ty < BT_RAID; ++ty)
+        for (int s = 0; s < RING_COUNT[ty]; ++s) {
+            Mirror m;
+            m.ring = ty;
+            m.slot = s;
+            m.hp = m.maxHp = RING_HP[ty];
+            B.mirrors.push_back(m);
+        }
+    bannerText = "MIRROR WARDEN";
+    bannerT = 3.0f;
+}
+
+void jumpToPhase(int p) {
+    p = glm::clamp(p, 0, BT_COUNT - 1);
+    for (int k = 0; k < p; ++k)
+        for (Mirror& m : B.mirrors) if (m.ring == B.order[k]) m.alive = false;
+    B.phase = p;
+    rotateHubTo(TYPE_FACE[curType()]);
+    beginPhase();
+}
+
+float ringFrac() {
+    if (curType() == BT_RAID) return B.pillarHp / PILLAR_HP;
+    float hp = 0.0f, mx = 0.0f;
+    for (const Mirror& m : B.mirrors)
+        if (m.ring == curType()) { hp += std::max(0.0f, m.alive ? m.hp : 0.0f); mx += m.maxHp; }
+    return mx > 0.0f ? hp / mx : 0.0f;
+}
+
+void fightTick(float dt) {
+    const int ty = curType();
+    B.floorHot = false;
+    B.trainCd -= dt;
+    if (B.trainCd <= 0.0f && B.phaseT > 3.0f) {
+        launchTrains();
+        B.trainCd = ty == BT_RAID ? 8.0f : 13.0f - B.phase;
+    }
+    switch (ty) {
+    case BT_SWARM: swarmTick(dt, BC, false); break;
+    case BT_SNIPER: sniperTick(dt, false); break;
+    case BT_AIR:
+        floorTick(dt);
+        B.attackCd -= dt;
+        if (B.attackCd <= 0.0f) {
+            B.attackCd = 2.2f;
+            if (int i = pickMirror(BT_AIR); i >= 0) fireBullet(B.mirrors[i].c + B.mirrors[i].n, 26.0f);
+        }
+        break;
+    case BT_PARKOUR: break;     // 열차만 (발판에서 떨어뜨린다)
+    case BT_TICK: homerTick(dt, 11.0f, BC, false); break;
+    case BT_RAID: {
+        B.cloneCd -= dt;
+        if (B.cloneCd <= 0.0f) {    // 분신: 남은 조각이 플레이어를 비춰 만든 적 3마리
+            B.cloneCd = 12.0f;
+            static const int KINDS[3] = { 2, 1, 4 };
+            for (int k = 0; k < 3 && minionCount() < 6; ++k) {
+                const float a = frand(0, 2.0f * PI), r = frand(15.0f, 30.0f);
+                spawnMinion(glm::vec3(cosf(a) * r, 0.0f, sinf(a) * r), KINDS[k]);
+            }
+        }
+        const glm::vec3 base(BC.x, 0.0f, BC.z);
+        switch ((int)(B.phaseT / 9.0f) % 4) {   // 9초마다 앞 패턴 하나를 가볍게
+        case 0: swarmTick(dt, base, true); break;
+        case 1: sniperTick(dt, true); break;
+        case 2: floorTick(dt); break;
+        default: homerTick(dt, 3.0f, BC, true); break;
+        }
+        break;
+    }
+    }
+    bool ringDone = ty == BT_RAID ? false : true;
+    if (ty != BT_RAID)
+        for (const Mirror& m : B.mirrors) if (m.ring == ty && m.alive) ringDone = false;
+    if (ringDone && B.stage == ST_FIGHT) {
+        B.stage = ST_BREAK;
+        B.stageT = 0.0f;
+        bannerText = "MIRROR BROKEN - THE HUB TURNS";
+        bannerT = 2.0f;
+        glassBurst(BC, glm::vec3(0, 1, 0), typeColor(ty), 40, glm::vec3(8.0f, 4.0f, 8.0f), 0.6f);    // 고리의 남은 테
+    }
+}
+
+void finishBoss() {
+    B.stage = ST_DEAD;
+    B.stageT = 0.0f;
+    B.done = true;
+    glassBurst(BC, glm::vec3(0, 1, 0), typeColor(BT_RAID), 120, glm::vec3(PILLAR_W, PILLAR_H * 0.5f, PILLAR_W), 2.0f);
+    spawnSparks(BC, glm::vec3(1.0f, 0.95f, 0.7f), 60, 12.0f);
+    enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [](const Enemy& e) { return e.kind != EK_MIRROR; }), enemies.end());
+    B.homers.clear();
+    B.trains.clear();
+    B.platforms.clear();
+    fadeColor = glm::vec3(1.0f);
+    fadeT = 1.0f;
+    bannerText = "MIRROR WARDEN SHATTERED";
+    bannerT = 4.0f;
+}
+
+// ---------------- 그리기 ----------------
+void drawBar(const glm::mat4& M, glm::vec3 c, glm::vec3 s, const Material& m) { drawMesh(cubeMesh, M * TRS(c, s), m); }
+
+void drawMirror(const Mirror& m, int index) {
+    const bool active = m.ring == curType() && (B.stage == ST_FIGHT || B.stage == ST_BREAK);
+    const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), m.n));
+    const glm::mat4 M(glm::vec4(x, 0), glm::vec4(0, 1, 0, 0), glm::vec4(m.n, 0), glm::vec4(m.c, 1));
+    glm::vec3 col = typeColor(m.ring);
+    float glow = active ? 2.6f : 0.5f;
+    const float k = m.hp / m.maxHp;
+    const int crack = k < 1.0f / 3.0f ? 2 : k < 2.0f / 3.0f ? 1 : 0;
+    if (crack == 1 && active) glow *= 0.6f + 0.4f * sinf(globalTime * 12.0f);
+    if (m.warnT > 0.0f) { col = glm::vec3(1.0f, 0.2f, 0.1f); glow = 4.0f; }
+    if (trainWarns(index) && fmodf(globalTime * 8.0f, 1.0f) < 0.5f) { col = TRAIN_FLASH; glow = 5.0f; }
+    const Material glass{ glm::vec3(0.5f, 0.56f, 0.64f) * (crack == 2 ? 1.5f : 1.0f), 1.3f, 128.0f, 0.04f + m.hitT * 8.0f, PAT_PLAIN };
+    const Material frame{ glm::vec3(0.02f, 0.02f, 0.025f), 0.9f, 80.0f, 0.0f, PAT_PLAIN };
+    const Material edge{ col, 0.0f, 1.0f, glow, PAT_PLAIN };
+    const float t = 0.22f, hw = m.w * 0.5f, hh = m.h * 0.5f;
+    drawBar(M, glm::vec3(0), glm::vec3(m.w, m.h, 0.1f), glass);
+    for (int s = -1; s <= 1; s += 2) {
+        drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0), glm::vec3(m.w + t * 2.0f, t, 0.3f), frame);
+        drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0), glm::vec3(t, m.h, 0.3f), frame);
+        if (shadowPass) continue;
+        drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0.17f), glm::vec3(m.w + t * 2.0f, 0.06f, 0.03f), edge);
+        drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0.17f), glm::vec3(0.06f, m.h, 0.03f), edge);
+    }
+    if (shadowPass || crack == 0) return;
+    const Material line{ glm::vec3(0.9f, 0.95f, 1.0f), 0.0f, 1.0f, 2.0f, PAT_PLAIN };
+    const float diag = sqrtf(m.w * m.w + m.h * m.h);
+    drawMesh(cubeMesh, M * glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 0.07f)) * glm::rotate(glm::mat4(1.0f), 1.1f, glm::vec3(0, 0, 1)) *
+                       glm::scale(glm::mat4(1.0f), glm::vec3(diag * 0.8f, 0.05f, 0.02f)), line);
+    if (crack == 2)
+        drawMesh(cubeMesh, M * glm::translate(glm::mat4(1.0f), glm::vec3(0.2f, -0.4f, 0.07f)) * glm::rotate(glm::mat4(1.0f), -0.8f, glm::vec3(0, 0, 1)) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(diag * 0.6f, 0.05f, 0.02f)), line);
+}
+
+void drawPillar() {
+    float yOff = 0.0f, shake = 0.0f;
+    if (B.stage == ST_INTRO) yOff = -25.0f * (1.0f - glm::smoothstep(0.0f, 2.5f, B.stageT));
+    if (B.stage == ST_DYING) shake = 0.25f * B.stageT;
+    const glm::vec3 col = typeColor(curType());
+    const bool raid = curType() == BT_RAID && B.stage != ST_INTRO;
+    float glow = (raid ? 4.5f : 2.5f) * (0.8f + 0.2f * sinf(globalTime * 3.0f)) + B.pillarHit * 10.0f;
+    if (B.stage == ST_DYING) glow += B.stageT * 6.0f;
+    for (const Train& T : B.trains)
+        if ((T.a < 0 || T.b < 0) && (T.stage == 0 || !T.aimed) && fmodf(globalTime * 8.0f, 1.0f) < 0.5f) glow = 6.0f;
+    const Material obs{ glm::vec3(0.035f, 0.035f, 0.045f), 1.5f, 150.0f, 0.0f, PAT_PLAIN };
+    const Material slit{ B.stage == ST_DYING ? glm::vec3(1.0f) : col, 0.0f, 1.0f, glow, PAT_PLAIN };
+    const int N = 9;
+    const float segH = PILLAR_H / N;
+    for (int k = 0; k < N; ++k) {
+        const float fm = (k + 0.5f) / N;
+        const float w = PILLAR_W * (0.15f + powf(sinf(PI * fm), 0.7f));
+        const glm::vec3 c(BC.x + frand(-shake, shake), BC.y - PILLAR_H * 0.5f + fm * PILLAR_H + yOff, BC.z + frand(-shake, shake));
+        const glm::mat4 R = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), PI * 0.25f + B.t * 0.15f, glm::vec3(0, 1, 0));
+        drawMesh(cubeMesh, R * glm::scale(glm::mat4(1.0f), glm::vec3(w, segH * 1.02f, w)), obs);
+        if (shadowPass || k == 0 || k == N - 1) continue;
+        drawMesh(cubeMesh, R * glm::scale(glm::mat4(1.0f), glm::vec3(0.16f, segH * 1.03f, w + 0.06f)), slit);    // 세로 빛 틈 (네 면 가운데)
+        drawMesh(cubeMesh, R * glm::scale(glm::mat4(1.0f), glm::vec3(w + 0.06f, segH * 1.03f, 0.16f)), slit);
+    }
+}
+
+void drawTrainsBoss() {
+    const Material body{ glm::vec3(0.62f, 0.64f, 0.68f), 0.9f, 72.0f, 0.0f, 0, TEX_METAL, 7.0f };
+    const Material win{ glm::vec3(1.0f, 0.8f, 0.52f), 0.0f, 1.0f, 1.1f, 0 };
+    for (const Train& T : B.trains)
+        for (int i = 0; i < TRAIN_CARS; ++i) {
+            glm::vec3 p, d;
+            if (!carPose(T, i, p, d)) continue;
+            const glm::mat4 C = carMat(p, d);
+            if (trainModelOn()) { drawTrainCar(C, i == 0, i == TRAIN_CARS - 1); continue; }
+            drawPart(C * glm::scale(glm::mat4(1.0f), glm::vec3(CAR_LEN, CAR_H, CAR_W)), body);
+            drawPart(C * TRS({ 0, 0.35f, 0 }, { CAR_LEN * 0.9f, 0.75f, CAR_W + 0.04f }), win);
+        }
+}
+
+void bossSelfTest() {
+    bool ok = true;
+    auto check = [&](bool c, const char* what) { if (!c) { ok = false; std::cout << "[boss] FAIL " << what << "\n"; } };
+    Cubie saved[27];
+    std::copy(cubies, cubies + 27, saved);
+    initCube();
+    check(cubeSolved(), "fresh cube solved");
+    turnSlice(0, 1, 1);
+    check(!cubeSolved(), "turned cube not solved");
+    turnSlice(0, 1, 3);
+    check(cubeSolved(), "turned back solved");
+    turnSlice(1, 0, 1);         // 가운데 층: 면 가운데 칸 4개가 옆 면으로 옮겨 가므로 안 맞는다
+    check(!cubeSolved(), "middle slice not solved");
+    std::copy(saved, saved + 27, cubies);
+    for (const glm::mat3& O : { glm::mat3(1.0f), quarterTurn(0, 1) * quarterTurn(1, 1) })
+        for (int f = 0; f < 6; ++f)
+            check(glm::length(faceDown(O, f) * FACE_DIRS[f] - glm::vec3(0, -1, 0)) < 0.1f, "faceDown puts face on floor");
+    Enemy e{};
+    e.alive = true;
+    e.hp = PROXY_HP - 3.0f;
+    check(fabsf(proxyTaken(&e) - 3.0f) < 1e-4f, "proxy damage");
+    e.alive = false;
+    check(fabsf(proxyTaken(&e) - 4.0f) < 1e-4f, "proxy kill adds 1");
+    check(fabsf(proxyTaken(nullptr) - KILL_DMG) < 1e-4f, "missing proxy = kill");
+    std::cout << "[boss] self-test " << (ok ? "ok" : "FAIL") << "\n";
+}
+
+} // namespace
+
+// ===================================================================
+// 공용 (cube.h)
+// ===================================================================
+float bossProxyScale(const Enemy& e) {
+    if (e.var == PILLAR_VAR) return 4.5f;
+    if ((size_t)e.var < B.mirrors.size() && B.mirrors[e.var].ring == BT_SNIPER) return 1.25f;   // 스나이퍼 거울: 가운데 작은 원만
+    return 3.0f;
+}
+
+void resetBoss(bool newRun) {
+    const bool done = B.done;     // 처치 기록은 판이 끝날 때까지 남긴다 (허브에 다시 와도 보스가 또 나오지 않게)
+    B = Boss{};
+    B.done = done && !newRun;
+    boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.owner == &BOX_TAG; }), boxes.end());
+    if (newRun) everScrambled = false;
+}
+
+void debugStartBoss() {
+    if (currentCell != HUB_CELL) travelTo(HUB_CELL, glm::vec3(0.0f));
+    lastCell = HUB_CELL;
+    startBossFight();
+}
+
+void debugBossSkip() {
+    if (B.stage == ST_INTRO) { B.stageT = 100.0f; return; }
+    if (!fighting()) return;
+    if (curType() == BT_RAID) { B.pillarHp = std::min(B.pillarHp, 0.5f); hurtPillar(1.0f); return; }
+    for (Mirror& m : B.mirrors)
+        if (m.ring == curType() && m.alive) shatterMirror(m);
+}
+
+void updateBoss(float dt) {
+    if (!everScrambled && !cubeSolved()) everScrambled = true;
+    if (currentCell != HUB_CELL) { lastCell = currentCell; return; }
+    if (lastCell != HUB_CELL && lastCell >= 0 && B.stage == ST_OFF && !B.done) {
+        int cleared = 0;
+        for (int c = 0; c < 27; ++c) cleared += c != HUB_CELL && roomCleared[c];
+        if (cubeSolved() && (everScrambled || cleared >= 26)) startBossFight();     // 판정은 들어오는 순간 한 번
+    }
+    lastCell = currentCell;
+    if (B.stage == ST_OFF) return;
+
+    B.t += dt;
+    B.stageT += dt;
+    B.phaseT += dt;
+    B.pillarHit = std::max(0.0f, B.pillarHit - dt);
+    for (Mirror& m : B.mirrors) m.hitT = std::max(0.0f, m.hitT - dt);
+    layoutMirrors();
+
+    switch (B.stage) {
+    case ST_INTRO:
+        if (B.stageT > 2.5f) { B.phase = 0; rotateHubTo(TYPE_FACE[curType()]); beginPhase(); }
+        break;
+    case ST_FIGHT: fightTick(dt); break;
+    case ST_BREAK:
+        if (B.stageT > 0.9f) nextPhase();
+        break;
+    case ST_DYING:
+        if (frand(0, 1) < 0.5f) spawnSparks(BC + glm::vec3(frand(-2, 2), frand(-10, 10), frand(-2, 2)), glm::vec3(1.0f, 0.9f, 0.6f), 3, 5.0f);
+        if (B.stageT > 1.8f) finishBoss();
+        break;
+    case ST_DEAD:
+        if (B.stageT > 4.0f && !B.endingShown) {
+            B.endingShown = true;
+            bannerText = "THE CUBE IS WHOLE";
+            bannerT = 5.0f;
+        }
+        break;
+    default: break;
+    }
+    updateTrains(dt);
+    updateHomers(dt);
+    syncProxies();
+    syncBoxes();
+    if (B.stage != ST_DEAD) {
+        const glm::vec3 col = typeColor(curType());
+        fxLights.push_back({ BC, col * 3.0f, 40.0f });
+        fxLights.push_back({ glm::vec3(0, 3.0f, 0), col * (B.floorHot && B.floorT > 1.0f ? 4.0f : 1.5f), 50.0f });
+    }
+}
+
+void drawBoss() {
+    if (B.stage == ST_OFF || currentCell != HUB_CELL) return;
+    if (B.stage != ST_DEAD) drawPillar();
+    for (int i = 0; i < (int)B.mirrors.size(); ++i)
+        if (B.mirrors[i].alive && B.stage != ST_DEAD) drawMirror(B.mirrors[i], i);
+    drawTrainsBoss();
+    const Material plat{ glm::vec3(0.5f, 0.56f, 0.66f), 1.1f, 110.0f, 0.12f + 0.15f * (sinf(globalTime * 9.0f) > 0.7f), PAT_PLAIN };
+    for (const Stone& s : B.stones)      // 가짜 징검다리: 상자가 없어 밟으면 빠진다. 아주 약하게 일렁인다
+        if (s.fake) drawMesh(cubeMesh, TRS(s.c, glm::vec3(3.2f, 0.35f, 3.2f)), plat);
+    if (shadowPass) return;
+    if (B.sniper != -2 && !player.dead) {   // 저격 조준선: 빨간 저격수(render.cpp)와 같은 방식, 색만 파랑. 벽·장애물에 막히면 거기까지
+        glm::vec3 to = B.sniperAim;
+        float tHit = 1.0f;
+        if (segmentBlocked(B.sniperFrom, to, &tHit)) to = B.sniperFrom + (to - B.sniperFrom) * tHit;
+        const glm::vec3 d = to - B.sniperFrom;
+        const float L = glm::length(d), c = 1.0f - B.sniperT / SNIPE_CHARGE;
+        const bool blink = c > 0.8f && fmodf(globalTime * 14.0f, 1.0f) < 0.5f;
+        const Material laser{ glm::vec3(0.1f, 0.35f, 1.0f), 0.0f, 1.0f, blink ? 9.0f : 1.5f + 4.0f * c, 0 };
+        const float th = 0.012f + 0.02f * c;
+        if (L > 0.05f) drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), B.sniperFrom + d * 0.5f) * orientTo(d) * glm::scale(glm::mat4(1.0f), glm::vec3(th, th, L)), laser);
+    }
+    const Material shardM{ glm::vec3(1.0f, 0.55f, 0.15f), 0.0f, 1.0f, 3.0f, PAT_PLAIN };
+    for (const Homer& h : B.homers)
+        drawMesh(tetraMesh, glm::translate(glm::mat4(1.0f), h.pos) * orientTo(h.vel) * glm::scale(glm::mat4(1.0f), glm::vec3(0.35f, 0.35f, 0.8f)), shardM);
+}
+
+void drawBossHud(Batch2D& b, int w, int h) {
+    if (B.stage == ST_OFF || B.stage == ST_DEAD || currentCell != HUB_CELL) return;
+    const float ui = h / 720.0f, cx = w * 0.5f;
+    const float bw = 620.0f * ui, gap = 6.0f * ui, segW = (bw - gap * 5.0f) / 6.0f, bh = 14.0f * ui, y = h - 84.0f * ui, bx = cx - bw * 0.5f;
+    drawTextCentered(b, cx, y + bh + 8.0f * ui, 2.0f * ui, "MIRROR WARDEN", glm::vec4(0.9f, 0.92f, 1.0f, 0.95f));
+    const bool intro = B.stage == ST_INTRO;
+    for (int k = 0; k < BT_COUNT; ++k) {
+        const glm::vec3 col = typeColor(B.order[k]);
+        const float fill = intro || k > B.phase ? 1.0f : k < B.phase ? 0.0f : ringFrac();
+        const float x = bx + k * (segW + gap);
+        b.rect(x - 2 * ui, y - 2 * ui, segW + 4 * ui, bh + 4 * ui, glm::vec4(0, 0, 0, 0.55f));
+        b.rect(x, y, segW * fill, bh, glm::vec4(col, k == B.phase && !intro ? 0.95f : 0.6f));
+    }
+    if (!intro) drawTextCentered(b, cx, y - 20.0f * ui, 1.6f * ui, TYPE_NAME[curType()], glm::vec4(typeColor(curType()), 1.0f));
+    if (B.floorHot && B.floorT > 0.05f) {   // 바닥에 서 있던 시간 (2초가 차면 피해)
+        const float gw = 160.0f * ui, gx = cx - gw * 0.5f, gy = h * 0.3f;
+        b.rect(gx - 2 * ui, gy - 2 * ui, gw + 4 * ui, 10 * ui, glm::vec4(0, 0, 0, 0.5f));
+        b.rect(gx, gy, gw * std::min(1.0f, B.floorT / 2.0f), 6 * ui, glm::vec4(1.0f, 1.0f, 1.0f, B.floorT >= 2.0f ? 0.6f + 0.4f * sinf(globalTime * 14.0f) : 0.8f));
+        drawTextCentered(b, cx, gy + 12 * ui, 1.4f * ui, "FLOOR IS BURNING - GET UP", glm::vec4(1, 1, 1, 0.85f));
+    }
+}
+
+// --bossshot [페이즈 0~5] [폴더]: 자체 검사 → 보스 시작 → 그 페이즈로 건너뛰고 스크린샷 3장
+bool bossShotStep(int w, int h, int phase, const std::string& dir) {
+    static double t0 = -1.0;
+    static int saved = 0;
+    const double now = glfwGetTime();
+    if (t0 < 0.0) {
+        t0 = now;
+        godMode = true;
+        bossSelfTest();
+        debugStartBoss();
+        jumpToPhase(phase);
+    }
+    helpT = 0.0f;
+    if (!rotAnimActive && B.stage != ST_OFF) {
+        int i = pickMirror(curType());
+        aimAt(i >= 0 ? B.mirrors[i].c : BC);
+    }
+    if (!rotAnimActive && now - t0 > 3.0 + saved * 0.6 && saved < 3) {
+        const std::string path = dir + "/bossshot_" + std::to_string(phase) + "_" + std::to_string(saved) + ".ppm";
+        saveScreenshot(w, h, path);
+        std::cout << "[bossshot] " << path << "\n";
+        ++saved;
+    }
+    return saved < 3 && now - t0 < 20.0;
+}

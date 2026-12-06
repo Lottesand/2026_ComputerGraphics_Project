@@ -130,7 +130,8 @@ struct Enemy {
     bool elite = false, mutant = false;     // 강화형, 돌연변이 (enemyunlock.cpp)
 };
 // 적 종류 (몸은 모두 같고 무기·행동만 다르다). 색: 근거리(rusher) 파랑, 원거리 빨강
-enum EnemyKind : uint8_t { EK_BASIC = 0, EK_THROWER, EK_SNIPER, EK_SHIELD, EK_BOMBER };
+enum EnemyKind : uint8_t { EK_BASIC = 0, EK_THROWER, EK_SNIPER, EK_SHIELD, EK_BOMBER,
+                           EK_MIRROR };     // 허브 보스 거울의 대리 적 (rooms/hub_boss.cpp). var = 거울 번호, 255 = 기둥. AI·그리기 없음
 const float SNIPE_CHARGE = 2.2f;        // 저격수 레이저 조준선이 켜져 있는 시간 → 한 발
 const float BOMBER_FUSE = 0.6f;         // 자폭병이 붙어서 빛나다 터지기까지
 const float BOMBER_BLAST_R = 3.4f;
@@ -730,6 +731,15 @@ bool abilityObtained(int item);         // transform.cpp
 float snipeCharge(const Enemy& e);      // 저격수가 쏘기까지 조준하는 시간 (강화형은 짧다)
 void debugSpawnEnemy(int k);    // 디버그 (Ctrl+1~7): 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병
 void debugClearRoom();           // 디버그 (Shift+5): 현재 전투 방 즉시 클리어
+// 허브 최종 보스 "거울 관리자" (rooms/hub_boss.cpp, BOSS.md)
+void updateBoss(float dt);                      // update() 에서 매 프레임 (적·총알 다음)
+void drawBoss();                                // drawWorld 에서 (그림자 패스 포함)
+void drawBossHud(Batch2D& b, int w, int h);
+void resetBoss(bool newRun);                    // 방 이동(false), 새 판(true)
+void debugStartBoss();                          // Ctrl+9
+void debugBossSkip();                           // Ctrl+0: 지금 고리를 바로 깬다
+float bossProxyScale(const Enemy& e);           // 거울 대리 적의 맞는 원기둥 배율
+bool bossShotStep(int w, int h, int phase, const std::string& dir);   // --bossshot 페이즈 [폴더]
 void hurtPlayer();
 void hurtPlayerFromEnvironment();
 void firePlayer();
