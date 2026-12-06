@@ -8,6 +8,8 @@
 //         후처리는 STYLE_FLAT: 외곽선·블룸·톤 보정·비네트 없음
 //   충돌: 바닥 판(위를 향한 면) + 벽 칸(가파른 면)으로 구운 보이지 않는 상자(<구역>_col.bin). 여러 층이 겹쳐도 된다
 //   바닥 없음(열린 방): 밖으로 떨어지면 하늘 반대쪽에서 다시 떨어진다.
+//   허공 가장자리 막기: 걸어서·뛰어서 닿는 바닥 옆이 허공인 칸마다 보이는 벽 (<구역>_fence.bin, tools/room16_fence.py).
+//     마당은 둘레 절벽 꼭대기·호수 모서리에 절벽과 같은 회색 돌벽, 성 안은 추출 때 벽이 빠진 지하·복도에 성 돌벽. 웹스윙으로는 넘을 수 있다 (하늘 포털 자리)
 #include "../cube.h"
 
 namespace r16 {
@@ -22,6 +24,7 @@ const float DOOR_HALF_W = 1.6f;         // 문 폭 절반 (쌍문)
 const float ARRIVE_GAP = 2.8f;          // 도착하면 문에서 이만큼 떨어져 선다 (바로 되돌아가지 않게)
 
 LevelMesh* areas[2] = { nullptr, nullptr };     // 0 마당 castle, 1 성 안 inside
+std::vector<Box> fences[2];             // 허공 가장자리 벽 (보이는 충돌 상자)
 int area = 0;                           // 지금 구역
 bool swapping = false;                  // 구역을 바꾸느라 build 를 다시 부르는 중 (아니면 방에 새로 들어온 것 → 마당부터)
 Mesh rockMesh;
@@ -67,6 +70,19 @@ void load() {
     areas[0] = loadLevelMesh(DIR, "castle");
     areas[1] = loadLevelMesh(DIR, "inside");
     rockMesh = buildRock();
+    const char* names[2] = { "castle", "inside" };
+    const Material mats[2] = { { glm::vec3(0.62f, 0.62f, 0.64f), 0.05f, 8.0f, 0.0f, PAT_NOISE },     // 둘레 절벽 색
+                               { glm::vec3(0.52f, 0.40f, 0.31f), 0.05f, 8.0f, 0.0f, PAT_TILE } };   // 성 안 돌벽
+    for (int a = 0; a < 2; ++a) {
+        std::ifstream f(std::string(DIR) + names[a] + "_fence.bin", std::ios::binary);
+        char magic[4] = {};
+        uint32_t n = 0;
+        if (!f.read(magic, 4) || std::string(magic, 4) != "CCOL" || !f.read((char*)&n, 4) || n > 100000) continue;
+        std::vector<float> d((size_t)n * 6);
+        if (!f.read((char*)d.data(), d.size() * sizeof(float))) continue;
+        for (uint32_t i = 0; i < n; ++i)
+            fences[a].push_back({ glm::vec3(d[i * 6], d[i * 6 + 1], d[i * 6 + 2]), glm::vec3(d[i * 6 + 3], d[i * 6 + 4], d[i * 6 + 5]), mats[a], true });
+    }
 }
 
 void build() {
@@ -74,6 +90,7 @@ void build() {
     if (!swapping) area = 0;    // 방에 새로 들어오면 마당부터
     roomOpen = true;            // 바닥도 없는 열린 방: 사방이 하늘
     addLevelCollision(areas[area]);
+    localBoxes.insert(localBoxes.end(), fences[area].begin(), fences[area].end());
     glm::vec3 door = area == 0 ? GROUNDS_DOOR : INSIDE_DOOR;
     for (float s : { -1.0f, 1.0f })     // 정문 양옆 따뜻한 불빛
         localLights.push_back({ door + glm::vec3(s * 3.0f, 3.0f, 1.5f), glm::vec3(1.0f, 0.75f, 0.45f) * 1.6f, 12.0f });
