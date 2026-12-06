@@ -264,8 +264,18 @@ static void build() {
 
     // ---------- 의자 (좌판 25, 등판 54, 초록, 회색 기둥 + 다리 넷). 책상에서 빼 둔 자리: 열린 서랍(36~42)이 좌판 위로 나와 있다 ----------
     gHide = prop("chair", { -13.0f, 0.0f, 22.0f }, CHAIR_YAW);
-    if (gHide) {                                                                            // Meshy 의자 (좌판 31, 등판 51): 모양대로
-        hround(-12.0f, 23.0f, 10.0f, 0.0f, 4.0f);                                           // 다리 다섯 (가운데 둥글게)
+    if (gHide) {                                                                            // Meshy 의자 (좌판 31, 등판 51, 바퀴 다리 넷): 모양대로
+        // 다리 넷: 가운데 (-12.3, 22.25) 에서 비스듬히 뻗는다. 팔은 바닥에서 3.4m 떠 있고 끝(12~17m)에 바퀴. 팔 방향마다 작은 상자를 늘어놓는다
+        hspan({ -14.8f, 4.0f, 19.75f }, { -9.8f, 8.0f, 24.75f });
+        for (float deg : { -137.0f, -47.0f, 40.0f, 123.0f }) {
+            const glm::vec2 c0(-12.3f, 22.25f), d(cosf(glm::radians(deg)), sinf(glm::radians(deg)));
+            auto piece = [&](float r0, float r1, float wd, float y0, float y1) {
+                glm::vec2 c = c0 + d * ((r0 + r1) * 0.5f), hs = 0.5f * (glm::abs(d) * (r1 - r0) + glm::abs(glm::vec2(d.y, d.x)) * wd);
+                hspan({ c.x - hs.x, y0, c.y - hs.y }, { c.x + hs.x, y1, c.y + hs.y });
+            };
+            for (int k = 0; k < 4; ++k) piece(2.0f + k * 2.5f, 4.5f + k * 2.5f, 2.6f, 4.2f - k * 0.3f, 7.4f - k * 0.5f);   // 팔
+            piece(12.0f, 17.0f, 3.0f, 0.0f, 5.0f);                                             // 바퀴
+        }
         hspan({ -14.1f, 4.0f, 20.4f }, { -10.5f, 20.5f, 24.1f });                           // 기둥
         hspan({ -24.2f, 20.5f, 17.0f }, { -7.4f, 25.7f, 28.0f });                           // 좌판 아래 틀
         hspan({ -24.2f, 25.7f, 8.2f }, { -0.8f, 31.0f, 35.1f });                            // 좌판
