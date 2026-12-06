@@ -8,6 +8,10 @@
   sm64-1996-mamma-mia.mp3 → mario/v_death ("Mamma mia!"), momonga-crying.mp3 → chiikawa/death (모몽가 울음)
 Unity AI 생성 (ElevenLabs Sound Effects V3, 사용자 동의, 1.6초 wav_mono, 원본·프롬프트 sidecar 는 raw/death_src/ai/):
   harry_death1~2 → harry/death1~2 (영국 10대 소년 비명·신음), pubg_death1~2 → pubg/death1~2 (군인 신음 + 장비 찬 몸 쓰러짐)
+ElevenLabs 음성 (eleven_v4, 사용자 동의, raw/death_src/ai_voice/): 해리 = Duke (기존 주문 목소리), 배그 = Jae-won (한국어)
+  해리 vo_equip "I solemnly swear that I am up to no good." / vo_kill "Got you!" "Brilliant!" / vo_hurt "Argh!" "Ugh!"
+  배그 vo_equip "낙하 준비 완료, 가자!" / vo_kill "한 명 잡았다!" "적 처치!" / vo_hurt "윽!" "크윽, 맞았다!"
+치이카와 웹 클립 (myinstants, raw/death_src/chiikawa/): nani-nani → vo_equip, zen-zen-waganai → vo_kill, haaaa_lIY9Bpp → vo_hurt
 
 쓰는 법 (저장소 루트에서): python -E tools/mc_death_hit_sounds.py
 """
@@ -55,6 +59,11 @@ WEB_TABLE = [
     ("harry", "death2", "ai/harry_death2.wav", dict(rate=22050, max=1.6, hp=80)),
     ("pubg", "death1", "ai/pubg_death1.wav", dict(rate=22050, max=1.6)),
     ("pubg", "death2", "ai/pubg_death2.wav", dict(rate=22050, max=1.6)),
+] + [(who, "%s%d" % (kind, i), "ai_voice/%s_%s%d.mp3" % (who, kind, i), dict(rate=22050, max=3.5, hp=70))
+     for who in ("harry", "pubg") for kind, n in (("vo_equip", 2), ("vo_kill", 4), ("vo_hurt", 4)) for i in range(1, n + 1)] + [
+    ("chiikawa", "vo_equip", "chiikawa/nani-nani.mp3", dict(rate=22050, max=1.2)),        # 「なになに?」
+    ("chiikawa", "vo_kill", "chiikawa/zen-zen-waganai.mp3", dict(rate=22050, max=2.2)),   # 「へへ、全然わかんない」
+    ("chiikawa", "vo_hurt", "chiikawa/haaaa_lIY9Bpp.mp3", dict(rate=22050, max=1.2)),     # 「はぁー」
 ]
 
 

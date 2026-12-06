@@ -436,9 +436,18 @@ void applyFlight(float dt, glm::vec3 wish, glm::vec3& velocity) {
 }
 
 void update(float dt) {
-    static bool wasDeadSnd = false;     // 죽는 순간 한 번 (Unity AI 생성, tools/mc_death_hit_sounds.py)
+    // 죽음·맞음·처치 목소리 (tools/mc_death_hit_sounds.py). 대사끼리 겹치지 않게 맞음 1.5초, 처치 3초 쉼
+    static bool wasDeadSnd = false;
+    static int lastKillsSnd = -1;
+    static float lastHurtSnd = 0.0f, voiceReady = 0.0f;
     if (player.dead && !wasDeadSnd) playSound("harry/death");
+    else if (!player.dead && globalTime >= voiceReady) {
+        if (player.hurtT > lastHurtSnd + 0.5f) { playSound("harry/vo_hurt", 1.5f); voiceReady = globalTime + 1.5f; }
+        else if (lastKillsSnd >= 0 && ::kills > lastKillsSnd && frand(0.0f, 1.0f) < 0.4f) { playSound("harry/vo_kill", 1.5f); voiceReady = globalTime + 3.0f; }
+    }
     wasDeadSnd = player.dead;
+    lastHurtSnd = player.hurtT;
+    lastKillsSnd = ::kills;
     if (charging) charge = std::min(specialPrep(CHARGE_TIME), charge + dt);
     guard = std::max(0.0f, guard - dt);
     kick = std::max(0.0f, kick - dt);
@@ -1049,7 +1058,7 @@ AbilityDef definition() {
     d.update = update;
     d.flightVelocity = applyFlight;
     d.enemyBulletBarrier = shieldIntersection;
-    d.equip = clearActive;
+    d.equip = [] { clearActive(); playSound("harry/vo_equip", 1.5f); };     // "I solemnly swear..."
     d.unequip = clearActive;
     d.enterRoom = clearActive;
     d.reset = reset;
