@@ -92,7 +92,16 @@ void spawnWave() {
             spot = p;
             found = true;
         }
-        if (!found) drone = true;       // 디딜 곳이 없으면(하늘 쪽) 드론으로 바꿔 낸다
+        // 시야·둘레에 디딜 곳이 없으면 플레이어 가까이 디딜 곳에. 사람형을 드론으로 바꾸지 않는다 (드론은 해금돼야 나온다)
+        for (int attempt = 0; attempt < 40 && !found && !drone; ++attempt) {
+            glm::vec3 p = player.pos + aroundView(false, 6.0f, 12.0f);
+            p.y = player.pos.y + 6.0f;
+            float g = groundHeightAt(p, 0.7f);
+            if (g < VOID_Y * 0.5f || std::abs(g - player.pos.y) > 8.0f) continue;
+            p.y = g;
+            if (clearAbove(p, 0.7f, ENEMY_H + 0.25f)) { spot = p; found = true; }
+        }
+        if (!found && !drone) continue;
         // 드론: 플레이어 앞 공중, 구조물 안이 아닌 곳
         for (int attempt = 0; attempt < 100 && !found; ++attempt) {
             const bool view = attempt < 70;
@@ -109,7 +118,6 @@ void spawnWave() {
         e.strafe = frand(0, 1) < 0.5f ? -1.0f : 1.0f;
         e.alive = true;
         setEnemyKind(e, k);
-        if (drone && !e.drone) { e.drone = true; e.kind = EK_BASIC; }   // 사람형 자리가 없어 드론으로
         e.elite = enemyEliteRoll(k);
         if (i == mutantAt) { e.mutant = true; e.hp = MUTANT_HP; }
         enemies.push_back(e);
@@ -1475,7 +1483,7 @@ void update(float realDt) {
     if (!roomCleared[currentCell] && !player.dead) {
         if (wave >= ROOM_WAVES && enemies.empty()) {
             completeRoom();
-        } else if (wave < ROOM_WAVES && (int)enemies.size() <= WAVE_NEXT_AT) {
+        } else if (wave < ROOM_WAVES && (int)enemies.size() <= WAVE_NEXT_AT && (wave > 0 || player.onGround)) {    // 첫 웨이브는 플랫폼에 발을 디딘 뒤에
             waveTimer -= realDt;
             if (waveTimer <= 0.0f) {
                 spawnWave();
