@@ -19,8 +19,8 @@ void main()
     float dist = length(viewPos - wPos);
     float f = 1.0 - exp(-fogDensity * dist);
     vec3 col = (outColor.rgb - fogColor * f) / max(1.0 - f, 0.1);     // sceneMain 이 씌운 안개를 걷어낸 색
-    vec3 sky = vec3(0.78, 0.9, 0.97);
-    vec3 frame = vec3(0.3, 0.44, 0.34);
+    vec3 sky = vec3(0.86, 0.9, 0.88);       // 유리 지붕 너머 흐린 하늘: 하늘색 대신 흰 확산광
+    vec3 frame = vec3(0.36, 0.39, 0.32);    // 올리브 회녹색 철골
     if (pattern == 8) {             // 유리 지붕: 창살 격자 사이로 하늘빛
         vec2 g = abs(fract(oPos.xz / 7.5) - 0.5);
         float mull = smoothstep(0.43, 0.47, max(g.x, g.y));
@@ -49,7 +49,13 @@ void main()
     } else {
         col *= vec3(0.98, 1.02, 0.97);     // 유리를 거친 빛: 아주 옅은 연두
     }
+    // 천장에서 내려오는 확산광: 위층일수록, 위를 보는 면일수록 밝고 1층 바닥 근처는 그늘진다
+    if (pattern != 8 && pattern != 9) {
+        float h = clamp(wPos.y / 150.0, 0.0, 1.0);
+        col *= mix(0.74, 0.98, h) * (0.92 + 0.12 * max(normalize(wNormal).y, 0.0));
+    }
     float l = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(l), col, 1.2) * 0.86;                                 // 채도 조금 올리고 밝기 낮춤
-    outColor.rgb = mix(col, fogColor * 0.75, 1.0 - exp(-fogDensity * 0.4 * dist));   // 안개는 원래의 40%, 더 어둡게
+    col = mix(vec3(l), col, wPos.y < 0.3 ? 0.35 : 0.82) * vec3(0.97, 1.0, 0.95) * 0.9;   // 채도 살짝 낮추고 올리브 기운 (1층 돌바닥은 하늘빛 그늘이 파랗지 않게 거의 무채색)
+    vec3 haze = vec3(0.66, 0.71, 0.68);                                   // 회녹색 공기 원근
+    outColor.rgb = mix(col, haze, 1.0 - exp(-fogDensity * 0.7 * dist));
 }
