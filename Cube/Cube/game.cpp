@@ -55,43 +55,71 @@ void spawnWave() {
         return false;
     };
     const float R = 23.0f * ROOM_FILL - 3.0f;     // 큰 방에서도 예전 전투 범위 안에 나온다
-    // 방 유형별 적 구성 (roomtypes.cpp. debugSpawnEnemy 번호, 8 = 파랑 자폭 드론)
-    const std::vector<int> kinds = roomWaveKinds(currentCell, wave, count);
-    for (int k : kinds) {
+    // 어떤 적이 나올지는 지금까지 얻은 능력이 정한다 (enemyunlock.cpp). 번호는 debugSpawnEnemy 와 같다
+    const std::vector<int> kinds = waveEnemyKinds(wave, count);
+    const int mutantAt = frand(0.0f, 1.0f) < mutantChance() ? (int)frand(0.0f, (float)kinds.size() - 0.01f) : -1;
+    // 나타나는 자리는 플레이어 시야 안 (앞쪽 약 ±45도, 눈에서 가려지지 않는 곳). 못 찾으면 예전처럼 둘레 아무 데나
+    const glm::vec3 eye = eyePosition();
+    glm::vec3 fwd = forwardDir();
+    fwd.y = 0.0f;
+    fwd = glm::length(fwd) > 0.01f ? glm::normalize(fwd) : glm::vec3(0, 0, -1);
+    const float yaw0 = atan2f(fwd.z, fwd.x);
+    auto seen = [&](glm::vec3 p) {
+        glm::vec3 d = p - eye;
+        return glm::dot(glm::normalize(d), fwd) > 0.55f && !segmentBlocked(eye, p);
+    };
+    auto aroundView = [&](bool view, float rmin, float rmax) {
+        float a = view ? yaw0 + frand(-0.8f, 0.8f) : frand(0.0f, 2.0f * PI), r = frand(rmin, rmax);
+        return glm::vec3(cosf(a) * r, 0.0f, sinf(a) * r);
+    };
+    for (int i = 0; i < (int)kinds.size(); ++i) {
+        const int k = kinds[i];
         bool drone = k == 6 || k == 8;
         glm::vec3 spot(0.0f);
         bool found = false;
         // 사람형: 지금 중력 기준으로 위를 향한 면에만 (방이 돌면 건물 옆면·지붕이 바닥이 된다). 아래로 광선을 쏴서 맞는 윗면
         // 저격수는 후보 중 가장 높은 자리를 고른다
-        for (int attempt = 0; attempt < 60 && (!found || k == 4) && !drone; ++attempt) {
-            glm::vec3 p(frand(-R, R), player.pos.y + 12.0f + (k == 4 ? 30.0f : 0.0f), frand(-R, R));
+        for (int attempt = 0; attempt < 100 && (!found || k == 4) && !drone; ++attempt) {
+            const bool view = attempt < 70;
+            glm::vec3 p = view ? player.pos + aroundView(true, 12.0f, std::max(14.0f, R)) : glm::vec3(frand(-R, R), 0.0f, frand(-R, R));
+            p.y = player.pos.y + 12.0f + (k == 4 ? 30.0f : 0.0f);
             float g = groundHeightAt(p, 0.7f);
             if (g < VOID_Y * 0.5f || g < player.pos.y - 30.0f) continue;
             p.y = g;
             if ((found && p.y <= spot.y) || glm::length(p - player.pos) <= 12.0f || !clearAbove(p, 0.7f, ENEMY_H + 0.25f)) continue;
+            if (view && !seen(p + glm::vec3(0, 1.2f, 0))) continue;
+            if (found && attempt >= 70) break;      // 저격수: 시야 안에서 하나라도 찾았으면 그걸로
             spot = p;
             found = true;
         }
         if (!found) drone = true;       // 디딜 곳이 없으면(하늘 쪽) 드론으로 바꿔 낸다
-        // 드론: 플레이어 둘레 공중, 구조물 안이 아닌 곳
-        for (int attempt = 0; attempt < 60 && !found; ++attempt) {
-            float a = frand(0.0f, 2.0f * PI), rad = frand(14.0f, 26.0f);
-            glm::vec3 p = player.pos + glm::vec3(cosf(a) * rad, frand(4.0f, 10.0f), sinf(a) * rad);
+        // 드론: 플레이어 앞 공중, 구조물 안이 아닌 곳
+        for (int attempt = 0; attempt < 100 && !found; ++attempt) {
+            const bool view = attempt < 70;
+            glm::vec3 p = player.pos + aroundView(view, 14.0f, 26.0f) + glm::vec3(0, frand(4.0f, 10.0f), 0);
             p = glm::clamp(p, ROOM_C - roomHalf() + 2.0f, ROOM_C + roomHalf() - glm::vec3(2.0f, 3.0f, 2.0f));
             spot = p - glm::vec3(0, DRONE_Y, 0);
-            found = !insideSolid(p, 0.9f);
+            found = !insideSolid(p, 0.9f) && (!view || seen(p));
         }
         if (!found) continue;
         Enemy e{};
         e.pos = spot;
         e.shootCd = frand(2.5f, 5.0f);
-        e.spawnT = -frand(0.0f, 1.2f);     // 한꺼번에 솟지 않고 조금씩 엇갈려 올라온다
+        e.spawnT = -frand(0.0f, 1.2f);     // 한꺼번에 나타나지 않고 조금씩 엇갈려 모인다
         e.strafe = frand(0, 1) < 0.5f ? -1.0f : 1.0f;
         e.alive = true;
         setEnemyKind(e, k);
-        if (k == 1 && roomType(currentCell) == RT_SWARM) e.var = 0;    // 물량전 돌격병은 맨손
         if (drone && !e.drone) { e.drone = true; e.kind = EK_BASIC; }   // 사람형 자리가 없어 드론으로
+        e.elite = enemyEliteRoll(k);
+        if (i == mutantAt) { e.mutant = true; e.hp = MUTANT_HP; }
         enemies.push_back(e);
+        if (e.elite && k == 6)      // 강화 드론: 셋이 편대로
+            for (float s : { -2.5f, 2.5f }) {
+                Enemy w = e;
+                w.pos += glm::vec3(-fwd.z, 0, fwd.x) * s + glm::vec3(0, 1.0f, 0);
+                w.spawnT -= 0.2f;
+                if (!insideSolid(w.pos + glm::vec3(0, DRONE_Y, 0), 0.9f)) enemies.push_back(w);
+            }
     }
 }
 
@@ -366,13 +394,17 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     lastSafePos = findSafeSpot(player.pos);
     onEnterRoomTransform();
     onEnterRoomItems();
-    roomTypeEnter();
     bannerText = id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
     bannerT = 2.5f;
+    if (id != HUB_CELL) {       // 지난 방 이후 얻은 능력만큼 이 방부터 새 적이 나온다
+        const std::string news = refreshEnemyUnlocks();
+        if (!news.empty()) { bannerText += "   NEW ENEMY: " + news; bannerT = 4.0f; }
+    }
 }
 
 void restartRun() {
     resetTransform();
+    resetEnemyUnlocks();
     resetItems();
     initCube();
     for (bool& c : roomCleared) c = false;
@@ -486,8 +518,10 @@ void updateTrainRide(float dt) {
     player.pos.z = glm::clamp(player.pos.z, -roomHalf().z + PLAYER_R, roomHalf().z - PLAYER_R);
 }
 
+float snipeCharge(const Enemy& e) { return e.elite ? SNIPE_CHARGE * 0.6f : SNIPE_CHARGE; }
+
 float enemyScale(const Enemy& e) {
-    return e.enlargedUntil > globalTime ? 1.5f : 1.0f;
+    return (e.enlargedUntil > globalTime ? 1.5f : 1.0f) * (e.mutant ? 1.5f : 1.0f);
 }
 
 static float enemyTimeAt(glm::vec3 pos) {
@@ -623,18 +657,12 @@ static Pose enemyPose(const Enemy& e) {
         }
     }
     // 솟아오르는 중: 웅크린 채 나와서 일어선다
-    float crouch = 1.0f - ease(e.spawnT);
-    if (crouch > 0.0f) {
-        P.lean = lerpTo(P.lean, 0.7f, crouch); P.bob -= 0.45f * crouch; P.headP = lerpTo(P.headP, 0.5f, crouch);
-        for (int i = 0; i < 2; ++i) { P.hip[i] = lerpTo(P.hip[i], -1.5f, crouch); P.knee[i] = lerpTo(P.knee[i], 2.0f, crouch); P.shP[i] = lerpTo(P.shP[i], -0.4f, crouch); }
-    }
     return P;
 }
 
 EnemyRig enemyRig(const Enemy& e) {
     EnemyRig r;
-    float rise = glm::clamp(e.spawnT, 0.0f, 1.0f);
-    r.root = glm::translate(glm::mat4(1.0f), e.pos + glm::vec3(0, (rise - 1.0f) * 2.0f, 0));
+    r.root = glm::translate(glm::mat4(1.0f), e.pos);
     r.root = glm::rotate(r.root, e.yaw, glm::vec3(0, 1, 0));
     r.root = glm::scale(r.root, glm::vec3(enemyScale(e) * ENEMY_SIZE));
     const Pose P = enemyPose(e);
@@ -743,7 +771,7 @@ void killEnemy(Enemy& e, glm::vec3 hitDir) {
 bool shieldBlocks(const Enemy& e, glm::vec3 hitDir) {
     // 공격이 방패병의 정면(앞 120도)으로 들어오면 막힌다. 옆·뒤에서는 맞는다
     return e.kind == EK_SHIELD && e.alive && glm::dot(glm::normalize(glm::vec3(hitDir.x, 0, hitDir.z) + glm::vec3(0.0001f)),
-                                                      glm::vec3(sinf(e.yaw), 0, cosf(e.yaw))) < -0.5f;
+                                                      glm::vec3(sinf(e.yaw), 0, cosf(e.yaw))) < (e.elite ? -0.2f : -0.5f);   // 강화형은 큰 방패라 더 넓게 막는다
 }
 
 void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
@@ -1066,7 +1094,7 @@ static void updateDrone(Enemy& e, float dt, int& enemyBullets) {
         } else if (!player.dead) {
             glm::vec3 side = glm::cross(dir, glm::vec3(0, 1, 0));
             if (glm::length(side) > 0.01f) side = glm::normalize(side);
-            c += (dir * DRONE_SPEED + side * (sinf(e.walkT * 5.0f + e.strafe * 2.0f) * 2.5f)) * moveDt;   // 조금 흔들며 곧장
+            c += (dir * DRONE_SPEED * (e.elite ? 1.4f : 1.0f) + side * (sinf(e.walkT * 5.0f + e.strafe * 2.0f) * 2.5f)) * moveDt;   // 조금 흔들며 곧장
             if (d < 2.4f) e.atkT = DRONE_FUSE;
         }
     } else {
@@ -1112,7 +1140,11 @@ void updateEnemies(float dt) {
         const float moveDt = dt * (e.enlargedUntil > globalTime ? 0.40f : 1.0f);
         e.kick = std::max(0.0f, e.kick - dt * 2.2f);
         e.hitT = std::max(0.0f, e.hitT - dt * 2.5f);
-        if (e.spawnT < 1.0f) { e.spawnT += dt * 0.8f; continue; }
+        if (e.spawnT < 1.0f) {      // 조각이 모여 몸이 되는 중. 다 모이면 번쩍
+            e.spawnT += dt * 0.8f;
+            if (e.spawnT >= 1.0f) spawnSparks(e.pos + glm::vec3(0, e.drone ? DRONE_Y : ENEMY_H * 0.6f, 0), (e.rusher ? M_RUSHER_VISOR : M_VISOR).color, 14, 3.5f);
+            continue;
+        }
         if (e.frozenUntil > globalTime) continue;
         if (e.drone) {
             if (!hidden) updateDrone(e, dt, enemyBullets);
@@ -1174,16 +1206,17 @@ void updateEnemies(float dt) {
             // 근접형: 곧장 달려와서, 가까우면 예비 동작(돌격병 0.4초 치켜들기, 방패병 0.45초 당기기) 뒤 친다. 그 사이 피하면 빗나간다
             // 자폭병: 붙으면 빛나며 BOMBER_FUSE 뒤 터진다 (그 사이 쏘면 그냥 부서진다)
             const bool shield = e.kind == EK_SHIELD, bomber = e.kind == EK_BOMBER;
-            const float speed = shield ? 3.2f : bomber ? 6.6f : 5.2f, reach = shield ? 1.9f : bomber ? 2.2f : 1.5f;
+            const float speed = (shield ? 3.2f : bomber ? 6.6f : 5.2f) * (e.elite ? 1.25f : 1.0f), reach = shield ? 1.9f : bomber ? 2.2f : 1.5f;
             float vdist = fabsf(target.y - e.pos.y);
             if (e.atkT > 0.0f) {
                 e.atkT -= dt;
                 if (bomber) e.pos += dir * std::min(dist * 0.5f, 2.0f) * dt;
                 if (e.atkT <= 0.0f && bomber) {
                     glm::vec3 c = e.pos + glm::vec3(0, 1.2f, 0);
+                    const float blastR = BOMBER_BLAST_R * (e.elite ? 1.5f : 1.0f);    // 강화 자폭병: 더 크게 터진다
                     const glm::vec3 head = decoy ? target + glm::vec3(0, targetHeight * 0.65f, 0) : eyePosition();
-                    if (decoy && glm::distance(head, c) < BOMBER_BLAST_R) decoy->hit();
-                    if (!player.dead && glm::distance(eyePosition(), c) < BOMBER_BLAST_R && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
+                    if (decoy && glm::distance(head, c) < blastR) decoy->hit();
+                    if (!player.dead && glm::distance(eyePosition(), c) < blastR && !abilityBlocksHit(dir, nullptr)) hurtPlayer();
                     spawnSparks(c, M_RUSHER_VISOR.color, 30, 10.0f);
                     spawnSparks(c, glm::vec3(1.0f, 0.75f, 0.35f), 16, 6.0f);
                     e.atkT = 0.001f;        // killEnemy 가 자폭으로 알고 더 세게 흩뿌린다
@@ -1226,7 +1259,7 @@ void updateEnemies(float dt) {
         if (e.kind == EK_SNIPER) {
             // 레이저 조준선을 SNIPE_CHARGE 초 비춘 뒤 정확히 한 발. 시야가 끊기면 충전이 빠진다
             e.atkT = see && !player.dead ? e.atkT + dt : e.atkT > 0.0f ? std::max(0.0f, e.atkT - dt * 2.0f) : std::min(0.0f, e.atkT + dt);
-            if (e.atkT >= SNIPE_CHARGE && enemyBullets < ENEMY_BULLET_CAP) {
+            if (e.atkT >= snipeCharge(e) && enemyBullets < ENEMY_BULLET_CAP) {
                 ++enemyBullets;
                 bullets.push_back({ muzzle, glm::normalize(aimAt - muzzle) * 48.0f, false, true, 3.0f });
                 e.atkT = -1.5f;     // 다음 조준까지 쉰다
@@ -1247,9 +1280,17 @@ void updateEnemies(float dt) {
                 b.grav = g;
                 b.look = 1 + e.var;
                 bullets.push_back(b);
+                if (e.elite) {      // 강화 투척병: 옆으로 벌려 하나 더
+                    b.vel += glm::normalize(glm::vec3(-d.z, 0, d.x) + glm::vec3(0.0001f)) * 2.5f;
+                    bullets.push_back(b);
+                    ++enemyBullets;
+                }
                 e.shootCd = frand(2.4f, 3.8f);
             } else {
-                bullets.push_back({ muzzle, glm::normalize(aimAt + glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f)) - muzzle) * 15.0f, false, true, 6.0f });
+                const int shots = e.elite ? 3 : 1;     // 강화 사수: 3점사 (뒤 발일수록 더 흩어진다)
+                for (int s = 0; s < shots; ++s)
+                    bullets.push_back({ muzzle, glm::normalize(aimAt + glm::vec3(frand(-0.4f, 0.4f), frand(-0.3f, 0.3f), frand(-0.4f, 0.4f)) * (1.0f + s) - muzzle) * 15.0f, false, true, 6.0f });
+                enemyBullets += shots - 1;
                 e.shootCd = frand(2.5f, 5.0f);
                 spawnSparks(muzzle, glm::vec3(1.0f, 0.25f, 0.15f), 4, 1.5f);
             }
@@ -1320,7 +1361,7 @@ void updateBullets(float dt) {
                         spawnSparks(glm::vec3(enemyRig(e).prop[3]), glm::vec3(0.7f, 0.85f, 1.0f), 6, 3.0f);
                         break;
                     }
-                    killEnemy(e, dir);
+                    damageEnemy(e, 1.0f, dir);      // 돌연변이는 몇 발 버틴다
                     if (b.pierce > 0) --b.pierce;   // 관통: 이 적을 지나 계속 날아간다
                     else b.alive = false;
                     break;
@@ -1440,15 +1481,12 @@ void update(float realDt) {
     updateEnemies(worldDt);
     updateBullets(worldDt);
     updateDebris(worldDt);
-    roomTypeUpdate(worldDt);
 
-    // 정해진 웨이브를 다 막으면(파쿠르는 링을 다 지나면) 방 클리어 → 이 방의 포털이 열린다
+    // 정해진 웨이브를 다 막으면 방 클리어 → 이 방의 포털이 열린다
     if (!roomCleared[currentCell] && !player.dead) {
-        const int waves = roomWaveCount();
-        if (roomUsesRings() ? roomRingsDone() : wave >= waves && enemies.empty()) {
-            for (auto& e : enemies) if (e.alive) killEnemy(e, glm::vec3(0, 1, 0));     // 링을 다 지나면 남은 적은 부서진다
+        if (wave >= ROOM_WAVES && enemies.empty()) {
             completeRoom();
-        } else if (wave < waves && (int)enemies.size() <= WAVE_NEXT_AT) {
+        } else if (wave < ROOM_WAVES && (int)enemies.size() <= WAVE_NEXT_AT) {
             waveTimer -= realDt;
             if (waveTimer <= 0.0f) {
                 spawnWave();

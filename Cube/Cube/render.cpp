@@ -267,6 +267,8 @@ static void drawDrone(const Enemy& e) {
     Material skin = e.rusher ? M_RUSHER : M_ENEMY;
     if (e.spawnT < 1.0f) skin.emissive = (1.0f - e.spawnT) * 2.0f;
     bool armed = e.rusher && e.atkT > 0.0f;
+    if (e.mutant) { skin.color *= 0.45f; skin.emissive = std::max(skin.emissive, 0.45f + 0.25f * sinf(globalTime * 4.0f)); }
+    else if (e.elite) skin.emissive = std::max(skin.emissive, 0.35f);
     if (armed) skin.emissive = 1.5f + 1.5f * sinf(globalTime * 45.0f);
     drawMesh(droneBodyMesh, R * glm::rotate(glm::mat4(1.0f), e.walkT * 1.5f, glm::vec3(0, 1, 0)), skin);
     Material eye = e.rusher ? M_RUSHER_VISOR : M_VISOR;
@@ -300,14 +302,29 @@ void drawEnemy(const Enemy& e) {
         float f = e.atkT > 0.0f ? 1.0f - e.atkT / BOMBER_FUSE : 0.0f;
         skin.emissive = std::max(skin.emissive, 0.6f + 0.4f * sinf(globalTime * 6.0f) + f * (2.5f + 2.5f * sinf(globalTime * (20.0f + 40.0f * f))));
     }
+    if (e.mutant) { skin.color *= 0.45f; skin.emissive = std::max(skin.emissive, 0.45f + 0.25f * sinf(globalTime * 4.0f)); }     // 돌연변이: 어둡게, 숨 쉬듯 빛
+    else if (e.elite) skin.emissive = std::max(skin.emissive, 0.35f);       // 강화형: 은은히 빛난다
     if (e.hitT > 0.0f) skin.emissive = std::max(skin.emissive, e.hitT * 1.5f);
-    for (int p = 0; p < EP_COUNT; ++p) drawMesh(enemyPartMesh[p < EP_UARM ? p : p - (p - EP_UARM) % 2], r.part[p], skin);
+    if (e.spawnT < 0.0f) return;        // 아직 차례가 안 왔다
+    // 나타날 때: 흩어져 있던 조각들이 돌며 날아와 몸으로 모인다 (조각마다 다른 방향·회전, 끝에서 부드럽게 멈춘다)
+    const float u = glm::clamp(e.spawnT, 0.0f, 1.0f), scatter = 1.0f - u * u * (3.0f - 2.0f * u);
+    for (int p = 0; p < EP_COUNT; ++p) {
+        glm::mat4 M = r.part[p];
+        if (scatter > 0.0f) {
+            const float s = p * 1.618f + e.strafe * 0.7f + e.pos.x * 0.37f + e.pos.z * 0.21f;
+            glm::vec3 dir = glm::normalize(glm::vec3(sinf(s * 3.1f), 0.5f + 0.5f * sinf(s * 1.7f), cosf(s * 2.3f)));
+            float k = scatter * scatter;
+            M = glm::translate(glm::mat4(1.0f), dir * (k * 3.5f * ENEMY_SIZE)) * M * glm::rotate(glm::mat4(1.0f), k * 7.0f, glm::normalize(dir + glm::vec3(0.3f, 0, 0)));
+        }
+        drawMesh(enemyPartMesh[p < EP_UARM ? p : p - (p - EP_UARM) % 2], M, skin);
+    }
+    if (e.spawnT < 0.85f) return;       // 무기는 몸이 거의 다 모인 뒤에
     static const Material steel{ glm::vec3(0.75f, 0.78f, 0.82f), 1.0f, 90.0f, 0.0f, 0 };
     const glm::mat4& P = r.prop;
     const glm::mat4 along = glm::rotate(glm::mat4(1.0f), PI, glm::vec3(1, 0, 0));    // 손끝(-Y) 방향으로 뻗게
     switch (e.kind) {
     case EK_SHIELD:     // 방패: 가슴 앞 판 + 가운데 띠
-        drawMesh(shieldMesh, P * glm::scale(glm::mat4(1.0f), glm::vec3(0.8f)), Material{ glm::vec3(0.2f, 0.22f, 0.28f), 0.8f, 64.0f, 0.0f, 0 });
+        drawMesh(shieldMesh, P * glm::scale(glm::mat4(1.0f), glm::vec3(e.elite ? 1.05f : 0.8f)), Material{ glm::vec3(0.2f, 0.22f, 0.28f), 0.8f, 64.0f, 0.0f, 0 });
         drawMesh(cubeMesh, P * TRS({ 0, 0, 0.045f }, { 0.1f, 0.72f, 0.02f }), skin);
         break;
     case EK_SNIPER:     // 저격총: 긴 총열 + 개머리 + 조준경
@@ -556,7 +573,6 @@ void drawWorld(bool withEffects) {
     if (const RoomDef* rd = findRoom(currentCell)) if (rd->draw) rd->draw();
     drawTrains();
     drawHoles();
-    drawRoomType();
     drawEncounterItem();
     drawYonduArrow();
     if (const AbilityDef* ab = curAbility()) if (ab->drawWorld) ab->drawWorld();
@@ -601,7 +617,7 @@ void drawWorld(bool withEffects) {
         float tHit = 1.0f;
         if (segmentBlocked(m0, to, &tHit)) to = m0 + (to - m0) * tHit;
         glm::vec3 d = to - m0;
-        float L = glm::length(d), c = e.atkT / SNIPE_CHARGE;
+        float L = glm::length(d), c = e.atkT / snipeCharge(e);
         if (L < 0.05f) continue;
         bool blink = c > 0.8f && fmodf(globalTime * 14.0f, 1.0f) < 0.5f;
         Material laser{ glm::vec3(1.0f, 0.05f, 0.03f), 0.0f, 1.0f, blink ? 9.0f : 1.5f + 4.0f * c, 0 };

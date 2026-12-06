@@ -127,12 +127,14 @@ struct Enemy {
     float hitT = 0.0f;      // 맞고 살아남았을 때 젖혀지는 반동 (1 → 0)
     glm::vec3 hitDir{ 0.0f };
     float animSp = 0.0f, animAir = 0.0f;   // 그림용으로 천천히 따라가는 걷기 속도·공중 정도 (멈추고 걷는 전환이 튀지 않게)
+    bool elite = false, mutant = false;     // 강화형, 돌연변이 (enemyunlock.cpp)
 };
 // 적 종류 (몸은 모두 같고 무기·행동만 다르다). 색: 근거리(rusher) 파랑, 원거리 빨강
 enum EnemyKind : uint8_t { EK_BASIC = 0, EK_THROWER, EK_SNIPER, EK_SHIELD, EK_BOMBER };
 const float SNIPE_CHARGE = 2.2f;        // 저격수 레이저 조준선이 켜져 있는 시간 → 한 발
 const float BOMBER_FUSE = 0.6f;         // 자폭병이 붙어서 빛나다 터지기까지
 const float BOMBER_BLAST_R = 3.4f;
+const float MUTANT_HP = 5.0f;           // 돌연변이 (1.5배 크기): 총알 다섯 발
 const float DRONE_Y = 1.0f;             // 드론 몸 가운데 높이 (pos 기준. 맞는 원기둥은 사람형과 같다)
 const float DRONE_SPEED = 10.5f;        // 자폭형이 날아드는 속도
 const float DRONE_BLAST_R = 3.6f;       // 자폭 피해 반경
@@ -717,6 +719,15 @@ float enemyScale(const Enemy& e);
 glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
 bool shieldBlocks(const Enemy& e, glm::vec3 hitDir);   // 방패병 정면으로 들어온 공격은 막힌다
+// 적 해금 (enemyunlock.cpp): 얻은 능력에 따라 나오는 적이 늘고(강화형 포함), 가끔 돌연변이가 섞인다
+std::string refreshEnemyUnlocks();      // 방에 들어갈 때. 새로 풀린 적 이름들 (없으면 빈 문자열)
+int enemyUnlockLevel(int k);            // k = debugSpawnEnemy 번호 (9 = 돌연변이). 0 잠김 1 풀림 2 강화형도
+std::vector<int> waveEnemyKinds(int wave, int count);
+bool enemyEliteRoll(int k);
+float mutantChance();
+void resetEnemyUnlocks();
+bool abilityObtained(int item);         // transform.cpp
+float snipeCharge(const Enemy& e);      // 저격수가 쏘기까지 조준하는 시간 (강화형은 짧다)
 void debugSpawnEnemy(int k);    // 디버그 (Ctrl+1~7): 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병
 void debugClearRoom();           // 디버그 (Shift+5): 현재 전투 방 즉시 클리어
 void hurtPlayer();
@@ -809,20 +820,6 @@ struct RoomDef {
     const char* post = nullptr;         // 방 전용 후처리(합성) 셰이더 ("rooms/room_NN_post.glsl"). nullptr 이면 composite_fragment.glsl
 };
 bool registerRoom(const RoomDef& d);
-// 방 전투 유형 (roomtypes.cpp, DESIGN.md 2절). 레이드는 허브 보스전에만 있어 방 유형에 없다
-enum RoomType { RT_NONE, RT_AIR, RT_SWARM, RT_SNIPER, RT_PARKOUR, RT_TICK };
-RoomType roomType(int cell);
-std::vector<int> roomWaveKinds(int cell, int wave, int baseCount);   // 이번 웨이브의 적 (debugSpawnEnemy 번호)
-void roomTypeEnter();               // 방에 들어온 뒤 (파쿠르 링, 틱뎀 안전지대 자리)
-void roomTypeUpdate(float dt);
-void drawRoomType();
-bool roomUsesRings();               // 링을 놓은 파쿠르 방이면 웨이브 대신 링으로 깬다
-int roomWaveCount();
-bool roomRingsDone();
-std::string roomTypeHud();          // HUD 오른쪽 위 한 줄
-bool roomTypeWarn();                // 틱뎀 안전지대 밖
-bool roomRing(int i, glm::vec3& c, glm::vec3& n);   // 테스트용: i 번째 링 (없으면 false)
-glm::vec3 roomZoneCenter();
 const RoomDef* findRoom(int cell);
 #define REGISTER_ROOM(...) static const bool roomRegistered_ = registerRoom(__VA_ARGS__)
 void addRoomShell(glm::vec3 wall, glm::vec3 floor, bool open = false);   // open: 바닥 한 면만 만들고 roomOpen 을 켠다

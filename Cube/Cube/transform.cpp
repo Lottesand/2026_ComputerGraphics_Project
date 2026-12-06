@@ -115,6 +115,8 @@ void resetAbilityState() {
         if (const AbilityDef* d = findAbility(i)) if (d->reset) d->reset();
 }
 
+bool abilityObtained(int item) { return item >= 0 && item < ITEM_COUNT && itemObtained[item]; }
+
 void giveStartingAbility() {
     invSlots[0] = ITEM_CAPTAIN;
     itemObtained[ITEM_CAPTAIN] = true;

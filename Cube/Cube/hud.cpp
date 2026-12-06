@@ -159,14 +159,12 @@ void renderHUD(int w, int h) {
 
     std::string ws = currentCell == HUB_CELL ? "HUB"
                    : (roomCleared[currentCell] ? "ROOM " + std::to_string(currentCell) + " CLEAR"
-                                               : roomTypeHud());
+                                               : "WAVE " + std::to_string(wave) + "/" + std::to_string(ROOM_WAVES));
     std::string ks = "KILLS " + std::to_string(kills);
     drawText(b, w - textWidth(ws, 2.2f * ui) - 24 * ui, h - 40 * ui, 2.2f * ui, ws, white);
     drawText(b, w - textWidth(ks, 1.8f * ui) - 24 * ui, h - 66 * ui, 1.8f * ui, ks, white);
     drawText(b, 16 * ui, h - 28 * ui, 1.4f * ui, std::to_string((int)fps) + " FPS" + (godMode ? "   GOD" : ""), glm::vec4(1, 1, 1, 0.5f));
 
-    if (roomTypeWarn() && !player.dead)      // 틱뎀: 안전지대 밖 (깜빡이는 빨간 경고)
-        drawTextCentered(b, cx, h * 0.6f, 2.6f * ui, "GET BACK IN THE SAFE ZONE", glm::vec4(1.0f, 0.3f, 0.2f, 0.6f + 0.4f * sinf(globalTime * 8.0f)));
     if (bannerT > 0.0f && !player.dead && !rotAnimActive)
         drawTextCentered(b, cx, h * 0.68f, 3.4f * ui, bannerText, glm::vec4(0.6f, 1.0f, 1.0f, std::min(1.0f, bannerT)));
     else if (waveBannerT > 0.0f && !player.dead && !rotAnimActive)
