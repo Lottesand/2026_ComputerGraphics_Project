@@ -18,10 +18,12 @@ STEP_UP = 2.2       # 한 번에 오를 수 있는 높이 (점프 6.5~8.9 m/s, �
 BODY = 1.8          # 몸 높이
 WALL_H = 4.5        # 바닥 위 벽 높이 (점프 2.2m + 몸이 넘어서는 계단 높이 STEP_H 0.6m 보다 넉넉히)
 DEPTH = 10.0        # 벽 아래 끝: 바닥 이만큼 아래 (벽 바로 옆 좁은 틈으로 떨어지면 벽 밑으로 빠진다. 3m 면 탑 꼭대기에서 빠졌다)
+GROW_ROOF = 0.6     # 지붕 난간은 더 두껍게: 여러 층 지붕에서 바닥 끝과 난간 사이 틈(0.5~0.75m)으로 떨어지지 않게
 GROW = 0.25         # 벽 상자를 xz 로 이만큼씩 두껍게: 비스듬한 가장자리의 칸이 모서리끼리만 닿으면 그 틈으로 빠진다
 # 성 지붕·탑: 이 상자(x, z) 안, 이 높이 위 바닥에서 DROP 보다 깊이 떨어지는 가장자리도 막는다 (아래는 땅이지만 지붕에서 못 떨어지게)
-ROOF = ((-46.0, -88.0), (46.0, -28.0), 55.0)
+ROOF = ((-50.0, -90.0), (50.0, -25.0), 55.0)
 DROP = 8.0
+GROUP_DH = 7.0      # 지붕 난간 묶음: 맞닿고 꼭대기 높이 차가 이보다 작으면 같은 높이로
 NEAR = 2.0          # 지붕 벽 꼭대기는 이 반경 안 가장 높은 바닥 + WALL_H
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Cube", "Cube", "assets", "rooms", "16")
 AREAS = {"castle": (0.0, 48.03, -34.5)}     # 정문 앞 시작점
@@ -94,6 +96,27 @@ def walls_for(cells, leaks, tops):
             if a > h + BODY and a < top:
                 top = a
         out.append((i, j, h - (1.0 if on_roof((i, j), h) else DEPTH), top))     # 지붕 난간은 성 벽면을 덮지 않게 얕게
+    # 지붕 난간: 맞닿은(8방향) 난간끼리 높이 차가 GROUP_DH 안이면 한 묶음, 꼭대기를 묶음에서 가장 높은 것에 맞춘다.
+    # 높이가 다른 난간 꼭대기가 계단처럼 이어지면 밟고 올라 넘어간다 (벽 꼭대기도 디딜 수 있는 윗면)
+    roof = {(w[0], w[1]): k for k, w in enumerate(out) if on_roof((w[0], w[1]), w[2] + 1.0)}
+    parent = {c: c for c in roof}
+    def find(c):
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+    for (i, j), k in roof.items():
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                m = roof.get((i + di, j + dj))
+                if m is not None and abs(out[m][3] - out[k][3]) < GROUP_DH:
+                    parent[find((i, j))] = find((i + di, j + dj))
+    gtop = defaultdict(float)
+    for c, k in roof.items():
+        gtop[find(c)] = max(gtop[find(c)], out[k][3])
+    for c, k in roof.items():
+        i, j, y0, _ = out[k]
+        out[k] = (i, j, y0, gtop[find(c)])
     # 같은 x 줄(또는 z 줄)에서 이웃하고 높이가 같은 칸끼리 합친다
     out.sort(key=lambda w: (round(w[2], 1), round(w[3], 1), w[0], w[1]))
     boxes, used = [], set()
@@ -117,7 +140,8 @@ def walls_for(cells, leaks, tops):
             used.add((i + di * k, j + dj * k))
         x0, z0 = i * S - R, j * S - R
         sx, sz = S * (n if di else 1), S * (n if dj else 1)
-        boxes.append((x0 + sx / 2, (y0 + y1) / 2, z0 + sz / 2, sx + 2 * GROW, y1 - y0, sz + 2 * GROW))
+        g = GROW_ROOF if on_roof((i, j), y0 + 1.0) else GROW
+        boxes.append((x0 + sx / 2, (y0 + y1) / 2, z0 + sz / 2, sx + 2 * g, y1 - y0, sz + 2 * g))
     return boxes
 
 
