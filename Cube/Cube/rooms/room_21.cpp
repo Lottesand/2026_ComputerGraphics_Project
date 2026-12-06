@@ -216,8 +216,9 @@ static void clump(glm::vec3 c, glm::vec3 rad, int n, float size) {
     }
 }
 
-// 잎 덮개 충돌: 덮개 잎 판마다 잎이 그려지는 타원(room_21.frag leaf() 의 잎 자리 |위치/반폭|² < 0.8 쯤)에 0.7m 간격 점을 찍고,
+// 잎 충돌 (덮개·가지 끝 뭉치): 잎 판마다 잎이 그려지는 타원(room_21.frag leaf() 의 잎 자리 |위치/반폭|² < 0.8 쯤)에 0.7m 간격 점을 찍고,
 // 점이 1m² 넘게 지나는 2m 칸만 숨은 상자. 판 사이 빈틈·잎 바깥은 비어 있어 보이는 그대로 막히고 줄도 잎에만 걸린다
+static std::vector<size_t> leafCards;   // 충돌을 다는 잎 판 (덮개·가지 끝 뭉치. 바닥 고사리는 빼고)
 static void leafHit(const std::vector<size_t>& ids) {
     const float V = 2.0f;
     auto key = [](glm::ivec3 c) { return ((int64_t)(c.y + 1024) << 42) | ((int64_t)(c.z + 1024) << 21) | (int64_t)(c.x + 1024); };
@@ -504,8 +505,10 @@ static void branch(const Tree& t, float h, float ang, float ln, float th, const 
     glm::vec3 c = p2 + glm::vec3(0, s * 0.35f, 0);
     c.x = glm::clamp(c.x, -87.0f + s, 87.0f - s);
     c.z = glm::clamp(c.z, -87.0f + s, 87.0f - s);
+    size_t c0 = cards.size();
     clump(c, { s, s * 0.6f, s }, 18, s * 1.1f);
     clump(glm::mix(p0, p1, rf(0.5f, 0.8f)) + glm::vec3(0, th + 1.5f, 0), glm::vec3(3.5f, 2.2f, 3.5f), 8, 5.0f);
+    for (size_t k = c0; k < cards.size(); ++k) leafCards.push_back(k);
 }
 
 // 줄기를 두른 고리 발판 (폭 2.2m): 판 + 버팀대 + 숨은 상자 고리
@@ -619,6 +622,7 @@ static void build() {
     preloadModels(DIR, { "stump", "launcher", "wagon", "log", "branch", "rock" });
     loadBark();
     cards.clear();
+    leafCards.clear();
     trunkVerts.clear();
     if (trunkMesh.vao) { glDeleteVertexArrays(1, &trunkMesh.vao); glDeleteBuffers(1, &trunkMesh.vbo); trunkMesh = Mesh{}; }
     if (terrMesh.vao) { glDeleteVertexArrays(1, &terrMesh.vao); glDeleteBuffers(1, &terrMesh.vbo); terrMesh = Mesh{}; }
@@ -654,7 +658,6 @@ static void build() {
 
     // ---------- 거목 ----------
     float stairA[30] = {};
-    std::vector<size_t> canopyCards;   // 잎 덮개 판 (충돌을 판 모양대로)
     for (int i = 0; i < 30; ++i) {
         const Tree& t = TREES[i];
         stairA[i] = atan2f(0.0f, roadX(t.z) - t.x);   // 계단 들머리는 길 쪽
@@ -681,7 +684,7 @@ static void build() {
             (void)yaw;
             size_t c0 = cards.size();
             clump(cc, s * 0.5f, 30, 11.0f);   // 덮개 덩어리 = 큰 잎 판 뭉치
-            for (size_t k = c0; k < cards.size(); ++k) canopyCards.push_back(k);
+            for (size_t k = c0; k < cards.size(); ++k) leafCards.push_back(k);
         }
         // 덩굴 둘 (덮개에서 아래로)
         for (int v = 0; v < 2; ++v) {
@@ -694,7 +697,7 @@ static void build() {
         }
     }
 
-    leafHit(canopyCards);
+    leafHit(leafCards);
 
     // ---------- 조사병단 발판 ----------
     int lanterns = 0;
