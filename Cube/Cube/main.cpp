@@ -10,13 +10,14 @@ bool firstMouse = true;
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods) {
     if (key == GLFW_KEY_C && action == GLFW_RELEASE) { cKeyUp(); return; }   // C 를 뗄 때 장착 (짧게 / 휠)
-    if (!cubeView && !settingsOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
+    if (!cubeView && !settingsOpen && !titleOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
         // 능력 키 (Q, E, 왼쪽 Shift) → 지금 능력에 전달
         AbilityKey ak = key == GLFW_KEY_Q ? AK_Q : key == GLFW_KEY_E ? AK_E : key == GLFW_KEY_LEFT_SHIFT ? AK_SHIFT : AK_COUNT;
         if (ak != AK_COUNT) { abilityKey(ak, action == GLFW_PRESS); return; }
     }
     if (action != GLFW_PRESS) return;
     if (settingsOpen) { settingsKey(key); firstMouse = true; return; }
+    if (titleOpen) { titleKey(key); firstMouse = true; return; }
     if (cubeView) {
         bool idle = dragMode == DRAG_NONE;
         if ((key == GLFW_KEY_TAB || key == GLFW_KEY_ESCAPE) && idle) { closeCubeView(); firstMouse = true; }
@@ -49,6 +50,12 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
 
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods) {
     if (settingsOpen) return;
+    if (titleOpen) {
+        double mx, my;
+        glfwGetCursorPos(window, &mx, &my);
+        if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) { titleMouse(mx, my, true); firstMouse = true; }
+        return;
+    }
     if (!cubeView) {
         if (wheelOpen && action == GLFW_PRESS) {
             if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)
@@ -76,6 +83,7 @@ static const float MOUSE_RAD = 0.001f;
 
 void cursor_callback(GLFWwindow* window, double x, double y) {
     if (settingsOpen) return;
+    if (titleOpen) { titleMouse(x, y, false); return; }
     if (cubeView) {
         cubeMouseMove(x, y);
         return;
@@ -133,9 +141,10 @@ int main(int argc, char** argv) {
     glfwSetCursorPosCallback(window, cursor_callback);
     glfwSetMouseButtonCallback(window, mouse_button_callback);
     glfwSetScrollCallback(window, [](GLFWwindow*, double, double y) {
-        if (wheelOpen && !settingsOpen && !cubeView && y != 0.0) wheelScroll(y > 0.0 ? 1 : -1);
+        if (wheelOpen && !settingsOpen && !titleOpen && !cubeView && y != 0.0) wheelScroll(y > 0.0 ? 1 : -1);
     });
-    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    titleOpen = !benchMode && !tourMode && !shotMode && !loadMode && !viewMode;     // 측정·테스트는 타이틀 없이 바로
+    glfwSetInputMode(window, GLFW_CURSOR, titleOpen ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
     if (glfwRawMouseMotionSupported()) glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
 
     sceneProg = makeProgram("scene_vertex.glsl", "scene_fragment.glsl");
@@ -212,7 +221,8 @@ int main(int argc, char** argv) {
         if (dt > 0.05f) dt = 0.05f;
 
         double tu0 = glfwGetTime();
-        if (!settingsOpen) update(dt);      // 설정 창이 열려 있으면 멈춘다
+        if (titleOpen) player.yaw += dt * 0.06f;     // 타이틀 뒤로 허브가 천천히 돈다
+        else if (!settingsOpen) update(dt);      // 설정 창이 열려 있으면 멈춘다
         updateAudio(dt);
         lastUpdateMs = (glfwGetTime() - tu0) * 1000.0;
 

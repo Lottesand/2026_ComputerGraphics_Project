@@ -844,6 +844,11 @@ extern bool settingsOpen;
 void loadSettings();                // 시작할 때 settings.ini 를 읽어 적용
 void settingsKey(int key);          // 설정 창이 열려 있을 때의 키
 void drawSettings(Batch2D& b, int w, int h);
+// 타이틀 화면 (hud.cpp): 시작하면 열려 있고 PLAY 로 닫힌다. 열려 있는 동안 게임은 멈춘다
+extern bool titleOpen;
+void titleKey(int key);
+void titleMouse(double mx, double my, bool click);   // 창 좌표 (커서 이동 = 고르기, 클릭 = 실행)
+void drawTitle(Batch2D& b, int w, int h);
 void renderHUD(int w, int h);
 void renderCubeHUD(int w, int h);
 void flushHUD(Batch2D& b, int w, int h);

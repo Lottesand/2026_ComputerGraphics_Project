@@ -260,6 +260,13 @@ void renderHUD(int w, int h) {
     float cx = w * 0.5f, cy = h * 0.5f;
     Batch2D b;
     glm::vec4 white(1, 1, 1, 0.9f), cyan(0.45f, 0.92f, 1.0f, 1.0f);
+    if (titleOpen) {        // 타이틀 화면이면 게임 HUD 대신
+        drawTitle(b, w, h);
+        if (settingsOpen) drawSettings(b, w, h);
+        hudHolo = true;
+        flushHUD(b, w, h);
+        return;
+    }
 
     if (!player.dead) {
         float g = (focusActive ? 9.0f : 6.0f) * ui, l = 6.0f * ui, t = 2.0f * ui;
@@ -720,4 +727,102 @@ void flushHUD(Batch2D& b, int w, int h) {
     glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(b.tris.size() / Batch2D::STRIDE));
     glBindVertexArray(0);
     glDisable(GL_BLEND);
+}
+
+// ===================================================================
+// 타이틀 화면: 시작하면 뜬다. 뒤로 허브 장면이 천천히 돌고, PLAY / SETTINGS / QUIT
+// ===================================================================
+bool titleOpen = true;
+static int titleSel = 0;
+static const char* TITLE_ITEMS[] = { "PLAY", "SETTINGS", "QUIT" };
+static const int TITLE_N = 3;
+
+static float titleItemY(int i, int h) { return h * 0.40f - i * 54.0f * (h / 720.0f); }
+
+static void titleDo(int i) {
+    if (i == 0) {
+        titleOpen = false;
+        glfwSetInputMode(gWindow, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    } else if (i == 1) settingsOpen = true;
+    else glfwSetWindowShouldClose(gWindow, true);
+}
+
+void titleKey(int key) {
+    if (key == GLFW_KEY_UP || key == GLFW_KEY_W) titleSel = (titleSel + TITLE_N - 1) % TITLE_N;
+    else if (key == GLFW_KEY_DOWN || key == GLFW_KEY_S) titleSel = (titleSel + 1) % TITLE_N;
+    else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_SPACE) titleDo(titleSel);
+}
+
+// 창 좌표(위가 0) → 고른 줄, 없으면 -1
+static int titleHit(double mx, double my) {
+    int ww, wh, fw, fh;
+    glfwGetWindowSize(gWindow, &ww, &wh);
+    glfwGetFramebufferSize(gWindow, &fw, &fh);
+    if (ww <= 0 || wh <= 0) return -1;
+    float x = (float)mx * fw / ww, y = fh - (float)my * fh / wh, ui = fh / 720.0f;
+    for (int i = 0; i < TITLE_N; ++i) {
+        float iy = titleItemY(i, fh);
+        if (x > 70 * ui && x < 420 * ui && y > iy - 14 * ui && y < iy + 34 * ui) return i;
+    }
+    return -1;
+}
+
+void titleMouse(double mx, double my, bool click) {
+    int i = titleHit(mx, my);
+    if (i < 0) return;
+    titleSel = i;
+    if (click) titleDo(i);
+}
+
+void drawTitle(Batch2D& b, int w, int h) {
+    float ui = h / 720.0f, t = (float)glfwGetTime();
+    glm::vec4 cyan(0.45f, 0.92f, 1.0f, 1.0f);
+    // 왼쪽을 어둡게 (글자가 장면 위에서 읽히게)
+    const int bands = 24;
+    for (int k = 0; k < bands; ++k) {
+        float x0 = w * 0.62f * k / bands, x1 = w * 0.62f * (k + 1) / bands;
+        b.rect(x0, 0, x1 - x0 + 1, (float)h, glm::vec4(0.0f, 0.02f, 0.05f, 0.78f * (1.0f - (float)k / bands)));
+    }
+    b.rect(0, 0, (float)w, (float)h, glm::vec4(0, 0, 0, 0.18f));
+
+    // 돌아가는 3x3 큐브 선 (게임 이름 옆)
+    glm::vec2 cc(w * 0.73f, h * 0.55f);
+    float cs = 95.0f * ui;
+    glm::mat3 R = glm::mat3(glm::rotate(glm::mat4(1), 0.45f, glm::vec3(1, 0, 0))) * glm::mat3(glm::rotate(glm::mat4(1), t * 0.35f, glm::vec3(0, 1, 0)));
+    auto P = [&](glm::vec3 p) { glm::vec3 q = R * p; float f = 7.0f / (7.0f - q.z); return cc + glm::vec2(q.x, q.y) * cs * f; };
+    for (int a = 0; a < 3; ++a)
+        for (int i = 0; i <= 3; ++i)
+            for (int j = 0; j <= 3; ++j) {
+                if ((i != 0 && i != 3) && (j != 0 && j != 3)) continue;   // 겉면 격자만
+                glm::vec3 p0(0), p1(0);
+                float u = -1.0f + i * 2.0f / 3.0f, v = -1.0f + j * 2.0f / 3.0f;
+                p0[a] = -1.0f; p1[a] = 1.0f;
+                p0[(a + 1) % 3] = p1[(a + 1) % 3] = u;
+                p0[(a + 2) % 3] = p1[(a + 2) % 3] = v;
+                bool edge = (i == 0 || i == 3) && (j == 0 || j == 3);
+                glowLine(b, P(p0), P(p1), (edge ? 2.2f : 1.0f) * ui, glm::vec4(cyan.r, cyan.g, cyan.b, edge ? 0.9f : 0.4f));
+            }
+    ring(b, cc, cs * 2.0f, 1.0f * ui, glm::vec4(cyan.r, cyan.g, cyan.b, 0.18f), 96);
+
+    // 게임 이름
+    float tx = 80 * ui, ty = h * 0.60f, ts = 16.0f * ui;
+    drawText(b, tx + 3 * ui, ty - 3 * ui, ts, "CUBE", glm::vec4(0.1f, 0.5f, 1.0f, 0.35f));
+    drawText(b, tx, ty, ts, "CUBE", glm::vec4(0.85f, 0.98f, 1.0f, 1.0f));
+    hudLine(b, { tx, ty - 22 * ui }, { tx + textWidth("CUBE", ts), ty - 22 * ui }, 2.0f * ui, cyan);
+    drawText(b, tx, ty - 46 * ui, 1.8f * ui, "ROTATE THE WORLD. CLEAR EVERY ROOM.", glm::vec4(1, 1, 1, 0.7f));
+
+    // 메뉴
+    for (int i = 0; i < TITLE_N; ++i) {
+        bool on = i == titleSel;
+        float y = titleItemY(i, h), x = tx + (on ? 18 * ui : 0);
+        if (on) {
+            float pulse = 0.75f + 0.25f * sinf(t * 5.0f);
+            b.rect(tx - 10 * ui, y - 12 * ui, 330 * ui, 44 * ui, glm::vec4(cyan.r, cyan.g, cyan.b, 0.14f));
+            b.rect(tx - 10 * ui, y - 12 * ui, 4 * ui, 44 * ui, glm::vec4(cyan.r, cyan.g, cyan.b, pulse));
+            drawText(b, tx + 2 * ui, y, 3.2f * ui, ">", glm::vec4(1.0f, 0.85f, 0.3f, pulse));
+        }
+        drawText(b, x + 18 * ui, y, 3.2f * ui, TITLE_ITEMS[i], on ? glm::vec4(1.0f, 0.85f, 0.3f, 1.0f) : glm::vec4(1, 1, 1, 0.75f));
+    }
+    drawText(b, tx, 30 * ui, 1.3f * ui, "UP/DOWN OR MOUSE SELECT   ENTER OR CLICK", glm::vec4(1, 1, 1, 0.5f));
+    drawText(b, w - 30 * ui - textWidth("2026 COMPUTER GRAPHICS", 1.3f * ui), 30 * ui, 1.3f * ui, "2026 COMPUTER GRAPHICS", glm::vec4(1, 1, 1, 0.5f));
 }
