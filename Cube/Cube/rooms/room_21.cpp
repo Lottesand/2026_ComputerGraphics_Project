@@ -4,6 +4,9 @@
 // 줄기·가지·발판은 둥글게 보이게 회전 장식(localDecor)으로 그리고, 충돌·와이어는 안쪽에 숨은 상자로 받는다.
 #include "blockout.h"
 #include <iostream>
+#include <fstream>
+#include <climits>
+#include <map>
 
 namespace r21 {
 
@@ -20,17 +23,6 @@ static Model *mStump, *mLauncher, *mWagon, *mLog, *mBranch, *mRock;
 // 밑동 모델 크기: 옆 SXZ·r, 위 SY·r. 잰 값 (모델 크기 1 기준): 높이 0.373, 반지름 바닥 0.37 → 중간 0.25 → 윗면 0.2
 const float SXZ = 4.2f, SY = 5.2f, STUMP_R[3] = { 0.37f, 0.25f, 0.2f };
 static float stumpTop(float r) { return 0.36f * SY * r; }
-// 밑동 모델을 잰 값 (stump.mesh): 높이 6칸 × 둘레 12방향의 가장 먼 반지름 (모델 단위). 판뿌리 충돌을 이것으로 채운다
-//   방향 k 의 가운데 각 = -π + (k + 0.5)·2π/12 (모델 x 에서 z 쪽으로)
-const float STUMP_TOP = 0.3730f;
-const float STUMP_PROF[6][12] = {
-    { 0.556f, 0.476f, 0.503f, 0.486f, 0.461f, 0.532f, 0.374f, 0.526f, 0.546f, 0.480f, 0.594f, 0.450f },
-    { 0.453f, 0.402f, 0.419f, 0.407f, 0.377f, 0.429f, 0.264f, 0.440f, 0.436f, 0.339f, 0.494f, 0.286f },
-    { 0.354f, 0.301f, 0.326f, 0.318f, 0.271f, 0.320f, 0.212f, 0.287f, 0.271f, 0.268f, 0.325f, 0.253f },
-    { 0.309f, 0.272f, 0.304f, 0.293f, 0.231f, 0.275f, 0.193f, 0.227f, 0.230f, 0.187f, 0.237f, 0.243f },
-    { 0.261f, 0.252f, 0.283f, 0.272f, 0.223f, 0.249f, 0.177f, 0.184f, 0.195f, 0.168f, 0.194f, 0.224f },
-    { 0.253f, 0.256f, 0.269f, 0.266f, 0.220f, 0.220f, 0.178f, 0.170f, 0.174f, 0.164f, 0.187f, 0.224f },
-};
 
 // 줄기 반지름: 위로 30% 가늘어지고, 밑동은 판뿌리로 1.6배까지 넓어진다.
 // 밑동 모델이 있으면 그 굵기를 따르고, 밑동 윗면(0.84r)에서 40m 까지 고르게 굵어진다
@@ -61,20 +53,21 @@ static void hid(glm::vec3 c, glm::vec3 s) {
     localBoxes.push_back(b);
 }
 // 회전 장식 상자: 가운데 c, 크기 s (x = 길이 방향), 수평 방향 ang (xz 평면 각, x 축에서 z 쪽으로), 기울기 pitch (위로 +)
-static void D(glm::vec3 c, glm::vec3 s, float ang, float pitch, const Material& m, float roll = 0.0f) {
+static bool D(glm::vec3 c, glm::vec3 s, float ang, float pitch, const Material& m, float roll = 0.0f) {
     float e = std::max({ s.x, s.y, s.z });
-    if (hitsPortal(c, glm::vec3(e))) return;
+    if (hitsPortal(c, glm::vec3(e))) return false;   // 그린 것만 충돌을 단다 (그림 없는 벽이 안 생기게)
     glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), -ang, glm::vec3(0, 1, 0)) *
                   glm::rotate(glm::mat4(1.0f), pitch, glm::vec3(0, 0, 1)) *
                   glm::rotate(glm::mat4(1.0f), roll, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), s);
     localDecor.push_back({ M, m });
+    return true;
 }
 // a → b 막대 (장식). 굵기 w × t
-static void rod(glm::vec3 a, glm::vec3 b, float w, float t, const Material& m, float roll = 0.0f) {
+static bool rod(glm::vec3 a, glm::vec3 b, float w, float t, const Material& m, float roll = 0.0f) {
     glm::vec3 d = b - a;
     float L = glm::length(d), hz = glm::length(glm::vec2(d.x, d.z));
-    if (L < 0.01f) return;
-    D((a + b) * 0.5f, { L, t, w }, atan2f(d.z, d.x), atan2f(d.y, hz), m, roll);
+    if (L < 0.01f) return false;
+    return D((a + b) * 0.5f, { L, t, w }, atan2f(d.z, d.x), atan2f(d.y, hz), m, roll);
 }
 // a → b 사이를 걸을 수 있게 숨은 상자를 줄줄이 (윗면 = 선 높이)
 static void hidChain(glm::vec3 a, glm::vec3 b, float w, float t, float stepLen = 0.9f) {
@@ -83,6 +76,11 @@ static void hidChain(glm::vec3 a, glm::vec3 b, float w, float t, float stepLen =
         glm::vec3 p = a + (b - a) * (float(i) / n);
         hid(p - glm::vec3(0, t * 0.5f, 0), { w, t, w });
     }
+}
+// a → b 가는 막대(밧줄·버팀대)를 감싸는 숨은 정육면체 줄 (가운데 = 선). 비스듬해도 상자가 막대 굵기만큼만 나온다
+static void hidRod(glm::vec3 a, glm::vec3 b, float s) {
+    int n = std::max(1, (int)ceilf(glm::length(b - a) / (s * 0.7f)));
+    for (int i = 0; i <= n; ++i) hid(glm::mix(a, b, float(i) / n), glm::vec3(s));
 }
 
 // 거목 표 (LAYOUT.md 2절과 같다: x, z, 줄기 반지름). 씨앗 2124 로 뽑은 자리
@@ -276,10 +274,10 @@ static void tube(const Tree& t, float hs, const std::vector<float>& bands) {
             for (float y : { b0 + 0.01f, ym, b1 - 0.01f }) Rj[j] = std::min(Rj[j], glm::length(glm::vec2(P(y, a).x, P(y, a).z)));
             Rmin = std::min(Rmin, Rj[j]);
         }
-        float core = Rmin * 0.98f;
+        float core = Rmin * 0.99f;
         roundHit({ t.x, ym, t.z }, core, h);
         for (int j = 0; j < NA; ++j) {
-            if (Rj[j] < core + 0.35f) continue;
+            if (Rj[j] < core + 0.3f) continue;
             float a = j * 2.0f * PI / NA, w = glm::clamp(2.0f * PI * Rj[j] / NA * 1.1f, 1.2f, 3.0f);
             glm::vec3 d(cosf(a), 0.0f, sinf(a));
             float rc = Rj[j] * 0.97f - w * 0.5f;
@@ -297,24 +295,119 @@ static void roundHit(glm::vec3 c, float Rc, float h) {
     hid(c, { 1.06f * Rc, h, 1.7f * Rc });
     hid(c, { 1.414f * Rc, h, 1.414f * Rc });
 }
-// 밑동 충돌: 잰 모양 칸마다 가운데 원 + 방향마다 판뿌리 끝까지 상자를 늘어놓는다 (판뿌리 속으로 걸어 들어가거나 웹스윙으로 박히지 않게)
-static void stumpHit(const Tree& t) {
-    float S = SXZ * t.r, H = STUMP_TOP * SY * t.r, sh = H / 6.0f;
-    for (int s = 0; s < 6; ++s) {
-        float ym = sh * (s + 0.5f), core = 1e9f;
-        for (int k = 0; k < 12; ++k) core = std::min(core, STUMP_PROF[s][k]);
-        core *= S * 0.95f;
-        roundHit({ t.x, ym, t.z }, core, sh + 0.05f);
-        for (int k = 0; k < 12; ++k) {
-            float a = -PI + (k + 0.5f) * 2.0f * PI / 12.0f, rs = STUMP_PROF[s][k] * S * 0.92f;
-            glm::vec3 d(cosf(a), 0.0f, sinf(a));
-            for (float rad = core + 0.75f; rad < rs; rad += 2.0f) {
-                float w = glm::clamp(2.0f * PI * rad / 12.0f * 0.85f, 1.5f, 4.0f);
-                float rc = std::min(rad, rs - w * 0.35f);
-                hid(glm::vec3(t.x, ym, t.z) + d * rc, { w, sh + 0.05f, w });
+// 모델 모양대로 충돌: 구운 .mesh 삼각형 (모델 좌표, 꼭짓점 3개씩). 처음 한 번 읽어 둔다
+static std::map<std::string, std::vector<glm::vec3>> meshTris;
+static const std::vector<glm::vec3>& trisOf(const std::string& name) {
+    auto it = meshTris.find(name);
+    if (it != meshTris.end()) return it->second;
+    std::vector<glm::vec3>& out = meshTris[name];
+    std::ifstream f(DIR + name + ".mesh", std::ios::binary);
+    if (!f) f.open("Cube/" + DIR + name + ".mesh", std::ios::binary);
+    char tag[4] = {};
+    uint32_t nv = 0, ni = 0;
+    if (!f.read(tag, 4) || std::string(tag, 4) != "CUBM" || !f.read((char*)&nv, 4) || !f.read((char*)&ni, 4)) return out;
+    std::vector<float> v((size_t)nv * 8);
+    std::vector<uint32_t> idx(ni);
+    f.read((char*)v.data(), v.size() * 4);
+    f.read((char*)idx.data(), idx.size() * 4);
+    if (!f) return out;
+    for (uint32_t k : idx)
+        if (k < nv) out.push_back({ v[k * 8], v[k * 8 + 1], v[k * 8 + 2] });
+    out.resize(out.size() / 3 * 3);
+    return out;
+}
+// 놓인 모델(M)의 표면을 step 간격 점으로 찍는다 (step 보다 작은 삼각형은 가운데 한 점)
+template <class F> static void surfaceDo(const std::string& name, const glm::mat4& M, float step, F&& f) {
+    const std::vector<glm::vec3>& T = trisOf(name);
+    for (size_t k = 0; k + 2 < T.size(); k += 3) {
+        glm::vec3 a(M * glm::vec4(T[k], 1.0f)), b(M * glm::vec4(T[k + 1], 1.0f)), c(M * glm::vec4(T[k + 2], 1.0f));
+        int n = std::clamp((int)ceilf(std::max({ glm::length(b - a), glm::length(c - a), glm::length(c - b) }) / step), 1, 80);
+        if (n == 1) { f((a + b + c) / 3.0f); continue; }
+        for (int i = 0; i <= n; ++i)
+            for (int j = 0; i + j <= n; ++j) f(a + (b - a) * (float(i) / n) + (c - a) * (float(j) / n));
+    }
+}
+// 표면이 지나는 vox 칸마다 숨은 상자. fill 이면 (y, z) 줄마다 첫 칸부터 끝 칸까지 채운다 (속에 갇히지 않게, 가지·바위처럼 속이 찬 것).
+// x 로 이어진 칸은 상자 하나로 합친다
+static void solidMesh(const std::string& name, const glm::mat4& M, float vox, bool fill) {
+    // 놓인 모델이 차지하는 칸 범위 → 그 안의 칸 표 (표면이 지나면 1)
+    const std::vector<glm::vec3>& T = trisOf(name);
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (const glm::vec3& v : T) { glm::vec3 q(M * glm::vec4(v, 1.0f)); lo = glm::min(lo, q); hi = glm::max(hi, q); }
+    if (T.empty()) return;
+    glm::ivec3 g0 = glm::ivec3(glm::floor(lo / vox)), n = glm::ivec3(glm::floor(hi / vox)) - g0 + 1;
+    std::vector<uint8_t> on((size_t)n.x * n.y * n.z, 0);
+    auto at = [&](int x, int y, int z) -> uint8_t& { return on[((size_t)y * n.z + z) * n.x + x]; };
+    surfaceDo(name, M, vox * 0.5f, [&](glm::vec3 q) {
+        glm::ivec3 c = glm::clamp(glm::ivec3(glm::floor(q / vox)) - g0, glm::ivec3(0), n - 1);
+        at(c.x, c.y, c.z) = 1;
+    });
+    for (int y = 0; y < n.y; ++y)
+        for (int z = 0; z < n.z; ++z) {
+            int first = -1, last = -1;
+            for (int x = 0; x < n.x; ++x)
+                if (at(x, y, z)) { if (first < 0) first = x; last = x; }
+            for (int x = first; first >= 0 && x <= last;) {   // fill 이면 첫 칸~끝 칸 한 상자, 아니면 이어진 칸끼리
+                if (!fill && !at(x, y, z)) { ++x; continue; }
+                int x1 = x;
+                while (x1 < last && (fill || at(x1 + 1, y, z))) ++x1;
+                glm::vec3 a = glm::vec3(g0 + glm::ivec3(x, y, z)) * vox, b = glm::vec3(g0 + glm::ivec3(x1 + 1, y + 1, z + 1)) * vox;
+                hid((a + b) * 0.5f, b - a);
+                x = x1 + 1;
             }
         }
-    }
+}
+
+// 밑동 충돌: 표면을 0.4m 간격 점으로 찍어 0.75m 칸마다 가장 높은 점까지 기둥 (높이 지도).
+// 밑동은 위로 갈수록 좁아져 처마가 없으니 높이 지도면 판뿌리 모양 그대로 막히고, 뿌리 사이 오목한 틈은 비어 있다.
+// x 로 이어진 칸 중 높이가 0.35m 안으로 같은 것은 상자 하나로 합치고, 같은 x 범위 토막은 z 로도 잇는다
+static void stumpHit(const Tree& t) {
+    const float C = 0.75f, TOL = 0.35f;
+    glm::vec3 sc(SXZ * t.r, SY * t.r, SXZ * t.r), o(t.x, 0.0f, t.z);
+    // 칸마다 가장 높은 표면 (-1 = 표면 없음). 밑동 판뿌리 끝은 모델 반지름 0.6 안
+    const float E = 0.65f * sc.x;
+    const int gx0 = (int)floorf((o.x - E) / C), gz0 = (int)floorf((o.z - E) / C), N = (int)ceilf(2.0f * E / C) + 2;
+    std::vector<float> top((size_t)N * N, -1.0f);
+    surfaceDo("stump", glm::translate(glm::mat4(1.0f), o) * glm::scale(glm::mat4(1.0f), sc), 0.4f, [&](glm::vec3 q) {
+        int ix = std::clamp((int)floorf(q.x / C) - gx0, 0, N - 1), iz = std::clamp((int)floorf(q.z / C) - gz0, 0, N - 1);
+        float& h = top[(size_t)iz * N + ix];
+        h = std::max(h, q.y);
+    });
+    // x 줄 토막 (x0, x1, 낮은·높은 높이) → 다음 z 줄에 같은 x 범위·비슷한 높이 토막이 있으면 이어 붙인다
+    struct Run { int x0, x1, z0, z1; float lo, hi; };
+    std::vector<Run> open, done;
+    int curZ = INT_MIN;
+    std::vector<Run> row;
+    auto flushRow = [&](int z) {
+        std::vector<Run> next;
+        for (Run r : row) {
+            auto m = std::find_if(open.begin(), open.end(), [&](const Run& o) {
+                return o.x0 == r.x0 && o.x1 == r.x1 && o.z1 == z - 1 && std::max(o.hi, r.hi) - std::min(o.lo, r.lo) < TOL; });
+            if (m != open.end()) { r.z0 = m->z0; r.lo = std::min(r.lo, m->lo); r.hi = std::max(r.hi, m->hi); open.erase(m); }
+            next.push_back(r);
+        }
+        done.insert(done.end(), open.begin(), open.end());
+        open = next;
+        row.clear();
+    };
+    for (int iz = 0; iz < N; ++iz)
+        for (int ix = 0; ix < N;) {
+            float h0 = top[(size_t)iz * N + ix];
+            if (h0 < 0.0f) { ++ix; continue; }
+            int z = gz0 + iz, x0 = gx0 + ix, x1 = x0;
+            if (z != curZ) { if (curZ != INT_MIN) flushRow(curZ); curZ = z; }
+            float lo = h0, hi = h0;
+            for (++ix; ix < N; ++ix) {
+                float h = top[(size_t)iz * N + ix];
+                if (h < 0.0f || std::max(hi, h) - std::min(lo, h) >= TOL) break;
+                lo = std::min(lo, h); hi = std::max(hi, h); ++x1;
+            }
+            row.push_back({ x0, x1, z, z, lo, hi });
+        }
+    if (curZ != INT_MIN) flushRow(curZ);
+    done.insert(done.end(), open.begin(), open.end());
+    for (const Run& r : done)
+        if (r.hi > 0.3f) hid({ (r.x0 + r.x1 + 1) * 0.5f * C, r.hi * 0.5f, (r.z0 + r.z1 + 1) * 0.5f * C }, { (r.x1 - r.x0 + 1) * C, r.hi, (r.z1 - r.z0 + 1) * C });
 }
 
 static void trunk(const Tree& t, const Mats& M) {
@@ -324,7 +417,7 @@ static void trunk(const Tree& t, const Mats& M) {
         hs = stumpTop(t.r);
         put(mStump, { t.x, 0.0f, t.z }, 0.0f, { SXZ * t.r, SY * t.r, SXZ * t.r }, false, glm::vec3(1.0f), true);
         bands = { hs * 0.8f };   // 밑동 아래는 stumpHit 이 잰 모양대로 채운다
-        for (float y = hs * 0.8f + 3.0f; y < 40.0f; y += 3.0f) bands.push_back(y);   // 턱·굵기가 빨리 바뀌는 곳은 촘촘히
+        for (float y = hs * 0.8f + 1.5f; y < 40.0f; y += y < hs + 14.0f ? 1.5f : 3.0f) bands.push_back(y);   // 밑동 턱에서 줄기 굵기로 빨리 굵어지는 곳은 촘촘히
         for (float y = 40.0f; y < bo::TOP - 1.0f; y += 15.0f) bands.push_back(y);
         bands.push_back(bo::TOP);
     }
@@ -353,34 +446,6 @@ static void roots(int i, const Tree& t, float stairA, const Mats& M) {
     }
 }
 
-// 가지 모델을 잰 값 (branch.mesh): 길이 방향 24칸마다 모델 x, 가운데 y·z, 반지름 (잔가지 빼고 92%)
-const float BRANCH_PROF[24][4] = {
-    { -0.479f, 0.121f, -0.008f, 0.116f },
-    { -0.438f, 0.119f, -0.002f, 0.117f },
-    { -0.396f, 0.122f, 0.052f, 0.165f },
-    { -0.354f, 0.117f, -0.093f, 0.169f },
-    { -0.313f, 0.150f, -0.020f, 0.121f },
-    { -0.271f, 0.112f, -0.000f, 0.109f },
-    { -0.229f, 0.034f, 0.010f, 0.121f },
-    { -0.187f, 0.060f, -0.002f, 0.097f },
-    { -0.146f, 0.115f, -0.068f, 0.121f },
-    { -0.104f, 0.103f, -0.053f, 0.103f },
-    { -0.062f, 0.066f, 0.028f, 0.113f },
-    { -0.021f, 0.073f, 0.024f, 0.109f },
-    { 0.021f, 0.112f, -0.024f, 0.063f },
-    { 0.062f, 0.139f, -0.013f, 0.066f },
-    { 0.104f, 0.157f, -0.022f, 0.055f },
-    { 0.146f, 0.167f, -0.010f, 0.054f },
-    { 0.187f, 0.164f, -0.002f, 0.072f },
-    { 0.229f, 0.170f, 0.016f, 0.098f },
-    { 0.271f, 0.129f, 0.049f, 0.173f },
-    { 0.312f, 0.294f, -0.024f, 0.244f },
-    { 0.354f, 0.217f, 0.080f, 0.183f },
-    { 0.396f, 0.317f, -0.042f, 0.227f },
-    { 0.437f, 0.280f, -0.032f, 0.230f },
-    { 0.479f, 0.209f, 0.094f, 0.179f },
-};
-
 // 가지 하나: 줄기 겉에서 수평으로 뻗고 끝은 위로 꺾인다. 끝에 잎 뭉치
 static void branch(const Tree& t, float h, float ang, float ln, float th, const Mats& M) {
     glm::vec3 d(cosf(ang), 0, sinf(ang));
@@ -393,12 +458,7 @@ static void branch(const Tree& t, float h, float ang, float ln, float th, const 
                        glm::rotate(glm::mat4(1.0f), twist, glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1.0f), { L, sc, sc }) *
                        glm::translate(glm::mat4(1.0f), { 0.5f, -0.11f, 0.02f });
         addModel(mBranch, Mb, modelMaterial(), false);
-        // 충돌: 잰 모양 칸마다 가지 굵기 상자 (끝의 갈라진 잔가지는 가는 가운데만)
-        for (const auto& b : BRANCH_PROF) {
-            glm::vec3 c = glm::vec3(Mb * glm::vec4(b[0], b[1], b[2], 1.0f));
-            float r = std::min(b[3], b[0] > 0.25f ? 0.09f : 1.0f) * sc;
-            hid(c, glm::vec3(1.8f * r));
-        }
+        solidMesh("branch", Mb, 0.7f, true);   // 충돌: 모델 표면 0.7m 칸 (속까지 채움)
     } else {
         rod(p0, p1, th, th, M.bark);
         rod(p0 + glm::vec3(0, th * 0.5f, 0), p1 + glm::vec3(0, th * 0.5f, 0), th * 0.6f, 0.25f, M.moss);
@@ -428,8 +488,10 @@ static void ringDeck(const Tree& t, float y, const Mats& M) {
         D(glm::vec3(t.x, y - 0.25f, t.z) + d * rm, { W, 0.5f, chord }, a, 0.0f, k % 2 ? M.planks : M.planksD);
         hid(glm::vec3(t.x, y - 0.3f, t.z) + d * rm, { 1.9f, 0.6f, 1.9f });
         if (k % 4 == 0) {   // 버팀대 (줄기 → 발판 바깥 아래)
-            rod(glm::vec3(t.x, y - 3.2f, t.z) + d * (trunkR(t.r, y - 3.2f) - 0.2f), glm::vec3(t.x, y - 0.5f, t.z) + d * (R + W - 0.3f), 0.35f, 0.35f, M.planksD);
-            D(glm::vec3(t.x, y + 0.55f, t.z) + d * (R + W - 0.1f), { 0.25f, 1.1f, 0.25f }, a, 0.0f, M.planksD);   // 난간 기둥
+            glm::vec3 b0 = glm::vec3(t.x, y - 3.2f, t.z) + d * (trunkR(t.r, y - 3.2f) - 0.2f), b1 = glm::vec3(t.x, y - 0.5f, t.z) + d * (R + W - 0.3f);
+            if (rod(b0, b1, 0.35f, 0.35f, M.planksD)) hidRod(b0, b1, 0.4f);
+            if (D(glm::vec3(t.x, y + 0.55f, t.z) + d * (R + W - 0.1f), { 0.25f, 1.1f, 0.25f }, a, 0.0f, M.planksD))   // 난간 기둥
+                hid(glm::vec3(t.x, y + 0.55f, t.z) + d * (R + W - 0.1f), { 0.3f, 1.1f, 0.3f });
         }
     }
 }
@@ -438,7 +500,10 @@ static void ringDeck(const Tree& t, float y, const Mats& M) {
 static void launcher(glm::vec3 base, float aim, const Mats& M) {
     if (mLauncher) {   // 길이 2.6m, 포신이 모델 +x
         put(mLauncher, base, aim, glm::vec3(2.6f));
-        hid(base + glm::vec3(0, 0.45f, 0), { 1.3f, 0.9f, 1.3f });
+        // 잰 값 (모델 x -0.5~0.5, 높이 0~0.84, 옆 z -0.35~0.25): 몸통을 0.75m 기둥 8개로 채운다 (포신 끝 0.4m 는 가늘어 뺀다)
+        glm::vec3 fx(cosf(aim), 0, sinf(aim)), fz(-sinf(aim), 0, cosf(aim));
+        for (float lx : { -0.9f, -0.3f, 0.3f, 0.85f })
+            for (float lz : { -0.5f, 0.15f }) hid(base + fx * lx + fz * lz + glm::vec3(0, 0.95f, 0), { 0.75f, 1.9f, 0.75f });
         return;
     }
     bo::box(base + glm::vec3(0, 0.4f, 0), { 1.4f, 0.8f, 1.4f }, M.iron);
@@ -461,8 +526,8 @@ static void ropeBridge(const Tree& A, const Tree& B, float y, const Mats& M) {
         float u0 = float(i) / n, u1 = float(i + 1) / n;
         rod(P(u0, 0, -0.15f), P(u1, 0, -0.15f), 2.0f, 0.3f, i % 2 ? M.planks : M.planksD);
         for (float o : { -1.0f, 1.0f }) {
-            rod(P(u0, o, 1.1f), P(u1, o, 1.1f), 0.12f, 0.12f, M.rope);
-            if (i % 3 == 0) rod(P(u0, o, 0), P(u0, o, 1.1f), 0.1f, 0.1f, M.rope);
+            if (rod(P(u0, o, 1.1f), P(u1, o, 1.1f), 0.12f, 0.12f, M.rope)) hidRod(P(u0, o, 1.1f), P(u1, o, 1.1f), 0.2f);   // 손잡이 밧줄: 몸이 걸려 다리 밖으로 안 떨어진다
+            if (i % 3 == 0 && rod(P(u0, o, 0), P(u0, o, 1.1f), 0.1f, 0.1f, M.rope)) hid(P(u0, o, 0.55f), { 0.2f, 1.1f, 0.2f });
         }
     }
     for (int i = 0; i <= n; ++i) hid(P(float(i) / n, 0, -0.25f), { 1.5f, 0.5f, 1.5f });
@@ -483,20 +548,25 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
             D(c + tg * o, { 2.6f, 0.16f, 0.66f }, a + jit, 0.0f, (i + (o > 0)) % 2 ? M.planks : M.planksD);
         hid(c - glm::vec3(0, 0.16f, 0), { 1.9f, 0.5f, 1.9f });
         // 까치발: 줄기 → 디딤판 바깥 아래
-        if (i % 2 == 0) rod(O + glm::vec3(0, y - 1.9f, 0) + d * (trunkR(t.r, y - 1.9f) - 0.2f), c + d * 1.0f - glm::vec3(0, 0.15f, 0), 0.22f, 0.22f, M.planksD);
-        D(O + glm::vec3(0, y - 0.3f, 0) + d * (R + 0.9f), { 0.5f, 0.35f, 1.2f }, a, 0.0f, M.planksD);   // 줄기에 박은 받침목
+        if (i % 2 == 0) {
+            glm::vec3 k0 = O + glm::vec3(0, y - 1.9f, 0) + d * (trunkR(t.r, y - 1.9f) - 0.2f), k1 = c + d * 1.0f - glm::vec3(0, 0.15f, 0);
+            if (rod(k0, k1, 0.22f, 0.22f, M.planksD)) hidRod(k0, k1, 0.3f);
+        }
+        if (D(O + glm::vec3(0, y - 0.3f, 0) + d * (R + 0.9f), { 0.5f, 0.35f, 1.2f }, a, 0.0f, M.planksD))   // 줄기에 박은 받침목
+            hid(O + glm::vec3(0, y - 0.3f, 0) + d * (R + 0.9f), { 0.9f, 0.35f, 0.9f });
         // 바깥 옆판: 이전 칸 끝 → 이번 칸 끝 (디딤판 아래로 이어진 테두리)
         glm::vec3 edge = c + d * 1.25f - glm::vec3(0, 0.2f, 0);
-        if (i > 0) rod(prevEdge, edge, 0.14f, 0.38f, M.planksD);
+        if (i > 0 && rod(prevEdge, edge, 0.14f, 0.38f, M.planksD)) hidRod(prevEdge, edge, 0.3f);
         prevEdge = edge;
         // 난간 기둥과 밧줄 손잡이
         if (i % 3 == 0) {
             glm::vec3 post = c + d * 1.18f + glm::vec3(0, 0.6f, 0);
-            D(post, { 0.18f, 1.3f, 0.18f }, a, 0.0f, M.planksD);
+            if (D(post, { 0.18f, 1.3f, 0.18f }, a, 0.0f, M.planksD)) hid(post, { 0.25f, 1.3f, 0.25f });
             glm::vec3 top = post + glm::vec3(0, 0.62f, 0);
             if (havePost) {
-                rod(prevPost, top, 0.09f, 0.09f, M.rope);
+                bool drawn = rod(prevPost, top, 0.09f, 0.09f, M.rope);
                 rod(prevPost - glm::vec3(0, 0.5f, 0), top - glm::vec3(0, 0.5f, 0), 0.06f, 0.06f, M.rope);
+                if (drawn) hidRod(prevPost - glm::vec3(0, 0.25f, 0), top - glm::vec3(0, 0.25f, 0), 0.2f);   // 밧줄 두 가닥 사이 (몸이 난간 밖으로 안 빠진다)
             }
             prevPost = top; havePost = true;
         }
@@ -505,8 +575,12 @@ static void spiralStairs(const Tree& t, float a0, const Mats& M) {
     // 들머리: 땅에 박은 굵은 기둥 둘과 첫 칸 앞 디딤돌
     glm::vec3 d0(cosf(a0), 0, sinf(a0)), t0(-sinf(a0), 0, cosf(a0));
     glm::vec3 foot = glm::vec3(t.x, 0, t.z) + d0 * (trunkR(t.r, 0.5f) + 3.4f) + t0 * 1.3f;
-    for (float o : { -1.4f, 1.4f }) D(foot + d0 * o + glm::vec3(0, 1.0f, 0), { 0.35f, 2.0f, 0.35f }, a0, 0.0f, M.planksD);
-    D(foot + glm::vec3(0, 0.1f, 0), { 2.4f, 0.2f, 1.4f }, a0, 0.0f, M.rock);
+    for (float o : { -1.4f, 1.4f }) {
+        if (D(foot + d0 * o + glm::vec3(0, 1.0f, 0), { 0.35f, 2.0f, 0.35f }, a0, 0.0f, M.planksD))
+            hid(foot + d0 * o + glm::vec3(0, 1.0f, 0), { 0.4f, 2.0f, 0.4f });
+    }
+    if (D(foot + glm::vec3(0, 0.1f, 0), { 2.4f, 0.2f, 1.4f }, a0, 0.0f, M.rock))
+        hid(foot + glm::vec3(0, 0.1f, 0), { 1.8f, 0.2f, 1.8f });
 }
 
 static void build() {
@@ -580,7 +654,10 @@ static void build() {
         for (int v = 0; v < 2; ++v) {
             float a = rf(0, 6.28f), rr = trunkR(t.r, 120) + rf(2, 10), len = rf(25, 55);
             glm::vec3 top(t.x + cosf(a) * rr, 132.0f, t.z + sinf(a) * rr);
-            if (fabsf(top.x) < 87 && fabsf(top.z) < 87) D(top - glm::vec3(0, len * 0.5f, 0), { 0.35f, len, 0.35f }, 0.0f, 0.0f, M.moss);
+            if (fabsf(top.x) < 87 && fabsf(top.z) < 87) {
+                if (D(top - glm::vec3(0, len * 0.5f, 0), { 0.35f, len, 0.35f }, 0.0f, 0.0f, M.moss))
+                    hid(top - glm::vec3(0, len * 0.5f, 0), { 0.35f, len, 0.35f });   // 덩굴도 막히고 줄이 걸린다
+            }
         }
     }
 
@@ -604,7 +681,7 @@ static void build() {
             if ((deep || y == 36.0f) && lanterns < 14) {   // 등불
                 float al = aBack + 1.0f;
                 glm::vec3 p = glm::vec3(t.x, y, t.z) + glm::vec3(cosf(al), 0, sinf(al)) * (R + 1.9f);
-                bo::box(p + glm::vec3(0, 1.4f, 0), { 0.5f, 0.7f, 0.5f }, M.lamp, false);
+                bo::box(p + glm::vec3(0, 1.4f, 0), { 0.5f, 0.7f, 0.5f }, M.lamp);
                 bo::light(p + glm::vec3(0, 2.0f, 0), { 1.1f, 0.8f, 0.45f }, 18.0f);
                 ++lanterns;
             }
@@ -646,9 +723,14 @@ static void build() {
         float yaw = rf(0, 6.28f), tall = 1.0f + rf(-0.2f, 0.2f);
         // 이끼 바위 모델 (크기 1 × 0.58 × 0.82, 바닥 y = 0): 살짝 묻어 놓는다. 없으면 상자
         float gy = groundH(c.x, c.y);
-        if (mRock) put(mRock, { c.x, gy - 0.08f * s, c.y }, yaw, { s * 1.3f, s * 1.3f * tall, s * 1.3f });
-        else D({ c.x, s * 0.35f, c.y }, { s * 1.3f, s * 0.75f, s }, yaw, tall - 1.0f, M.rock);
-        hid({ c.x, gy + s * 0.3f, c.y }, { s * 0.8f, s * 0.6f, s * 0.7f });
+        if (mRock) {
+            glm::vec3 p(c.x, gy - 0.08f * s, c.y), sc(s * 1.3f, s * 1.3f * tall, s * 1.3f);
+            put(mRock, p, yaw, sc);
+            solidMesh("rock", glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), -yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), sc), 0.5f, true);
+        } else {
+            D({ c.x, s * 0.35f, c.y }, { s * 1.3f, s * 0.75f, s }, yaw, tall - 1.0f, M.rock);
+            hid({ c.x, gy + s * 0.3f, c.y }, { s * 0.8f, s * 0.6f, s * 0.7f });
+        }
         ++made;
     }
     for (int i = 0; i < 70; ++i) {   // 고사리 덤불 (충돌 없음)
@@ -662,7 +744,10 @@ static void build() {
     // ---------- 함정 길목: 부서진 보급 마차, 짐수레 바퀴, 상자 더미 (빈 땅을 절반 넘게 남긴다) ----------
     {
         glm::vec3 w(roadX(16.0f) - 3.0f, 0, 16.0f);   // 마차: 앞바퀴 하나가 빠져 기울었다
-        if (mWagon) put(mWagon, w, 1.45f, glm::vec3(6.5f), true);   // 길이 6.5m (빠진 바퀴 포함)
+        if (mWagon) {   // 길이 6.5m (빠진 바퀴 포함). 충돌은 모델 겉 0.5m 칸 (통째 상자면 기운 마차 둘레에 빈 벽이 생긴다)
+            put(mWagon, w, 1.45f, glm::vec3(6.5f));
+            solidMesh("wagon", glm::translate(glm::mat4(1.0f), w) * glm::rotate(glm::mat4(1.0f), -1.45f, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(6.5f)), 0.5f, false);
+        }
         else {
             D(w + glm::vec3(0, 1.5f, 0), { 6.0f, 1.4f, 2.8f }, 1.45f, 0.12f, M.planksD);
             D(w + glm::vec3(0, 2.6f, 0), { 5.4f, 0.9f, 2.5f }, 1.45f, 0.12f, M.planks);
@@ -671,7 +756,8 @@ static void build() {
             hid(w + glm::vec3(0, 1.4f, 0), { 2.4f, 2.8f, 5.4f });
         }
         glm::vec3 wl(roadX(-17.0f) + 6.0f, 0.0f, -17.0f);   // 쓰러진 짐수레 바퀴
-        D(wl + glm::vec3(0, 0.15f, 0), { 2.0f, 0.25f, 2.0f }, 0.3f, 0.0f, M.planksD);
+        if (D(wl + glm::vec3(0, 0.15f, 0), { 2.0f, 0.25f, 2.0f }, 0.3f, 0.0f, M.planksD))
+            hid(wl + glm::vec3(0, 0.15f, 0), { 2.0f, 0.25f, 2.0f });
         const glm::vec2 piles[] = { { -6.0f, -14.0f }, { 14.0f, 4.0f }, { 2.0f, 21.0f } };
         for (glm::vec2 p : piles) {
             bo::box({ p.x, 0.6f, p.y }, glm::vec3(1.2f), M.crate);
@@ -722,6 +808,7 @@ static void draw() {
     drawMesh(skyMesh, glm::translate(glm::mat4(1.0f), eyePosition()) * glm::scale(glm::mat4(1.0f), glm::vec3(-330.0f)), BACKDROP);
     for (const Card& c : cards) drawMesh(cubeMesh, W * c.m, c.mat);
 }
+
 
 }  // namespace r21
 
