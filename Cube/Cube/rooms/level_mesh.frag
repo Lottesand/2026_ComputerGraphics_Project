@@ -85,6 +85,32 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
+    if (pattern == 18) {
+        // 오버워치 출발 지점 문 장벽 (rooms/ow_barrier.h): 진영색 반투명 막에 육각 격자, 가장자리 빛, 위로 흐르는 일렁임.
+        // oPos = 판 안의 미터 좌표 (x 길이, y 높이), objScale = 판 크기, texScale 자리 = 시간
+        float t = texScale;
+        vec2 uv = oPos.xy / 1.6;
+        vec2 r = vec2(1.0, 1.7320508), h = r * 0.5;
+        vec2 ga = mod(uv, r) - h, gb = mod(uv - h, r) - h;
+        vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+        vec2 ap = abs(gv);
+        float hd = max(dot(ap, vec2(0.5, 0.8660254)), ap.x);       // 육각 중심에서 거리 (가장자리 0.5)
+        float w = fwidth(hd);
+        float line = smoothstep(0.5 - max(0.05, 2.0 * w), 0.5 - 0.5 * w, hd) / (1.0 + w * 25.0);   // 멀면 선을 흐리게 (계단·물결 무늬 방지)
+        float cellPulse = pow(0.5 + 0.5 * sin(t * 1.3 + hash(floor(uv - gv + 0.5)) * 6.283), 6.0);
+        float wave = 0.5 + 0.5 * sin(oPos.y * 0.55 - t * 1.6 + oPos.x * 0.12);
+        vec2 toEdge = objScale.xy * 0.5 - abs(oPos.xy);
+        float edge = exp(-min(toEdge.x, toEdge.y) * 1.4);
+        float fade = smoothstep(0.0, 2.5, objScale.y * 0.5 - oPos.y + 0.0) * 0.6 + 0.4;   // 위쪽 끝은 살짝 흐리게
+        vec3 V = normalize(viewPos - wPos);
+        float fr = pow(1.0 - abs(dot(normalize(wNormal), V)), 2.0);
+        vec3 tc = objColor;
+        vec3 col = tc * (0.15 + line * (0.9 + 0.6 * wave) + cellPulse * 0.35 + fr * 0.4) + mix(tc, vec3(1.0), 0.5) * edge * 1.6;
+        float a = clamp((0.06 + line * (0.28 + 0.18 * wave) + cellPulse * 0.08 + fr * 0.2) * fade + edge * 0.55, 0.0, 0.85);
+        outColor = vec4(col, a);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
     if ((pattern < 8 || pattern > 12) && pattern != 17) { sceneMain(); return; }
     vec4 t = texture(modelColor, fUV);
     if (pattern == 9 && t.a < 0.5) discard;
