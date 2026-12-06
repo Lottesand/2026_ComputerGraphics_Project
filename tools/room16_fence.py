@@ -24,7 +24,10 @@ GROW = 0.25         # 벽 상자를 xz 로 이만큼씩 두껍게: 비스듬한 
 ROOF = ((-50.0, -90.0), (50.0, -25.0), 55.0)
 DROP = 8.0
 GROUP_DH = 7.0      # 지붕 난간 묶음: 맞닿고 꼭대기 높이 차가 이보다 작으면 같은 높이로
-NEAR = 2.0          # 지붕 벽 꼭대기는 이 반경 안 가장 높은 바닥 + WALL_H
+NEAR = 4.0          # 지붕 벽 꼭대기는 이 반경 안 가장 높은 바닥 + WALL_H
+NEAR_UP = 12.0      #   단 이 높이 넘게 높은 바닥(옆 탑 벽 꼭대기 등)은 빼고. 경사 지붕은 2m 안에서 7m 넘게 오른다
+ROOF_DEPTH = 2.5    # 지붕 난간 아래 끝: 바닥 이만큼 아래 (바닥 끝 틈으로 떨어져 난간 밑으로 빠지지 않게)
+ROOF_DOWN = 10.0    #   그 칸 아래 이만큼 안에 낮은 지붕이 있으면 거기까지 내린다 (첨탑 둘레: 아래 지붕에서 난간 밑으로 걸어 나감)
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Cube", "Cube", "assets", "rooms", "16")
 AREAS = {"castle": (0.0, 48.03, -34.5)}     # 정문 앞 시작점
 # room_16.cpp DOOR_SHUT: 정문 문틀 구멍을 막는 닫힌 나무 문 (가운데 x y z, 크기). 찾을 때 같이 넣는다
@@ -84,21 +87,25 @@ def find_leaks(cells, start, tops, orig):
     return leaks, len(seen)
 
 
-def walls_for(cells, leaks, tops):
+def walls_for(cells, leaks, tops, orig):
     out = []
     near = int(NEAR / S)
     for (i, j), h in leaks.items():
         top = h + WALL_H
         if on_roof((i, j), h):      # 지붕: 둘레 2m 안 가장 높은 원래 바닥 기준 (높이가 다른 난간끼리 계단이 되어 밟고 넘지 않게)
             top = max([h] + [t for di in range(-near, near + 1) for dj in range(-near, near + 1)
-                             if (t := tops.get((i + di, j + dj))) is not None and t < h + 6.0]) + WALL_H
+                             if (t := tops.get((i + di, j + dj))) is not None and t < h + NEAR_UP]) + WALL_H
         for a, b in cells.get((i, j), ()):       # 위에 천장(상자 밑면)이 있으면 거기까지
             if a > h + BODY and a < top:
                 top = a
-        out.append((i, j, h - (1.0 if on_roof((i, j), h) else DEPTH), top))     # 지붕 난간은 성 벽면을 덮지 않게 얕게
+        y0 = h - DEPTH
+        if on_roof((i, j), h):      # 지붕 난간은 성 벽면을 덮지 않게 얕게, 다만 바로 아래 지붕(ROOF_DOWN 안)까지는 내려 밑으로 걸어 지나가지 않게
+            below = [b for a, b in orig.get((i, j), ()) if h - ROOF_DOWN < b < h - 0.5]
+            y0 = min(h - ROOF_DEPTH, max(below)) if below else h - ROOF_DEPTH
+        out.append((i, j, y0, top))
     # 지붕 난간: 맞닿은(8방향) 난간끼리 높이 차가 GROUP_DH 안이면 한 묶음, 꼭대기를 묶음에서 가장 높은 것에 맞춘다.
     # 높이가 다른 난간 꼭대기가 계단처럼 이어지면 밟고 올라 넘어간다 (벽 꼭대기도 디딜 수 있는 윗면)
-    roof = {(w[0], w[1]): k for k, w in enumerate(out) if on_roof((w[0], w[1]), w[2] + 1.0)}
+    roof = {(w[0], w[1]): k for k, w in enumerate(out) if on_roof((w[0], w[1]), leaks[(w[0], w[1])])}
     parent = {c: c for c in roof}
     def find(c):
         while parent[c] != c:
@@ -140,7 +147,7 @@ def walls_for(cells, leaks, tops):
             used.add((i + di * k, j + dj * k))
         x0, z0 = i * S - R, j * S - R
         sx, sz = S * (n if di else 1), S * (n if dj else 1)
-        g = GROW_ROOF if on_roof((i, j), y0 + 1.0) else GROW
+        g = GROW_ROOF if on_roof((i, j), leaks[(i, j)]) else GROW
         boxes.append((x0 + sx / 2, (y0 + y1) / 2, z0 + sz / 2, sx + 2 * g, y1 - y0, sz + 2 * g))
     return boxes
 
@@ -158,7 +165,7 @@ def main():
             print(f"{name} pass {it}: reached {reached} leak cells {len(leaks)}")
             if not leaks:
                 break
-            fence += walls_for(cells, leaks, tops)
+            fence += walls_for(cells, leaks, tops, orig)
         with open(os.path.join(DIR, name + "_fence.bin"), "wb") as f:
             f.write(b"CCOL" + struct.pack("<I", len(fence)))
             f.write(np.array(fence, "<f4").tobytes())
