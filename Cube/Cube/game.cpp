@@ -696,21 +696,10 @@ glm::vec3 enemyMuzzle(const Enemy& e) {
     return glm::vec3(r.prop * glm::vec4(0, e.kind == EK_SNIPER ? -0.95f : -0.22f, 0.04f, 1));
 }
 
-// 적 소리 이름 앞부분 (assets/sounds/enemy/<이것>_hit, _death. 원본은 tools/mc_death_hit_sounds.py)
-static const char* enemySoundName(const Enemy& e) {
-    if (e.drone) return e.rusher ? "kamikaze" : "drone";
-    switch (e.kind) {
-    case EK_THROWER: return "thrower";
-    case EK_SNIPER: return "sniper";
-    case EK_SHIELD: return "shield";
-    case EK_BOMBER: return "bomber";
-    default: return e.rusher ? "rusher" : "gunner";
-    }
-}
-
+// 적 소리는 모든 종류가 유리 깨짐 하나 (assets/sounds/enemy/glassN, tools/glass_sounds.py): 죽음은 그대로, 자폭은 낮게, 맞음·막음은 작고 높게
 // 많이 맞고 많이 죽어도 시끄럽지 않게: 직전 소리와 gap 초 넘게 떨어지고, window 초 안에 N 개까지만 낸다
 template <int N>
-static void enemySound(float (&recent)[N], float gap, float window, const Enemy& e, const char* what, float volume) {
+static void enemySound(float (&recent)[N], float gap, float window, const Enemy& e, float volume, float pitch) {
     int oldest = 0;
     float newest = -1e9f;
     for (int i = 0; i < N; ++i) {
@@ -719,7 +708,7 @@ static void enemySound(float (&recent)[N], float gap, float window, const Enemy&
     }
     if (globalTime - newest < gap || globalTime - recent[oldest] < window) return;
     recent[oldest] = globalTime;
-    playSoundAt(std::string("enemy/") + enemySoundName(e) + what, e.pos + glm::vec3(0, 1.2f, 0), volume, frand(0.92f, 1.08f));
+    playSoundAt("enemy/glass", e.pos + glm::vec3(0, 1.2f, 0), volume, pitch * frand(0.92f, 1.08f));
 }
 static float hitSoundT[3] = { -1e9f, -1e9f, -1e9f }, deathSoundT[4] = { -1e9f, -1e9f, -1e9f, -1e9f };
 
@@ -730,7 +719,7 @@ void killEnemy(Enemy& e, glm::vec3 hitDir) {
     onEnemyKilledItems(e.pos);
     const glm::vec3 skin = e.rusher ? M_RUSHER.color : M_ENEMY.color, glow = e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color;
     const float blast = e.kind == EK_BOMBER && e.atkT > 0.0f ? 2.2f : 1.0f;     // 자폭은 더 세게 흩어진다
-    enemySound(deathSoundT, 0.03f, 0.3f, e, blast > 1.0f ? "_boom" : "_death", 1.0f);
+    enemySound(deathSoundT, 0.03f, 0.3f, e, 1.0f, blast > 1.0f ? 0.7f : 1.0f);
     auto push = [&](glm::vec3 p, glm::vec3 out, float size, bool isGlow) {
         Shard s;
         s.pos = p;
@@ -778,13 +767,13 @@ void damageEnemy(Enemy& e, float dmg, glm::vec3 hitDir) {
     if (!e.alive) return;
     if (shieldBlocks(e, hitDir)) {
         e.hitT = 0.5f; e.hitDir = hitDir;
-        enemySound(hitSoundT, 0.07f, 0.4f, e, "_block", 0.8f);
+        enemySound(hitSoundT, 0.07f, 0.4f, e, 0.4f, 1.7f);
         spawnSparks(glm::vec3(enemyRig(e).prop[3]), glm::vec3(0.7f, 0.85f, 1.0f), 6, 3.0f);
         return;
     }
     e.hp -= dmg;
     if (e.hp <= 0.0f) killEnemy(e, hitDir);
-    else { e.hitT = 1.0f; e.hitDir = hitDir; enemySound(hitSoundT, 0.07f, 0.4f, e, "_hit", 0.8f); }
+    else { e.hitT = 1.0f; e.hitDir = hitDir; enemySound(hitSoundT, 0.07f, 0.4f, e, 0.35f, 1.4f); }
 }
 
 bool godMode = false;
