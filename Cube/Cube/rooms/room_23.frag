@@ -54,9 +54,11 @@ vec3 grade(vec3 c)
 {
     c *= 0.62;                                                       // 노출: 흰 회랑이 하얗게 날아가지 않게
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return max(mix(vec3(l), c, 1.3), 0.0);
+    c = max(mix(vec3(l), c, 1.38), 0.0);
+    return c * pow(max(l, 1e-4) / 0.35, 0.12) * vec3(1.03, 1.0, 0.95);   // 살짝 대비 (밝은 곳 더 밝게) + 따뜻하게
 }
-const float FOG_MUL = 0.35;
+const float FOG_MUL = 0.22;
+const vec3 FOG_C = vec3(0.86, 0.84, 0.78);                       // 실내 공기: 옅은 크림 (기본 주황 하늘 안개 대신)
 
 void main()
 {
@@ -66,7 +68,7 @@ void main()
         float dist = length(viewPos - wPos);
         float f1 = 1.0 - exp(-fogDensity * dist), f2 = 1.0 - exp(-fogDensity * FOG_MUL * dist);
         vec3 c = f1 < 0.999 ? (outColor.rgb - fogColor * f1) / (1.0 - f1) : outColor.rgb;
-        outColor.rgb = grade(mix(c, fogColor, f2));
+        outColor.rgb = grade(mix(c, FOG_C, f2));
         return;
     }
 
@@ -133,6 +135,41 @@ void main()
             base = frame > 0.5 ? vec3(0.85, 0.82, 0.76) : objColor * (0.8 + 0.3 * fres);
         }
         ks = 0.6; shin = 64.0;
+    } else if (pattern == 17) {                           // 천창 유리 (c053): 안에서 보면 낮빛으로 빛나는 민트·흰 유리 + 흰 창살, 반돔은 방사 격자. 밖에서 보면 하늘 비친 유리
+        vec2 p = wPos.xz;
+        float ex = abs(p.x) - 75.0;                       // 반돔 중심 x = ±75 (room_23.cpp VL)
+        vec2 g = ex > 0.0 ? vec2(atan(p.y, ex) * 33.0 / 1.6, length(vec2(ex, p.y)) / 2.2)   // 반돔: 호 길이 1.6m · 반지름 2.2m 칸
+                          : vec2(p.x / 2.5, p.y / 1.6);   // 볼트: 축 2.5m · 둘레 1.6m 칸
+        vec2 f = abs(fract(g) - 0.5);
+        float mull = max(smoothstep(0.40, 0.44, f.x), smoothstep(0.40, 0.44, f.y));
+        vec2 big = abs(fract(g / vec2(3.0, 5.0)) - 0.5);  // 굵은 철골 (3칸·5칸마다)
+        mull = max(mull, max(smoothstep(0.46, 0.47, big.x), smoothstep(0.46, 0.47, big.y)));
+        float h = hash(floor(g));
+        float dc = abs(viewPos.x) < 75.0 ? abs(viewPos.z) : length(vec2(abs(viewPos.x) - 75.0, viewPos.z));
+        if (viewPos.y > 35.0 && (dc > 33.0 || viewPos.y > 53.0)) {   // 지붕 위 (방 밖) 에서 본 바깥면
+            vec3 sky = mix(vec3(0.42, 0.55, 0.62), vec3(0.85, 0.9, 0.92), fres);
+            base = mix(sky * (0.85 + 0.2 * h), vec3(0.88), mull);
+            ks = 1.0; shin = 128.0;
+        } else {                                          // 안: 빛나는 판 (가운데가 더 밝게)
+            if (an.y < 0.5) mull = 0.0;                   // 계단 판 옆면: 창살이 한 줄로 번지지 않게 판만
+            vec3 pane = mix(vec3(0.55, 0.86, 0.84), vec3(0.90, 0.97, 0.92), 0.5 + 0.5 * noise(p * 0.05)) * (0.88 + 0.14 * h);
+            pane *= an.y < 0.5 ? 0.8 : 1.0;
+            base = mix(pane * 0.25, vec3(0.93, 0.95, 0.96), mull);
+            glowAdd = pane * (1.0 - mull) * 1.25 + vec3(0.72, 0.78, 0.80) * mull * 0.42;   // 창살도 역광에 흰빛 (안 그러면 갈색 줄)
+            ks = 0.3; shin = 32.0;
+        }
+    } else if (pattern == 18) {                           // 평지붕: 안은 짙은 청록 칠 천장 (c053) + 우물 격자, 밖 (윗면) 은 초록 평지붕
+        if (top && N.y > 0.0) {
+            vec2 g = abs(fract(wPos.xz / 6.0) - 0.5);
+            base = vec3(0.22, 0.42, 0.30) * (0.85 + 0.15 * fbm(wPos.xz * 0.05)) * (1.0 - 0.25 * smoothstep(0.47, 0.49, max(g.x, g.y)));
+        } else {
+            vec2 g = abs(fract(wPos.xz / 5.0) - 0.5);
+            float coffer = smoothstep(0.38, 0.42, max(g.x, g.y));
+            base = mix(vec3(0.07, 0.24, 0.28), vec3(0.11, 0.33, 0.36), coffer) * (1.0 - 0.1 * fbm(wPos.xz * 0.08));
+            float star = step(0.985, hash(floor(wPos.xz * 1.3))) * (1.0 - smoothstep(0.12, 0.2, length(fract(wPos.xz * 1.3) - 0.5))) * (1.0 - coffer);   // 점점이 박힌 작은 등
+            glowAdd = vec3(1.0, 0.9, 0.7) * star * 3.0;
+        }
+        ks = 0.2; shin = 16.0;
     } else if (pattern >= 13 && pattern <= 16) {          // 사진 텍스처
         if (pattern == 13) base = photo(r23Roof, uv / 2.5, 0.0);
         else if (pattern == 14 && top) base = photo(r23Floor, uv / 4.0, 0.5);
@@ -180,7 +217,9 @@ void main()
     vec3 H = normalize(L + V);
     float spec = NdotL > 0.0 ? pow(max(dot(N, H), 0.0), shin * 2.0) * (shin + 8.0) / 25.0 * F : 0.0;
     amb *= (0.85 + 0.3 * F) * 0.6;                                   // 실내 그늘은 더 어둡게 (대비)
-    vec3 skyl = vec3(1.0, 0.97, 0.9) * 0.35 * max(N.y, 0.0);          // 천창 유리로 내려오는 하늘빛 (위를 보는 면)
+    float dv = abs(wPos.x) < 75.0 ? abs(wPos.z) : length(vec2(abs(wPos.x) - 75.0, wPos.z));
+    float under = (1.0 - smoothstep(26.0, 40.0, dv)) * step(wPos.y, 34.0);   // 천창 바로 아래 (광장) 는 하늘빛을 더 받는다
+    vec3 skyl = vec3(1.0, 0.98, 0.92) * (0.25 + 0.4 * under) * max(N.y, 0.0) + vec3(0.9, 0.97, 1.0) * 0.12 * under;   // 천창 유리로 내려오는 하늘빛
     vec3 col = base * (amb + skyl + sunColor * NdotL * sh * (1.0 + 0.35 * max(N.y, 0.0))) + sunColor * spec * sh;   // 해는 바닥에 세게, 벽엔 덜 (층 사이로 든 햇빛이 하얀 띠가 되지 않게)
     col += skyAmb * fres * ks * 0.9;
     for (int i = 0; i < numLights; ++i) {
@@ -201,7 +240,7 @@ void main()
     }
     col += objColor * emissive + glowAdd;
     float fog = 1.0 - exp(-fogDensity * FOG_MUL * length(viewPos - wPos));
-    col = mix(col, fogColor, fog);
+    col = mix(col, FOG_C, fog);
     outColor = vec4(grade(col), alpha);
     outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }

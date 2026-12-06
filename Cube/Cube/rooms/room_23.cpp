@@ -769,10 +769,11 @@ void details() {
             bo::span({ -GX, LV[l] - 0.75f, s * (GZ + 2.0f) - 0.3f }, { GX, LV[l] - 0.6f, s * (GZ + 2.0f) + 0.3f }, STRIPL, false);
             bo::span({ -GX, LV[l] - 1.0f, s * GZ - 0.3f }, { GX, LV[l] - 0.6f, s * GZ + 0.3f }, BEAM, false);   // 바닥판 끝 테
         }
-    // ----- 평지붕 밑 보 (10m 격자) + 매달린 등 -----
+    // ----- 평지붕 밑 보 (10m 격자, 흰 철골) + 매달린 등 -----
+    const Material STEEL = bo::metal({ 0.90f, 0.91f, 0.92f });
     for (float s : { -1.0f, 1.0f }) {
-        for (float x = -WX; x <= WX; x += 10.0f) bo::span({ x - 0.4f, ROOF - 1.2f, s * VB }, { x + 0.4f, ROOF, s * WZ }, BEAM, false);
-        for (float z = VB; z <= WZ; z += 10.0f) bo::span({ -WX, ROOF - 0.8f, s * z - 0.3f }, { WX, ROOF, s * z + 0.3f }, BEAM, false);
+        for (float x = -WX; x <= WX; x += 10.0f) bo::span({ x - 0.4f, ROOF - 1.2f, s * VB }, { x + 0.4f, ROOF, s * WZ }, STEEL, false);
+        for (float z = VB; z <= WZ; z += 10.0f) bo::span({ -WX, ROOF - 0.8f, s * z - 0.3f }, { WX, ROOF, s * z + 0.3f }, STEEL, false);
         for (float x = -95.0f; x <= 95.0f; x += 19.0f) {
             bo::box({ x, ROOF - 3.0f, s * 45.0f }, { 0.08f, 6.0f, 0.08f }, RAILM, false);
             bo::box({ x, ROOF - 6.3f, s * 45.0f }, { 1.4f, 0.8f, 1.4f }, LAMP, false);
@@ -1980,9 +1981,9 @@ void build() {
     const Material ICE = PT(bo::mat({ 0.90f, 0.95f, 1.0f }, TEX_TILE, 8.0f, 0.6f, 64.0f), 10);
     const Material WALL = PT(bo::mat({ 0.78f, 0.62f, 0.47f }, TEX_PANEL, 8.0f), 15);
     const Material SLAB = PT(bo::mat({ 0.80f, 0.68f, 0.54f }, TEX_CONCRETE, 6.0f), 16);
-    const Material CEIL = bo::mat({ 0.30f, 0.32f, 0.40f }, TEX_PANEL, 6.0f);
-    const Material GLASS = bo::mat({ 0.70f, 0.86f, 0.98f }, TEX_GLASS, 6.0f, 0.8f, 96.0f);
-    const Material RIB = bo::metal({ 0.78f, 0.80f, 0.84f });
+    const Material CEIL = PT(bo::mat({ 0.10f, 0.30f, 0.33f }, TEX_PANEL, 6.0f), 18);      // 안: 짙은 청록 칠 천장, 밖: 초록 평지붕 (frag 18)
+    const Material GLASS = PT(bo::mat({ 0.70f, 0.86f, 0.98f }, TEX_GLASS, 6.0f, 0.8f, 96.0f), 17);   // 천창: 낮빛에 빛나는 유리 + 창살 (frag 17)
+    const Material RIB = bo::glow({ 0.86f, 0.89f, 0.90f }, 0.55f);     // 흰 철골: 금속이면 옆면이 따뜻한 빛에 갈색으로 보여 살짝 빛나게
     const Material RAIL = bo::metal({ 0.80f, 0.68f, 0.40f });
     const Material GLASSRAIL = bo::mat({ 0.75f, 0.88f, 0.92f }, TEX_GLASS, 3.0f, 0.8f, 96.0f);
     const Material TRACK = bo::metal({ 0.20f, 0.36f, 0.85f });
@@ -2055,6 +2056,21 @@ void build() {
         }
     for (float z : { -22.0f, -11.0f, 0.0f, 11.0f, 22.0f })   // 볼트 세로 보
         bo::span({ -VL, vaultY(z) - 0.9f, z - 0.3f }, { VL, vaultY(z) - 0.3f, z + 0.3f }, RIB, false);
+    // 천창 처마 (c053): 청록 띠 + 아래 꼬마전구 줄. 볼트 긴 변 둘 + 양 끝 반원
+    {
+        const Material EAVE = bo::mat({ 0.12f, 0.50f, 0.52f }, TEX_PANEL, 4.0f, 0.4f, 48.0f);
+        const Material BULB = bo::glow({ 1.0f, 0.85f, 0.55f }, 3.0f);
+        for (float s : { -1.0f, 1.0f }) {
+            bo::span({ -VL, ROOF - 1.4f, s * VB - 0.3f }, { VL, ROOF, s * VB + 0.3f }, EAVE, false);
+            for (float x = -VL; x <= VL; x += 1.5f) bo::box({ x, ROOF - 1.6f, s * (VB - 0.4f) }, { 0.22f, 0.22f, 0.22f }, BULB, false);
+            for (int k = 0; k < 48; ++k) {
+                float a = -PI * 0.5f + PI * (k + 0.5f) / 48.0f;
+                glm::vec3 c(s * (VL + cosf(a) * VB), ROOF - 0.7f, sinf(a) * VB);
+                bo::box(c, { 2.4f, 1.4f, 2.4f }, EAVE, false);
+                bo::box(c - glm::vec3(s * cosf(a), 0.0f, sinf(a)) * 0.6f - glm::vec3(0, 0.9f, 0), { 0.22f, 0.22f, 0.22f }, BULB, false);
+            }
+        }
+    }
 
     // ===== 4층 회랑: 긴 벽 쪽 (|z| 57~75), 끝 벽 쪽 (|x| 116~130). 바닥판 + 발코니 난간 + 기둥 + 가게 =====
     for (float s : { -1.0f, 1.0f }) {
