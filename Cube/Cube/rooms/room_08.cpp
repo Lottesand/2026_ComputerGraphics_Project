@@ -2,16 +2,17 @@
 // 밝은 유리 지붕 아트리움. 세이지색 철골 기둥과 유리 바닥 층이 네 벽을 따라 쌓이고, 책장 블록이 층층이 떠 있다.
 // "프랙탈": 같은 책장 블록이 크기만 바뀌어 반복된다 — 천장에서 매달린 24m → 12m → 6m 샹들리에,
 // 모서리 탑 18m → 8m → 책 더미, 벽 갤러리 8m, 다리 밑 8m. 가운데에는 고래 뼈가 매달려 있다.
-// 안쪽(상자로 싸게): 사분면마다 3x3칸 서가 탑(18m, 유리 바닥 6층, 바닥 밑에 매달린 책 블록), x축 위 나선 계단탑 두 개가
+// 안쪽(상자로 싸게): 사분면마다 3x3칸 서가 탑(18m, 유리 바닥 6층, 칸마다 층을 엇갈려 세우고 매단 6m 책 블록 기둥, 기둥마다 번호 띠), x축 위 나선 계단탑 두 개가
 // 층마다 유리 통로로 탑에 이어지고, z축 위에는 천장에 매달린 12m 서가 섬과 그 아래 6m → 2.4m 책 블록 프랙탈.
-// 맨 위는 탑 지붕(84m)을 잇는 고리 통로, 매달린 책 블록 격자, 천장 트러스. 1층은 탑 밑 열람실과 낮은 단.
+// 맨 위는 탑 지붕(84m)을 잇는 고리 통로, 매달린 책 블록 격자, 천장 트러스. 1층은 탑 밑 열람실, 낮은 단, 줄지은 낮은 책장.
+// 색·빛은 room_08.frag (천장 확산광, 회녹색 공기), 사진 톤 보정은 room_08_post.glsl.
 #include "blockout.h"
 
 static Model *mShelf, *mCase, *mTable, *mLadder, *mStack, *mLamp, *mTrolley, *mWhale;
 
-static const Material STEEL{ glm::vec3(0.36f, 0.52f, 0.40f), 0.35f, 48.0f, 0.0f, PAT_PLAIN };
+static const Material STEEL{ glm::vec3(0.42f, 0.45f, 0.37f), 0.2f, 32.0f, 0.0f, PAT_PLAIN };   // 바스콘셀로스: 칙칙한 올리브 회녹색 철골
 static const Material BOOKS{ glm::vec3(0.9f), 0.05f, 8.0f, 0.0f, 10 };     // 무늬 10: 셰이더가 옆면에 알록달록한 책등을 그린다
-static const Material GLASS{ glm::vec3(0.55f, 0.8f, 0.7f), 1.0f, 128.0f, 0.06f, PAT_PLAIN };   // 유리 바닥이 많아져 자체 발광을 낮춤
+static const Material GLASS{ glm::vec3(0.42f, 0.7f, 0.66f), 1.0f, 128.0f, 0.04f, PAT_PLAIN };  // 청록 반투명 유리 바닥
 static const Material PLATE{ glm::vec3(0.93f, 0.93f, 0.9f), 0.1f, 8.0f, 0.2f, PAT_PLAIN };
 static const Material TAG_RED{ glm::vec3(0.85f, 0.2f, 0.15f), 0.1f, 8.0f, 0.3f, PAT_PLAIN };
 static const Material TAG_TEAL{ glm::vec3(0.1f, 0.62f, 0.55f), 0.1f, 8.0f, 0.3f, PAT_PLAIN };
@@ -150,9 +151,8 @@ static void plate(glm::vec3 p, glm::vec3 n, int k) {
 
 // 사분면 서가 탑: 3x3칸(6m) = 18m, 층 높이 LV 로 6층(맨 위 84m 지붕). 칸마다 바닥 밑에 책 블록이 매달리고,
 // 바닥 위에는 가운데 십자 통로를 남긴 책장 네 줄. 난간은 변마다 가운데 칸을 비워 통로가 들어온다
-static void stackTower(float cx, float cz, std::mt19937& r) {
+static void stackTower(float cx, float cz) {
     const float C = 6.0f, HW = 9.0f;
-    float sx = cx > 0 ? 1.0f : -1.0f, sz = cz > 0 ? 1.0f : -1.0f;
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
             bo::column(cx - HW + C * i, cz - HW + C * j, 0.0f, 6 * LV + 0.6f, 0.9f, STEEL);
@@ -167,12 +167,25 @@ static void stackTower(float cx, float cz, std::mt19937& r) {
                 glass({ cx + a, y + 0.7f, cz + s }, { C, 1.1f, 0.1f });
             }
         }
-        for (int c = 0; c < 9; ++c)                  // 9칸 중 셋에 매달린 책 블록
-            if (r() % 3 == 0) hangBooks({ cx + C * (c % 3 - 1), y - 0.15f, cz + C * (c / 3 - 1) }, 5.0f, 0);
-        for (float a : { -3.0f, 3.0f })
-            for (float b : { -4.5f, 4.5f }) bo::box({ cx + a, y + 0.15f + 1.2f, cz + b }, { 0.9f, 2.4f, 6.0f }, BOOKS);
-        if (L <= 5) plate({ cx - sx * (HW + 0.5f), y + 2.4f, cz - sz * HW }, { -sx, 0, 0 }, L);
-        if (L <= 5) plate({ cx - sx * HW, y + 2.4f, cz - sz * (HW + 0.5f) }, { 0, 0, -sz }, L + 1);
+        // 서가 블록(사진의 매달린 책장 덩어리): 모서리 칸 둘(층마다 대각선이 바뀜)과 홀수 층 가운데 칸에 6m 블록을 세우고,
+        // 그 칸 위층 바닥 밑에도 블록을 매달아 세로로 쌓인 블록 기둥처럼 보이게 한다. 변 가운데 칸은 통로 자리라 비운다
+        for (int c = 0; c < 9; ++c) {
+            int i = c % 3, j = c / 3;
+            if ((i + j) % 2) continue;                           // 변 가운데 칸
+            int q = c == 4 ? 1 : (i / 2 + j / 2);                // 모서리 대각선 0/1, 가운데는 홀수 층
+            glm::vec3 cc(cx + C * (i - 1), 0, cz + C * (j - 1));
+            if (L <= 5 && (q + L) % 2 == 0 && (c != 4 || L % 2))
+                bookBlock(cc + glm::vec3(0, y + 0.35f + 3.0f, 0), { 5.2f, 6.0f, 5.2f });
+            if (L >= 2 && (q + L) % 2 == 1 && (c != 4 || (L - 1) % 2))
+                bookBlock(cc + glm::vec3(0, y - 0.15f - 3.0f, 0), { 5.2f, 6.0f, 5.2f });
+        }
+        if (L <= 5)                                              // 기둥마다 흰 번호 띠 + 빨강/청록 띠 (사진의 190·320·610 표지)
+            for (int i = 0; i < 4; ++i)
+                for (int j = 0; j < 4; ++j) {
+                    glm::vec3 p(cx - HW + C * i, y + 2.6f, cz - HW + C * j);
+                    addBox(p, { 1.02f, 0.7f, 1.02f }, PLATE, false);
+                    addBox(p + glm::vec3(0, 0.5f, 0), { 1.02f, 0.14f, 1.02f }, (i + j + L) % 3 ? TAG_RED : TAG_TEAL, false);
+                }
     }
     // 1층 열람실: 탑 밑 책장 두 줄과 책상
     for (float a : { -6.0f, 6.0f }) bo::box({ cx + a, 1.1f, cz }, { 0.9f, 2.2f, 14.0f }, BOOKS);
@@ -254,6 +267,7 @@ static void build() {
     addRoomShell(glm::vec3(0.86f, 0.86f, 0.82f), glm::vec3(0.6f, 0.58f, 0.54f));
     for (Box& b : localBoxes) {
         if (b.shellDir == glm::vec3(0, 1, 0)) { b.mat.pattern = 8; b.mat.tex = -1; }
+        else if (b.shellDir.y < 0.0f) b.mat = bo::mat(glm::vec3(0.64f, 0.62f, 0.57f), TEX_CONCRETE, 12.0f);   // 회색 콘크리트 바닥
         else if (b.shellDir.y == 0.0f) { b.mat.pattern = 9; b.mat.tex = -1; b.mat.color = glm::vec3(0.8f, 0.8f, 0.76f); }
     }
 
@@ -265,8 +279,7 @@ static void build() {
     bridge(0, 24.0f, 3 * LV);
 
     // 안쪽 가운데 띠: 사분면 서가 탑 4, 나선 계단탑 2(x축), 매달린 서가 섬 2(z축)과 이를 잇는 통로
-    std::mt19937 r8(808);
-    for (int i = 0; i < 4; ++i) stackTower((i & 1) ? 36.0f : -36.0f, (i & 2) ? 36.0f : -36.0f, r8);
+    for (int i = 0; i < 4; ++i) stackTower((i & 1) ? 36.0f : -36.0f, (i & 2) ? 36.0f : -36.0f);
     for (float x : { -36.0f, 36.0f }) stairTower(x);
     const Material STONE = bo::mat(glm::vec3(0.74f, 0.72f, 0.66f), TEX_TILE, 2.0f);
     for (float z : { -36.0f, 36.0f }) {
@@ -319,25 +332,20 @@ static void build() {
     spine.hidden = true;
     localBoxes.push_back(spine);
 
-    // 1층 전투 구역: 낮은 책장 두 겹(엄폐), 열람 책상, 북카트, 책 더미
-    const float PI = 3.14159265f;
-    for (int i = 0; i < 8; ++i) {
-        float a = (i + 0.5f) * PI / 4.0f;
-        glm::vec3 p(cosf(a) * 13.0f, 0, sinf(a) * 13.0f);
-        addModel(mCase, place(p, glm::degrees(-a), glm::vec3(1.0f)), modelMaterial(), true);
-        if (i % 2 == 0) addModel(mStack, place(p + glm::vec3(0, 2.36f, 0), glm::degrees(a), glm::vec3(1.0f)), modelMaterial(), false);
-    }
-    for (int i = 0; i < 12; ++i) {
-        float a = i * PI / 6.0f;
-        addModel(mCase, place({ cosf(a) * 27.0f, 0, sinf(a) * 27.0f }, glm::degrees(-a), glm::vec3(1.0f)), modelMaterial(), true);
-    }
+    // 1층 전투 구역: 사진 아래층처럼 낮은 나무 책장이 줄지어 선다 (엄폐). 가운데 시작 자리(|x|,|z| < 8)는 비우고
+    // 줄 사이 9m 통로에 북카트, 양옆에 열람 책상과 책 더미
+    for (float z : { -21.0f, -12.0f, 12.0f, 21.0f })
+        for (float x : { -16.0f, 0.0f, 16.0f }) {
+            addModel(mCase, place({ x, 0, z }, z > 0 ? 180.0f : 0.0f, glm::vec3(1.0f)), modelMaterial(), true);
+            if (x == 0.0f) addModel(mStack, place({ x, 2.36f, z }, z * 7.0f, glm::vec3(1.0f)), modelMaterial(), false);
+        }
     for (int i = 0; i < 4; ++i) {
-        float a = i * PI / 2.0f;
-        addModel(mTable, place({ cosf(a) * 20.0f, 0, sinf(a) * 20.0f }, glm::degrees(-a), glm::vec3(1.0f)), modelMaterial(), true);
-        float b = a + PI / 4.0f;
-        addModel(mTrolley, place({ cosf(b) * 34.0f, 0, sinf(b) * 34.0f }, glm::degrees(b), glm::vec3(1.0f)), modelMaterial(), true);
-        addModel(mStack, place({ cosf(b) * 20.0f, 0, sinf(b) * 20.0f }, glm::degrees(a), glm::vec3(1.6f)), modelMaterial(), true);
+        float sx = (i & 1) ? 1.0f : -1.0f, sz = (i & 2) ? 1.0f : -1.0f;
+        addModel(mTrolley, place({ sx * 8.0f, 0, sz * 16.5f }, 90.0f * i, glm::vec3(1.0f)), modelMaterial(), true);
+        addModel(mStack, place({ sx * 24.0f, 0, sz * 5.0f }, 45.0f * i, glm::vec3(1.6f)), modelMaterial(), true);
     }
+    for (float x : { -20.0f, 20.0f })
+        addModel(mTable, place({ x, 0, 0 }, 90.0f, glm::vec3(1.0f)), modelMaterial(), true);
 }
 
-REGISTER_ROOM(RoomDef{ 8, "FRACTAL LIBRARY", "rooms/room_08.frag", build, nullptr, nullptr, STYLE_REAL });
+REGISTER_ROOM(RoomDef{ 8, "FRACTAL LIBRARY", "rooms/room_08.frag", build, nullptr, nullptr, STYLE_REAL, nullptr, "rooms/room_08_post.glsl" });   // 사진 톤 후처리
