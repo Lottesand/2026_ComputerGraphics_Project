@@ -5,6 +5,7 @@
 // 무늬: 1 외벽(벽 = 하늘 벽화, 바닥 = 잔디) · 11 비눗방울 · 12 수족관 유리 · 13 지구본 · 15 광택 흰 곡면 · 16 물 · 17 수족관 뒷벽
 uniform float roomTime;     // 방 draw() 가 매 프레임 넣는다 (물결·비눗방울 무지개가 흐른다)
 uniform vec2 roomRes;       // 화면 크기 (화면 위쪽 반사광·가장자리 하늘빛)
+uniform mat3 worldToRoom;   // 월드 방향 → 방 방향. 큐브가 돌면 하늘도 방과 같이 돈다 (room_10 과 같은 방식)
 
 float fbm(vec2 p)
 {
@@ -16,7 +17,7 @@ float fbm(vec2 p)
 // 위로 갈수록 짙어지는 파란 하늘 (d = 월드 방향)
 vec3 skyCol(vec3 d)
 {
-    float t = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+    float t = clamp((worldToRoom * d).y * 0.5 + 0.5, 0.0, 1.0);
     return mix(vec3(0.4, 0.68, 0.92), vec3(0.08, 0.36, 0.86), smoothstep(0.4, 1.0, t));
 }
 
@@ -41,12 +42,13 @@ float bayer(vec2 f)
 
 // 하늘 돔 (열린 방): 보는 방향 d 로 하늘·해·뭉게구름·지평선의 둥근 흰 도시·아래 초록 들판.
 // 밝은 하늘색은 실사 스타일의 톤매핑·따뜻한 하이라이트 보정에서 베이지로 바래므로, 채도를 높이고 밝기를 낮춰 둔다
-vec3 skyDome(vec3 d)
+vec3 skyDome(vec3 wd)
 {
+    vec3 d = worldToRoom * wd;      // 방 좌표 방향. 해 반짝임만 조명과 맞게 월드 방향(wd)으로 본다
     vec3 horizon = vec3(0.4, 0.68, 0.92);
     vec3 col = mix(horizon, vec3(0.05, 0.3, 0.84), smoothstep(0.0, 0.7, d.y));
     vec3 L = normalize(sunDir);
-    float s = max(dot(d, L), 0.0);
+    float s = max(dot(wd, L), 0.0);
     col += vec3(1.0, 0.95, 0.8) * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.25);
     if (d.y > 0.0) {
         vec2 p = d.xz / (d.y + 0.08) * 0.9 + vec2(roomTime * 0.01, 0.0);

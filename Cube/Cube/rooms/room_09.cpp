@@ -655,6 +655,8 @@ static void draw() {
             glGetIntegerv(GL_VIEWPORT, vp);
             glUniform1f(U(sceneProg, "roomTime"), t9);
             glUniform2f(U(sceneProg, "roomRes"), (float)vp[2], (float)vp[3]);
+            glm::mat3 inv = glm::transpose(worldOrient);     // room_09.frag: 하늘 돔이 방과 같이 돈다
+            glUniformMatrix3fv(U(sceneProg, "worldToRoom"), 1, GL_FALSE, &inv[0][0]);
         }
     }
     glm::mat4 W = roomToWorld();
