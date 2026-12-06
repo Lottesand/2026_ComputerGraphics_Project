@@ -739,6 +739,7 @@ void resetBoss(bool newRun);                    // 방 이동(false), 새 판(tr
 void debugStartBoss();                          // Ctrl+9
 void debugBossSkip();                           // Ctrl+0: 지금 고리를 바로 깬다
 float bossProxyScale(const Enemy& e);           // 거울 대리 적의 맞는 원기둥 배율
+float bossGloom();                              // 0~1: 보스전 동안 허브 해·하늘빛을 줄이는 정도 (render.cpp)
 bool bossShotStep(int w, int h, int phase, const std::string& dir);   // --bossshot 페이즈 [폴더]
 void hurtPlayer();
 void hurtPlayerFromEnvironment();

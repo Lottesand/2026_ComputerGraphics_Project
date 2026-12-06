@@ -855,13 +855,14 @@ void renderFrame(int w, int h) {
     glUniformMatrix4fv(sl.lightVP, 1, GL_FALSE, glm::value_ptr(lightVP));
     // 허브(유리 지붕 기차역)는 차갑고 어두운 회청색 조명
     bool hub = currentCell == HUB_CELL;
-    glm::vec3 sunC = hub ? glm::vec3(0.75f, 0.8f, 0.9f) : SUN_COLOR;
-    glm::vec3 fogC = hub ? glm::vec3(0.2f, 0.24f, 0.3f) : SKY_HORIZON;
+    const float gloom = hub ? 1.0f - 0.8f * bossGloom() : 1.0f;     // 보스전: 해·하늘빛을 줄여 보스 빛 틈만 허브를 물들인다
+    glm::vec3 sunC = (hub ? glm::vec3(0.75f, 0.8f, 0.9f) : SUN_COLOR) * gloom;
+    glm::vec3 fogC = (hub ? glm::vec3(0.2f, 0.24f, 0.3f) : SKY_HORIZON) * gloom;
     glUniform3fv(sl.sunDir, 1, glm::value_ptr(sunW));
     glUniform3fv(sl.sunColor, 1, glm::value_ptr(sunC));
-    if (hub) glUniform3f(sl.skyAmb, 0.2f, 0.25f, 0.33f);
+    if (hub) glUniform3f(sl.skyAmb, 0.2f * gloom, 0.25f * gloom, 0.33f * gloom);
     else glUniform3f(sl.skyAmb, 0.32f, 0.4f, 0.58f);
-    if (hub) glUniform3f(sl.groundAmb, 0.1f, 0.11f, 0.13f);
+    if (hub) glUniform3f(sl.groundAmb, 0.1f * gloom, 0.11f * gloom, 0.13f * gloom);
     else glUniform3f(sl.groundAmb, 0.32f, 0.24f, 0.2f);
     glUniform3fv(sl.viewPos, 1, glm::value_ptr(eye));
     glUniform3fv(sl.fogColor, 1, glm::value_ptr(fogC));

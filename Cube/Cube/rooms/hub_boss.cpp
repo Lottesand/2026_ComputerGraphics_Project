@@ -55,6 +55,7 @@ struct Boss {
     glm::vec3 sniperFrom{ 0.0f }, sniperAim{ 0.0f };
     float floorT = 0.0f, floorTick = 0.0f;
     bool floorHot = false;
+    int tracksGone = 0;          // 등장 연출에서 깨뜨린 허브 열차 수
     std::vector<Mirror> mirrors;
     std::vector<Train> trains;
     std::vector<Homer> homers;
@@ -478,8 +479,9 @@ void updateTrains(float dt) {
                 if (T.b >= 0) {
                     Mirror& m = B.mirrors[T.b];
                     if (m.alive && m.ring == curType()) hurtMirror(m, 4.0f, false);
-                    glassBurst(T.bPos, T.outDir, TRAIN_FLASH, 15, glm::vec3(1.5f), 1.5f);
                 }
+                glassBurst(T.bPos, T.outDir, glm::vec3(0.8f, 0.9f, 1.0f), 45, glm::vec3(2.0f), 2.5f);   // 열차 머리가 유리를 밀어내며 박살 낸다
+                spawnSparks(T.bPos, TRAIN_FLASH, 25, 10.0f);
             }
         }
         for (int i = 0; i < TRAIN_CARS && !T.hit && !player.dead; ++i) {
@@ -506,6 +508,26 @@ bool trainWarns(int mirror) {
     for (const Train& T : B.trains)
         if ((T.stage == 0 || !T.aimed) && (T.a == mirror || T.b == mirror)) return true;
     return false;
+}
+
+// ---------------- 허브 정리: 등장하며 허브 열차를 하나씩 깨뜨리고 불을 끈다 ----------------
+void retireTrack() {
+    if (tracks.empty()) return;
+    const int k = (int)tracks.size() - 1;
+    for (int i = 0; i < tracks[k].cars; ++i) {
+        if (!carVisible(tracks[k], carS(tracks[k], i))) continue;
+        const glm::vec3 p(carWorld(k, i)[3]);
+        glassBurst(p, glm::normalize(BC - p + glm::vec3(0.0001f)), glm::vec3(1.0f, 0.75f, 0.45f), 22, glm::vec3(3.0f, 1.5f, 3.0f), 1.2f);
+        spawnSparks(p, glm::vec3(1.0f, 0.8f, 0.5f), 12, 7.0f);
+    }
+    tracks.pop_back();      // 선로(들보)는 남고 열차와 벽 구멍만 사라진다
+    for (LightSrc& L : localLights) L.col *= 0.9f;      // 열차 하나마다 역 불이 한 단계씩 꺼진다 (10편성이면 약 35%)
+    ++B.tracksGone;
+}
+
+void clearHubTrains() {
+    if (grap.onTrain) releaseGrapple();
+    while (!tracks.empty()) retireTrack();
 }
 
 // ---------------- 페이즈 ----------------
@@ -545,6 +567,7 @@ void nextPhase() {
 void startBossFight() {
     B = Boss{};
     B.stage = ST_INTRO;
+    if (grap.onTrain) releaseGrapple();
     std::mt19937 orderRng{ std::random_device{}() };    // 게임 rng 는 고정 시드라 켤 때마다 순서가 같다 → 판마다 새로
     std::shuffle(B.order, B.order + 5, orderRng);       // 앞 5면은 무작위, 레이드는 늘 마지막
     B.order[5] = BT_RAID;
@@ -564,6 +587,7 @@ void jumpToPhase(int p) {
     p = glm::clamp(p, 0, BT_COUNT - 1);
     for (int k = 0; k < p; ++k)
         for (Mirror& m : B.mirrors) if (m.ring == B.order[k]) m.alive = false;
+    clearHubTrains();
     B.phase = p;
     rotateHubTo(TYPE_FACE[curType()]);
     beginPhase();
@@ -708,7 +732,41 @@ void drawPillar() {
     }
 }
 
+// 거울 소용돌이 포탈: 거울 면(c, 바깥 n)에 열리는 회오리. 빛나는 고리 세 겹이 서로 반대로 돌며 안쪽으로 감기고 가운데는 깊은 어둠
+void drawVortex(glm::vec3 c, glm::vec3 n, float radius, glm::vec3 col, float open) {
+    if (open <= 0.01f || shadowPass) return;
+    const glm::vec3 x = glm::normalize(glm::cross(fabsf(n.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0), n)), y = glm::cross(n, x);
+    const glm::mat4 F(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(n, 0), glm::vec4(c + n * 0.25f, 1));
+    const float R = radius * glm::smoothstep(0.0f, 1.0f, open);
+    const Material core{ glm::vec3(0.02f, 0.03f, 0.08f), 0.0f, 1.0f, 0.3f, PAT_PLAIN };
+    drawMesh(diskMesh, F * glm::scale(glm::mat4(1.0f), glm::vec3(R * 0.55f, R * 0.55f, 1.0f)), core);
+    for (int ring = 0; ring < 3; ++ring) {
+        const float rr = R * (0.55f + 0.2f * ring), spin = globalTime * (ring % 2 ? -3.0f : 4.0f) + ring;
+        const Material arm{ glm::mix(col, glm::vec3(1.0f), 0.3f * ring), 0.0f, 1.0f, 4.0f - ring, PAT_PLAIN };
+        for (int k = 0; k < 14; ++k) {
+            const float a = spin + k * 2.0f * PI / 14.0f;
+            const float in = 0.35f * fmodf(globalTime * 1.5f + k * 0.37f, 1.0f);   // 조각이 안쪽으로 빨려 든다
+            const glm::vec3 p(cosf(a) * rr * (1.0f - in), sinf(a) * rr * (1.0f - in), 0.05f * ring);
+            drawMesh(cubeMesh, F * glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), a + 1.2f, glm::vec3(0, 0, 1)) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(rr * 0.42f, 0.12f, 0.06f)), arm);
+        }
+    }
+}
+
+// 포탈이 열린 정도: 예고 동안 커지고, 열차 꼬리가 다 지나가면 닫힌다
+float vortexOpen(const Train& T) {
+    if (T.stage == 0) return T.t / 1.4f;
+    const float pass = IN_LEN + TRAIN_CARS * (CAR_LEN + CAR_GAP) + 3.0f;
+    return glm::clamp((pass + 15.0f - T.s) / 15.0f, 0.0f, 1.0f);
+}
+
 void drawTrainsBoss() {
+    for (const Train& T : B.trains) {
+        const float o = vortexOpen(T);
+        const glm::vec3 nb = T.aimed ? T.outDir : (T.b >= 0 ? B.mirrors[T.b].n : glm::normalize(T.bPos - BC + glm::vec3(0.0001f)));
+        if (T.primary) drawVortex(T.aPos, T.inDir, 4.5f, TRAIN_FLASH, o);
+        drawVortex(T.bPos, nb, 4.5f, TRAIN_FLASH, o);
+    }
     const Material body{ glm::vec3(0.62f, 0.64f, 0.68f), 0.9f, 72.0f, 0.0f, 0, TEX_METAL, 7.0f };
     const Material win{ glm::vec3(1.0f, 0.8f, 0.52f), 0.0f, 1.0f, 1.1f, 0 };
     for (const Train& T : B.trains)
@@ -760,6 +818,15 @@ float bossProxyScale(const Enemy& e) {
     return 3.0f;
 }
 
+float bossGloom() {
+    switch (B.stage) {
+    case ST_OFF: return 0.0f;
+    case ST_INTRO: return std::min(1.0f, B.stageT / 2.2f);       // 열차가 깨지며 불이 꺼져 간다
+    case ST_DEAD: return std::max(0.0f, 1.0f - B.stageT / 3.0f);  // 처치 뒤 빛이 돌아온다
+    default: return 1.0f;
+    }
+}
+
 void resetBoss(bool newRun) {
     const bool done = B.done;     // 처치 기록은 판이 끝날 때까지 남긴다 (허브에 다시 와도 보스가 또 나오지 않게)
     B = Boss{};
@@ -769,7 +836,7 @@ void resetBoss(bool newRun) {
 }
 
 void debugStartBoss() {
-    if (currentCell != HUB_CELL) travelTo(HUB_CELL, glm::vec3(0.0f));
+    travelTo(HUB_CELL, glm::vec3(0.0f));     // 허브에 있어도 새로 지어 열차·조명을 처음 상태로
     lastCell = HUB_CELL;
     startBossFight();
 }
@@ -802,7 +869,8 @@ void updateBoss(float dt) {
 
     switch (B.stage) {
     case ST_INTRO:
-        if (B.stageT > 2.5f) { B.phase = 0; rotateHubTo(TYPE_FACE[curType()]); beginPhase(); }
+        if (!tracks.empty() && B.stageT > 0.3f + B.tracksGone * 0.2f) retireTrack();
+        if (B.stageT > 2.5f) { clearHubTrains(); B.phase = 0; rotateHubTo(TYPE_FACE[curType()]); beginPhase(); }
         break;
     case ST_FIGHT: fightTick(dt); break;
     case ST_BREAK:
@@ -891,11 +959,14 @@ bool bossShotStep(int w, int h, int phase, const std::string& dir) {
         bossSelfTest();
         debugStartBoss();
         jumpToPhase(phase);
+        B.phaseT = 3.1f;     // 바로 열차 기믹이 돌게 (포탈 장면 확인)
+        B.trainCd = 0.0f;
     }
     helpT = 0.0f;
+    if (!rotAnimActive && now - t0 < 2.9) { player.pos = glm::vec3(0.0f, 1.0f, 26.0f); player.vel = glm::vec3(0.0f); }   // 보스 가까이에서 찍는다
     if (!rotAnimActive && B.stage != ST_OFF) {
         int i = pickMirror(curType());
-        aimAt(i >= 0 ? B.mirrors[i].c : BC);
+        aimAt(!B.trains.empty() ? B.trains[0].bPos : i >= 0 ? B.mirrors[i].c : BC);
     }
     if (!rotAnimActive && now - t0 > 3.0 + saved * 0.6 && saved < 3) {
         const std::string path = dir + "/bossshot_" + std::to_string(phase) + "_" + std::to_string(saved) + ".ppm";
