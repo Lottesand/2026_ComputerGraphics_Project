@@ -641,6 +641,7 @@ glm::vec4 texel(int layer, float u, float v);
 void createTextures();
 void addBox(glm::vec3 c, glm::vec3 s, const Material& m, bool solid = true);
 glm::mat3 quarterTurn(int axis, int turns);
+glm::mat3 roomOrient(int cell);      // 그 방에 들어갔을 때 월드 방향 = 칸 회전 * 섞을 때 정한 보정 (새 판엔 모든 방 바닥이 아래)
 void initCube();
 std::vector<glm::ivec3> solveMoves();          // 맞춘 상태로 되돌리는 (축, 줄, 회수) 순서
 extern int scrambleTurns;                        // 새 판에서 섞는 수 (측정·테스트 모드는 0: 늘 같은 배치)

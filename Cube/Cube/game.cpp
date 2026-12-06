@@ -342,7 +342,7 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     releaseGrapple();
     resetBoss(false);
     currentCell = id;
-    worldOrient = cubies[id].orient;
+    worldOrient = roomOrient(id);
     buildLocalWorld(id);
     rebuildWorld();
     enemies.clear(); bullets.clear(); shards.clear(); sparks.clear();

@@ -704,7 +704,7 @@ void renderCubeHUD(int w, int h) {
     drawTextCentered(b, w * 0.5f, 40 * ui, 1.6f * ui, "DOUBLE CLICK OR ENTER - GO TO THAT CELL", dim);
     drawTextCentered(b, w * 0.5f, 18 * ui, 1.6f * ui, "R - RESET CUBE      TAB - BACK AND APPLY ROTATION", dim);
 
-    if (cubies[currentCell].orient != worldOrient)
+    if (roomOrient(currentCell) != worldOrient)
         drawText(b, 20 * ui, h - 48 * ui, 1.6f * ui, "YOUR WORLD WILL ROTATE", yellow);
 
     flushHUD(b, w, h);

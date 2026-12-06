@@ -239,7 +239,7 @@ void openCubeView() {
 
 // 현재 칸의 방향이 바뀌었으면 월드 전체를 그만큼 회전시킨다
 void applyCubeToWorld() {
-    glm::mat3 target = cubies[currentCell].orient;
+    glm::mat3 target = roomOrient(currentCell);
     glm::mat3 r = target * glm::transpose(worldOrient);
     if (r == glm::mat3(1.0f)) return;
     worldOrient = target;

@@ -1102,7 +1102,12 @@ void bossSelfTest() {
     check(!cubeSolved(), "middle slice not solved");
     scrambleCube(20);
     check(!cubeSolved() && cubies[HUB_CELL].orient == glm::mat3(1.0f), "scrambled cube, hub untouched");
-    check(std::all_of(std::begin(cubies), std::end(cubies), [](const Cubie& c) { return c.orient * glm::vec3(0, 1, 0) == glm::vec3(0, 1, 0); }), "scrambled rooms all start floor-down");
+    bool upright = true, moved = false;
+    for (int i = 0; i < 27; ++i) {
+        upright = upright && roomOrient(i) * glm::vec3(0, 1, 0) == glm::vec3(0, 1, 0);
+        moved = moved || cubies[i].orient * glm::vec3(0, 1, 0) != glm::vec3(0, 1, 0);
+    }
+    check(upright && moved, "scrambled on all axes, yet every room starts floor-down");
     for (const glm::ivec3& m : solveMoves()) turnSlice(m.x, m.y, m.z);
     check(cubeSolved(), "solve moves undo the scramble");
     initCube();

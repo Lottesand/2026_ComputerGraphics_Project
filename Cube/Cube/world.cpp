@@ -63,9 +63,13 @@ glm::mat3 quarterTurn(int axis, int turns) {
 
 int scrambleTurns = 20;
 static std::vector<glm::ivec3> cubeHistory;     // 맞춘 상태에서 지금까지 돌린 (축, 줄, 회수). 조립 연출이 거꾸로 돌린다
+static glm::mat3 roomFix[27];                   // 방 좌표에 먼저 곱하는 보정. 섞은 직후 방마다 바닥이 아래가 되게 정한다 (큐브 판정·조립은 orient 만 본다)
+
+glm::mat3 roomOrient(int cell) { return cubies[cell].orient * roomFix[cell]; }
 
 void initCube() {
     cubeHistory.clear();
+    for (glm::mat3& f : roomFix) f = glm::mat3(1.0f);
     for (int z = -1; z <= 1; ++z)
         for (int y = -1; y <= 1; ++y)
             for (int x = -1; x <= 1; ++x)
@@ -90,15 +94,18 @@ void turnSlice(int axis, int layer, int turns) {
 
 void scrambleCube(int turns) {
     std::mt19937 r(std::random_device{}());
-    // 세로축(y) 위·아래 층만 돌린다: 방 자리는 섞여도 모든 방이 바닥이 아래인 채로 시작한다 (가운데 층은 허브라 그대로).
-    // 돌린 것이 서로 상쇄돼 맞춘 상태로 돌아오면 다시 섞는다
-    do {
-        initCube();
-        for (int i = 0; i < turns; ++i) {
-            const int t = (int)(r() % 3);
-            turnSlice(1, r() % 2 ? 1 : -1, t == 2 ? 2 : (t ? 1 : -1));
-        }
-    } while (turns > 0 && std::all_of(std::begin(cubies), std::end(cubies), [](const Cubie& c) { return c.orient == glm::mat3(1.0f); }));
+    initCube();
+    for (int i = 0, last = -1; i < turns; ++i) {
+        int axis = last < 0 ? (int)(r() % 3) : (int)(r() % 2);
+        if (last >= 0) axis += axis >= last;        // 같은 축을 잇달아 돌리지 않는다 (서로 상쇄되지 않게)
+        last = axis;
+        const int t = (int)(r() % 3);
+        turnSlice(axis, r() % 2 ? 1 : -1, t == 2 ? 2 : (t ? 1 : -1));
+    }
+    // 세 축으로 다 섞은 뒤, 방마다 바닥이 아래(방 위 = 월드 위)가 되게 맞춘다. 바라보는 방향은 무작위 (허브는 그대로).
+    // 그 뒤로 플레이어가 큐브를 돌리면 그만큼 방도 같이 돈다
+    for (int i = 0; i < 27; ++i)
+        if (i != HUB_CELL) roomFix[i] = glm::transpose(cubies[i].orient) * quarterTurn(1, (int)(r() % 4));
 }
 
 // 맞춘 상태로 되돌리는 순서: 거꾸로, 반대로 돌리고, 같은 줄을 잇달아 돌린 것은 합친다
