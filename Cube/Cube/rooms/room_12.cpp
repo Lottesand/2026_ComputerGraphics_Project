@@ -8,15 +8,18 @@
 //   빛: 원작 .owmap 에 든 조명(가로등·창 안·간판) 위치·색·세기 그대로 점광원으로 (tools/ow_lights_export.py --room 12 → kingsrow_lights.bin)
 //   하늘: 밤 하늘 돔 (level_mesh.frag 무늬 15: 짙은 남색, 도시 불빛 안개, 별, 달)
 //   충돌: 바닥 판 + 벽 칸 + 천장 판 (kingsrow_col.bin). 알파 재질(잎·철망)은 충돌 없음. 화물·문 같은 엔티티도 정적 위치 그대로 충돌
+//   창: 원작 창 뒤 검은 가림판이 빠져 건물 속이 보여서, 충돌 1m 점유 격자로 사방·천장이 닫힌 건물 속을 어둡게·몇 칸은 불 켠 방으로 (rooms/ow_interior.h)
 //   바닥 없음(열린 방): 잘린 가장자리 밖으로 떨어지면 하늘 반대쪽에서 다시 떨어진다
 //   장벽: 거리 끝이 허공으로 뚫린 곳 7군데를 오버워치 출발 지점 문 장벽(파랑)으로 막았다 (rooms/ow_barrier.h)
 #include "../cube.h"
 #include "ow_barrier.h"
+#include "ow_interior.h"
 
 namespace r12 {
 
 LevelMesh* city = nullptr;
 bool loaded = false;
+owi::Grid inside;    // 창 너머 건물 속 가리기 (rooms/ow_interior.h)
 // 포털 6개 (방 좌표, +x -x +y -y +z -z): 장벽 안 거리 위 빈 하늘. 충돌 상자와 장벽에서 떨어진 자리를 골랐다 (벽 가운데 자리는 허공이라)
 const glm::vec3 PORTALS[6] = { { 151.0f, 80.3f, -21.0f }, { -23.0f, 80.9f, -1.0f }, { 87.0f, 92.0f, 5.0f },
                                { 117.0f, 72.4f, -49.0f }, { 33.0f, 76.7f, 75.0f }, { 111.0f, 74.7f, -63.0f } };
@@ -40,13 +43,16 @@ void build() {
     roomOpen = true;
     roomExtent = 162.0f;        // 원본 x 320m 가 다 들어가게 (기본 89.7). 경계·포털 고리·넘어가기가 이 거리에서
     addLevelCollision(city);
+    owi::build(inside, glm::vec3(-165, 40, -120), glm::vec3(165, 165, 155));
     owb::build(WALLS);
     addLevelLights("assets/rooms/12/", "kingsrow");     // 원작 맵의 가로등·실내등 359개 (ow_lights_export.py). 엔진이 가까운 24개를 고른다
 }
 
 void draw() {
     drawSkyDome(15);       // 킹스 로우 밤 하늘
+    owi::bind(inside, true);
     drawLevelMesh(city, roomToWorld(), 1.0f, 1);
+    owi::bind(inside, false);
     owb::draw(WALLS, glm::vec3(0.25f, 0.6f, 1.0f));      // 파랑 진영
 }
 
