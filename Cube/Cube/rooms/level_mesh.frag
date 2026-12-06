@@ -7,6 +7,12 @@
 // 15 킹스 로우 밤 하늘 돔, 16 일리오스 저녁 하늘 돔 (10~12 는 levelmesh.cpp 가 섞어서 그린다). 그 밖의 물체는 기본 셰이더 그대로
 // objColor.g = 조명 방식: 0 원작 정점 음영, 1 오버워치 밤, 2 오버워치 저녁 (노멀맵 modelNormal, 발광 modelOrm 자리)
 in vec3 fVColor;
+uniform bool interiorOn = false;     // 건물 속 가리기 (rooms/ow_interior.h, 방 12)
+uniform sampler3D interiorVox;       // 방 좌표 1m 칸 충돌 점유
+uniform mat4 interiorXf;             // 월드 → 방 좌표
+uniform vec3 interiorLo, interiorN;  // 격자 시작(방 좌표)·칸 수
+float vox(vec3 rp) { return texture(interiorVox, (rp - interiorLo) / interiorN).r; }
+bool voxHit(vec3 p, vec3 d) { for (int i = 1; i <= 6; ++i) if (vox(p + d * (float(i) * 1.35)) > 0.5) return true; return false; }
 
 void main()
 {
@@ -85,6 +91,32 @@ void main()
         outNormal = vec4(0.5, 0.5, 1.0, 0.998);
         return;
     }
+    if (pattern == 18) {
+        // 오버워치 출발 지점 문 장벽 (rooms/ow_barrier.h): 진영색 반투명 막에 육각 격자, 가장자리 빛, 위로 흐르는 일렁임.
+        // oPos = 판 안의 미터 좌표 (x 길이, y 높이), objScale = 판 크기, texScale 자리 = 시간
+        float t = texScale;
+        vec2 uv = oPos.xy / 1.6;
+        vec2 r = vec2(1.0, 1.7320508), h = r * 0.5;
+        vec2 ga = mod(uv, r) - h, gb = mod(uv - h, r) - h;
+        vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+        vec2 ap = abs(gv);
+        float hd = max(dot(ap, vec2(0.5, 0.8660254)), ap.x);       // 육각 중심에서 거리 (가장자리 0.5)
+        float w = fwidth(hd);
+        float line = smoothstep(0.5 - max(0.05, 2.0 * w), 0.5 - 0.5 * w, hd) / (1.0 + w * 25.0);   // 멀면 선을 흐리게 (계단·물결 무늬 방지)
+        float cellPulse = pow(0.5 + 0.5 * sin(t * 1.3 + hash(floor(uv - gv + 0.5)) * 6.283), 6.0);
+        float wave = 0.5 + 0.5 * sin(oPos.y * 0.55 - t * 1.6 + oPos.x * 0.12);
+        vec2 toEdge = objScale.xy * 0.5 - abs(oPos.xy);
+        float edge = exp(-toEdge.y * 1.4) + 0.2 * exp(-toEdge.x * 2.0);    // 판 이음매(세로 가장자리)는 약하게: 이어진 판이 한 장으로 보이게
+        float fade = smoothstep(0.0, 2.5, objScale.y * 0.5 - oPos.y + 0.0) * 0.6 + 0.4;   // 위쪽 끝은 살짝 흐리게
+        vec3 V = normalize(viewPos - wPos);
+        float fr = pow(1.0 - abs(dot(normalize(wNormal), V)), 2.0);
+        vec3 tc = objColor;
+        vec3 col = tc * (0.15 + line * (0.9 + 0.6 * wave) + cellPulse * 0.35 + fr * 0.4) + mix(tc, vec3(1.0), 0.5) * edge * 1.6;
+        float a = clamp((0.06 + line * (0.28 + 0.18 * wave) + cellPulse * 0.08 + fr * 0.2) * fade + edge * 0.55, 0.0, 0.85);
+        outColor = vec4(col, a);
+        outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+        return;
+    }
     if ((pattern < 8 || pattern > 12) && pattern != 17) { sceneMain(); return; }
     vec4 t = texture(modelColor, fUV);
     if (pattern == 9 && t.a < 0.5) discard;
@@ -125,6 +157,31 @@ void main()
             col += base * lightCol[i] * fall * fall / (1.0 + 0.02 * dd * dd) * max(dot(Nm, dl / dd), 0.0);
         }
         col += pow(texture(modelOrm, fUV).rgb, vec3(2.2)) * (night ? 3.0 : 1.6);     // 발광 (창문, 등불, 간판)
+        if (interiorOn) {
+            // 창 너머 건물 속 (rooms/ow_interior.h): 원작은 창 뒤에 검은 가림판을 두는데 뽑을 때 빠져서 엉성한 속이 보인다.
+            // 면에서 법선 쪽으로 0.6m 나간 자리가 천장 아래이고, 카메라와의 사이에 벽이 있으면(창 구멍 너머) 건물 속 → 어둡게, 몇 칸은 불 켠 방처럼
+            vec3 rp = vec3(interiorXf * vec4(wPos, 1.0));
+            vec3 rn = normalize(mat3(interiorXf) * N);
+            vec3 p0 = rp + rn * 0.6;
+            // 카메라 쪽으로 되짚어 가다 벽(막힌 칸)을 지나면 창 구멍 너머로 보이는 면이다. 천장까지 있으면 건물 속
+            vec3 cam = vec3(interiorXf * vec4(viewPos, 1.0));
+            vec3 toCam = cam - p0;
+            float camD = length(toCam);
+            toCam /= max(camD, 1e-3);
+            bool behindWall = false;
+            for (int i = 1; i <= 16 && !behindWall; ++i) {
+                float d = float(i) * 0.7;
+                if (d > camD - 0.5) break;
+                behindWall = vox(p0 + toCam * d) > 0.5;
+            }
+            bool inside = vox(p0) < 0.5 && behindWall && voxHit(p0, vec3(0, 1, 0));
+            if (inside) {
+                vec3 cell = floor(rp / vec3(6.0, 4.0, 6.0));
+                float lit = step(0.75, hash(cell.xz + cell.y * 7.13));                // 넷에 하나쯤은 불 켠 방
+                vec3 warm = vec3(1.0, 0.6, 0.28) * (0.08 + 0.06 * hash(cell.zx + 3.1));
+                col = col * 0.22 + base * warm * lit * 2.0 + warm * lit * 0.12;     // 잘못 잡힌 바깥 구석도 너무 튀지 않게 0.22
+            }
+        }
         float fogT = 1.0 - exp(-length(wPos - viewPos) * (night ? 0.004 : 0.003));
         col = mix(col, night ? vec3(0.025, 0.03, 0.06) : vec3(0.75, 0.58, 0.48), fogT * 0.6);
         if (style != ST_OW) col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);     // ACES 근사 (OW 스타일은 합성에서 톤 매핑)
