@@ -7,7 +7,9 @@
 
 namespace owb {
 
-struct Wall { glm::vec2 a, b; float base, height; };    // 방 좌표 (x, z) 두 점, 판 아래 높이(y), 판 높이
+struct Wall { glm::vec2 a, b; float base, height; };    // 방 좌표 (x, z) 두 점, 판 아래 높이(y), 판 높이 (0 이면 방 천장까지)
+// 천장까지 세워서 웹스윙으로도 못 넘는다. 방 천장 = ROOM_C.y + roomExtent (방 build 에서 roomExtent 를 먼저 정한다)
+inline float height(const Wall& w) { return w.height > 0.0f ? w.height : ROOM_C.y + roomExtent - w.base; }
 
 inline void build(const std::vector<Wall>& walls) {
     Material none{ glm::vec3(0.0f), 0.0f, 1.0f, 0.0f, PAT_PLAIN };
@@ -18,7 +20,7 @@ inline void build(const std::vector<Wall>& walls) {
             glm::vec2 p = w.a + d * ((float)i / n), q = w.a + d * ((float)(i + 1) / n);
             glm::vec2 lo = glm::min(p, q) - 0.35f, hi = glm::max(p, q) + 0.35f;
             glm::vec2 c = (lo + hi) * 0.5f, s = hi - lo;
-            localBoxes.push_back({ glm::vec3(c.x, w.base + w.height * 0.5f, c.y), glm::vec3(s.x, w.height, s.y), none, true });
+            localBoxes.push_back({ glm::vec3(c.x, w.base + height(w) * 0.5f, c.y), glm::vec3(s.x, height(w), s.y), none, true });
             localBoxes.back().hidden = true;
         }
     }
@@ -37,9 +39,9 @@ inline void draw(const std::vector<Wall>& walls, glm::vec3 teamColor) {
     glm::mat4 W = roomToWorld();
     for (const Wall& w : walls) {
         glm::vec2 d = w.b - w.a, c = (w.a + w.b) * 0.5f;
-        glm::mat4 M = glm::translate(W, glm::vec3(c.x, w.base + w.height * 0.5f, c.y)) *
+        glm::mat4 M = glm::translate(W, glm::vec3(c.x, w.base + height(w) * 0.5f, c.y)) *
                       glm::rotate(glm::mat4(1.0f), -atan2f(d.y, d.x), glm::vec3(0, 1, 0));
-        drawMesh(cubeMesh, M * glm::scale(glm::mat4(1.0f), glm::vec3(glm::length(d), w.height, 0.08f)), m);
+        drawMesh(cubeMesh, M * glm::scale(glm::mat4(1.0f), glm::vec3(glm::length(d), height(w), 0.08f)), m);
     }
     glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);

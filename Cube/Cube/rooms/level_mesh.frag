@@ -100,7 +100,7 @@ void main()
         float cellPulse = pow(0.5 + 0.5 * sin(t * 1.3 + hash(floor(uv - gv + 0.5)) * 6.283), 6.0);
         float wave = 0.5 + 0.5 * sin(oPos.y * 0.55 - t * 1.6 + oPos.x * 0.12);
         vec2 toEdge = objScale.xy * 0.5 - abs(oPos.xy);
-        float edge = exp(-min(toEdge.x, toEdge.y) * 1.4);
+        float edge = exp(-toEdge.y * 1.4) + 0.2 * exp(-toEdge.x * 2.0);    // 판 이음매(세로 가장자리)는 약하게: 이어진 판이 한 장으로 보이게
         float fade = smoothstep(0.0, 2.5, objScale.y * 0.5 - oPos.y + 0.0) * 0.6 + 0.4;   // 위쪽 끝은 살짝 흐리게
         vec3 V = normalize(viewPos - wPos);
         float fr = pow(1.0 - abs(dot(normalize(wNormal), V)), 2.0);
