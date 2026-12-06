@@ -338,6 +338,17 @@ int portalTarget(glm::vec3 D) {
 // D 방향으로 나가서 칸 id 로 들어간다. 큐브 방향과 월드 방향이 같으므로 반대쪽(-D) 벽 근처에서 나타난다
 int roomBgm = 0;     // 지금 방 BGM 반복 소리 번호 (보스전 동안 hub_boss.cpp 가 줄인다)
 
+// 방 BGM: assets/sounds/bgm/room_NN.wav (tools/bgm_to_wav.py). 같은 방이면 이어서, 없으면 조용히 넘어간다
+static void playRoomBgm(int id) {
+    static int roomBgmCell = -1;
+    if (id == roomBgmCell && roomBgm) return;
+    if (roomBgm) stopSound(roomBgm);
+    char n[32];
+    snprintf(n, sizeof n, "bgm/room_%02d", id);
+    roomBgm = loopSound(n, 0.35f);
+    roomBgmCell = id;
+}
+
 void travelTo(int id, glm::vec3 D, bool viaTrain) {
     releaseGrapple();
     resetBoss(false);
@@ -407,16 +418,7 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     lastSafePos = findSafeSpot(player.pos);
     onEnterRoomTransform();
     onEnterRoomItems();
-    {   // 방 BGM: assets/sounds/bgm/room_NN.wav (tools/bgm_to_wav.py). 없으면 조용히 넘어간다
-        static int roomBgmCell = -1;
-        if (id != roomBgmCell || !roomBgm) {
-            if (roomBgm) stopSound(roomBgm);
-            char n[32];
-            snprintf(n, sizeof n, "bgm/room_%02d", id);
-            roomBgm = loopSound(n, 0.35f);
-            roomBgmCell = id;
-        }
-    }
+    playRoomBgm(id);
     bannerText =id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
     bannerT = 2.5f;
     if (id != HUB_CELL) {       // 지난 방 이후 얻은 능력만큼 이 방부터 새 적이 나온다
@@ -443,6 +445,7 @@ void restartRun() {
     buildLocalWorld(currentCell);
     rebuildWorld();
     resetGame();
+    playRoomBgm(HUB_CELL);      // 새 판은 travelTo 없이 허브에서 시작한다
     releaseGrapple();
     portalArmed = true;
     giveStartingAbility();

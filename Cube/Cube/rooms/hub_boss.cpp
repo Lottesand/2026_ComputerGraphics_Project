@@ -775,6 +775,103 @@ float ringFrac() {
 
 void slamTick(float dt);
 
+// ---------------- 레이드: 거울 분신 (플레이어를 기둥 건너편에 비추고, 누른 기술을 0.7초 뒤 따라 쓴다) ----------------
+const uint8_t TWIN_VAR = 200;           // 기본형 적 중 var 200 = 분신 (기본형 사수는 var 를 안 쓴다)
+const float TWIN_DELAY = 0.7f;
+struct Echo { float t; int k; };        // k: 0 좌클릭, 1 우클릭, 2 Q, 3 E, 4 SHIFT
+static std::vector<Echo> twinEchoes;
+static float twinRespawn = 0.0f, twinFireCd = 0.0f, twinDash = 0.0f;
+static bool twinPrev[5] = {};
+
+Enemy* findTwin() {
+    for (Enemy& e : enemies) if (e.alive && e.kind == EK_BASIC && e.var == TWIN_VAR) return &e;
+    return nullptr;
+}
+glm::vec3 twinSpot() {                  // 기둥 축에 대해 플레이어를 점대칭, 바닥 위
+    glm::vec2 d(player.pos.x - BC.x, player.pos.z - BC.z);
+    const float r = glm::clamp(glm::length(d), 15.0f, 60.0f);
+    d = glm::length(d) > 0.01f ? glm::normalize(d) : glm::vec2(1, 0);
+    return glm::vec3(BC.x - d.x * r, 0.0f, BC.z - d.y * r);
+}
+void twinShoot(glm::vec3 from, float yawOff, float speed) {
+    glm::vec3 d = glm::normalize(chestPos() - from + glm::vec3(0.0001f));
+    const float c = cosf(yawOff), sn = sinf(yawOff);
+    d = glm::vec3(d.x * c - d.z * sn, d.y, d.x * sn + d.z * c);
+    bullets.push_back(Bullet{ from, d * speed, false, true, 5.0f });
+}
+void twinTick(float dt, bool on) {
+    Enemy* tw = findTwin();
+    if (!on) {
+        if (tw) tw->alive = false;
+        twinEchoes.clear();
+        twinRespawn = 0.0f;
+        return;
+    }
+    if (!tw) {
+        twinRespawn -= dt;
+        if (twinRespawn > 0.0f) return;
+        twinRespawn = 8.0f;                         // 깨면 8초 뒤 다시 비친다
+        spawnMinion(twinSpot(), 2);
+        tw = &enemies.back();
+        tw->var = TWIN_VAR;
+        tw->elite = true;
+        tw->hp = 3.0f;
+        tw->shootCd = 1e9f;                         // 스스로는 안 쏜다. 플레이어가 쓴 것만 따라 쓴다
+        glassBurst(tw->pos + glm::vec3(0, 1.0f, 0), glm::vec3(0, 1, 0), typeColor(BT_RAID), 30, glm::vec3(0.5f, 1.0f, 0.5f), 1.2f);
+        bannerText = "THE MIRROR COPIES YOU";
+        bannerT = 2.0f;
+    }
+    tw->shootCd = 1e9f;
+    twinDash = std::max(0.0f, twinDash - dt * 3.0f);
+    const glm::vec3 spot = twinSpot();
+    glm::vec3 toP = player.pos - spot; toP.y = 0.0f;
+    const glm::vec3 fwd = glm::length(toP) > 0.01f ? glm::normalize(toP) : glm::vec3(1, 0, 0);
+    tw->pos = spot + fwd * twinDash * 10.0f;        // SHIFT 를 따라 쓰면 잠깐 플레이어 쪽으로 미끄러진다
+    if (float g = groundHeightAt(tw->pos + glm::vec3(0, 0.5f, 0), 0.7f); g > VOID_Y * 0.5f) tw->pos.y = g;
+    tw->yaw = atan2f(-toP.x, -toP.z);
+    tw->vel = glm::vec3(0.0f);
+
+    if (gWindow && !player.dead && !cubeView && !settingsOpen && !titleOpen) {      // 플레이어가 누른 순간을 적어 둔다
+        const bool now[5] = {
+            glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS,
+            glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
+            glfwGetKey(gWindow, GLFW_KEY_Q) == GLFW_PRESS,
+            glfwGetKey(gWindow, GLFW_KEY_E) == GLFW_PRESS,
+            glfwGetKey(gWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS };
+        twinFireCd -= dt;
+        for (int k = 0; k < 5; ++k) {
+            const bool edge = now[k] && !twinPrev[k];
+            if (edge || (k == 0 && now[0] && twinFireCd <= 0.0f)) {
+                twinEchoes.push_back({ TWIN_DELAY, k });
+                if (k == 0) twinFireCd = 0.4f;      // 꾹 누른 연사는 0.4초에 한 발만 따라 한다
+            }
+            twinPrev[k] = now[k];
+        }
+    }
+    const glm::vec3 gun = tw->pos + glm::vec3(0, 1.3f, 0);
+    for (Echo& ec : twinEchoes) {
+        ec.t -= dt;
+        if (ec.t > 0.0f) continue;
+        switch (ec.k) {
+        case 0: twinShoot(gun, 0.0f, 34.0f); break;
+        case 1: for (int i = -1; i <= 1; ++i) twinShoot(gun, i * 0.12f, 30.0f); break;
+        case 2:
+            for (int i = -3; i <= 3; ++i) twinShoot(gun, i * 0.1f, 26.0f);
+            bannerText = "MIRROR COPIES YOUR Q"; bannerT = 1.2f;
+            break;
+        case 3:
+            twinDash = 1.0f;
+            for (int i = 0; i < 3; ++i) twinShoot(gun, frand(-0.08f, 0.08f), 30.0f);
+            bannerText = "MIRROR COPIES YOUR E"; bannerT = 1.2f;
+            break;
+        default: twinDash = 1.0f; break;
+        }
+        glassBurst(gun, fwd, typeColor(BT_RAID), 8, glm::vec3(0.3f), 1.0f);
+        sfx(gun, 0.5f, 1.6f);
+    }
+    twinEchoes.erase(std::remove_if(twinEchoes.begin(), twinEchoes.end(), [](const Echo& e) { return e.t <= 0.0f; }), twinEchoes.end());
+}
+
 void fightTick(float dt) {
     const int ty = curType();
     B.floorHot = false;
@@ -817,6 +914,7 @@ void fightTick(float dt) {
         break;
     }
     }
+    twinTick(dt, ty == BT_RAID && B.phaseT > 2.0f);
     bool ringDone = ty == BT_RAID ? false : true;
     if (ty != BT_RAID)
         for (const Mirror& m : B.mirrors) if (m.ring == ty && m.alive) ringDone = false;
@@ -1128,6 +1226,12 @@ void bossSelfTest() {
     check(fabsf(proxyTaken(nullptr) - KILL_DMG) < 1e-4f, "missing proxy = kill");
     for (int k = 0; k < BP_COUNT; ++k) check(part(k) != nullptr, PART_NAME[k]);
     check(pillarRadiusAt(BC.y + PILLAR_H * 0.2f) > 8.0f && pillarRadiusAt(BC.y - PILLAR_H * 0.5f) < 0.5f, "pillar profile (wide top third, spike tip)");
+    {   // 분신은 기둥 축 건너편에 선다
+        const glm::vec3 keep = player.pos;
+        player.pos = glm::vec3(BC.x + 30.0f, 0.0f, BC.z);
+        check(glm::length(twinSpot() - glm::vec3(BC.x - 30.0f, 0.0f, BC.z)) < 1e-3f, "raid twin mirrors the player across the pillar");
+        player.pos = keep;
+    }
     for (int k = 0; k < 2; ++k) check(fabsf(SEG_CUT[k] - SEG_LOW_Y[k + 1]) < 1e-4f, "segment cut matches fall split");
     for (int t = 0; t < BT_COUNT; ++t) check(typeOfColor(typeColor(t)) == t, "portal color maps back to its type");
     for (int z = 0; z < 8; ++z) {      // 바닥 조각 번호 = 그리는 조각 (각 a0 = z/8 바퀴 - PI)
