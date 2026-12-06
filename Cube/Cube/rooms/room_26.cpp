@@ -136,6 +136,13 @@ static const Mesh* softMesh(glm::vec3 h, float rc, float rv) {
 static bool gHide = false;   // 참이면 soft() 는 보이지 않는 충돌만 남긴다 (그 자리에 Meshy 모델을 둘 때)
 static const char* DIR = "assets/rooms/26/";
 static void hspan(glm::vec3 a, glm::vec3 b) { Box x{ (a + b) * 0.5f, glm::abs(b - a), Material{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 }, true }; x.hidden = true; localBoxes.push_back(x); }
+// 둥근 기둥 (가운데 cx, cz, 반지름 r, 높이 y0~y1) 의 충돌: 가로·세로·45° 상자 셋을 겹쳐 원에 가깝게 (네모 상자 하나면 모서리가 허공에서 막힌다)
+static void hround(float cx, float cz, float r, float y0, float y1) {
+    const float a = r * 0.92f, b = r * 0.39f, d = r * 0.707f;
+    hspan({ cx - a, y0, cz - b }, { cx + a, y1, cz + b });
+    hspan({ cx - b, y0, cz - a }, { cx + b, y1, cz + a });
+    hspan({ cx - d, y0, cz - d }, { cx + d, y1, cz + d });
+}
 // Meshy 모델 (bake_model --size --ground 로 실제 크기): p = 바닥 가운데, yaw 도. 모델이 없으면 false → 아래 둥근 메쉬가 그대로 보인다
 static bool prop(const char* name, glm::vec3 p, float yawDeg) {
     Model* m = loadModel(DIR, name);
@@ -214,9 +221,12 @@ static void build() {
     // ---------- 책상 (윗면 45, x -48~26, z 46~88, 오른쪽 서랍 3단, 가운데 서랍 = 반쯤 열린 타임머신 서랍) ----------
     const float DT = 45.0f;
     if (prop("desk", { -11.0f, 0.0f, 72.0f }, DESK_YAW)) {                              // Meshy 책상 (66.6 x 45 x 32, 오른쪽 서랍 3단): 충돌만 상자로
-        hspan({ -44.3f, DT - 2.5f, 56.0f }, { 22.3f, DT, 88.0f });
-        hspan({ -6.0f, 0.0f, 56.0f }, { 22.3f, DT - 2.5f, 88.0f });
-        hspan({ -44.3f, 0.0f, 56.0f }, { -40.0f, DT - 2.5f, 88.0f });
+        hspan({ -44.3f, DT - 2.5f, 56.0f }, { 22.3f, DT, 88.0f });                    // 윗판
+        hspan({ -5.5f, 0.0f, 56.0f }, { 22.3f, DT - 2.5f, 88.0f });                   // 서랍 3단
+        hspan({ -44.3f, 0.0f, 56.0f }, { -38.7f, 11.0f, 88.0f });                     // 왼쪽 아래 옆판
+        for (float z0 : { 56.0f, 80.0f }) hspan({ -44.3f, 11.0f, z0 }, { -38.7f, DT - 2.5f, z0 + 8.0f });   // 왼쪽 다리 둘
+        hspan({ -38.7f, 34.0f, 58.7f }, { -5.5f, DT - 2.5f, 61.3f });                 // 앞 띠판
+        hspan({ -38.7f, 34.0f, 82.7f }, { -5.5f, DT - 2.5f, 85.3f });                 // 뒤 띠판
     } else {
         soft({ -48.0f, DT - 2.5f, 46.0f }, { 26.0f, DT, 88.0f }, DESK, 1.5f, 1.0f);
         bo::span({ -48.0f, 0.0f, 48.0f }, { -44.0f, DT - 2.5f, 52.0f }, DESK);
@@ -247,19 +257,28 @@ static void build() {
     for (int k = 0; k < 5; ++k) bo::span({ 8.0f + k * 3.0f, DT, 72.0f }, { 10.6f + k * 3.0f, DT + 18.0f - (k % 2) * 3.0f, 86.0f }, BOOKS[k]);
     gHide = prop("pencilcup", { -2.0f, DT, 78.0f }, 0.0f);
     soft({ -6.0f, DT, 74.0f }, { 2.0f, DT + 10.0f, 82.0f }, RED, 4.0f, 0.4f);   // 연필꽂이 (원통)
-    for (int k = 0; k < 3; ++k) softAt({ -4.5f + k * 2.5f, DT + 14.0f, 77.0f + (k % 2) * 2.0f }, { 0.8f, 9.0f, 0.8f }, k == 1 ? BLUE : YEL, 0.4f, 0.2f);
+    for (int k = 0; k < 3 && !gHide; ++k) softAt({ -4.5f + k * 2.5f, DT + 14.0f, 77.0f + (k % 2) * 2.0f }, { 0.8f, 9.0f, 0.8f }, k == 1 ? BLUE : YEL, 0.4f, 0.2f);
     gHide = false;
     bo::slab(-14.0f, 66.0f, DT + 0.6f, 20.0f, 14.0f, PAPER, 0.6f);
-    prop("trashcan", { 34.0f, 0.0f, 74.0f }, 0.0f);                                        // 책상 옆 휴지통 (원작 장면)
+    if (prop("trashcan", { 34.0f, 0.0f, 74.0f }, 0.0f)) hround(34.0f, 74.0f, 5.9f, 0.0f, 12.6f);   // 책상 옆 휴지통 (원작 장면)
 
     // ---------- 의자 (좌판 25, 등판 54, 초록, 회색 기둥 + 다리 넷). 책상에서 빼 둔 자리: 열린 서랍(36~42)이 좌판 위로 나와 있다 ----------
     gHide = prop("chair", { -13.0f, 0.0f, 22.0f }, CHAIR_YAW);
+    if (gHide) {                                                                            // Meshy 의자 (좌판 31, 등판 51): 모양대로
+        hround(-12.0f, 23.0f, 10.0f, 0.0f, 4.0f);                                           // 다리 다섯 (가운데 둥글게)
+        hspan({ -14.1f, 4.0f, 20.4f }, { -10.5f, 20.5f, 24.1f });                           // 기둥
+        hspan({ -24.2f, 20.5f, 17.0f }, { -7.4f, 25.7f, 28.0f });                           // 좌판 아래 틀
+        hspan({ -24.2f, 25.7f, 8.2f }, { -0.8f, 31.0f, 35.1f });                            // 좌판
+        hspan({ -16.0f, 31.0f, 7.4f }, { -8.6f, 38.5f, 8.9f });                             // 등판 받침
+        hspan({ -23.4f, 38.5f, 7.2f }, { -1.3f, 51.3f, 11.4f });                            // 등판
+    } else {
     soft({ -28.0f, 21.0f, 10.0f }, { 2.0f, 25.0f, 36.0f }, GREEN, 5.0f, 2.0f);
     soft({ -26.0f, 27.0f, 7.5f }, { 0.0f, 54.0f, 11.5f }, GREEN, 2.0f, 2.0f);
     softAt({ -13.0f, 45.0f, 7.4f }, { 20.0f, 11.0f, 0.6f }, WHITE, 0.3f, 0.3f, false);
     soft({ -15.0f, 2.5f, 21.0f }, { -11.0f, 21.0f, 25.0f }, GRAYM, 2.0f, 0.2f);
     soft({ -27.0f, 0.0f, 21.5f }, { 1.0f, 2.5f, 24.5f }, BLACK, 1.5f, 1.0f);
     soft({ -14.5f, 0.0f, 11.0f }, { -11.5f, 2.5f, 35.0f }, BLACK, 1.5f, 1.0f);
+    }
     gHide = false;
 
     // ---------- +x 벽: 벽장 (x 44~H, z -54~68). 가운데 칸(54) 위에 도라에몽 이불·베개, 미닫이 한 짝은 열림 ----------
@@ -280,7 +299,10 @@ static void build() {
     soft({ H - 24.0f, 59.0f, 16.0f }, { H - 6.0f, 67.0f, 40.0f }, PILLOW, 6.0f, 4.0f);           // 베개
     soft({ KX + 6.0f, 59.5f, 42.0f }, { H - 4.0f, 63.0f, 66.0f }, CUSH2, 4.0f, 1.7f);           // 덮는 이불
     gHide = prop("futon", { KX + 24.0f, 3.0f, 38.0f }, 0.0f);
-    for (int k = 0; k < 4; ++k) soft({ KX + 6.0f, 3.0f + k * 11.0f, 12.0f }, { H - 6.0f - k * 3.0f, 14.0f + k * 11.0f, 64.0f }, k % 2 ? FUTON : CUSH, 5.0f, 5.0f);   // 아래 칸 이불 더미
+    if (gHide) {                                                                            // Meshy 이불 더미 (40 x 34.8 x 42)
+        hspan({ KX + 4.0f, 3.0f, 17.0f }, { KX + 44.0f, 32.0f, 59.0f });
+        hspan({ KX + 7.5f, 32.0f, 21.0f }, { KX + 40.8f, 37.8f, 55.0f });
+    } else for (int k = 0; k < 4; ++k) soft({ KX + 6.0f, 3.0f + k * 11.0f, 12.0f }, { H - 6.0f - k * 3.0f, 14.0f + k * 11.0f, 64.0f }, k % 2 ? FUTON : CUSH, 5.0f, 5.0f);   // 아래 칸 이불 더미
     gHide = false;
     bo::light({ KX + 20.0f, 85.0f, 38.0f }, { 1.6f, 1.7f, 2.2f }, 40.0f);
     bo::light({ KX + 16.0f, 30.0f, 38.0f }, WARM * 0.8f, 35.0f);
@@ -315,8 +337,20 @@ static void build() {
     // ---------- 가운데: 둥근 밥상 (윗면 22, (-20, -22), 지름 50) + 도라야키 접시·찻잔 ----------
     const float TX = -20.0f, TZ = -22.0f, TT = 22.0f;
     gHide = prop("chabudai", { TX, 0.0f, TZ }, 0.0f);
+    if (gHide) {                                                                            // Meshy 밥상: 둥근 상판 (반지름 23.7, 14.5~22) + 십자로 선 다리 넷
+        hround(TX, TZ, 23.7f, 14.5f, TT);
+        for (int s = 0; s < 4; ++s) {
+            glm::vec2 d = s == 0 ? glm::vec2(1, 0) : s == 1 ? glm::vec2(-1, 0) : s == 2 ? glm::vec2(0, 1) : glm::vec2(0, -1);
+            glm::vec2 w = glm::abs(glm::vec2(d.y, d.x)) * 2.0f;                               // 다리 굵기 4, 아래로 갈수록 바깥으로 벌어진다
+            glm::vec2 lo = glm::vec2(TX, TZ) + d * 15.5f, hi = glm::vec2(TX, TZ) + d * 20.8f;
+            hspan({ std::min(lo.x, hi.x) - w.x, 0.0f, std::min(lo.y, hi.y) - w.y }, { std::max(lo.x, hi.x) + w.x, 5.0f, std::max(lo.y, hi.y) + w.y });
+            lo = glm::vec2(TX, TZ) + d * 13.9f; hi = glm::vec2(TX, TZ) + d * 18.2f;
+            hspan({ std::min(lo.x, hi.x) - w.x, 5.0f, std::min(lo.y, hi.y) - w.y }, { std::max(lo.x, hi.x) + w.x, 14.5f, std::max(lo.y, hi.y) + w.y });
+        }
+    } else {
     soft({ TX - 25.0f, TT - 2.5f, TZ - 25.0f }, { TX + 25.0f, TT, TZ + 25.0f }, BROWN, 25.0f, 1.2f);   // 둥근 상판
     for (int s = 0; s < 4; ++s) soft({ TX + (s & 1 ? 10.5f : -13.5f), 0.0f, TZ + (s & 2 ? 10.5f : -13.5f) }, { TX + (s & 1 ? 13.5f : -10.5f), TT - 2.5f, TZ + (s & 2 ? 13.5f : -10.5f) }, DWOOD, 1.5f, 0.3f);
+    }
     gHide = false;
     softAt({ TX + 6.0f, TT + 0.3f, TZ + 6.0f }, { 17.0f, 0.6f, 17.0f }, WHITE, 8.5f, 0.3f);           // 둥근 접시
     for (int k = 0; k < 3; ++k)                                                                       // 도라야키
@@ -332,21 +366,29 @@ static void build() {
         const Material PINK = pat(bo::mat({ 0.94f, 0.58f, 0.73f }, -1), P_DOOR), PINKF = bo::mat({ 0.88f, 0.50f, 0.66f }, -1);
         soft({ DX - 2.0f, 0.0f, Z0 }, { DX + 2.0f, DH + 5.0f, Z0 + 4.0f }, PINKF, 1.0f, 0.6f);           // 문설주
         soft({ DX - 2.0f, 0.0f, Z1 - 4.0f }, { DX + 2.0f, DH + 5.0f, Z1 }, PINKF, 1.0f, 0.6f);
-        soft({ DX - 2.0f, DH, Z0 }, { DX + 2.0f, DH + 5.0f, Z1 }, PINKF, 1.0f, 0.6f, false);              // 문 위 가로대
+        soft({ DX - 2.0f, DH, Z0 }, { DX + 2.0f, DH + 5.0f, Z1 }, PINKF, 1.0f, 0.6f);                     // 문 위 가로대
         soft({ DX - 2.0f, 0.0f, Z0 }, { DX + 2.0f, 1.0f, Z1 }, PINKF, 0.4f, 0.3f, false);                  // 문지방
         addBox({ DX, DH * 0.5f, (Z0 + Z1) * 0.5f }, { 0.3f, DH, Z1 - Z0 - 8.0f }, pat(bo::glow({ 1.0f, 1.0f, 1.0f }, 1.0f), P_VIEW), false);   // 저편 풍경
+        hspan({ DX - 0.5f, 1.0f, Z0 + 4.0f }, { DX + 0.5f, DH, Z1 - 4.0f });                                  // 그림이라 지나가지 못한다
         const glm::vec3 hinge(DX - 2.0f, 1.0f, Z1 - 4.0f);
         const glm::mat4 R = glm::translate(glm::mat4(1.0f), hinge) * glm::rotate(glm::mat4(1.0f), glm::radians(35.0f), glm::vec3(0, 1, 0));
         softM(R * glm::translate(glm::mat4(1.0f), { -1.25f, (DH - 1.0f) * 0.5f, -23.0f }), { 2.5f, DH - 1.0f, 46.0f }, PINK, 1.2f, 0.8f);   // 문짝
+        for (int k = 0; k < 8; ++k) {                                                       // 35° 돌린 문짝 충돌: 축 정렬 상자 8조각을 문짝 따라 늘어놓는다
+            const float seg = 46.0f / 8.0f, ca = cosf(glm::radians(35.0f)), sa = sinf(glm::radians(35.0f));
+            glm::vec3 c = glm::vec3(R * glm::vec4(-1.25f, 0.0f, -seg * (k + 0.5f), 1.0f));
+            glm::vec2 hs(0.5f * (seg * sa + 2.5f * ca), 0.5f * (seg * ca + 2.5f * sa));
+            hspan({ c.x - hs.x, 1.0f, c.z - hs.y }, { c.x + hs.x, DH, c.z + hs.y });
+        }
         for (float sx : { -3.3f, 0.8f }) softM(R * glm::translate(glm::mat4(1.0f), { sx, 55.0f, -41.0f }), glm::vec3(3.6f), bo::mat({ 0.92f, 0.86f, 0.62f }, -1), 1.8f, 1.8f);   // 손잡이
         bo::light({ DX - 14.0f, 60.0f, (Z0 + Z1) * 0.5f }, { 1.6f, 1.8f, 1.6f }, 50.0f);
     }
 
     // ---------- 바닥 소품: 방석, 0점 시험지, 만화책 무더기, 연필, 종이 뭉치, 란도셀 ----------
-    gHide = prop("zabuton", { 46.0f, 0.0f, -70.0f }, 10.0f);
-    softAt({ 46.0f, 2.0f, -70.0f }, { 33.0f, 4.0f, 33.0f }, CUSH, 5.0f, 2.0f);
-    gHide = prop("zabuton", { -70.0f, 0.0f, -4.0f }, 80.0f);
-    softAt({ -70.0f, 2.0f, -4.0f }, { 33.0f, 4.0f, 33.0f }, CUSH2, 5.0f, 2.0f);
+    // Meshy 방석 (33 x 9.9 x 26.6, 가운데가 부풀었다): 돌린 각에 맞춰 안쪽 상자 하나
+    if (prop("zabuton", { 46.0f, 0.0f, -70.0f }, 10.0f)) hspan({ 46.0f - 16.0f, 0.0f, -70.0f - 14.0f }, { 46.0f + 16.0f, 8.5f, -70.0f + 14.0f });
+    else softAt({ 46.0f, 2.0f, -70.0f }, { 33.0f, 4.0f, 33.0f }, CUSH, 5.0f, 2.0f);
+    if (prop("zabuton", { -70.0f, 0.0f, -4.0f }, 80.0f)) hspan({ -70.0f - 14.0f, 0.0f, -4.0f - 16.0f }, { -70.0f + 14.0f, 8.5f, -4.0f + 16.0f });
+    else softAt({ -70.0f, 2.0f, -4.0f }, { 33.0f, 4.0f, 33.0f }, CUSH2, 5.0f, 2.0f);
     gHide = false;
     bo::box({ 25.0f, 0.1f, 16.0f }, { 14.0f, 0.2f, 20.0f }, PAPER, false);              // 0점 시험지 (빨간 0)
     bo::box({ 28.0f, 0.22f, 22.0f }, { 4.0f, 0.04f, 4.0f }, bo::glow({ 1.0f, 0.15f, 0.12f }, 1.2f), false);
@@ -358,9 +400,15 @@ static void build() {
     softAt({ 38.0f, 1.2f, 25.0f }, glm::vec3(2.4f), WHITE, 1.2f, 1.2f);
     softAt({ -2.0f, 1.3f, -38.0f }, glm::vec3(2.6f), WHITE, 1.3f, 1.3f);
     gHide = prop("randoseru", { -74.0f, 0.0f, -41.0f }, BAG_YAW);
+    if (gHide) {                                                                            // Meshy 란도셀 (19 x 23 x 14.8, 위로 갈수록 좁다)
+        hspan({ -83.4f, 0.0f, -48.2f }, { -64.6f, 3.8f, -36.8f });
+        hspan({ -81.3f, 3.8f, -48.2f }, { -66.7f, 15.3f, -33.8f });
+        hspan({ -79.9f, 15.3f, -46.0f }, { -68.1f, 23.0f, -36.0f });
+    } else {
     soft({ -84.0f, 0.0f, -48.0f }, { -64.0f, 22.0f, -34.0f }, BLACK, 3.0f, 3.0f);                // 란도셀
     soft({ -84.5f, 11.0f, -34.5f }, { -63.5f, 23.0f, -31.5f }, BLACK, 1.5f, 1.5f);
     softAt({ -74.0f, 15.0f, -31.3f }, { 3.0f, 3.0f, 0.6f }, YEL, 0.3f, 0.3f, false);
+    }
     gHide = false;
     for (int s = 0; s < 4; ++s) bo::light({ s & 1 ? 45.0f : -45.0f, 12.0f, s & 2 ? 45.0f : -45.0f }, WARM * 0.8f, 45.0f);
 
@@ -370,7 +418,7 @@ static void build() {
         bo::span({ a, LY0, -19.0f }, { a + 2.0f, LY1, 19.0f }, WOOD);
         bo::span({ -19.0f, LY0, a }, { 19.0f, LY1, a + 2.0f }, WOOD);
     }
-    bo::span({ -17.0f, LY0 + 1.0f, -17.0f }, { 17.0f, LY1 - 1.0f, 17.0f }, LAMPG, false);
+    bo::span({ -17.0f, LY0 + 1.0f, -17.0f }, { 17.0f, LY1 - 1.0f, 17.0f }, LAMPG);
     bo::span({ -8.0f, LY1, -8.0f }, { 8.0f, LY1 + 2.0f, 8.0f }, WOOD);
     for (float s : { -8.5f, 8.5f }) bo::column(s, s, LY1 + 2.0f, TOP - 4.0f, 0.6f, DWOOD);   // 매단 줄 (가운데 포털 자리를 비켜 둘)
     bo::box({ 13.0f, (92.0f + LY0) * 0.5f, 13.0f }, { 0.5f, LY0 - 92.0f, 0.5f }, PAPER);
