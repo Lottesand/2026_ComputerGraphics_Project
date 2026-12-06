@@ -89,15 +89,16 @@ void turnSlice(int axis, int layer, int turns) {
 }
 
 void scrambleCube(int turns) {
-    initCube();
     std::mt19937 r(std::random_device{}());
-    for (int i = 0, last = -1; i < turns; ++i) {
-        int axis = last < 0 ? (int)(r() % 3) : (int)(r() % 2);
-        if (last >= 0) axis += axis >= last;        // 같은 축을 잇달아 돌리지 않는다 (서로 상쇄되지 않게)
-        last = axis;
-        const int t = (int)(r() % 3);
-        turnSlice(axis, r() % 2 ? 1 : -1, t == 2 ? 2 : (t ? 1 : -1));
-    }
+    // 세로축(y) 위·아래 층만 돌린다: 방 자리는 섞여도 모든 방이 바닥이 아래인 채로 시작한다 (가운데 층은 허브라 그대로).
+    // 돌린 것이 서로 상쇄돼 맞춘 상태로 돌아오면 다시 섞는다
+    do {
+        initCube();
+        for (int i = 0; i < turns; ++i) {
+            const int t = (int)(r() % 3);
+            turnSlice(1, r() % 2 ? 1 : -1, t == 2 ? 2 : (t ? 1 : -1));
+        }
+    } while (turns > 0 && std::all_of(std::begin(cubies), std::end(cubies), [](const Cubie& c) { return c.orient == glm::mat3(1.0f); }));
 }
 
 // 맞춘 상태로 되돌리는 순서: 거꾸로, 반대로 돌리고, 같은 줄을 잇달아 돌린 것은 합친다

@@ -903,4 +903,5 @@ void moveSound(int id, glm::vec3 pos);                                         /
 void setSoundVolume(int id, float volume, float pitch = 1.0f);
 void stopSound(int id);
 void stopAllSounds();
+extern int roomBgm;                                                            // 방 BGM (game.cpp travelTo). 보스전이 볼륨을 줄인다
 int soundTest(int argc, char** argv);                                          // Cube.exe --soundtest [이름 ...]
