@@ -1,7 +1,6 @@
 // 능력 2: 쌍권총, 수평 점멸, 부착형 펄스폭탄, 시간 역행
 #include "../cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 
 #include <deque>
 #include <map>
@@ -212,7 +211,7 @@ void blink() {
     const glm::vec3 right = glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::vec3 direction = ahead || across
         ? glm::normalize(forward * (float)ahead + right * (float)across) : forward;
-    const glm::vec3 start = player.pos, travel = direction * specialTravel(BLINK_DISTANCE);
+    const glm::vec3 start = player.pos, travel = direction * BLINK_DISTANCE;
     const glm::vec3 end = start + travel;
     const float limit = ROOM_HALF - PLAYER_R;
     float stop = 1.0f;
@@ -246,7 +245,7 @@ void blink() {
 
 void throwBomb() {
     if (recalling || globalTime < bombReadyAt) return;
-    bombReadyAt = globalTime + specialCooldown(8.0f);
+    bombReadyAt = globalTime + 8.0f;
     throwMotion = THROW_MOTION;
     const glm::vec3 forward = forwardDir();
     const glm::vec3 toss = forward * 10.0f + glm::vec3(0.0f, 0.85f, 0.0f);
@@ -288,7 +287,7 @@ void blowUp(const Bomb& bomb) {
         const glm::vec3 target = enemy.pos + glm::vec3(0.0f, ENEMY_H * 0.5f, 0.0f);
         const glm::vec3 delta = target - bomb.pos;
         const float distance = glm::length(delta);
-        if (distance > specialRadius(BLAST_RADIUS) || segmentBlocked(bomb.pos, target)) continue;
+        if (distance > BLAST_RADIUS || segmentBlocked(bomb.pos, target)) continue;
         damageEnemy(enemy, 2.0f, distance > 1e-4f ? delta / distance : bomb.normal);
     }
     if (kills > killsBefore && say("vo_bombkill", 1.0f, true)) lastKills = kills;   // 폭탄 처치는 일반 처치 대사 대신
@@ -378,7 +377,7 @@ void recall() {
     recallPath.assign(history.begin(), history.end());
     recalling = true;
     recallT = 0.0f;
-    recallReadyAt = globalTime + specialCooldown(RECALL_COOLDOWN);
+    recallReadyAt = globalTime + RECALL_COOLDOWN;
     spawnSparks(player.pos + glm::vec3(0, 1, 0), pulse.color, 15, 4.0f);
     releaseGrapple();
     slideT = 0.0f;
@@ -396,7 +395,7 @@ void finishRecall(const Snapshot& past) {
     ammo = past.ammo;
     reloadWait = past.reloadWait;
     shotWait = past.shotWait;
-    recallReadyAt = globalTime + specialCooldown(RECALL_COOLDOWN);
+    recallReadyAt = globalTime + RECALL_COOLDOWN;
     recallMotion = 0.30f;
     spawnSparks(player.pos + glm::vec3(0, 1, 0), pulse.color, 20, 4.0f);
     clearHistory();
@@ -750,7 +749,7 @@ void drawBlastFx(const Blast& blast) {
     for (int k = 0; k < 2; ++k) {          // 고리 두 겹: 빠르고 납작한 것, 느리고 두꺼운 것
         const float life = k == 0 ? BLAST_ANIMATION : BLAST_ANIMATION * 1.7f;
         const float u = glm::clamp(t / life, 0.0f, 1.0f);
-        const float radius = specialRadius(BLAST_RADIUS) * (k == 0 ? 1.0f : 0.7f) * (1.0f - (1.0f - u) * (1.0f - u));
+        const float radius = BLAST_RADIUS * (k == 0 ? 1.0f : 0.7f) * (1.0f - (1.0f - u) * (1.0f - u));
         const float height = (k == 0 ? 1.4f : 2.6f) * (1.0f - 0.6f * u);
         const glm::mat4 model = glm::translate(glm::mat4(1.0f), blast.pos + n * 0.1f) * orient *
             glm::scale(glm::mat4(1.0f), glm::vec3(2.0f * std::max(0.1f, radius), height, 2.0f * std::max(0.1f, radius)));
@@ -902,7 +901,7 @@ void drawWorld() {
     }();
     for (const auto& blast : blasts) {
         const float progress = std::min(1.0f, blast.age / BLAST_ANIMATION);
-        const float radius = specialRadius(BLAST_RADIUS) * (1.0f - (1.0f - progress) * (1.0f - progress));
+        const float radius = BLAST_RADIUS * (1.0f - (1.0f - progress) * (1.0f - progress));
         Material ring = pulse;
         ring.color *= 1.0f - 0.75f * progress;
         ring.emissive = 2.8f * (1.0f - progress);

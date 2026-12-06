@@ -8,7 +8,6 @@
 // 원작 이펙트는 mario_fx.txt 의 emitter 줄을 그대로 재생한다 (fxPlay). 값을 바꾸려면 smg_bake.py 를 다시 돌린다
 #include "../cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -39,7 +38,7 @@ constexpr float ARM_PITCH = 0.50f, ARM_YAW = 0.30f, ARM_ROLL = 0.35f, ARM_SCALE 
 const Material ember{glm::vec3(1.0f, 0.42f, 0.06f), 0.24f, 19.0f, 1.8f, PAT_PLAIN};
 
 enum class Pound { None, Roll, Drop };
-struct Fireball { glm::vec3 pos, vel; float life; int bounces; int fx; float damage = 0.78f; };
+struct Fireball { glm::vec3 pos, vel; float life; int bounces; int fx; float damage = 0.936f; };
 
 std::vector<Fireball> fireballs;
 Pound pound = Pound::None;
@@ -621,7 +620,10 @@ float growthAmount(float progress) { return glm::smoothstep(0.0f, MEGA_GROW_TIME
 float megaAmount() { return growthAmount(growth) * glm::smoothstep(0.0f, MEGA_SHRINK_TIME, megaTime); }
 float bodyScale() { return glm::mix(1.0f, MEGA_SCALE, megaAmount()); }
 float jumpMul() { return 1.37f; }
-float moveMul() { return starTime > 0.0f ? 2.28f : 1.0f; }
+float moveMul() {
+    const float megaSpeed = bodyScale() > 1.01f ? 1.30f : 1.0f;
+    return megaSpeed * (starTime > 0.0f ? 2.28f : 1.0f);
+}
 
 glm::vec3 flatForward() { return {sinf(player.yaw), 0.0f, -cosf(player.yaw)}; }
 
@@ -726,12 +728,6 @@ void fire() {
     Fireball shot{pos, glm::normalize(eye + aim * 22.0f - pos) * 24.7f, 2.5f, 2, 0};
     shot.fx = fxPlay("fire_trail", pos, FIREBALL_SCALE, true);
     fireballs.push_back(shot);
-    if (hasSpecialAugment(SpecialAugment::TwinShot)) {
-        shot.vel = twinShotDirection(glm::normalize(shot.vel)) * glm::length(shot.vel);
-        shot.damage *= 0.5f;
-        shot.fx = fxPlay("fire_trail", pos, FIREBALL_SCALE, true);
-        fireballs.push_back(shot);
-    }
     playSound("mario/fire", 0.9f, 0.95f + 0.1f * rnd());
 }
 
@@ -779,7 +775,7 @@ void tickFire(float dt) {
 
 void impact(Enemy* landedOn) {
     const bool mega = bodyScale() > 1.01f;
-    const float radius = specialRadius(mega ? MEGA_POUND_RADIUS : POUND_RADIUS);
+    const float radius = mega ? MEGA_POUND_RADIUS : POUND_RADIUS;
     const glm::vec3 center = player.pos + glm::vec3(0, 0.12f, 0);
     fxPlay("hipdrop_land", player.pos, bodyScale());
     playSound("mario/hipdrop_land", 1.0f, mega ? 0.8f : 1.0f);
@@ -884,14 +880,14 @@ void startMega() {
     megaTime = MEGA_TIME;
     megaBite = MEGA_BITE_TIME;
     growth = 0.0f;
-    megaReadyAt = globalTime + specialCooldown(18.0f);
+    megaReadyAt = globalTime + 18.0f;
     playSound("mario/mushroom_get");
 }
 
 void startStar() {
     if (globalTime < starReadyAt) return;
     starTime = STAR_TIME;
-    starReadyAt = globalTime + specialCooldown(20.0f);
+    starReadyAt = globalTime + 20.0f;
     powerPose = STAR_RAISE_TIME;
     glowFx = fxPlay("star_glow", cameraToWorld(palmCamera(0)), 0.5f, true);
     playSound("mario/star_get");
@@ -907,7 +903,7 @@ void longJump() {
     jumpReadyAt = globalTime + 0.65f;
     slideT = 0.0f;
     player.onGround = false;
-    player.vel = moveWish() * specialTravel(13.0f) + glm::vec3(0, 5.6f, 0);
+    player.vel = moveWish() * 13.0f + glm::vec3(0, 5.6f, 0);
     jumpPose = 0.5f;
     fxPlay("smoke_circle", player.pos, bodyScale());
     playSound("mario/jump_broad");
@@ -929,7 +925,7 @@ void tickContact() {
         const glm::vec3 direction = distance > 0.01f ? flat / distance : flatForward();
         damageEnemy(enemy, starTime > 0.0f ? 1.2f : 0.8f, direction);
         if (enemy.alive) {
-            const glm::vec3 knock = direction * specialPush(0.8f);
+            const glm::vec3 knock = direction * 0.8f;
             if (!segmentBlocked(target, target + knock)) enemy.pos += knock;
             enemy.vy = std::max(enemy.vy, 3.5f);
         }

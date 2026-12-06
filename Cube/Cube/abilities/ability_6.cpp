@@ -2,7 +2,6 @@
 // 손·검 = 원작 모델, 효과 = 원작 VfxSystemDefinitionData 를 그대로 재생 (ABILITIES.md 능력 6 절)
 #include "../cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <map>
 #include <set>
 #include <sstream>
@@ -21,7 +20,7 @@ constexpr float WALL_HEIGHT = 3.5f;
 constexpr float FINISH_TIME = 0.36f;
 constexpr float FINISH_COOLDOWN = 12.0f;
 constexpr float DASH_MOTION = 0.22f;
-constexpr float DASH_TARGET_COOLDOWN = 2.0f;
+constexpr float DASH_TARGET_COOLDOWN = 4.5f;
 constexpr float DASH_RANGE = 16.2f;
 
 const Material bladeSteel{ glm::vec3(0.58f, 0.72f, 0.79f), 0.86f, 58.0f, 0.0f, PAT_BRUSHED };
@@ -622,8 +621,8 @@ void castWall() {
     if (segmentBlocked(start, end, &hit) && hit < 0.36f) return;
     const glm::vec3 pad = glm::mix(start, end, std::min(hit, 1.0f));
     wall = {pad - glm::vec3(0, 0.82f, 0), -forward,
-        glm::cross(forward, glm::vec3(0, 1, 0)), specialDuration(WALL_TIME)};
-    wallReadyAt = globalTime + specialCooldown(WALL_COOLDOWN);
+        glm::cross(forward, glm::vec3(0, 1, 0)), WALL_TIME};
+    wallReadyAt = globalTime + WALL_COOLDOWN;
     spawnSparks(wall.base + glm::vec3(0, 1, 0), wind.color, 20, 3.5f);
     if (wallFx) fxStop(wallFx);
     wallFx = fxPlay("wall", wall.base, forward, WALL_FX_SCALE);
@@ -654,7 +653,7 @@ float intercept(glm::vec3 start, glm::vec3 end) {
 
 void dash() {
     if (globalTime < dashReadyAt || finishTime > 0.0f) return;
-    Enemy* enemy = aimEnemy(specialTravel(DASH_RANGE), false);
+    Enemy* enemy = aimEnemy(DASH_RANGE, false);
     if (!enemy || enemy->windDashUntil > globalTime) return;
     const glm::vec3 horizontal(enemy->pos.x - player.pos.x, 0, enemy->pos.z - player.pos.z);
     if (glm::dot(horizontal, horizontal) < 0.01f) return;
@@ -663,7 +662,7 @@ void dash() {
     const glm::vec3 end = slideTo(desired);
     if (glm::distance(end, enemy->pos) > 2.0f || glm::dot(end - enemy->pos, forward) < 0.10f) return;
     dashReadyAt = globalTime + 0.24f;
-    enemy->windDashUntil = globalTime + specialCooldown(DASH_TARGET_COOLDOWN);
+    enemy->windDashUntil = globalTime + DASH_TARGET_COOLDOWN;
     dashStart = player.pos + glm::vec3(0, 0.85f, 0);
     dashEnd = end + glm::vec3(0, 0.85f, 0);
     dashTime = DASH_MOTION;
@@ -687,7 +686,7 @@ void finish() {
     if (!enemy) return;
     const glm::vec3 end = slideTo(enemy->pos - flatForward() * 1.25f + glm::vec3(0, 0.28f, 0));
     if (glm::distance(end, enemy->pos) > 2.1f) return;
-    finishReadyAt = globalTime + specialCooldown(FINISH_COOLDOWN);
+    finishReadyAt = globalTime + FINISH_COOLDOWN;
     finishTime = FINISH_TIME;
     playFp(FP_R);
     finishCenter = enemy->pos + glm::vec3(0, ENEMY_H * 0.48f, 0);
@@ -1337,7 +1336,7 @@ void drawHud(Batch2D& b, int width, int height) {
     const int finishWait = (int)ceilf(std::max(0.0f, finishReadyAt - globalTime));
     print(finishWait > 0 ? "[Q] " + std::to_string(finishWait) :
         (aimEnemy(23.0f, true) ? "[Q] FINISH READY" : "[Q] AIM AT AIRBORNE ENEMY"), 44);
-    const Enemy* dashTarget = aimEnemy(specialTravel(DASH_RANGE), false);
+    const Enemy* dashTarget = aimEnemy(DASH_RANGE, false);
     const float dashUntil = dashTarget ? std::max(dashReadyAt, dashTarget->windDashUntil) : dashReadyAt;
     const float dashWait = dashUntil - globalTime;
     if (dashWait > 0.0f) {

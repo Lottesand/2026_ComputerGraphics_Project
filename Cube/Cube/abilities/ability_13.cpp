@@ -3,7 +3,6 @@
 // 이펙트는 모두 카메라를 보는 사각형(잔상 띠·섬광·충격 고리·불똥 줄·연기)을 자체 셰이더 하나로 그린다
 #include "ability_shapes.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 
 namespace {
 using namespace abilityShapes;
@@ -605,13 +604,13 @@ void beginThrust() {
     charging = true;
 }
 
-float thrustReach() { return glm::mix(ShortReach, LongReach, charge / specialPrep(ChargeTime)); }
+float thrustReach() { return glm::mix(ShortReach, LongReach, charge / ChargeTime); }
 
 void release(AbilityKey key) {
     if (key != AK_RMB || !charging) return;
-    const float ratio = charge / specialPrep(ChargeTime), reach = thrustReach();
+    const float ratio = charge / ChargeTime, reach = thrustReach();
     charging = false;
-    thrustReady = specialCooldown(ThrustCooldown);
+    thrustReady = ThrustCooldown;
     thrustPose = 0.26f;
     thrustStart = eyePosition() - glm::vec3(0, 0.10f, 0);
     thrustEnd = clippedEnd(thrustStart, thrustStart + forwardDir() * reach);
@@ -686,7 +685,7 @@ void giantSlam() {
     charging = false;
     swingT = -1;
     thrustPose = 0;
-    slamReady = specialCooldown(11.0f);
+    slamReady = 11.0f;
     slamAge = 0;
     playSound("wukong/extend", 0.8f, 0.6f);      // 봉이 하늘로 커지는 소리 (늘어나는 소리를 낮게)
     slamForward = flatForward();
@@ -722,12 +721,12 @@ void applyGiantHit(const StaffPose& pose, glm::vec3 forward, float floor, float 
         const glm::vec3 delta = center - nearest;
         const glm::vec3 flat(delta.x, 0, delta.z);
         const float distance = glm::length(flat);
-        if (distance > specialRadius(ShockRadius) || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
+        if (distance > ShockRadius || fabsf(delta.y) > 2.2f || segmentBlocked(nearest, center)) continue;
         const glm::vec3 dir = distance > 0.01f ? flat / distance : forward;
         const bool direct = glm::length(flat) <= pose.diameter * 0.5f + ENEMY_R + 0.3f;      // 땅에 누운 봉 위에 선 적은 키와 상관없이 직격
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, (direct ? 3.35f : 0.85f) * damageScale, dir);
-        if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * specialPush(2.1f)) - center;
+        if (!direct && lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + dir * 2.1f) - center;
         impactFx(center, glm::normalize(dir + glm::vec3(0, 0.5f, 0)), direct ? 1.5f : 0.8f);
         hitAny = true;
     }
@@ -777,7 +776,7 @@ void giantHit() {
 // =====================================================================================
 void split() {
     if (cloneReady > 0 || slamAge >= 0) return;
-    cloneReady = specialCooldown(11.0f);
+    cloneReady = 11.0f;
     splitAge = 0;
     charging = false;
     swingT = -1;
@@ -785,7 +784,7 @@ void split() {
 }
 
 void spawnClones() {
-    cloneTime = specialDuration(CloneLife);
+    cloneTime = CloneLife;
     playSound("wukong/clone");
     clones[0] = {cloneFeet(-1.0f), flatForward()};
     clones[1] = {cloneFeet(1.0f), flatForward()};
@@ -815,7 +814,7 @@ void vanishClones() {
 
 void ride() {
     if (cloudReady > 0) return;
-    cloudReady = specialCooldown(7.0f);
+    cloudReady = 7.0f;
     cloudTime = CloudTime;
     swingT = -1;
     playSound("wukong/cloud", 0.9f);
@@ -848,7 +847,7 @@ glm::vec3 motion(float dt, glm::vec3 velocity) {
     const float lift = cloudTime > CloudTime - 0.32f ? 5.4f : 0.0f;
     const float rise = pressed(GLFW_KEY_SPACE) - pressed(GLFW_KEY_LEFT_CONTROL);
     const float fade = glm::smoothstep(0.0f, 0.28f, cloudTime);
-    return glm::vec3(cloudDir.x * specialTravel(17.55f) * fade, lift + rise * 4.5f, cloudDir.z * specialTravel(17.55f) * fade);
+    return glm::vec3(cloudDir.x * 17.55f * fade, lift + rise * 4.5f, cloudDir.z * 17.55f * fade);
 }
 
 // 근두운이 나타나고 사라지는 정도 (0~1)
@@ -902,8 +901,8 @@ void tick(float realDt) {
     if (hadClones && cloneTime <= 0) vanishClones();
     if (cloneTime > 0 && (slamAge < 0.0f || cloneSlams.empty())) fightWithClones(dt);
     if (charging && abilityHeld(AK_RMB)) {
-        charge = std::min(specialPrep(ChargeTime), charge + dt);
-        const float ratio = charge / specialPrep(ChargeTime);
+        charge = std::min(ChargeTime, charge + dt);
+        const float ratio = charge / ChargeTime;
         spin += dt * (9.0f + 21.0f * ratio);       // 점점 빨리 돈다
         const glm::vec3 center = camToWorld(twirlCenter());
         for (int i = 0; i < 2; ++i)
@@ -1104,7 +1103,7 @@ void drawWorld() {
         const glm::mat4 model = glm::translate(glm::mat4(1), feet) *
             glm::rotate(glm::mat4(1), atan2f(forward.x, forward.z), glm::vec3(0, 1, 0));
         // Meshy 전신 (발바닥 0, 깃털 끝까지 키 1). 나타날 때 0.18초에 커지며 살짝 튀고, 사라질 때 줄어든다
-        const float born = glm::clamp((specialDuration(CloneLife) - cloneTime) / 0.18f, 0.0f, 1.0f);
+        const float born = glm::clamp((CloneLife - cloneTime) / 0.18f, 0.0f, 1.0f);
         const float pop = (glm::mix(0.15f, 1.0f, glm::smoothstep(0.0f, 1.0f, born)) + 0.12f * sinf(PI * born)) *
             glm::mix(0.3f, 1.0f, glm::smoothstep(0.0f, 0.2f, cloneTime));
         if (cloneRig().ok) {      // 뼈대 동작: 클립이 몸을 움직이고, 여의봉은 오른손 뼈를 따라간다
@@ -1218,7 +1217,7 @@ void buildEffects() {
     // RMB 모으기: 봉 끝에 금빛이 뭉친다. 다 모이면 고동친다
     // RMB 모으기: 도는 봉 양끝이 금빛 원을 그리고, 가운데에 금빛이 뭉친다. 다 모이면 고동친다
     if (charging) {
-        const float ratio = charge / specialPrep(ChargeTime), speed = 9.0f + 21.0f * ratio;
+        const float ratio = charge / ChargeTime, speed = 9.0f + 21.0f * ratio;
         const glm::vec3 c = twirlCenter();
         for (float end : {1.0f, -1.0f}) {
             std::vector<glm::vec3> inner, outer;
@@ -1376,7 +1375,7 @@ void drawHud(Batch2D& b, int w, int h) {
     drawCooldownRow(b, w, ui, 58, "[E] CLONES", cloneReady);
     drawCooldownRow(b, w, ui, 72, cloudTime > 0.0f ? "[SHIFT] CLOUD ACTIVE / CD" : "[SHIFT] CLOUD", cloudReady);
     if (!charging && cloudTime <= 0) return;
-    const float ratio = charging ? charge / specialPrep(ChargeTime) : cloudTime / CloudTime;
+    const float ratio = charging ? charge / ChargeTime : cloudTime / CloudTime;
     const float left = w * 0.5f - 54, y = h * 0.37f;
     b.rect(left, y, 108, 4, glm::vec4(0.17f, 0.14f, 0.12f, 0.80f));
     b.rect(left, y, 108 * ratio, 4, glm::vec4(charging ? edge.color : mist.color, 0.92f));

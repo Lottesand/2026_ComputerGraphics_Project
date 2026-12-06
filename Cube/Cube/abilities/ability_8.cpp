@@ -5,7 +5,6 @@
 //   Q: 급속 냉동 (앞 원뿔 적·총알을 얼리고 바닥에 얼음 가시)   E: 물 마시기 (게이지 회복)
 #include "ability_8.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 
 namespace {
 
@@ -76,7 +75,7 @@ HandPose handPose(float side) {
     HandPose h{glm::vec3(side * (0.30f - 0.12f * push), -0.24f + 0.12f * push, -0.52f - 0.22f * push),
                glm::vec3(side * (0.50f - 0.10f * push), -0.66f + 0.20f * push, -0.18f - 0.12f * push),
                glm::normalize(glm::mix(glm::vec3(-side * 0.8f, -0.3f, -0.6f), glm::vec3(-side * 0.15f, 0.05f, -1.0f), push)), push};
-    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(specialPrep(DRINK_TIME) - drinkT, drinkT) * 5.0f) : 0.0f;
+    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(DRINK_TIME - drinkT, drinkT) * 5.0f) : 0.0f;
     // Q: 두 손을 앞으로 확 내밀어 손바닥을 펼친다 (0.08초에 뻗고 끝에서 천천히 거둔다)
     const float q = flashQ();
     if (q > 0.0f) {
@@ -165,7 +164,7 @@ void moteBurst(glm::vec3 p, glm::vec3 dir, int n, float speed, float spread, flo
 
 // ---------------------------------------------------------------- 얼음 길
 float nodeAge(const Node& node) { return globalTime - node.born; }
-float melt(const Node& node) { return glm::clamp((specialDuration(ICE_LIFE) - nodeAge(node)) / MELT, 0.0f, 1.0f); }
+float melt(const Node& node) { return glm::clamp((ICE_LIFE - nodeAge(node)) / MELT, 0.0f, 1.0f); }
 float widthOf(const Node& node) { return node.halfW * melt(node); }
 // 새 마디는 0.12초 만에 솟아오르고, 녹을 땐 얇아진다
 float thickOf(const Node& node) { return node.thick * (0.4f + 0.6f * melt(node)) * std::min(1.0f, nodeAge(node) / 0.12f + 0.15f); }
@@ -289,7 +288,7 @@ void tickDraw(float dt) {
 
 void tickIce() {
     for (auto& stroke : strokes)
-        while (!stroke.nodes.empty() && nodeAge(stroke.nodes.front()) > specialDuration(ICE_LIFE)) stroke.nodes.erase(stroke.nodes.begin());
+        while (!stroke.nodes.empty() && nodeAge(stroke.nodes.front()) > ICE_LIFE) stroke.nodes.erase(stroke.nodes.begin());
     // 너무 많으면 오래된 마디부터
     int extra = totalNodes() - MAX_NODES;
     for (auto& stroke : strokes) {
@@ -367,7 +366,7 @@ void iceVelocity(float dt, glm::vec3 wish, glm::vec3& velocity) {
         inForward = glm::dot(w, flatForward());
         inRight = glm::dot(w, flatRight());
     }
-    const float top = specialTravel(abilityHeld(AK_SHIFT) ? ICE_RUN : ICE_WALK);
+    const float top = abilityHeld(AK_SHIFT) ? ICE_RUN : ICE_WALK;
     if (fabsf(inForward) > 0.1f) rideSpeed += (inForward * top - rideSpeed) * std::min(1.0f, 2.6f * dt);
     else rideSpeed *= expf(-0.7f * dt);        // 얼음이라 손 떼도 미끄러진다
     const glm::vec3 sideDir = c.side * (glm::dot(c.side, flatRight()) >= 0.0f ? 1.0f : -1.0f);
@@ -480,8 +479,6 @@ void fireShard() {
     const glm::vec3 start = muzzle(-1.0f);
     const glm::vec3 dir = glm::normalize(eyePosition() + forwardDir() * 26.0f - start);
     shots.push_back({start, dir, 40.0f, 1.0f, globalTime});
-    if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shots.push_back({start, twinShotDirection(dir), 40.0f, 0.5f, globalTime});
 }
 
 float shotGrow(const ShardShot& shot) { return std::min(1.0f, 0.35f + (globalTime - shot.born) / 0.08f); }
@@ -539,7 +536,7 @@ void tickShots(float dt) {
 
 void flashFreeze() {
     if (globalTime < flashReady) return;
-    flashReady = globalTime + specialCooldown(FLASH_COOLDOWN);
+    flashReady = globalTime + FLASH_COOLDOWN;
     wave = {eyePosition(), forwardDir(), 0.0f, true};
     flashPose = FLASH_POSE;
     playSound("frozone/wave");
@@ -548,7 +545,7 @@ void flashFreeze() {
     const auto inCone = [&](glm::vec3 pos) {
         const glm::vec3 offset = pos - wave.origin;
         const float distance = glm::length(offset);
-        return distance <= specialRadius(18.0f) && glm::dot(offset, wave.dir) >= distance * 0.64f &&
+        return distance <= 18.0f && glm::dot(offset, wave.dir) >= distance * 0.64f &&
             !segmentBlocked(wave.origin, pos);
     };
     for (auto& enemy : enemies) {
@@ -593,7 +590,7 @@ void flashFreeze() {
 void drink() {
     if (drinkT > 0.0f || globalTime < drinkReady) return;
     stopDraw();
-    drinkT = specialPrep(DRINK_TIME);
+    drinkT = DRINK_TIME;
     thirsty = waterLevel < WATER_MAX * 0.3f;
     playSound("frozone/drink", 0.9f);
 }
@@ -601,11 +598,11 @@ void drink() {
 void tickDrink(float dt) {
     if (drinkT <= 0.0f) return;
     drinkT -= dt;
-    if (drinkT < specialPrep(DRINK_TIME) - 0.3f) waterLevel = std::min(WATER_MAX, waterLevel + WATER_MAX / (specialPrep(DRINK_TIME) - 0.3f) * dt);
+    if (drinkT < DRINK_TIME - 0.3f) waterLevel = std::min(WATER_MAX, waterLevel + WATER_MAX / (DRINK_TIME - 0.3f) * dt);
     if (drinkT <= 0.0f) {
         drinkT = 0.0f;
         waterLevel = WATER_MAX;
-        drinkReady = globalTime + specialCooldown(DRINK_COOLDOWN);
+        drinkReady = globalTime + DRINK_COOLDOWN;
         if (thirsty) speak("frozone/vo_drink");      // 바닥까지 썼다가 마셨을 때만
     }
 }
@@ -1303,7 +1300,7 @@ void drawEffects() {
     }
     if (wave.active) {
         const float age = wave.age / 0.52f;
-        const float length = specialRadius(18.0f) * age + 0.5f;
+        const float length = 18.0f * age + 0.5f;
         pass.draw(fx.tube, glm::translate(I, wave.origin) * orientTo(wave.dir) *
             glm::scale(I, glm::vec3(1, 1, length)), 1, cyan, 1.0f - age * 0.8f, {0.2f, length * 0.78f});
     }
@@ -1370,7 +1367,7 @@ glm::mat4 armPose(const glm::mat4& view, glm::vec3 palm, glm::vec3 elbow, glm::v
 
 void drawHand(const glm::mat4& invView, float bx, float by) {
     const glm::mat4 view = invView * TRS({bx, by, 0}, {1, 1, 1});
-    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(specialPrep(DRINK_TIME) - drinkT, drinkT) * 5.0f) : 0.0f;
+    const float drinkUp = drinkT > 0.0f ? std::min(1.0f, std::min(DRINK_TIME - drinkT, drinkT) * 5.0f) : 0.0f;
     const Material skin{glm::vec3(1.0f), 0.5f, 40.0f, 0.0f, PAT_MODEL};
     for (const float side : {-1.0f, 1.0f}) {
         const HandPose h = handPose(side);

@@ -2,13 +2,13 @@
 // 에셋 (ABILITIES.md "능력 12 치이카와"): assets/characters/chiikawa/ 토벌봉·풀 (Meshy), assets/sounds/chiikawa/ (ElevenLabs SFX V3)
 #include "ability_shapes.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <array>
 
 namespace {
 using namespace abilityShapes;
 
 constexpr float ShoveReach = 14.0f;
+constexpr float JabHeightPadding = 0.75f, ShoveHeightTolerance = 3.0f;
 constexpr float HuntLead = 1.35f;
 constexpr float AssistDuration = 8.0f;
 constexpr float AssistReach = 1.65f;
@@ -106,7 +106,8 @@ void jab() {
     float best = 3.4f;
     for (auto& enemy : enemies) {
         if (!visibleEnemy(enemy, origin) ||
-            !segHitsCylinder(origin, end, enemy.pos, ENEMY_R + 0.22f, ENEMY_H + 0.15f)) continue;
+            !segHitsCylinder(origin, end, enemy.pos - glm::vec3(0, JabHeightPadding, 0),
+                             ENEMY_R + 0.22f, ENEMY_H + 2.0f * JabHeightPadding)) continue;
         const float distance = glm::distance(origin, enemyCenter(enemy));
         if (distance < best) { target = &enemy; best = distance; }
     }
@@ -124,9 +125,10 @@ void shove() {
     shovePose = 0.36f;
     playSound("chiikawa/shove", 0.9f);
     const glm::vec3 aim = flatForward(), right = glm::cross(aim, glm::vec3(0, 1, 0));
+    const glm::vec3 castDir = forwardDir(), castUp = glm::cross(right, castDir);
     const glm::vec3 origin = player.pos + glm::vec3(0, 1.0f, 0);
     for (float side : {-1.6f, 0.0f, 1.6f}) {
-        const glm::vec3 end = clippedEnd(origin, origin + aim * ShoveReach + right * side);
+        const glm::vec3 end = clippedEnd(origin, origin + castDir * ShoveReach + right * side);
         // 앞으로 밀려 나가는 뭉게구름 물결: 처음엔 빠르다가 감긴다 (끝까지 가는 것처럼 보이게 거리에 맞춰 속도)
         const float reach = glm::distance(origin, end);
         for (int k = 0; k < 4; ++k)
@@ -136,13 +138,13 @@ void shove() {
     ring(origin + aim * 1.1f, aim, 1.4f, 0.25f, pink.color);
     for (auto& enemy : enemies) {
         const glm::vec3 center = enemyCenter(enemy), offset = center - origin;
-        const float depth = glm::dot(offset, aim);
+        const float depth = glm::dot(offset, castDir);
         if (!visibleEnemy(enemy, origin) || depth < 0 || depth > ShoveReach ||
-            fabsf(glm::dot(offset, right)) > 2.1f || fabsf(offset.y) > 1.45f) continue;
+            fabsf(glm::dot(offset, right)) > 2.1f || fabsf(glm::dot(offset, castUp)) > ShoveHeightTolerance) continue;
         const glm::vec3 push = glm::normalize(aim + right * (glm::dot(offset, right) * 0.16f));
         const bool lightEnemy = enemy.hp <= 3.0f && enemy.enlargedUntil <= globalTime;
         damageEnemy(enemy, 0.35f, push);
-        if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * specialPush(3.6f)) - center;
+        if (lightEnemy && enemy.alive) enemy.pos += clippedEnd(center, center + push * 3.6f) - center;
         bonk(center, pink.color, 1.2f);
         hitStop = 0.07f;
         kick = std::max(kick, 0.02f);
@@ -151,7 +153,7 @@ void shove() {
 
 void hunt() {
     if (huntReady > 0) return;
-    huntReady = specialCooldown(12.0f);
+    huntReady = 12.0f;
     huntAge = 0;
     const glm::vec3 forward = flatForward(), right = glm::cross(forward, glm::vec3(0, 1, 0));
     const glm::vec3 origin = player.pos + forward * 0.65f + glm::vec3(0, 0.95f, 0);
@@ -266,7 +268,7 @@ void tickHunt(float dt) {
         hitStop = 0.08f;
         kick = std::max(kick, 0.022f);
     }
-    if (huntAge >= HuntLead + specialDuration(AssistDuration)) {
+    if (huntAge >= HuntLead + AssistDuration) {
         for (const Companion& ally : companions) {
             puffs(ally.feet + glm::vec3(0, 0.6f, 0), 7, 0.35f, glm::vec3(0, 0.5f, 0), 0.55f);
             twinkles(ally.feet + glm::vec3(0, 0.8f, 0), 4, 0.5f, starYellow);
@@ -281,7 +283,7 @@ void tickHunt(float dt) {
 
 void startHarvest() {
     if (healReady > 0 || !player.onGround || player.hp >= stats.maxHp) return;
-    healReady = specialCooldown(12.0f);
+    healReady = 12.0f;
     harvest = 0.55f;
     puffs(player.pos + flatForward() * 0.6f + glm::vec3(0, 0.1f, 0), 5, 0.2f, glm::vec3(0, 1.2f, 0), 0.28f, soil, 0.45f);
     playSound("chiikawa/pluck", 0.9f);
@@ -293,9 +295,9 @@ void hop() {
     const auto key = [](int code) { return glfwGetKey(gWindow, code) == GLFW_PRESS ? 1.0f : 0.0f; };
     const glm::vec3 wish = forward * (key(GLFW_KEY_W) - key(GLFW_KEY_S)) + right * (key(GLFW_KEY_D) - key(GLFW_KEY_A));
     const glm::vec3 direction = glm::length(wish) > 0.01f ? glm::normalize(wish) : -forward;
-    player.vel = direction * specialTravel(9.0f) + glm::vec3(0, 4.9f, 0);
+    player.vel = direction * 9.0f + glm::vec3(0, 4.9f, 0);
     player.onGround = false;
-    hopReady = specialCooldown(2.1f);
+    hopReady = 2.1f;
     playSound("chiikawa/hop", 0.8f);
     for (int k = 0; k < 8; ++k) {         // 발밑에서 둥글게 퍼지는 먼지
         const float a = k * 0.785f;
@@ -468,7 +470,7 @@ void drawWorld() {
         // 등장은 통 튀어 오르듯 커지고(뒤로 넘치는 이징), 퇴장은 쪼그라든다
         const float grow = glm::clamp((huntAge - ArrivalDelay[i]) / 0.30f, 0.0f, 1.0f) - 1.0f;
         const float scale = (1.0f + 2.7f * grow * grow * grow + 1.7f * grow * grow) *
-            (1.0f - glm::smoothstep(HuntLead + specialDuration(AssistDuration) - 0.24f, HuntLead + specialDuration(AssistDuration), huntAge));
+            (1.0f - glm::smoothstep(HuntLead + AssistDuration - 0.24f, HuntLead + AssistDuration, huntAge));
         // 길을 따라 세 번 폴짝폴짝 뛰어 온다
         const float hopPhase = arriving ? fmodf(progress * 3.0f, 1.0f) : 0.0f;
         const float air = arriving ? sinf(PI * hopPhase) : fabsf(sinf(ally.gait));
@@ -710,6 +712,14 @@ void test() {
         enemies[3].hp == 2.0f && enemies[4].hp == 2.0f, "fourteen meter shove stops at walls and range limit");
     enemies.clear();
     boxes.clear();
+    abilityUpdate(2.61f);
+    testTarget({0, 2.0f, -2.0f});
+    testTarget({0, 2.3f, -6.0f});
+    abilityKey(AK_LMB, true);
+    abilityKey(AK_RMB, true);
+    check(enemies[0].hp < 9.0f && enemies[1].hp < 10.0f, "jab and shove hit enemies above the player in range");
+    enemies.clear();
+    boxes.clear();
     testTarget({-2.8f, 0, -4.5f}); testTarget({0, 0, -7.0f}); testTarget({2.8f, 0, -4.5f});
     testTarget({0, 4, -5.0f});
     abilityKey(AK_Q, true);
@@ -728,7 +738,7 @@ void test() {
     check(companions[0].feet.x < leftStart.x - 1.0f && companions[1].feet.x > rightStart.x + 1.0f &&
         enemies[0].hp < 9.4f && enemies[1].hp < 9.4f, "both companions chase and strike more than once");
     testFrame("shot_ability_12_assist.ppm");
-    abilityUpdate(HuntLead + specialDuration(AssistDuration) - huntAge - 0.08f);
+    abilityUpdate(HuntLead + AssistDuration - huntAge - 0.08f);
     const bool stillHere = huntAge >= HuntLead;
     abilityUpdate(0.09f);
     const float remainingHp = enemies[0].hp;

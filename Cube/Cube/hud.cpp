@@ -50,42 +50,6 @@ static std::vector<std::string> wrapText(const std::string& s, float maxW, float
 }
 
 // 계열 단계를 작은 칸으로: 가진 단계는 채우고 남은 단계는 빈 칸
-static void drawPips(Batch2D& b, float x, float y, float sz, int have, int total, const glm::vec4& on) {
-    for (int i = 0; i < total; ++i)
-        b.rect(x + i * sz * 1.5f, y, sz, sz, i < have ? on : glm::vec4(1, 1, 1, 0.18f));
-}
-
-// 방 클리어 후 증강 3개 중 하나 고르기 (게임은 멈춰 있다)
-static void drawAugmentPicker(Batch2D& b, int w, int h) {
-    float ui = h / 720.0f;
-    b.rect(0, 0, (float)w, (float)h, glm::vec4(0, 0, 0, 0.62f));
-    drawTextCentered(b, w * 0.5f, h * 0.8f, 3.2f * ui, "ROOM CLEAR - CHOOSE AN AUGMENT", glm::vec4(0.6f, 1.0f, 1.0f, 1.0f));
-    drawTextCentered(b, w * 0.5f, h * 0.8f - 30 * ui, 1.6f * ui, "CLICK A CARD OR PRESS 1  2  3", glm::vec4(1, 1, 1, 0.7f));
-    double mx, my;
-    int ww, wh;
-    glfwGetCursorPos(gWindow, &mx, &my);
-    glfwGetWindowSize(gWindow, &ww, &wh);
-    int hover = ww > 0 && wh > 0 ? augmentCardAt(mx * w / ww, h - my * h / wh, w, h) : -1;
-    for (int i = 0; i < augOfferCount; ++i) {
-        const Augment& a = augments[augOffer[i]];
-        float x, y, cw, ch;
-        augmentCardRect(i, w, h, x, y, cw, ch);
-        bool hv = i == hover;
-        glm::vec4 edge = hv || a.skill ? glm::vec4(1.0f, 0.85f, 0.2f, 1.0f) : glm::vec4(0.3f, 0.9f, 1.0f, 0.8f);
-        float t = (hv ? 3.0f : 2.0f) * ui;
-        b.rect(x - t, y - t, cw + 2 * t, ch + 2 * t, edge);
-        b.rect(x, y, cw, ch, hv ? glm::vec4(0.12f, 0.14f, 0.2f, 0.97f) : glm::vec4(0.06f, 0.08f, 0.12f, 0.95f));
-        float pad = 14 * ui, top = y + ch - pad;
-        drawText(b, x + pad, top - 10 * ui, 1.5f * ui, "[" + std::to_string(i + 1) + "]  " + (a.skill ? "SPECIAL" : "STAT"), glm::vec4(1, 1, 1, 0.55f));
-        std::vector<std::string> nm = wrapText(a.name, cw - 2 * pad, 2.4f * ui);
-        float ty = top - 46 * ui;
-        for (const auto& l : nm) { drawText(b, x + pad, ty, 2.4f * ui, l, edge); ty -= 24 * ui; }
-        drawPips(b, x + pad, ty + 4 * ui, 8 * ui, a.tier, augLineTiers(a.line), edge);
-        ty -= 26 * ui;
-        for (const auto& l : wrapText(a.desc, cw - 2 * pad, 1.5f * ui)) { drawText(b, x + pad, ty, 1.5f * ui, l, glm::vec4(1, 1, 1, 0.9f)); ty -= 16 * ui; }
-    }
-}
-
 // 인벤토리 휠 (C 꾹): 8칸, 맨 위가 0 번이고 시계방향. 마우스를 민 방향의 칸이 밝아진다
 static void drawWheel(Batch2D& b, int w, int h) {
     float ui = h / 720.0f, cx = w * 0.5f, cy = h * 0.5f, R0 = 70.0f * ui, R1 = 230.0f * ui;
@@ -123,7 +87,14 @@ static void drawWheel(Batch2D& b, int w, int h) {
         b.tri(P(u0, R0 - 6 * ui), P(u0, R0), P(u1, R0), glm::vec4(1, 1, 1, 0.85f));
         b.tri(P(u0, R0 - 6 * ui), P(u1, R0), P(u1, R0 - 6 * ui), glm::vec4(1, 1, 1, 0.85f));
     }
-    drawTextCentered(b, cx, cy - 5 * ui, 1.4f * ui, "ITEMS", glm::vec4(1, 1, 1, 0.8f));
+    const glm::vec4 hint(1, 1, 1, 0.9f);
+    drawTextCentered(b, cx, cy - 5 * ui, 1.4f * ui, "ITEMS", hint);
+    drawTextCentered(b, cx, cy - 253 * ui, 1.5f * ui, "[RMB] STOW SELECTED ABILITY", hint);
+    if (reserveSelection >= 0) {
+        drawTextCentered(b, cx, cy - 274 * ui, 1.5f * ui,
+            std::string("RESERVE: ") + abilityName(reserveSelection) + "  [SCROLL] CYCLE", hint);
+        drawTextCentered(b, cx, cy - 295 * ui, 1.5f * ui, "[LMB] MOVE RESERVE TO SELECTED EMPTY SLOT", hint);
+    }
 }
 
 void renderHUD(int w, int h) {
@@ -218,23 +189,22 @@ void renderHUD(int w, int h) {
     }
     if (player.dead) {
         drawTextCentered(b, cx, h * 0.55f, 6.0f * ui, "YOU WERE HIT", glm::vec4(1, 0.25f, 0.2f, 1));
-        drawTextCentered(b, cx, h * 0.47f, 2.2f * ui, "PRESS R TO RETRY", white);
+        drawTextCentered(b, cx, h * 0.47f, 2.2f * ui, "PRESS R TO RESPAWN IN THIS ROOM", white);
     }
     drawText(b, 16 * ui, h - 48 * ui, 1.4f * ui, "TAB CUBE", glm::vec4(1, 1, 1, 0.6f));
     if (rotAnimActive) drawTextCentered(b, cx, h * 0.68f, 3.0f * ui, "WORLD ROTATING", glm::vec4(1.0f, 0.85f, 0.2f, 1.0f));
     // 이상 현상 알림 (아이템 이름은 숨긴다)
     if (encounterCell >= 0) {
-        bool here = currentCell == encounterCell;
-        std::string es = here ? "SOMETHING STRANGE IS IN THIS ROOM" : "STRANGE PHENOMENON IN ROOM " + std::to_string(encounterCell) + "   [TAB]";
+        const int highlighted = encounterBannerT > 0.0f && hasEncounterInRoom(encounterNoticeCell)
+            ? encounterNoticeCell : encounterCell;
+        bool here = currentCell == highlighted;
+        std::string es = here ? "SOMETHING STRANGE IS IN THIS ROOM" : "STRANGE PHENOMENON IN ROOM " + std::to_string(highlighted) + "   [TAB]";
         float big = encounterBannerT > 0.0f ? 2.6f : 1.8f;
         drawTextCentered(b, cx, h - 34 * ui, big * ui, es, glm::vec4(1.0f, 0.35f, 0.95f, 0.75f + 0.25f * sinf(globalTime * 5.0f)));
     }
     if (nearEncounter())
         drawTextCentered(b, cx, h * 0.38f, 2.4f * ui, "[F] INVESTIGATE", glm::vec4(1.0f, 0.4f, 0.95f, 1.0f));
     if (wheelOpen) drawWheel(b, w, h);
-    if (nearAugmentPickup() && !augPicking)
-        drawTextCentered(b, cx, h * 0.38f, 2.4f * ui, "[F] CHOOSE AUGMENT", glm::vec4(1.0f, 0.82f, 0.35f, 1.0f));
-    if (augPicking) drawAugmentPicker(b, w, h);
     if (settingsOpen) drawSettings(b, w, h);
 
     flushHUD(b, w, h);
@@ -257,8 +227,9 @@ void renderCubeHUD(int w, int h) {
     drawTextCentered(b, w * 0.5f, h - 44 * ui, 2.6f * ui, "CUBE", white);
     glm::vec2 cur = toFb(glm::vec3(cubies[currentCell].pos));
     drawTextCentered(b, cur.x, cur.y - 3 * ui, 1.3f * ui, "YOU", cyan);
-    if (encounterCell >= 0) {
-        glm::vec2 ep = toFb(glm::vec3(cubies[encounterCell].pos));
+    for (int cell = 0; cell < 27; ++cell) {
+        if (!hasEncounterInRoom(cell)) continue;
+        glm::vec2 ep = toFb(glm::vec3(cubies[cell].pos));
         drawTextCentered(b, ep.x, ep.y + 10 * ui, 1.3f * ui, "STRANGE", glm::vec4(1.0f, 0.35f, 0.95f, 1.0f));
     }
     glm::vec2 g = toFb(glm::vec3(0, -2.7f, 0));
@@ -271,19 +242,6 @@ void renderCubeHUD(int w, int h) {
 
     if (cubies[currentCell].orient != worldOrient)
         drawText(b, 20 * ui, h - 48 * ui, 1.6f * ui, "YOUR WORLD WILL ROTATE", yellow);
-
-    // 지금까지 얻은 증강: 계열마다 이름 + 단계 칸 (가진 단계 / 전체 단계)
-    float px = 20 * ui, py = h - 96 * ui;
-    drawText(b, px, py, 1.9f * ui, "AUGMENTS " + std::to_string(ownedAugments.size()) + "/26", cyan);
-    py -= 26 * ui;
-    if (ownedAugments.empty()) drawText(b, px, py, 1.4f * ui, "CLEAR A ROOM TO PICK ONE", dim);
-    for (int l = 0; l < AUG_LINE_COUNT; ++l) {
-        int t = augLineTier(l);
-        if (t == 0) continue;
-        drawText(b, px, py, 1.4f * ui, augLineName(l), white);
-        drawPips(b, px + 150 * ui, py + 1 * ui, 7 * ui, t, augLineTiers(l), cyan);
-        py -= 19 * ui;
-    }
 
     flushHUD(b, w, h);
 }

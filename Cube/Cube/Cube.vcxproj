@@ -174,7 +174,6 @@
     <ClCompile Include="textures.cpp" />
     <ClCompile Include="world.cpp" />
     <ClCompile Include="hub.cpp" />
-    <ClCompile Include="augments.cpp" />
     <ClCompile Include="transform.cpp" />
     <ClCompile Include="items.cpp" />
     <ClCompile Include="game.cpp" />

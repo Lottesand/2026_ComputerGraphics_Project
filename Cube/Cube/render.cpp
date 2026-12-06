@@ -526,25 +526,6 @@ void drawYonduArrow() {
     }
 }
 
-// 방을 깨면 나오는 증강 물체: 받침대 + 떠서 도는 금빛 결정 + 주위를 도는 작은 조각 4개
-void drawAugmentPickup() {
-    if (!augPickupActive) return;
-    glm::vec3 p = augPickupPos;
-    Material base{ glm::vec3(0.16f, 0.17f, 0.2f), 0.5f, 32.0f, 0.0f, 0 };
-    Material gold{ glm::vec3(1.0f, 0.78f, 0.3f), 0.0f, 1.0f, 3.5f + 1.0f * sinf(globalTime * 4.0f), 0 };
-    Material trim{ glm::vec3(1.0f, 0.78f, 0.3f), 0.0f, 1.0f, 2.0f, 0 };
-    drawPart(TRS(p + glm::vec3(0, 0.4f, 0), glm::vec3(1.3f, 0.8f, 1.3f)), base);
-    drawPart(TRS(p + glm::vec3(0, 0.82f, 0), glm::vec3(1.34f, 0.05f, 1.34f)), trim);
-    glm::vec3 c = p + glm::vec3(0, 1.75f + 0.15f * sinf(globalTime * 2.0f), 0);
-    glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), globalTime * 1.6f, glm::vec3(0, 1, 0)) *
-                  glm::rotate(glm::mat4(1.0f), 0.785f, glm::vec3(1, 0, 1));
-    drawPart(M * glm::scale(glm::mat4(1.0f), glm::vec3(0.55f)), gold);
-    for (int k = 0; k < 4; ++k) {
-        float a = globalTime * 2.4f + k * PI * 0.5f;
-        drawPart(TRS(c + glm::vec3(cosf(a) * 0.95f, 0.25f * sinf(a * 2.0f), sinf(a) * 0.95f), glm::vec3(0.12f)), trim);
-    }
-}
-
 void drawWorld(bool withEffects) {
     // 그릴 상자만 (가져온 맵은 보이지 않는 충돌 상자가 수십만 개라 매 패스 전부 돌면 프레임마다 수십 MB 를 읽는다).
     // 목록은 상자 배열이 바뀌었을 때만 다시 (rebuildWorld 의 worldGen, 개수, 주소)
@@ -575,7 +556,6 @@ void drawWorld(bool withEffects) {
     if (const RoomDef* rd = findRoom(currentCell)) if (rd->draw) rd->draw();
     drawTrains();
     drawHoles();
-    drawAugmentPickup();
     drawRoomType();
     drawEncounterItem();
     drawYonduArrow();
@@ -658,7 +638,6 @@ void uploadLights(glm::vec3 eye) {
     if (arrow.active) cand.push_back({ arrow.pos, glm::vec3(1.0f, 0.15f, 0.08f) * 3.0f, 9.0f });
     if (arrowPickupActive) cand.push_back({ arrowPickupPos + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.15f, 0.08f) * 2.0f, 6.0f });
     if (encounterPlaced) cand.push_back({ encounterPos + glm::vec3(0, 1.6f, 0), glm::vec3(1.0f, 0.25f, 0.9f) * 3.0f, 11.0f });
-    if (augPickupActive) cand.push_back({ augPickupPos + glm::vec3(0, 1.8f, 0), glm::vec3(1.0f, 0.78f, 0.35f) * 3.0f, 9.0f });
     cand.insert(cand.end(), fxLights.begin(), fxLights.end());
     fxLights.clear();
     int n = std::min((int)cand.size(), MAX_LIGHTS);

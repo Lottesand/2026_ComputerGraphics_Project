@@ -10,19 +10,13 @@ bool firstMouse = true;
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods) {
     if (key == GLFW_KEY_C && action == GLFW_RELEASE) { cKeyUp(); return; }   // C 를 뗄 때 장착 (짧게 / 휠)
-    if (!cubeView && !augPicking && !settingsOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
+    if (!cubeView && !settingsOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
         // 능력 키 (Q, E, 왼쪽 Shift) → 지금 능력에 전달
         AbilityKey ak = key == GLFW_KEY_Q ? AK_Q : key == GLFW_KEY_E ? AK_E : key == GLFW_KEY_LEFT_SHIFT ? AK_SHIFT : AK_COUNT;
         if (ak != AK_COUNT) { abilityKey(ak, action == GLFW_PRESS); return; }
     }
     if (action != GLFW_PRESS) return;
     if (settingsOpen) { settingsKey(key); firstMouse = true; return; }
-    if (augPicking) {
-        // 증강 고르는 중: 1/2/3 으로 고르기 (마우스 클릭도 됨). 다른 키는 막는다
-        if (key >= GLFW_KEY_1 && key <= GLFW_KEY_3) chooseAugment(key - GLFW_KEY_1);
-        else if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, true);
-        return;
-    }
     if (cubeView) {
         bool idle = dragMode == DRAG_NONE;
         if ((key == GLFW_KEY_TAB || key == GLFW_KEY_ESCAPE) && idle) { closeCubeView(); firstMouse = true; }
@@ -33,7 +27,8 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     if (key == GLFW_KEY_ESCAPE) settingsOpen = true;      // 설정 창 (게임 멈춤, 종료도 여기서)
     else if (key == GLFW_KEY_R) {
         // R = 소모품(욘두 화살). 죽었을 때는 다시 하기, Shift + R 은 언제든 처음부터
-        if (player.dead || (mods & GLFW_MOD_SHIFT)) restartRun();
+        if (mods & GLFW_MOD_SHIFT) restartRun();
+        else if (player.dead) respawnInRoom();
         else if (const AbilityDef* ability = curAbility(); ability && ability->reload) ability->reload();
         else useArrow();
     }
@@ -42,6 +37,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_2 && (mods & GLFW_MOD_SHIFT)) debugGiveArrow();     // 디버그: 욘두 화살 +1
     else if (key == GLFW_KEY_3 && (mods & GLFW_MOD_SHIFT)) useTrainModel = !useTrainModel;     // 디버그: 열차 모델 ↔ 상자 열차
     else if (key == GLFW_KEY_4 && (mods & GLFW_MOD_SHIFT)) godMode = !godMode;               // 디버그: 무적 켜기/끄기
+    else if (key == GLFW_KEY_5 && (mods & GLFW_MOD_SHIFT)) debugClearRoom();
     else if (key == GLFW_KEY_F) tryInteract();
     else if (key == GLFW_KEY_1 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(ITEM_CAPTAIN);   // 디버그: 캡틴 방패 지급
     else if (key == GLFW_KEY_F12 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(12);
@@ -52,20 +48,13 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
 }
 
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods) {
-    if (augPicking) {
-        if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return;
-        double mx, my;
-        int ww, wh, fw, fh;
-        glfwGetCursorPos(window, &mx, &my);
-        glfwGetWindowSize(window, &ww, &wh);
-        glfwGetFramebufferSize(window, &fw, &fh);
-        if (ww <= 0 || wh <= 0) return;
-        // 창 좌표(y 아래) → HUD 픽셀 좌표(y 위)
-        chooseAugment(augmentCardAt(mx * fw / ww, fh - my * fh / wh, fw, fh));
-        return;
-    }
     if (settingsOpen) return;
     if (!cubeView) {
+        if (wheelOpen && action == GLFW_PRESS) {
+            if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)
+                editWheelSlot(button == GLFW_MOUSE_BUTTON_RIGHT);
+            return;
+        }
         // 좌클·우클 → 지금 능력 (가져가지 않은 버튼은 game.cpp 가 기본 동작으로 처리)
         if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)
             abilityKey(button == GLFW_MOUSE_BUTTON_LEFT ? AK_LMB : AK_RMB, action == GLFW_PRESS);
@@ -86,7 +75,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 static const float MOUSE_RAD = 0.001f;
 
 void cursor_callback(GLFWwindow* window, double x, double y) {
-    if (augPicking || settingsOpen) return;
+    if (settingsOpen) return;
     if (cubeView) {
         cubeMouseMove(x, y);
         return;
@@ -143,6 +132,9 @@ int main(int argc, char** argv) {
     glfwSetKeyCallback(window, key_callback);
     glfwSetCursorPosCallback(window, cursor_callback);
     glfwSetMouseButtonCallback(window, mouse_button_callback);
+    glfwSetScrollCallback(window, [](GLFWwindow*, double, double y) {
+        if (wheelOpen && !settingsOpen && !cubeView && y != 0.0) wheelScroll(y > 0.0 ? 1 : -1);
+    });
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     if (glfwRawMouseMotionSupported()) glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
 
@@ -190,7 +182,6 @@ int main(int argc, char** argv) {
     std::cout << "[info] textures " << TEX_COUNT << " x " << TEX_SIZE << "^2 generated in " << (int)((glfwGetTime() - texT0) * 1000) << " ms\n"
               << "[info] GPU " << (const char*)glGetString(GL_RENDERER) << " / GL " << (const char*)glGetString(GL_VERSION) << "\n";
     cubeViewQ = glm::angleAxis(0.5f, glm::vec3(1, 0, 0)) * glm::angleAxis(-0.6f, glm::vec3(0, 1, 0));
-    initAugments();
     if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) initAudio();     // 측정·테스트는 소리 없이
     restartRun();
 
@@ -199,9 +190,10 @@ int main(int argc, char** argv) {
               << "우클릭 누르고 있기 = 줄 걸기(웹스윙). 달리는 기차에 걸면 매달려 다음 방으로\n"
               << "좌클릭 발사, Shift 누르고 있기 = 불릿타임(시간 감속)\n"
               << "방을 깨면 벽 중앙의 포털이 열린다. 큐브를 돌리면 포털 너머의 방이 바뀐다\n"
-              << "F 상호작용(증강, 이상 현상), C 짧게 = 첫 변신 아이템 / 꾹 = 휠, Z 변신 해제\n"
+              << "F 상호작용(이상 현상), C 짧게 = 첫 변신 아이템 / 꾹 = 휠, Z 변신 해제\n"
               << "캡틴: 좌클릭 근접, 우클릭 가드(반사), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드\n"
-              << "R 소모품(욘두 화살) 사용, 죽었을 때 R 다시 하기, Shift+R 처음부터, ESC 설정(그래픽·감도·종료)\n"
+              << "R 소모품(욘두 화살) 사용, 죽었을 때 R 같은 방에서 재시작, Shift+R 처음부터, ESC 설정(그래픽·감도·종료)\n"
+              << "Shift+5 디버그: 현재 전투 방 즉시 클리어\n"
               << "Tab 큐브 화면: 바깥 드래그 = 큐브 전체 회전, 칸 위 드래그 = 한 면 회전\n"
               << "               더블클릭/Enter = 그 칸으로 이동, R = 큐브 초기화, Tab = 돌아가며 회전 적용\n";
 

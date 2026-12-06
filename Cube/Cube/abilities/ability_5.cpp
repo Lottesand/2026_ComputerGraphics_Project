@@ -1,7 +1,6 @@
 // 능력 5: 공기포, 빅라이트, 통과형 문, 타임보자기, 헬리콥터
 #include "../cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 
 #include <array>
 
@@ -268,8 +267,6 @@ void fireAir() {
     const glm::vec3 aim = eye + forward * 24.0f;
     const glm::vec3 direction = glm::normalize(aim - muzzle);
     shots.push_back({muzzle, direction, 30.0f});
-    if (hasSpecialAugment(SpecialAugment::TwinShot))
-        shots.push_back({muzzle, twinShotDirection(direction), 30.0f, 0.375f});
     addFx(0, muzzle, direction, 0.28f, 0.42f);
     addFx(0, muzzle + direction * 0.25f, direction, 0.22f, 0.30f);
     playSound("doraemon/air", 0.55f, 0.94f + 0.12f * (rand() / (float)RAND_MAX));
@@ -290,7 +287,7 @@ void tickAir(float dt) {
                 const glm::vec2 horizontal(shot.dir.x, shot.dir.z);
                 const float len = glm::length(horizontal);
                 if (len > 0.001f) {
-                    const glm::vec3 delta(specialPush(2.0f) * horizontal.x / len, 0, specialPush(2.0f) * horizontal.y / len);
+                    const glm::vec3 delta(2.0f * horizontal.x / len, 0, 2.0f * horizontal.y / len);
                     const float edge = ROOM_HALF - ENEMY_R;
                     const glm::vec3 destination = glm::clamp(enemy->pos + delta,
                         glm::vec3(-edge, enemy->pos.y, -edge), glm::vec3(edge, enemy->pos.y, edge));
@@ -330,7 +327,7 @@ void useLight() {
     lightFlash = 0.17f;
     if (Enemy* enemy = firstEnemy(eye, far, 0.05f)) {
         enemy->enlargedUntil = globalTime + LIGHT_TIME;
-        lightReadyAt = globalTime + specialCooldown(LIGHT_COOLDOWN);
+        lightReadyAt = globalTime + LIGHT_COOLDOWN;
         lightEnd = enemy->pos + glm::vec3(0, ENEMY_H * 0.7f, 0);
         lightFlash = 0.45f;
         spawnSparks(lightEnd, trim.color, 22, 3.1f);
@@ -349,8 +346,8 @@ void unfoldCloth() {
         clothCenter = enemy->pos + glm::vec3(0, ENEMY_H * enemyScale(*enemy) * 0.5f, 0);
     else
         clothCenter = surface.hit ? surface.pos + surface.normal * 0.09f : eye + forward * 9.0f;
-    clothTime = specialDuration(CLOTH_TIME);
-    clothReadyAt = globalTime + specialCooldown(CLOTH_COOLDOWN);
+    clothTime = CLOTH_TIME;
+    clothReadyAt = globalTime + CLOTH_COOLDOWN;
     spawnSparks(clothCenter, pink.color, 18, 2.7f);
     playSoundAt("doraemon/cloth", clothCenter, 0.9f);
 }
@@ -387,7 +384,7 @@ void tickFlight(float dt) {
     const glm::vec3 forward = horizontalForward(), right = glm::cross(forward, glm::vec3(0, 1, 0));
     const auto key = [](int code) { return glfwGetKey(gWindow, code) == GLFW_PRESS ? 1.0f : 0.0f; };
     glm::vec3 wish = forward * (key(GLFW_KEY_W) - key(GLFW_KEY_S)) + right * (key(GLFW_KEY_D) - key(GLFW_KEY_A));
-    if (glm::length(wish) > 0.01f) wish = glm::normalize(wish) * specialTravel(7.0f);
+    if (glm::length(wish) > 0.01f) wish = glm::normalize(wish) * 7.0f;
     player.vel.x = wish.x;
     player.vel.z = wish.z;
     const glm::vec3 head = player.pos + glm::vec3(0, PLAYER_H - 0.04f, 0);
@@ -427,7 +424,7 @@ void pressShift() {
 void release(AbilityKey key) {
     if (key == AK_Q && qPending) {
         qPending = false;
-        if (qHold < specialPrep(DOOR_HOLD)) placeDoor();
+        if (qHold < DOOR_HOLD) placeDoor();
     }
 }
 
@@ -476,7 +473,7 @@ void tick(float dt) {
     }
     if (qPending && abilityHeld(AK_Q)) {
         qHold += dt;
-        if (qHold >= specialPrep(DOOR_HOLD)) {
+        if (qHold >= DOOR_HOLD) {
             qPending = false;
             if (Door* target = aimedDoor()) {
                 addFx(3, target->center, target->normal, 0.4f, 1.0f);
@@ -839,7 +836,7 @@ void drawEffects() {
     }
     // 타임보자기: 감싼 자리에 빨강·파랑 시간 소용돌이 공 + 둘레를 거꾸로 도는 시계 셋
     if (clothTime > 0.0f) {
-        const float total = specialDuration(CLOTH_TIME);
+        const float total = CLOTH_TIME;
         const float open = std::max(0.04f, glm::smoothstep(0.0f, 0.32f, total - clothTime));
         const float fade = std::min(1.0f, clothTime / 0.4f), radius = CLOTH_RADIUS * open;
         fxDraw(roundMesh(), glm::translate(glm::mat4(1), clothCenter) * glm::scale(glm::mat4(1), glm::vec3(2.0f * radius)), 4, red.color, 0, 0.7f * fade);

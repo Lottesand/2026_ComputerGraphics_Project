@@ -2,7 +2,6 @@
 // 좌클 방패/주먹 번갈아 근접, 우클 가드(정면 반사, 6번 막으면 깨짐), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드
 #include "ability_1.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 
 CapState cap;
 const int GUARD_MAX = 6;            // 이만큼 막으면 가드가 깨진다
@@ -73,7 +72,7 @@ void capMelee() {
         spawnSparks(e.pos + glm::vec3(0, 1.2f, 0), held ? glm::vec3(0.9f, 0.9f, 1.0f) : glm::vec3(1.0f, 0.7f, 0.4f), 6, 3.0f);
         damageEnemy(e, dmg, fH);
         if (held && cap.meleeSide == 0) capFxHit(e.pos + glm::vec3(0, 1.2f, 0));   // 방패치기만 섬광 (주먹은 불꽃만)
-        if (e.alive) e.pos += fH * specialPush(0.8f);    // 살아남으면 밀려난다
+        if (e.alive) e.pos += fH * 0.8f;    // 살아남으면 밀려난다
         hit = true;
     }
     if (hit) playSound("captain/punch_hit", 1.0f, 0.95f + 0.1f * frand(0.0f, 1.0f));
@@ -237,7 +236,7 @@ static void updateShield(float dt) {
     case SH_HOME: {
         glm::vec3 d = eye - cap.sPos;
         float L = glm::length(d);
-        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = specialCooldown(Q_COOLDOWN); playSound("captain/catch"); break; }
+        if (L < 1.2f) { cap.shield = SH_HELD; cap.qCd = Q_COOLDOWN; playSound("captain/catch"); break; }
         glm::vec3 p1 = cap.sPos + d / L * std::min(step, L);
         shieldSweep(cap.sPos, p1);
         cap.sPos = p1;
@@ -277,7 +276,11 @@ static void capUpdate(float dt) {
     }
     if (cap.guarding != wasGuarding) playSound(cap.guarding ? "captain/guard_up" : "captain/guard_down", 0.8f);
     static float lastSlide = 0.0f;
-    if (slideT > 0.0f && lastSlide <= 0.0f) playSound("captain/slide", 0.8f);   // Shift 착지 슬라이드 시작
+    if (slideT > 0.0f && lastSlide <= 0.0f) {
+        slideT = 0.85f;
+        slideVel *= 1.30f;
+        playSound("captain/slide", 0.8f);
+    }
     lastSlide = slideT;
     if (abilityHeld(AK_LMB)) capMelee();
     updateShield(dt);

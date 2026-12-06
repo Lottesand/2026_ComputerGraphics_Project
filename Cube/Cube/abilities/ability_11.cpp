@@ -1,6 +1,5 @@
 #include "cube.h"
 #include "cooldown_hud.h"
-#include "../special_augments.h"
 #include <array>
 #include <iostream>
 
@@ -44,7 +43,7 @@ void aimRifle() { if (!holdingGrenade() && !usingKit()) aim = true; }
 void cloak() {
     if (globalTime < cloakReady) return;
     cloakUntil = globalTime + CLOAK_TIME;
-    cloakReady = globalTime + specialCooldown(15.0f);
+    cloakReady = globalTime + 15.0f;
     playSound("pubg/cloak", 0.8f);
     for (auto& enemy : enemies) { enemy.aimT = 0.0f; enemy.atkT = 0.0f; }
 }
@@ -130,7 +129,7 @@ void startHeal() {
     aim = false;
     healStart = player.pos;
     hitAt = player.hurtT;
-    healT = specialPrep(HEAL_TIME);
+    healT = HEAL_TIME;
     playSound("pubg/heal", 0.8f);
 }
 
@@ -141,17 +140,17 @@ void release(AbilityKey key) {
 }
 
 void detonate(glm::vec3 pos) {
-    grenadeReady = globalTime + specialCooldown(9.0f);
+    grenadeReady = globalTime + 9.0f;
     grenade = Throwable::None;
     playSoundAt("pubg/explode", pos, 1.0f);
     for (auto& enemy : enemies) {
         if (!enemy.alive || enemy.spawnT < 0.5f) continue;
         const glm::vec3 center = enemy.pos + glm::vec3(0, 0.7f, 0), delta = center - pos;
         const float dist = glm::length(delta);
-        if (dist <= specialRadius(BLAST) && !segmentBlocked(pos, center))
-            damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / specialRadius(BLAST)), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
+        if (dist <= BLAST && !segmentBlocked(pos, center))
+            damageEnemy(enemy, glm::mix(2.1f, 0.85f, dist / BLAST), dist > 0.01f ? delta / dist : glm::vec3(0, 1, 0));
     }
-    if (glm::distance(pos, eyePosition()) <= specialRadius(BLAST) && !segmentBlocked(pos, eyePosition())) hurtPlayer();
+    if (glm::distance(pos, eyePosition()) <= BLAST && !segmentBlocked(pos, eyePosition())) hurtPlayer();
     // 배그 수류탄: 한순간 하얀 섬광 → 짧은 주황 불덩이 → 굵은 회갈색 연기 기둥이 피어올라 오래 남고, 바닥으로 흙먼지 고리가 퍼진다.
     // 흙·돌 파편이 포물선으로 튀고 불티는 조금만
     const glm::vec3 up(0, 1, 0);
@@ -180,11 +179,11 @@ void tick(float dt) {
         if (!abilityHeld(AK_SHIFT) || glm::distance(healStart, player.pos) > 0.15f || player.hurtT > hitAt) healT = 0.0f;
         else if ((healT -= dt) <= 0.0f) {
             player.hp = std::min(stats.maxHp, player.hp + 1);
-            healReady = globalTime + specialCooldown(12.0f);
+            healReady = globalTime + 12.0f;
         }
         hitAt = player.hurtT;
     }
-    if (pinHeld && grenade == Throwable::Held && (pinT += dt) >= specialPrep(PIN_HOLD)) { arm(); return; }
+    if (pinHeld && grenade == Throwable::Held && (pinT += dt) >= PIN_HOLD) { arm(); return; }
     if (grenade == Throwable::Thrown) {
         const float motionDt = std::min(dt, fuse);
         grenadeVel.y -= 14.0f * motionDt;
@@ -203,7 +202,7 @@ void tick(float dt) {
         }
         for (auto& enemy : enemies) {
             if (!enemy.alive || enemy.rusher || enemy.drone ||
-                glm::distance(grenadePos, enemy.pos + glm::vec3(0, 0.65f, 0)) > specialRadius(BLAST)) continue;
+                glm::distance(grenadePos, enemy.pos + glm::vec3(0, 0.65f, 0)) > BLAST) continue;
             enemy.avoidFrom = grenadePos;
             enemy.avoidUntil = globalTime + 0.35f;
         }
@@ -615,11 +614,11 @@ void drawHud(Batch2D& b, int w, int h) {
     drawCooldownRow(b, w, ui, 58, "[SHIFT] FIRST AID", healReady - globalTime, usingKit() ? " HEALING" : " READY");
     if (hidden()) drawTextCentered(b, x, y + 38 * ui, ui, "GHILLIE ACTIVE", white);
     if (pinHeld && grenade == Throwable::Held)
-        b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / specialPrep(PIN_HOLD), 0.0f, 1.0f), 3 * ui, white);
+        b.rect(x - 22 * ui, y - 28 * ui, 44 * ui * glm::clamp(pinT / PIN_HOLD, 0.0f, 1.0f), 3 * ui, white);
     if (grenade == Throwable::Armed || grenade == Throwable::Thrown)
         drawTextCentered(b, x, y - 40 * ui, ui, "GRENADE " + std::to_string(static_cast<int>(ceilf(fuse))), white);
     if (usingKit())
-        b.rect(x - 27 * ui, y - 28 * ui, 54 * ui * (1.0f - healT / specialPrep(HEAL_TIME)), 3 * ui, white);
+        b.rect(x - 27 * ui, y - 28 * ui, 54 * ui * (1.0f - healT / HEAL_TIME), 3 * ui, white);
 }
 
 AbilityDef definition() {

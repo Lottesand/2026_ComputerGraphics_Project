@@ -1,10 +1,16 @@
 // 변신(능력) 시스템: 능력 등록·입력 전달, 랜덤 인카운터, 인벤토리 휠(C), 변신 해제(Z)
 // 능력 하나하나는 abilities/ability_N.cpp 에 있다 (ABILITIES.md)
 #include "cube.h"
+#include <array>
 
 int invSlots[8];                    // 휠 칸 (0 = 맨 위, 시계방향). -1 이면 빈 칸
 int transformItem = -1;             // 지금 변신한 아이템 번호 (-1 = 기본 플레이어)
 static bool itemObtained[ITEM_COUNT];
+static bool itemInReserve[ITEM_COUNT];
+static int combatRoomsCleared = 0;
+static std::array<int, 27> encounterRewards;
+int encounterNoticeCell = -1;
+int reserveSelection = -1;
 int encounterCell = -1, encounterItem = -1;
 bool encounterPlaced = false;       // 인카운터 칸에 들어와 있어서 아이템이 바닥에 놓였는지
 glm::vec3 encounterPos(0.0f);
@@ -59,6 +65,7 @@ bool abilityOwns(AbilityKey k) {
 
 bool abilityHeld(AbilityKey k) {
     if (abilityTestHold[k]) return true;
+    if (wheelOpen && (k == AK_LMB || k == AK_RMB)) return false;
     switch (k) {
     case AK_LMB: return glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     case AK_RMB: return glfwGetMouseButton(gWindow, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
@@ -89,47 +96,78 @@ void resetTransform() {
     for (int& s : invSlots) s = -1;
     transformItem = -1;
     for (bool& o : itemObtained) o = false;
-    encounterCell = encounterItem = -1;
+    for (bool& item : itemInReserve) item = false;
+    reserveSelection = -1;
+    combatRoomsCleared = 0;
+    encounterRewards.fill(-1);
+    encounterCell = encounterItem = encounterNoticeCell = -1;
     encounterPlaced = false;
     encounterBannerT = 0.0f;
+    resetAbilityState();
+}
+
+void resetAbilityState() {
     wheelOpen = false;
+    wheelSel = -1;
     cDownTime = -1.0;
     slideT = 0.0f;
     for (int i = 0; i < ITEM_COUNT; ++i)
         if (const AbilityDef* d = findAbility(i)) if (d->reset) d->reset();
 }
 
+void giveStartingAbility() {
+    invSlots[0] = ITEM_CAPTAIN;
+    itemObtained[ITEM_CAPTAIN] = true;
+}
+
 // ---------------- 랜덤 인카운터 ----------------
+bool hasEncounterInRoom(int cell) {
+    return cell >= 0 && cell < (int)encounterRewards.size() && encounterRewards[cell] >= 0;
+}
+
 void placeEncounter() {
+    if (hasEncounterInRoom(currentCell)) {
+        encounterCell = currentCell;
+    } else if (!hasEncounterInRoom(encounterCell)) {
+        const auto next = std::find_if(encounterRewards.begin(), encounterRewards.end(), [](int item) { return item >= 0; });
+        encounterCell = next == encounterRewards.end() ? -1 : (int)(next - encounterRewards.begin());
+    }
+    encounterItem = encounterCell < 0 ? -1 : encounterRewards[encounterCell];
     encounterPlaced = encounterCell >= 0 && currentCell == encounterCell;
     if (!encounterPlaced) return;
     encounterPos = glm::vec3(10.0f, 0.0f, 10.0f);
     for (int k = 0; k < 120; ++k) {
         const float R = 23.0f * ROOM_FILL - 4.0f;     // 예전 전투 범위 안
         glm::vec3 p(frand(-R, R), 0.0f, frand(-R, R));
-        // 바닥 가운데(아래층 포털)와 증강 물체 자리는 피한다
-        if (glm::length(glm::vec2(p.x, p.z)) > 8.0f && spotIsFree(p, 1.2f) && glm::length(p - augPickupPos) > 4.0f) { encounterPos = p; break; }
+        // 바닥 가운데의 아래층 포털 자리는 피한다
+        if (glm::length(glm::vec2(p.x, p.z)) > 8.0f && spotIsFree(p, 1.2f)) { encounterPos = p; break; }
     }
     encounterPos.y = standHeightAt(encounterPos, 0.6f);
 }
 
 void startEncounter(int cell, int item) {
-    encounterCell = cell;
-    encounterItem = item;
+    encounterRewards[cell] = item;
+    encounterNoticeCell = cell;
     encounterBannerT = 6.0f;
-    placeEncounter();
+    if (!encounterPlaced || currentCell == cell) {
+        encounterCell = cell;
+        placeEncounter();
+    }
 }
 
-// 방을 깰 때마다 절반 확률로, 다 만든(ready) 능력 중 아직 안 얻은 것 하나가 26칸 중 한 곳(지금 방 제외)에 나타난다
-void maybeStartEncounter() {
-    if (encounterCell >= 0 || std::find(std::begin(invSlots), std::end(invSlots), -1) == std::end(invSlots)) return;
+void recordAbilityRoomClear() {
+    if (++combatRoomsCleared % 2 != 0) return;
     std::vector<int> pool;
-    for (int i = 0; i < ITEM_COUNT; ++i)
-        if (!itemObtained[i] && findAbility(i) && findAbility(i)->ready) pool.push_back(i);
-    if (pool.empty() || frand(0, 1) > 0.5f) return;
+    for (int i = 0; i < ITEM_COUNT; ++i) {
+        if (i == ITEM_CAPTAIN || itemObtained[i] || !findAbility(i)) continue;
+        if (std::find(encounterRewards.begin(), encounterRewards.end(), i) == encounterRewards.end())
+            pool.push_back(i);
+    }
+    if (pool.empty()) return;
     int item = pool[std::min((int)pool.size() - 1, (int)frand(0.0f, (float)pool.size()))];
     int cell;
-    do { cell = (int)frand(0.0f, 26.999f); } while (cell == HUB_CELL || cell == currentCell);
+    do { cell = (int)frand(0.0f, 26.999f); }
+    while (cell == HUB_CELL || cell == currentCell || hasEncounterInRoom(cell));
     startEncounter(cell, item);
 }
 
@@ -137,10 +175,15 @@ bool nearEncounter() {
     return encounterPlaced && !player.dead && glm::length(player.pos + glm::vec3(0, 0.9f, 0) - (encounterPos + glm::vec3(0, 1.4f, 0))) < 3.2f;
 }
 
+void tryInteract() {
+    if (nearEncounter()) collectEncounter();
+}
+
 void collectEncounter() {
+    if (!encounterPlaced) return;
     const auto free = std::find(std::begin(invSlots), std::end(invSlots), -1);
     if (free == std::end(invSlots)) {
-        bannerText = "ABILITY WHEEL FULL";
+        bannerText = "WHEEL FULL - HOLD C, AIM AT A SLOT, RMB TO STOW";
         bannerT = 2.5f;
         return;
     }
@@ -148,23 +191,26 @@ void collectEncounter() {
     itemObtained[encounterItem] = true;
     bannerText = std::string("OBTAINED - ") + abilityName(encounterItem) + "   [C] TRANSFORM";
     bannerT = 4.0f;
-    encounterCell = encounterItem = -1;
-    encounterPlaced = false;
+    encounterRewards[encounterCell] = -1;
+    placeEncounter();
 }
 
 // 디버그: 인벤토리에 빈 칸이 있을 때 능력을 지급한다.
 void debugGiveItem(int item) {
-    if (!findAbility(item)) return;
-    for (int s : invSlots) if (s == item) return;
+    if (!findAbility(item) || itemObtained[item]) return;
     const auto free = std::find(std::begin(invSlots), std::end(invSlots), -1);
     if (free == std::end(invSlots)) {
-        bannerText = "ABILITY WHEEL FULL";
+        bannerText = "WHEEL FULL - HOLD C, AIM AT A SLOT, RMB TO STOW";
         bannerT = 2.5f;
         return;
     }
     *free = item;
     itemObtained[item] = true;
-    if (encounterItem == item) { encounterCell = encounterItem = -1; encounterPlaced = false; }
+    const auto pending = std::find(encounterRewards.begin(), encounterRewards.end(), item);
+    if (pending != encounterRewards.end()) {
+        *pending = -1;
+        if (encounterItem == item) placeEncounter();
+    }
     bannerText = std::string("DEBUG - ") + abilityName(item) + " ADDED   [C] TRANSFORM";
     bannerT = 2.5f;
 }
@@ -196,6 +242,42 @@ void revertTransform() {
 void equipFirstItem() {
     for (int s : invSlots)
         if (s >= 0) { equipItem(s); return; }
+}
+
+void wheelScroll(int direction) {
+    int item = reserveSelection < 0 ? (direction > 0 ? ITEM_COUNT - 1 : 0) : reserveSelection;
+    for (int i = 0; i < ITEM_COUNT; ++i) {
+        item = (item + direction + ITEM_COUNT) % ITEM_COUNT;
+        if (itemInReserve[item]) {
+            reserveSelection = item;
+            return;
+        }
+    }
+    reserveSelection = -1;
+}
+
+void editWheelSlot(bool remove) {
+    if (!wheelOpen || wheelSel < 0 || player.dead) return;
+    int& slotItem = invSlots[wheelSel];
+    if (remove) {
+        if (slotItem < 0) return;
+        if (slotItem == transformItem) {
+            revertTransform();
+            if (slotItem == transformItem) {
+                bannerText = "CANNOT STOW WHILE ABILITY IS ACTIVE";
+                bannerT = 2.5f;
+                return;
+            }
+        }
+        itemInReserve[slotItem] = true;
+        reserveSelection = slotItem;
+        slotItem = -1;
+    } else if (slotItem < 0 && reserveSelection >= 0) {
+        slotItem = reserveSelection;
+        itemInReserve[slotItem] = false;
+        wheelScroll(1);
+        wheelSel = -1;
+    }
 }
 
 void cKeyDown() { cDownTime = glfwGetTime(); }
