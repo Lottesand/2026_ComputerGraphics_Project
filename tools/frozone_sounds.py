@@ -19,9 +19,7 @@ TABLE = {
     "shatter": ({**SFX, "max": 0.8}, None), "freeze": ({**SFX, "max": 0.8}, None), "wave": ({**SFX, "max": 2.0}, None),
     "empty": ({**SFX, "max": 0.7}, None), "drink": ({**SFX, "max": 1.4}, None),
     "hurt1": ({**VO, "max": 0.6}, None), "hurt2": ({**VO, "max": 0.6}, None), "death": ({**VO, "max": 1.6}, None),
-    "vo_q1": ({**VO, "max": 1.5}, None), "vo_q2": ({**VO, "max": 2.0}, None),
-    "vo_freeze": ({**VO, "max": 1.6}, None), "vo_drink": ({**VO, "max": 2.7}, None),
-}
+}   # 대사 vo_* 는 한국어로 바꿔 tools/voice_lines.py 가 만든다 (예전 영어 대사는 raw 에만)
 
 
 def read(path):

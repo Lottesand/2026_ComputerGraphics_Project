@@ -54,6 +54,7 @@ float rideSpeed = 0.0f, rideSide = 0.0f, rideDir = 1.0f, detachUntil = 0.0f, ska
 // 소리 (assets/sounds/frozone, 만든 방법은 ABILITIES.md 프로존 소리)
 int sprayLoop = 0, skateLoop = 0;
 float formWait = 0.0f, wallWait = 0.0f, freezeWait = 0.0f, voiceReady = 0.0f, lastHurtT = 0.0f;
+int lastKills = 0;
 bool wasDead = false, thirsty = false;
 
 glm::vec3 flatForward() { return {sinf(player.yaw), 0.0f, -cosf(player.yaw)}; }
@@ -125,10 +126,10 @@ void loopSet(int& id, const char* name, bool on, float volume, float pitch = 1.0
     if (!id) id = loopSound(name, volume, pitch);
     else setSoundVolume(id, volume, pitch);
 }
-// 대사는 4초에 한 번까지 (겹치면 시끄럽다)
-void speak(const char* name) {
-    if (globalTime < voiceReady) return;
-    voiceReady = globalTime + 4.0f;
+// 대사는 한 번에 하나: 말하는 동안(2.6초, 가장 긴 줄 길이) 새 대사는 건너뛴다. force 는 끊고 들어간다
+void speak(const char* name, float chance = 1.0f, bool force = false) {
+    if ((!force && globalTime < voiceReady) || rnd() > chance) return;
+    voiceReady = globalTime + 2.6f;
     playSound(name, 1.5f);
 }
 
@@ -447,7 +448,7 @@ void freeze(Enemy& enemy, float seconds) {
     spawnSparks(enemy.pos + glm::vec3(0, 0.9f, 0), frostGlow.color, 18, 4.4f);
     puffBurst(enemy.pos + glm::vec3(0, 0.5f, 0), 2, 1.4f, 0.9f);
     if (freezeWait <= 0.0f) { playSoundAt("frozone/freeze", enemy.pos, 0.9f, 0.95f + 0.1f * rnd()); freezeWait = 0.12f; }
-    if (rnd() < 0.25f) speak("frozone/vo_freeze");
+    speak("frozone/vo_freeze", 0.3f);
 }
 
 void shatter(Enemy& enemy, glm::vec3 dir, float damageScale) {
@@ -540,8 +541,7 @@ void flashFreeze() {
     wave = {eyePosition(), forwardDir(), 0.0f, true};
     flashPose = FLASH_POSE;
     playSound("frozone/wave");
-    voiceReady = 0.0f;
-    speak("frozone/vo_q");
+    speak("frozone/vo_q", 1.0f, true);
     const auto inCone = [&](glm::vec3 pos) {
         const glm::vec3 offset = pos - wave.origin;
         const float distance = glm::length(offset);
@@ -707,6 +707,12 @@ void clearRoom() {
     loopSet(skateLoop, "", false, 0.0f);
     wasDead = player.dead;
     lastHurtT = player.hurtT;
+    lastKills = kills;
+}
+
+void equip() {
+    clearRoom();
+    speak("frozone/vo_equip", 1.0f, true);
 }
 
 // 반복 소리(냉기 줄기·얼음 타기)와 맞음·죽음 (hurtPlayer 가 hurtT 를 1 로 올리고, 죽으면 player.dead)
@@ -722,6 +728,8 @@ void tickSound(float dt) {
     else if (!player.dead && player.hurtT > lastHurtT + 0.5f) playSound("frozone/hurt", 0.9f, 0.95f + 0.1f * rnd());
     wasDead = player.dead;
     lastHurtT = player.hurtT;
+    if (kills > lastKills) speak("frozone/vo_kill", 0.35f);     // 새 판에서 0 으로 돌아가면 그냥 따라간다
+    lastKills = kills;
 }
 
 void reset() {
@@ -1422,7 +1430,7 @@ AbilityDef definition() {
     ability.flightVelocity = iceVelocity;
     ability.enemyBulletBarrier = iceBarrier;
     ability.update = tick;
-    ability.equip = clearRoom;
+    ability.equip = equip;
     ability.unequip = clearRoom;
     ability.enterRoom = clearRoom;
     ability.reset = reset;

@@ -742,6 +742,26 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
   굽기 `python -E tools/bake_model.py <raw>/<이름>3d/model.glb --name <이름> --out Cube/Cube/assets/characters/doraemon --tex 512`. 원본은 `raw/` (커밋 안 함). 모델이 없으면 예전 코드 도형.
 - **소리** `assets/sounds/doraemon/` 8개 (약 0.76 MB): Unity AI ElevenLabs Sound Effects V3 (wav_mono, prompt_influence 0.6, 각 2 크레딧) → `python -E tools/doraemon_sounds.py`.
   `air` 공기포 펑 · `air_hit` 맞음 · `pocket` 도구 꺼내기(키를 처음 눌러 바꿀 때) · `light` 빅라이트 · `door` 문 설치·삭제 · `warp` 문 통과 · `cloth` 타임보자기 · `copter` 비행 반복.
+- **더빙 대사·웃음·기합** (2026-12-06, 브랜치 `ability/voice-1206`, 사용자 결정: 도라에몽만 한국어 더빙에서, 장착은 대사, 나머지는 웃음·기합): 11개 약 0.4 MB.
+  유튜브 클립 오디오를 `yt-dlp` 로 받아 `raw/sounds/voice/doraemon/<id>.wav` (커밋 안 함), faster-whisper small 단어 시각으로 위치를 찾고
+  `python -E tools/voice_lines.py` 의 `DUB` 표(초 단위)대로 자른다. 클립: MKQNBV3vvS4 "심형탁과 전화한 도라에몽 (CV. 채민지)",
+  xkN5lm53RD8 "도라에몽(2대) 성우 샘플 (CV. 문남숙)", xYInrq9BM6I "도라에몽(4대) 성우 샘플 (CV. 윤아영)", wnRLvCUv8JY "도라에몽(3대) 성우 샘플 (CV. 채민지)",
+  ENI70IphXC8 에몽클립 "무려 3단이 된 공기포". (7VAer_DlIIU "도라에몽 명대사 음원" 도 받았지만 쓸 짧은 줄이 없어 안 씀.)
+  주의: 귀로 듣고 고르지 않았다. 웃음 `vo_laugh1` 은 자막에 안 잡혀 스펙트로그램(목소리 배음이 세 번 오르내림)으로 골랐고,
+  `vo_shout2` "맞춰봐라!" 는 장면 클립이라 도라에몽 목소리인지 확인 못 했다. 성우가 대(代)마다 달라 목소리가 조금씩 다르다.
+
+| 순간 | 소리 (변형) | 확률 |
+|---|---|---|
+| 장착 | `vo_equip` "맞아! 나 도라에몽이야!" / "안녕하세요!" / "나왔어!" | 항상 (끊고 들어감) |
+| Q 문 설치 | `vo_shout` 기합 "에이!" / "맞춰봐라!" / "좋아!" | 50 % |
+| RMB 빅라이트가 적에 닿음 | `vo_shout` | 60 % |
+| E 타임보자기 | `vo_stop` "그만!" | 항상 (끊고 들어감) |
+| Shift 대나무 헬리콥터 | `vo_laugh1` 웃음 "우후후" | 60 % |
+| 처치 | `vo_laugh` 웃음 "우후후" / "됐어!" | 40 % |
+| 맞음 | `vo_hurt` "응?" | 60 %, 4초에 한 번 |
+| 죽음 | `vo_death` "엄마!" | 항상 (끊고 들어감) |
+
+  한 번에 하나 (`say`: 1.9초 안엔 새 대사를 건너뜀). LMB 공기포는 연사라 대사가 없다.
 - **이펙트** `ability_5.cpp` 셰이더 `FX_VS/FX_FS` (더하기 섞기): 공기 고리(일렁이는 충격파 테두리, 탄은 고리 넷 꼬리), 맞은 자리 공기 껍질, 빅라이트 노란 빛기둥·시계 반짝임,
   열린 문 안 분홍·하늘 소용돌이, 타임보자기는 빨강·파랑 나선 시간 공 + 거꾸로 도는 시계 셋 + 멈춘 적 머리 위 시계. 타임보자기 천은 빨강/파랑 양면 + 흰 시계 무늬.
 - 확인: `--viewshot 5 lmbhold|e3|rmb|q|shift`. 설치된 문(월드)·열린 문 소용돌이는 viewshot 동작이 없어 화면으로 못 봤다.
@@ -808,11 +828,22 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 | `wave` | massive freezing blast wave, deep cold whoom, ice spikes erupting | Q 순간 냉각 |
 | `drink` | gulping water quickly from a paper cup | E 물 마시기 |
 | `hurt1~2`, `death` | short low pained grunt / long pained groan with a soft icy crackle | 맞을 때, 죽을 때 |
-| `vo_q1` "Chill out!", `vo_q2` "Time to cool things off." | 대사 | Q |
-| `vo_freeze` "Ice to meet ya." | 대사 | 적을 얼릴 때 1/4 확률 |
-| `vo_drink` "(한숨) Gotta stay hydrated." | 대사 | 물이 30 % 아래일 때 마시고 나서 |
 
-  대사는 4초에 한 번까지만 (`speak`).
+- **한국어 대사** (2026-12-06, 브랜치 `ability/voice-1206`, 예전 영어 대사 4개를 바꿈): 목소리 Roger (예전과 같은 목소리), 9줄.
+  만드는 법: Unity AI `elevenlabs-tts-v4` (wav_mono, 줄당 15~18 크레딧) 한국어 글 → `raw/sounds/voice/<능력>/` (커밋 안 함, 대사 목록 `raw/sounds/voice/lines.tsv`)
+  → `python -E tools/voice_lines.py` (앞뒤 무음 자르기·정규화, 22 kHz 모노). 오디오 태그 `[sighs]`·`[laughs]`·`[shouting]` 으로 말투를 줬다.
+  캐릭터·도구 고유 이름(프로존·손오공·여의봉·근두운)을 넣은 글은 콘텐츠 필터에 막혀(과금 없음) 이름을 뺀 글로 다시 만들었다.
+
+| 순간 | 대사 (변형) | 확률 |
+|---|---|---|
+| 장착 | `vo_equip` "자, 시원하게 가 볼까?" / "얼음 바람이 분다." | 항상 (끊고 들어감) |
+| Q 순간 냉각 | `vo_q` "진정들 하라고!" / "열 좀 식혀 주지." | 항상 (끊고 들어감) |
+| 적을 얼릴 때 | `vo_freeze` "얼어붙어라!" / "꽁꽁 얼려 주마." | 30 % |
+| 처치 | `vo_kill` "쿨하게 끝." / "깔끔하네." | 35 % |
+| E 물 마시기 | `vo_drink` "(한숨) 물은 자주 마셔야지." | 물을 바닥까지 쓰고 마셨을 때 |
+| 맞음·죽음 | (대사 없음, 위 `hurt`·`death` 신음) | |
+
+  대사는 한 번에 하나 (`speak`: 2.6초 안엔 새 대사를 건너뜀, 장착·Q 는 끊고 들어감).
 
 ## 능력 9 포 (쿵푸팬더): 생성 에셋 (2026-12-05)
 
@@ -1004,6 +1035,24 @@ Meshy (쓴 크레딧 57 / 한도 100):
 | `wukong/hurt` (hurt1, hurt2 중 무작위) | 0.60 / 0.49 s | A heroic monkey warrior taking a blow: a gruff short 'hngh' pain grunt with a brief monkey chatter yelp. / A heroic monkey warrior getting hit: a short sharp pained grunt mixed with a quick angry monkey screech. | 맞을 때 (`player.hurtT` 가 뛰면) |
 | `wukong/death` | 1.46 s | A heroic monkey warrior defeated: a long anguished warrior cry turning into a fading monkey wail, ending with a soft magical golden shimmer dissolving away. | 죽을 때 (`player.dead`) |
 | `wukong/land` | 0.59 s | A fluffy magic cloud landing: a soft thick cushiony puff of air and dust with a gentle low thump. | 근두운이 다 타서 흩어질 때 |
+
+**한국어 대사** (2026-12-06, 브랜치 `ability/voice-1206`): 목소리 Callum (장난스러운 허스키), 9줄.
+만드는 법: Unity AI `elevenlabs-tts-v4` (wav_mono, 줄당 15~18 크레딧) 한국어 글 → `raw/sounds/voice/<능력>/` (커밋 안 함, 대사 목록 `raw/sounds/voice/lines.tsv`)
+→ `python -E tools/voice_lines.py` (앞뒤 무음 자르기·정규화, 22 kHz 모노). 오디오 태그 `[sighs]`·`[laughs]`·`[shouting]` 으로 말투를 줬다.
+캐릭터·도구 고유 이름(프로존·손오공·여의봉·근두운)을 넣은 글은 콘텐츠 필터에 막혀(과금 없음) 이름을 뺀 글로 다시 만들었다.
+
+| 순간 | 대사 (변형) | 확률 |
+|---|---|---|
+| 장착 | `vo_equip` "이 몸께서 납시셨다!" / "(웃음) 놀아 볼까?" | 항상 (끊고 들어감) |
+| RMB 늘이기 놓을 때 | `vo_extend` "늘어나라!" | 30 % + 모은 만큼 50 % 더 |
+| Q 거대 봉 | `vo_q` "봉아, 커져라!" | 항상 (끊고 들어감) |
+| E 분신 (털 불기 시작) | `vo_clone` "분신술!" | 항상 (끊고 들어감) |
+| Shift 근두운 | `vo_cloud` "구름아, 가자!" | 70 % |
+| 처치 | `vo_kill` "이 정도쯤이야!" / "(웃음) 약하구나!" | 35 % |
+| 4초 안 3킬 | `vo_laugh` "하하하!" | 항상 |
+| 맞음·죽음 | (대사 없음, 위 `hurt`·`death`) | |
+
+대사는 한 번에 하나 (`say`: 2.4초 안엔 새 대사를 건너뜀).
 
 **동작·타격감·이펙트** (2026-12-06, 사용자 요청으로 에셋만 두고 처음부터 다시 만듦. 검은신화 오공 느낌):
 - **1인칭 봉 자세**는 `Pose` (두 손 가운데 위치 + 봉 방향 yaw·pitch, 카메라 공간) 하나로 정하고, 두 팔은 그 봉을 쥔다 (팔꿈치는 주먹을 따라감,
