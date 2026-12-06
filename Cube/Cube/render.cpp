@@ -586,7 +586,8 @@ void drawWorld(bool withEffects) {
         Material rope{ glm::vec3(0.75f, 0.95f, 1.0f), 0.0f, 1.0f, 2.5f, 0 };
         if (L > 0.05f) drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), hand + d * 0.5f) * orientTo(d) * glm::scale(glm::mat4(1.0f), glm::vec3(0.035f, 0.035f, L)), rope);
     }
-    for (const auto& e : enemies) drawEnemy(e);
+    for (const auto& e : enemies) if (e.kind != EK_MIRROR) drawEnemy(e);   // 보스 거울의 대리 적은 drawBoss 가 거울로 그린다
+    drawBoss();
     for (const auto& s : shards) {
         float fade = std::min(1.0f, s.life);
         glm::mat4 m = glm::translate(glm::mat4(1.0f), s.pos) * glm::rotate(glm::mat4(1.0f), s.angle, s.axis);

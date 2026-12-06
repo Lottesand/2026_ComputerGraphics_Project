@@ -155,6 +155,7 @@ void renderHUD(int w, int h) {
         }
     }
 
+    drawBossHud(b, w, h);
     const AbilityDef* ab = curAbility();
     if (ab) {
         if (ab->drawHud) ab->drawHud(b, w, h);
