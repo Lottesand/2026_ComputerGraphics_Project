@@ -1531,6 +1531,22 @@ void shotScript(int frame, int w, int h) {
         for (int k : waveEnemyKinds(1, 200)) onlyStart = onlyStart && (k == 1 || k == 5);
         eu(onlyStart, "waves use unlocked kinds only");
         eu(mutantChance() == 0.0f, "no mutant before two clears");
+        // 캡틴만으로 드림코어(칸 11): 디딜 곳이 적어도 드론으로 바뀌지 않고, 공중에 떠 있는 동안엔 첫 웨이브가 안 나온다
+        travelTo(11, glm::vec3(0.0f));
+        player.hp = 1000;
+        player.pos.y += 40.0f; player.vel = glm::vec3(0); player.onGround = false;
+        wave = 0; waveTimer = 0.0f; enemies.clear();
+        update(0.01f);
+        const bool waitsForLanding = wave == 0 && enemies.empty();
+        player.pos.y -= 40.0f;
+        int drones = 0, total = 0;
+        for (int r = 0; r < 3; ++r) {
+            enemies.clear(); wave = 0; spawnWave();
+            for (const auto& e : enemies) { drones += e.drone; ++total; }
+        }
+        enemies.clear(); wave = 0;
+        eu(drones == 0 && total > 0, "captain only: no drones in room 11 (" + std::to_string(total) + " enemies)");
+        eu(waitsForLanding, "first wave waits until the player lands");
         debugGiveItem(8);                               // 포: 방패병 둘째 → 강화 방패병
         debugGiveItem(6);                               // 마리오: 돌연변이
         news = refreshEnemyUnlocks();
