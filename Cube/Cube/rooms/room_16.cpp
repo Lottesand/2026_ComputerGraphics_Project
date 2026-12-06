@@ -8,7 +8,7 @@
 //         후처리는 STYLE_FLAT: 외곽선·블룸·톤 보정·비네트 없음
 //   충돌: 바닥 판(위를 향한 면) + 벽 칸(가파른 면)으로 구운 보이지 않는 상자(<구역>_col.bin). 여러 층이 겹쳐도 된다
 //   바닥 없음(열린 방): 밖으로 떨어지면 하늘 반대쪽에서 다시 떨어진다.
-//   허공 가장자리 막기: 걸어서·뛰어서 닿는 바닥 옆이 허공인 칸마다 보이는 벽 (<구역>_fence.bin, tools/room16_fence.py).
+//   허공 가장자리 막기: 걸어서·뛰어서 닿는 바닥 옆이 허공인 칸마다 안 보이는 벽 (<구역>_fence.bin, tools/room16_fence.py). 그리면 성 모양을 가린다
 //     둘레 절벽 꼭대기·호수 모서리·성 지붕과 탑 가장자리에 절벽과 같은 회색 돌벽. 둘레 벽은 웹스윙으로 넘을 수 있다 (하늘 포털 자리)
 #include "../cube.h"
 
@@ -22,7 +22,7 @@ const Box DOOR_SHUT{ glm::vec3(0.0f, 49.375f, -37.5f), glm::vec3(3.1f, 2.75f, 1.
 
 LevelMesh* grounds = nullptr;
 Model* starDoor = nullptr;
-std::vector<Box> fences;                // 허공 가장자리 벽 (보이는 충돌 상자)
+std::vector<Box> fences;                // 허공 가장자리 벽 (안 보이는 충돌 상자)
 Mesh rockMesh;
 bool loaded = false;
 
@@ -72,9 +72,10 @@ void load() {
     if (!f.read(magic, 4) || std::string(magic, 4) != "CCOL" || !f.read((char*)&n, 4) || n > 100000) return;
     std::vector<float> d((size_t)n * 6);
     if (!f.read((char*)d.data(), d.size() * sizeof(float))) return;
-    const Material stone{ glm::vec3(0.62f, 0.62f, 0.64f), 0.05f, 8.0f, 0.0f, PAT_NOISE };     // 둘레 절벽 색
-    for (uint32_t i = 0; i < n; ++i)
-        fences.push_back({ glm::vec3(d[i * 6], d[i * 6 + 1], d[i * 6 + 2]), glm::vec3(d[i * 6 + 3], d[i * 6 + 4], d[i * 6 + 5]), stone, true });
+    for (uint32_t i = 0; i < n; ++i) {
+        fences.push_back({ glm::vec3(d[i * 6], d[i * 6 + 1], d[i * 6 + 2]), glm::vec3(d[i * 6 + 3], d[i * 6 + 4], d[i * 6 + 5]), Material{}, true });
+        fences.back().hidden = true;
+    }
 }
 
 void build() {
