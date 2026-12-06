@@ -128,7 +128,7 @@ python tools/check_shaders.py
 | 12 | -1,0,0 | 오버워치 킹스 로우 (원작 맵 이식, 밤, 176m 로 자름) | 이식 (tools/ow_crop_obj.py → py -3.13 tools/ow_decimate_obj.py → bake_level_room.py, --room 12) | |
 | 13 | 0,0,0 | 열차 허브 (기획 0번, `hub.cpp`) | 있음 | |
 | 14 | 1,0,0 | 오징어 게임 맵 |  | |
-| 15 | -1,1,0 | 칼바람 맵 (원작 맵 이식, 떠 있는 다리) | 이식 (python tools/bake_level_room.py --room 15) | |
+| 15 | -1,1,0 | 칼바람 맵 (원작 맵 이식, 떠 있는 다리) | 이식 (python tools/bake_level_room.py --room 15). 12/06 원작의 1.25배로 키움 (다리 한가운데 윗면 (0,58,0) 기준으로 그림·충돌·조명 같이, 방 반경 113.5m). 방벽은 아직 | |
 | 16 | 0,1,0 | 마리오 64 성 (원작 성 마당 이식, 떠 있는 섬) | 이식 (python tools/bake_level_room.py --room 16) | |
 | 17 | 1,1,0 | 느와르 |  | |
 | 18 | -1,-1,1 | 마블 스타크 타워 |  | |
