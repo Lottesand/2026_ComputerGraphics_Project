@@ -6,10 +6,11 @@
 static const char* DIR = "assets/rooms/02/";
 static const float H = ROOM_HALF, TOP = ROOM_HALF * 2.0f;
 
-// 무늬 8 = 나무 마루 (room_02.frag). ks 0.96 / 0.97 은 frag 가 알아보는 표시: 창 유리·샹들리에 전구의 밝은 텍셀을 빛나게 한다
+// 무늬 8 나무 마루, 9 놋쇠, 10 주철, 11 나무 상자 (room_02.frag 가 결·녹·리벳·판자·모서리 베벨을 그린다). +10 = 둥근 메쉬 (상자 베벨 없이)
+// ks 0.96 / 0.97 은 frag 가 알아보는 표시: 창 유리·샹들리에 전구의 밝은 텍셀을 빛나게 한다
 static const Material WOOD{ glm::vec3(0.46f, 0.28f, 0.15f), 0.45f, 40.0f, 0.0f, 8 };
-static const Material IRON{ glm::vec3(0.16f, 0.14f, 0.12f), 0.6f, 48.0f, 0.0f, PAT_PLAIN, TEX_METAL, 4.0f };
-static const Material BRASS{ glm::vec3(0.75f, 0.55f, 0.25f), 0.9f, 64.0f, 0.0f, PAT_PLAIN, TEX_METAL, 3.0f };
+static const Material IRON{ glm::vec3(0.16f, 0.14f, 0.12f), 0.6f, 48.0f, 0.0f, 10 };
+static const Material BRASS{ glm::vec3(0.75f, 0.55f, 0.25f), 0.9f, 64.0f, 0.0f, 9 };
 static const Material DUST{ glm::vec3(1.0f, 0.8f, 0.5f), 0.0f, 1.0f, 2.2f, 0 };
 
 static Model *mGear, *mPendulum, *mChain, *mChandelier;
@@ -26,9 +27,116 @@ static glm::mat4 rotY(float a) { return glm::rotate(glm::mat4(1.0f), a, glm::vec
 // 태엽탑 A: 데크 j 윗면 높이. 맨 아래 20m, 1층 = 1층 회랑(36.54) 바로 위, 5층 = 2층 회랑(104.54)
 static const float AX = 0.0f, AZ = -44.0f, D0 = 20.0f, DS = (104.54f - D0) / 5.0f, SPR = 22.0f;
 static float deckY(int j) { return D0 + DS * j; }
-static const Material CRATE = bo::mat(glm::vec3(0.52f, 0.36f, 0.22f), TEX_CRATE, 2.0f);
+static const Material CRATE{ glm::vec3(0.52f, 0.36f, 0.22f), 0.25f, 20.0f, 0.0f, 11 };
 static const Material LAMP = bo::glow(glm::vec3(1.0f, 0.72f, 0.4f), 4.0f);
 static const glm::vec3 WARM(1.0f, 0.66f, 0.36f);
+
+// ===== 둥근 메쉬 (빅벤 기계실처럼 원통 몸통·톱니 데크·부채꼴 디딤판). 방 좌표로 한 번 만들어 draw 에서 그린다 =====
+static Mesh cylM, towerAM, towerBM, bandM, gearDeckM, inlayM, rimM, wedgeM, weightM, roofM, lampM;
+struct Piece { const Mesh* m; glm::mat4 M; Material mat; };
+static std::vector<Piece> pieces;
+static Material round(Material m) { m.pattern += 10; return m; }
+
+// 법선 쪽에서 반시계로 보이게 삼각형 하나
+static void tri(std::vector<float>& v, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 na, glm::vec3 nb, glm::vec3 nc) {
+    glm::vec3 f = glm::cross(b - a, c - a);
+    if (glm::length(f) < 1e-7f) return;
+    if (glm::dot(f, na + nb + nc) < 0.0f) { std::swap(b, c); std::swap(nb, nc); }
+    pushVert(v, a, na); pushVert(v, b, nb); pushVert(v, c, nc);
+}
+// 회전체: 단면 (반지름, 높이) 을 축 아래 → 바깥 → 위 → 축 순서로 주면 바깥 법선. 둘레는 부드럽게, 단면 꺾임은 각지게 (몰딩)
+static Mesh lathe(const std::vector<glm::vec2>& p, int seg = 48) {
+    std::vector<float> v;
+    for (size_t k = 0; k + 1 < p.size(); ++k) {
+        glm::vec2 d = p[k + 1] - p[k];
+        if (glm::length(d) < 1e-5f) continue;
+        glm::vec2 n = glm::normalize(glm::vec2(d.y, -d.x));
+        for (int i = 0; i < seg; ++i) {
+            float a0 = 2 * PI * i / seg, a1 = 2 * PI * (i + 1) / seg;
+            auto P = [](glm::vec2 q, float a) { return glm::vec3(q.x * cosf(a), q.y, q.x * sinf(a)); };
+            glm::vec3 n0(n.x * cosf(a0), n.y, n.x * sinf(a0)), n1(n.x * cosf(a1), n.y, n.x * sinf(a1));
+            glm::vec3 A = P(p[k], a0), B = P(p[k], a1), C = P(p[k + 1], a1), D = P(p[k + 1], a0);
+            tri(v, A, B, C, n0, n1, n1);
+            tri(v, A, C, D, n0, n1, n0);
+        }
+    }
+    return uploadMesh(v);
+}
+// 납작한 판: 바닥 다각형(xz, 가운데 c 에서 보아 별 모양)을 y0~y1 로 밀어 올림. 옆면은 각진 법선
+static Mesh extrude(const std::vector<glm::vec2>& poly, glm::vec2 c, float y0, float y1) {
+    std::vector<float> v;
+    const glm::vec3 up(0, 1, 0);
+    for (size_t i = 0; i < poly.size(); ++i) {
+        glm::vec2 a = poly[i], b = poly[(i + 1) % poly.size()];
+        glm::vec3 A0(a.x, y0, a.y), B0(b.x, y0, b.y), A1(a.x, y1, a.y), B1(b.x, y1, b.y), C0(c.x, y0, c.y), C1(c.x, y1, c.y);
+        tri(v, C1, A1, B1, up, up, up);
+        tri(v, C0, B0, A0, -up, -up, -up);
+        glm::vec2 e = b - a, m = (a + b) * 0.5f - c;
+        glm::vec3 n = glm::normalize(glm::vec3(e.y, 0, -e.x));
+        if (n.x * m.x + n.z * m.y < 0.0f) n = -n;
+        tri(v, A0, B0, B1, n, n, n);
+        tri(v, A0, B1, A1, n, n, n);
+    }
+    return uploadMesh(v);
+}
+static void buildMeshes() {
+    if (cylM.vao) return;
+    cylM = lathe({ { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } }, 20);                     // 반지름 1, 높이 0~1
+    const float hA = deckY(5) - 1.0f, hB = deckY(3) - 1.0f;
+    auto body = [](float r, float h) {          // 주춧돌·몰딩 달린 원통 몸통
+        return lathe({ { 0, 0 }, { r * 1.22f, 0 }, { r * 1.22f, 1.4f }, { r * 1.1f, 2.0f }, { r, 2.4f }, { r, h - 2.6f },
+                       { r * 1.08f, h - 2.0f }, { r * 1.08f, h - 0.6f }, { r * 1.14f, h }, { 0, h } }, 56);
+    };
+    towerAM = body(6.0f, hA);
+    towerBM = body(4.0f, hB);
+    bandM = lathe({ { 0, 0 }, { 6.5f, 0 }, { 6.75f, 0.2f }, { 6.75f, 0.6f }, { 6.5f, 0.8f }, { 0, 0.8f } }, 56);    // 몸통 놋쇠 띠
+    // 톱니 데크 (탑 A): 뿌리 12m, 이 끝 13.2m, 이 28개, 두께 1m (윗면 y = 0)
+    std::vector<glm::vec2> g;
+    const int NT = 28;
+    for (int i = 0; i < NT; ++i) {
+        float a = 2 * PI * i / NT, s = 2 * PI / NT;
+        for (glm::vec2 q : { glm::vec2(0.0f, 12.0f), glm::vec2(0.28f, 12.0f), glm::vec2(0.4f, 13.2f), glm::vec2(0.78f, 13.2f), glm::vec2(0.9f, 12.0f) })
+            g.push_back(glm::vec2(cosf(a + q.x * s), sinf(a + q.x * s)) * q.y);
+    }
+    gearDeckM = extrude(g, glm::vec2(0.0f), -1.0f, 0.0f);
+    inlayM = lathe({ { 0, 0 }, { 10.6f, 0 }, { 10.6f, 0.06f }, { 0, 0.06f } }, 56);                                   // 나무 상판
+    rimM = lathe({ { 10.5f, 0 }, { 11.5f, 0 }, { 11.5f, 0.08f }, { 11.3f, 0.14f }, { 10.7f, 0.14f }, { 10.5f, 0.08f }, { 10.5f, 0 } }, 56);  // 놋쇠 테
+    // 나선 계단 디딤판: 반지름 19.5~24.5, 한 칸 각도보다 조금 넓게 (윗면 y = 0, 두께 0.5)
+    std::vector<glm::vec2> w;
+    const float ha = glm::two_pi<float>() / 32.0f * 0.56f;
+    for (int i = 0; i <= 6; ++i) { float a = -ha + 2 * ha * i / 6; w.push_back(glm::vec2(cosf(a), sinf(a)) * 24.5f); }
+    for (int i = 6; i >= 0; --i) { float a = -ha + 2 * ha * i / 6; w.push_back(glm::vec2(cosf(a), sinf(a)) * 19.5f); }
+    wedgeM = extrude(w, glm::vec2(22.0f, 0.0f), -0.5f, 0.0f);
+    // 천장 추: 고리 + 원통 + 둥근 바닥 (높이 7, 반지름 2, 가운데 y = 0)
+    weightM = lathe({ { 0, -3.5f }, { 0.9f, -3.4f }, { 1.6f, -3.0f }, { 2.0f, -2.2f }, { 2.0f, 2.4f }, { 1.7f, 2.7f }, { 1.7f, 3.0f }, { 0.5f, 3.2f }, { 0.5f, 3.5f }, { 0, 3.5f } }, 32);
+    // 망루 원뿔 지붕 (처마 반지름 7.2, 높이 6, 꼭대기 장식)
+    roofM = lathe({ { 0, 0 }, { 7.2f, 0 }, { 7.2f, 0.5f }, { 6.6f, 0.8f }, { 0.6f, 6.0f }, { 0.6f, 6.6f }, { 0.25f, 8.0f }, { 0, 8.2f } }, 40);
+    lampM = lathe({ { 0, -0.5f }, { 0.25f, -0.45f }, { 0.45f, -0.2f }, { 0.5f, 0.0f }, { 0.45f, 0.2f }, { 0.25f, 0.45f }, { 0, 0.5f } }, 16);  // 지름 1
+}
+static void piece(const Mesh& m, glm::mat4 M, const Material& mat) { pieces.push_back({ &m, M, mat }); }
+
+static void hiddenBox(glm::vec3 c, glm::vec3 s) {
+    Box b{ c, s, M_DARK, true };
+    b.hidden = true;
+    localBoxes.push_back(b);
+}
+// 원통 충돌: 모서리 각도가 15~75도인 상자 다섯을 겹쳐 원에 가깝게 (안쪽으로 많아야 반지름의 6%)
+static void cylBox(float x, float z, float y0, float y1, float r) {
+    for (float deg : { 15.0f, 30.0f, 45.0f, 60.0f, 75.0f }) {
+        float a = glm::radians(deg);
+        hiddenBox({ x, (y0 + y1) * 0.5f, z }, { 2 * r * cosf(a), y1 - y0, 2 * r * sinf(a) });
+    }
+}
+// bo::column 대신 둥근 기둥 (굵기 w = 지름). 포털·바닥 가운데 자리는 건너뛴다
+static void column(float x, float z, float y0, float y1, float w, const Material& m) {
+    glm::vec3 c(x, (y0 + y1) * 0.5f, z);
+    if (bo::inPortal(c) || bo::inSpawnHole(c, glm::vec3(w, y1 - y0, w))) return;
+    piece(cylM, glm::translate(glm::mat4(1.0f), glm::vec3(x, y0, z)) * glm::scale(glm::mat4(1.0f), glm::vec3(w * 0.5f, y1 - y0, w * 0.5f)), round(m));
+    if (w > 3.0f) cylBox(x, z, y0, y1, w * 0.5f);
+    else hiddenBox(c, { w * 0.9f, y1 - y0, w * 0.9f });
+}
+// 둥근 등 (빛나는 구, 충돌 없음)
+static void lamp(glm::vec3 p, float d) { piece(lampM, TRS(p, glm::vec3(d)), LAMP); }
 
 // 바닥 소품을 흩뿌릴 때 피할 자리 (x, z, 반폭 x, 반폭 z)
 static std::vector<glm::vec4> keep;
@@ -76,17 +184,11 @@ static void crates(std::mt19937& r, float x, float z, float y0 = 0.0f) {
 static void machine(float x, float y0, float z, float w, float h, float d, const Material& model) {
     bo::box({ x, y0 + h * 0.5f, z }, { w, h, d }, IRON);
     bo::box({ x, y0 + h * 0.62f, z }, { w + 0.3f, 0.5f, d + 0.3f }, BRASS);
-    bo::column(x - w * 0.25f, z, y0 + h, y0 + h + 3.0f, 0.8f, BRASS);
-    bo::column(x + w * 0.2f, z + d * 0.2f, y0 + h, y0 + h + 1.8f, 0.6f, BRASS);
+    column(x - w * 0.25f, z, y0 + h, y0 + h + 3.0f, 0.8f, BRASS);
+    column(x + w * 0.2f, z + d * 0.2f, y0 + h, y0 + h + 1.8f, 0.6f, BRASS);
     float g = std::min(w, h) * 0.8f;
     addModel(mGear, glm::translate(glm::mat4(1.0f), glm::vec3(x, y0 + h * 0.45f, z + (z < 0 ? 1.0f : -1.0f) * (d * 0.5f + 0.1f))) * glm::scale(glm::mat4(1.0f), glm::vec3(g)), model, false);
     keepOut(x, z, w * 0.5f, d * 0.5f);
-}
-
-static void hiddenBox(glm::vec3 c, glm::vec3 s) {
-    Box b{ c, s, M_DARK, true };
-    b.hidden = true;
-    localBoxes.push_back(b);
 }
 
 // 모델을 가장 긴 축 = size 로 놓는다 (bake 때 가장 긴 축을 1 로 맞췄다)
@@ -100,39 +202,43 @@ static void buildInterior(const Material& model) {
     std::mt19937 rr(2002u);
     std::uniform_real_distribution<float> U(-1.0f, 1.0f), U01(0.0f, 1.0f);
 
-    // --- 태엽탑 A: 쇠 몸통 + 놋쇠 모서리 축 + 데크 6층 (가장자리 톱니) ---
-    bo::column(AX, AZ, 0, deckY(5) - 1.0f, 12, IRON);
+    // --- 태엽탑 A: 둥근 주철 몸통(주춧돌·몰딩) + 놋쇠 축 넷 + 톱니 데크 6층 ---
+    const glm::mat4 TA = glm::translate(glm::mat4(1.0f), glm::vec3(AX, 0, AZ));
+    piece(towerAM, TA, round(IRON));
+    cylBox(AX, AZ, 0, deckY(5) - 1.0f, 6.0f);
     for (int sx = -1; sx <= 1; sx += 2)
         for (int sz = -1; sz <= 1; sz += 2)
-            bo::column(AX + sx * 10.5f, AZ + sz * 10.5f, 0, deckY(5) + 9.0f, 1.2f, BRASS);
+            column(AX + sx * 7.8f, AZ + sz * 7.8f, 0, deckY(5) + 9.0f, 1.2f, BRASS);
     for (int j = 0; j <= 5; ++j) {
         float T = deckY(j);
-        bo::slab(AX, AZ, T - 0.04f, 24, 24, IRON);
-        bo::slab(AX, AZ, T, 24, 24, WOOD, 0.04f);
-        for (int side = 0; side < 4; ++side)
-            for (int t = -1; t <= 1; ++t) {
-                glm::vec2 n = side == 0 ? glm::vec2(1, 0) : side == 1 ? glm::vec2(-1, 0) : side == 2 ? glm::vec2(0, 1) : glm::vec2(0, -1);
-                glm::vec2 p = glm::vec2(AX, AZ) + n * 12.8f + glm::vec2(-n.y, n.x) * (t * 8.0f);
-                bo::box({ p.x, T - 0.6f, p.y }, { n.x != 0 ? 1.6f : 2.4f, 1.2f, n.x != 0 ? 2.4f : 1.6f }, BRASS);
-            }
+        piece(gearDeckM, glm::translate(TA, glm::vec3(0, T - 0.06f, 0)) * rotY(0.3f * j), round(IRON));
+        piece(inlayM, glm::translate(TA, glm::vec3(0, T - 0.06f, 0)), round(WOOD));
+        piece(rimM, glm::translate(TA, glm::vec3(0, T - 0.06f, 0)), round(BRASS));
+        cylBox(AX, AZ, T - 1.0f, T, 12.6f);
         bo::box({ AX + 19.0f, T - 0.5f, AZ }, { 14.0f, 1.0f, 5.0f }, IRON);           // 나선 계단 층계참 (+x 쪽)
-        if (j < 5) bo::box({ AX, T + 14.6f, AZ }, { 13.0f, 0.8f, 13.0f }, BRASS);   // 몸통 띠
+        if (j < 5) piece(bandM, glm::translate(TA, glm::vec3(0, T + 14.2f, 0)), round(BRASS));   // 몸통 띠
     }
     // 바깥 나선 계단: 한 바퀴 32칸 = 한 층. k = 38 + 32j 칸이 데크 j 높이로 +x 층계참에 닿는다 (칸 높이 0.53m)
+    // 보이는 것은 부채꼴 디딤판, 충돌은 그 자리의 5m 상자 (걷는 높이·간격은 예전 그대로). 네 칸마다 몸통에서 받치는 쇠 막대
     const float rise = DS / 32.0f, dA = glm::two_pi<float>() / 32.0f;
     for (int k = 1; k <= 38 + 32 * 5; ++k) {
         float a = (k - 38) * dA, top = D0 + rise * (k - 38);
-        bo::box({ AX + std::cos(a) * SPR, top - 0.25f, AZ + std::sin(a) * SPR }, { 5.0f, 0.5f, 5.0f }, IRON);
+        hiddenBox({ AX + std::cos(a) * SPR, top - 0.25f, AZ + std::sin(a) * SPR }, { 5.0f, 0.5f, 5.0f });
+        glm::mat4 R = glm::translate(TA, glm::vec3(0, top, 0)) * rotY(-a);
+        piece(wedgeM, R, round(IRON));
+        if (k % 4 == 0)
+            piece(cylM, R * glm::translate(glm::mat4(1.0f), glm::vec3(6.0f, -0.7f, 0)) * glm::rotate(glm::mat4(1.0f), -glm::half_pi<float>(), glm::vec3(0, 0, 1)) *
+                        glm::scale(glm::mat4(1.0f), glm::vec3(0.18f, 13.6f, 0.18f)), round(BRASS));
     }
     // 꼭대기: 탈진기 톱니 받침 기둥, 닻 모양 놋쇠 팔, 모서리 축을 잇는 틀 (줄 걸 곳)
     const float C5 = deckY(5);
-    bo::column(AX, AZ + 3.5f, C5, C5 + 26.5f, 1.2f, IRON);
-    bo::column(AX, AZ - 3.5f, C5, C5 + 14.5f, 1.2f, IRON);
+    column(AX, AZ + 3.5f, C5, C5 + 26.5f, 1.2f, IRON);
+    column(AX, AZ - 3.5f, C5, C5 + 14.5f, 1.2f, IRON);
     bo::box({ AX, C5 + 27.0f, AZ + 3.5f }, { 15.0f, 1.2f, 1.2f }, BRASS);
     for (int s = -1; s <= 1; s += 2) bo::box({ AX + s * 7.0f, C5 + 24.5f, AZ + 3.5f }, { 1.0f, 5.0f, 1.0f }, BRASS);
     for (int s = -1; s <= 1; s += 2) {
-        bo::box({ AX, C5 + 9.0f, AZ + s * 10.5f }, { 22.2f, 1.0f, 1.0f }, IRON);
-        bo::box({ AX + s * 10.5f, C5 + 9.0f, AZ }, { 1.0f, 1.0f, 22.2f }, IRON);
+        bo::box({ AX, C5 + 9.0f, AZ + s * 7.8f }, { 16.8f, 1.0f, 1.0f }, IRON);
+        bo::box({ AX + s * 7.8f, C5 + 9.0f, AZ }, { 1.0f, 1.0f, 16.8f }, IRON);
     }
     keepOut(AX, AZ, 27, 27);
     // 탑 아래 작업장
@@ -145,19 +251,20 @@ static void buildInterior(const Material& model) {
         // +x 쪽은 나선 계단 바깥(26m)부터: 층계참 옆에 난간이 서면 계단에서 못 올라선다
         bo::bridge({ s > 0 ? 26.0f : -12.0f, deckY(1), AZ }, { s * (H - 10), deckY(1), AZ }, 5, IRON, 1.1f, &BRASS);
         bo::slab(s * 46.0f, AZ, deckY(1), 10, 10, IRON);
-        bo::column(s * 46.0f + 4.0f, AZ + 4.0f, deckY(1), deckY(1) + 4.0f, 0.4f, BRASS);   // 등 기둥
-        bo::box({ s * 46.0f + 4.0f, deckY(1) + 4.4f, AZ + 4.0f }, glm::vec3(0.8f), LAMP, false);
+        column(s * 46.0f + 4.0f, AZ + 4.0f, deckY(1), deckY(1) + 4.0f, 0.4f, BRASS);   // 등 기둥
+        lamp({ s * 46.0f + 4.0f, deckY(1) + 4.4f, AZ + 4.0f }, 0.8f);
     }
     bo::bridge({ AX, deckY(2), AZ + 12.0f }, { 0, deckY(2), 23.5f }, 5, IRON, 1.1f, &BRASS);
     floorGears.push_back({ { 0, deckY(2) - 2.52f, 30 }, 0.0f, 18.0f, 0.08f });            // 섬 = 눕힌 큰 톱니 (윗면 = 데크 2 높이)
     hiddenBox({ 0, deckY(2) - 1.26f, 30 }, { 13.0f, 2.52f, 13.0f });
-    bo::column(0, 30, deckY(2) - 10.0f, deckY(2) - 2.52f, 2.0f, BRASS);
+    column(0, 30, deckY(2) - 10.0f, deckY(2) - 2.52f, 2.0f, BRASS);
 
     // --- 작은 탑 B(+x)·C(-x): 바닥 → 계단 → 데크 0(20m) → 계단 → 1층 회랑. 데크 1 발코니, 데크 2 는 섬 다리, 꼭대기 망루 ---
     const float dw[4] = { 16, 12, 14, 10 };
     for (int s = -1; s <= 1; s += 2) {
         float X = s * 46.0f, Z = 30.0f;
-        bo::column(X, Z, 0, deckY(3) - 1.0f, 8, IRON);
+        piece(towerBM, glm::translate(glm::mat4(1.0f), glm::vec3(X, 0, Z)), round(IRON));
+        cylBox(X, Z, 0, deckY(3) - 1.0f, 4.0f);
         for (int j = 0; j < 4; ++j) {
             bo::slab(X, Z, deckY(j) - 0.04f, dw[j], dw[j], IRON);
             bo::slab(X, Z, deckY(j), dw[j], dw[j], WOOD, 0.04f);
@@ -169,9 +276,10 @@ static void buildInterior(const Material& model) {
         bo::bridge({ s * 39.0f, deckY(2), Z }, { s * 6.5f, deckY(2), Z }, 5, IRON, 1.1f, &BRASS);
         for (int cx = -1; cx <= 1; cx += 2)
             for (int cz = -1; cz <= 1; cz += 2)
-                bo::column(X + cx * 4.4f, Z + cz * 4.4f, deckY(3), deckY(3) + 6.0f, 0.6f, BRASS);
-        bo::slab(X, Z, deckY(3) + 6.8f, 12, 12, IRON, 0.8f);
-        bo::box({ X, deckY(3) + 5.0f, Z }, glm::vec3(0.9f), LAMP, false);
+                column(X + cx * 4.4f, Z + cz * 4.4f, deckY(3), deckY(3) + 6.0f, 0.6f, BRASS);
+        piece(roofM, glm::translate(glm::mat4(1.0f), glm::vec3(X, deckY(3) + 6.0f, Z)), round(BRASS));     // 원뿔 지붕 (충돌은 층층이 좁아지는 원통)
+        for (int t = 0; t < 4; ++t) cylBox(X, Z, deckY(3) + 6.0f + 1.5f * t, deckY(3) + 7.5f + 1.5f * t, 7.0f * (1.0f - (t + 0.5f) / 4.6f));
+        lamp({ X, deckY(3) + 5.0f, Z }, 0.9f);
         bo::light({ X, deckY(2) + 5.0f, Z }, WARM * 2.0f, 26.0f);
         keepOut(X, Z, 11, 11);
         keepOut(s * 50.0f, 8, 3.5f, 15);
@@ -192,13 +300,14 @@ static void buildInterior(const Material& model) {
         float s = fg[i].w;
         floorGears.push_back({ c, 0.0f, s, (i % 2 ? 0.12f : -0.1f) });
         hiddenBox(c + glm::vec3(0, 0.07f * s, 0), { 0.72f * s, 0.14f * s, 0.72f * s });
-        bo::column(c.x, c.z, c.y - 4.0f, c.y, 1.0f, BRASS);
+        column(c.x, c.z, c.y - 4.0f, c.y, 1.0f, BRASS);
     }
 
     // --- 천장 들보(x = ±30, ±60)에 매단 놋쇠 추 (줄 걸 곳) ---
     const glm::vec2 wts[] = { { 60, 20 }, { -60, -20 }, { 30, -72 }, { -30, 72 }, { 60, 72 }, { -60, -72 } };
     for (auto w : wts) {
-        bo::box({ w.x, 146, w.y }, { 4, 7, 4 }, BRASS);
+        piece(weightM, glm::translate(glm::mat4(1.0f), glm::vec3(w.x, 146, w.y)), round(BRASS));
+        cylBox(w.x, w.y, 142.5f, 149.5f, 2.0f);
         for (float y : { 155.0f, 165.5f })
             addModel(mChain, glm::translate(glm::mat4(1.0f), glm::vec3(w.x, y, w.y)) * glm::scale(glm::mat4(1.0f), glm::vec3(11.0f)), model, false);
     }
@@ -268,12 +377,14 @@ static void buildInterior(const Material& model) {
     // 탑 A 불빛 (데크와 꼭대기), 섬 불빛
     for (glm::vec3 p : { glm::vec3(AX + 8, deckY(1) + 4, AZ + 8), glm::vec3(AX - 8, deckY(3) + 4, AZ - 8), glm::vec3(AX + 8, C5 + 5, AZ + 8) }) {
         bo::light(p, WARM * 2.3f, 32.0f);
-        bo::box(p, glm::vec3(0.7f), LAMP, false);
+        lamp(p, 0.7f);
     }
     bo::light({ 0, deckY(2) + 4.0f, 30 }, WARM * 2.0f, 28.0f);
 }
 
 static void build() {
+    buildMeshes();
+    pieces.clear();
     addRoomShell(glm::vec3(0.30f, 0.22f, 0.15f), glm::vec3(0.40f, 0.27f, 0.16f));
 
     Model* tower = loadModel(DIR, "towerclock");
@@ -337,11 +448,11 @@ static void build() {
     for (int s = -1; s <= 1; s += 2)
         for (float z : { -60.0f, -30.0f, 30.0f, 60.0f }) {
             addModel(pillar, glm::translate(glm::mat4(1.0f), glm::vec3(s * (H - 9), 0, z)) * glm::scale(glm::mat4(1.0f), glm::vec3(14, 35.5f, 14)), model);
-            addBox({ s * (H - 9), 70, z }, { 1.5f, 68, 1.5f }, IRON);
+            column(s * (H - 9), z, 36, 104, 1.6f, IRON);
         }
     for (float x : { -60.0f, -30.0f, 30.0f, 60.0f }) {
         addModel(pillar, glm::translate(glm::mat4(1.0f), glm::vec3(x, 0, H - 9)) * glm::scale(glm::mat4(1.0f), glm::vec3(14, 35.5f, 14)), model);
-        addBox({ x, 70, H - 9 }, { 1.5f, 68, 1.5f }, IRON);
+        column(x, H - 9, 36, 104, 1.6f, IRON);
     }
 
     // 나선 계단: 네 모서리에서 1층 회랑, 뒤쪽 두 모서리는 2층까지
@@ -439,6 +550,7 @@ static void build() {
         localLights.push_back({ p, glm::vec3(1.0f, 0.6f, 0.3f) * 1.6f, 22.0f });
 
     buildInterior(model);
+    for (const Mesh* m : { &cylM, &towerAM, &towerBM, &bandM, &gearDeckM, &inlayM, &rimM, &wedgeM, &weightM, &roofM, &lampM }) registerInstanced(m);
 
     // 먼지: 창 쪽에 더 많이
     dust.clear();
@@ -476,6 +588,8 @@ static void draw() {
             drawModel(mPendulum, W * glm::translate(glm::mat4(1.0f), p.pivot) * glm::rotate(glm::mat4(1.0f), a, glm::vec3(1, 0, 0)) *
                       glm::scale(glm::mat4(1.0f), glm::vec3(p.len)) * glm::translate(glm::mat4(1.0f), glm::vec3(0, -mPendulum->bmax.y, 0)), model);
         }
+    for (const auto& p : pieces)
+        if (!shadowPass || p.mat.emissive <= 0.0f) drawMesh(*p.m, W * p.M, p.mat);
     if (shadowPass) return;
     for (size_t i = 0; i < dust.size(); ++i)
         drawMesh(cubeMesh, W * TRS(dust[i], glm::vec3(0.07f + 0.05f * float(i % 3))), DUST);
