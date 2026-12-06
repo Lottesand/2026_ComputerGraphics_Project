@@ -1368,7 +1368,6 @@ void drawEnding() {
         if (k < 0.0f) continue;
         const glm::vec3 D = FACE_DIRS[i], col = portalColor(D), pos = portalWorldPos(D) - D * 3.0f;
         const float grow = glm::clamp(k / 0.5f, 0.0f, 1.0f), pulse = 0.5f + 0.5f * sinf(globalTime * 6.0f + i);
-        drawVortex(pos, -D, 6.0f + 8.0f * grow, col, 1.0f);
         const glm::vec3 d = (BC - pos) * grow;
         const float L = glm::length(d), w = (0.3f + 0.9f * grow) * (0.8f + 0.4f * pulse);
         if (L > 0.5f)
