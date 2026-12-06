@@ -13,8 +13,11 @@ namespace r19 {
 
 LevelMesh* ilios = nullptr;
 bool loaded = false;
+// 포털 6개 (방 좌표, +x -x +y -y +z -z): 장벽 안 광장·골목 위 빈 하늘 (벽 가운데 자리는 절벽 밖 허공이라)
+const glm::vec3 PORTALS[6] = { { 70.0f, 75.2f, -58.0f }, { -78.0f, 75.5f, 70.0f }, { -14.0f, 91.1f, 32.0f },
+                               { 38.0f, 75.3f, -12.0f }, { -48.0f, 60.7f, 56.0f }, { 24.0f, 77.1f, -24.0f } };
 
-// 막은 자리 (방 좌표 x, z → x, z, 판 아래 y, 높이). 광장 높이 약 y 55~62. 높이 0 = 천장까지, 벽 포털 자리만 비운다
+// 막은 자리 (방 좌표 x, z → x, z, 판 아래 y, 높이). 광장 높이 약 y 55~62. 높이 0 = 천장까지, 포털은 장벽 안 (PORTALS)
 const std::vector<owb::Wall> WALLS = {
     { { 50.5f, -88 }, { 43, -79.5f }, 56.2f, 0 }, { { 43, -79.5f }, { 33, -64.5f }, 57.5f, 0 },   // 북서 절벽 (아래는 바위·바다)
     { { 33, -64.5f }, { 22, -49.5f }, 56.2f, 0 }, { { 22, -49.5f }, { 23, -32 }, 53.6f, 0 },
@@ -22,8 +25,7 @@ const std::vector<owb::Wall> WALLS = {
     { { 3, -21 }, { -9.5f, -12 }, 56.5f, 0 }, { { -9.5f, -12 }, { -19.5f, -1 }, 57.9f, 0 },
     { { -19.5f, -1 }, { -32, 9 }, 53.8f, 0 }, { { -32, 9 }, { -42, 19 }, 52.5f, 0 },
     { { -42, 19 }, { -59.5f, 22 }, 52.5f, 0 }, { { -59.5f, 22 }, { -88, 43 }, 54.4f, 0 },
-    { { -88, 43 }, { -88, 87 }, 53.7f, 0 }, { { -88, 87 }, { -6, 87 }, 55.3f, 0 }, { { 6, 87 }, { 8, 87 }, 55.3f, 0 },   // 서쪽·남쪽 끝 (방 경계)
-    { { -6, 87 }, { 6, 87 }, 55.3f, 28.7f }, { { -6, 87 }, { 6, 87 }, 96.0f, 0 },           //   +z 포털(x 0, y 85.5~94) 자리만 비운다
+    { { -88, 43 }, { -88, 87 }, 53.7f, 0 }, { { -88, 87 }, { 8, 87 }, 55.3f, 0 },            // 서쪽·남쪽 끝 (방 경계. 포털은 PORTALS 로 장벽 안에)
     { { 50.5f, -88 }, { 88, -88 }, 53.6f, 0 }, { { 88, -88 }, { 88, -40 }, 53.6f, 0 },      // 북쪽·동쪽 끝 (방 경계)
 };
 
@@ -43,4 +45,4 @@ void draw() {
 
 }  // namespace r19
 
-REGISTER_ROOM(RoomDef{ 19, "ILIOS WELL", "rooms/level_mesh.frag", r19::build, nullptr, r19::draw, STYLE_OW, nullptr, "rooms/room_19_post.glsl" });     // 오버워치 실제 게임 화면 후처리 (rooms/room_19_post.glsl → rooms/ow_post.glsl)
+REGISTER_ROOM(RoomDef{ 19, "ILIOS WELL", "rooms/level_mesh.frag", r19::build, nullptr, r19::draw, STYLE_OW, r19::PORTALS, "rooms/room_19_post.glsl" });     // 오버워치 실제 게임 화면 후처리 (rooms/room_19_post.glsl → rooms/ow_post.glsl)

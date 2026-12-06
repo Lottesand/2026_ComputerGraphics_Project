@@ -17,6 +17,9 @@ namespace r12 {
 
 LevelMesh* city = nullptr;
 bool loaded = false;
+// 포털 6개 (방 좌표, +x -x +y -y +z -z): 장벽 안 거리 위 빈 하늘. 충돌 상자와 장벽에서 떨어진 자리를 골랐다 (벽 가운데 자리는 허공이라)
+const glm::vec3 PORTALS[6] = { { 151.0f, 80.3f, -21.0f }, { -23.0f, 80.9f, -1.0f }, { 87.0f, 92.0f, 5.0f },
+                               { 117.0f, 72.4f, -49.0f }, { 33.0f, 76.7f, 75.0f }, { 111.0f, 74.7f, -63.0f } };
 
 // 막은 자리 (방 좌표 x, z → x, z, 판 아래 y, 높이). 거리 높이 약 y 67~77. 높이 0 = 천장까지
 const std::vector<owb::Wall> WALLS = {
@@ -25,8 +28,7 @@ const std::vector<owb::Wall> WALLS = {
     { { -5, -47 }, { 28, -47 }, 69.3f, 0 },                                                // 북쪽: 건물 줄 사이 틈
     { { 84, -71 }, { 126, -71 }, 66.9f, 0 }, { { 126, -71 }, { 126, -29 }, 66.9f, 0 },    // 북동 마당 끝
     { { 126, -29 }, { 161, -29 }, 66.9f, 0 },
-    { { 161, -29 }, { 161, -6 }, 72.5f, 0 }, { { 161, 6 }, { 161, 28 }, 72.5f, 0 },       // 동쪽 끝 (방 경계)
-    { { 161, -6 }, { 161, 6 }, 72.5f, 11.5f }, { { 161, -6 }, { 161, 6 }, 96.0f, 0 },      //   +x 포털(z 0, y 85.5~94) 자리만 비운다
+    { { 161, -29 }, { 161, 28 }, 72.5f, 0 },                                                // 동쪽 끝 (방 경계. 포털은 PORTALS 로 장벽 안에 두어 구멍이 없다)
     { { 161, 28 }, { 138, 30 }, 72.5f, 0 }, { { 138, 30 }, { 148, 47 }, 72.5f, 0 },       // 남동 건물 사이
     { { 148, 47 }, { 120, 74 }, 67.1f, 0 },
     { { 8, 98 }, { 38, 98 }, 75.8f, 0 },                                                   // 남쪽 골목 1
@@ -50,4 +52,4 @@ void draw() {
 
 }  // namespace r12
 
-REGISTER_ROOM(RoomDef{ 12, "KING'S ROW", "rooms/level_mesh.frag", r12::build, nullptr, r12::draw, STYLE_OW, nullptr, "rooms/room_12_post.glsl" });     // 오버워치 실제 게임 화면 후처리 (rooms/room_12_post.glsl → rooms/ow_post.glsl)
+REGISTER_ROOM(RoomDef{ 12, "KING'S ROW", "rooms/level_mesh.frag", r12::build, nullptr, r12::draw, STYLE_OW, r12::PORTALS, "rooms/room_12_post.glsl" });     // 오버워치 실제 게임 화면 후처리 (rooms/room_12_post.glsl → rooms/ow_post.glsl)
