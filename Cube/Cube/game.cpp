@@ -452,13 +452,15 @@ void restartRun() {
 
 void respawnInRoom() {
     if (!player.dead) return;
+    const bool boss = bossFighting();
     player = Player{};
     player.hp = stats.maxHp;
     player.hurtT = 1.0f;
     timeScale = focusEnergy = 1.0f;
     focusActive = false;
     resetAbilityState();
-    travelTo(currentCell, glm::vec3(0.0f));
+    if (boss) debugStartBoss();     // 보스전에서 죽으면 허브를 새로 짓고 보스전을 처음부터
+    else travelTo(currentCell, glm::vec3(0.0f));
     lastSafePos = findSafeSpot(player.pos);
     player.pos = lastSafePos + glm::vec3(0, 0.05f, 0);
     player.vel = glm::vec3(0.0f);

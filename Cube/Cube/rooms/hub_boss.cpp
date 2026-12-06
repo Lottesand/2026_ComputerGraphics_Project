@@ -1071,41 +1071,7 @@ void drawPillar() {
     }
 }
 
-// 거울 소용돌이 포탈: 거울 면(c, 바깥 n)에 열리는 회오리. 빛나는 고리 세 겹이 서로 반대로 돌며 안쪽으로 감기고 가운데는 깊은 어둠
-void drawVortex(glm::vec3 c, glm::vec3 n, float radius, glm::vec3 col, float open) {
-    if (open <= 0.01f || shadowPass) return;
-    const glm::vec3 x = glm::normalize(glm::cross(fabsf(n.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0), n)), y = glm::cross(n, x);
-    const glm::mat4 F(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(n, 0), glm::vec4(c + n * 0.25f, 1));
-    const float R = radius * glm::smoothstep(0.0f, 1.0f, open);
-    const Material core{ glm::vec3(0.02f, 0.03f, 0.08f), 0.0f, 1.0f, 0.3f, PAT_PLAIN };
-    drawMesh(diskMesh, F * glm::scale(glm::mat4(1.0f), glm::vec3(R * 0.55f, R * 0.55f, 1.0f)), core);
-    for (int ring = 0; ring < 3; ++ring) {
-        const float rr = R * (0.55f + 0.2f * ring), spin = globalTime * (ring % 2 ? -3.0f : 4.0f) + ring;
-        const Material arm{ glm::mix(col, glm::vec3(1.0f), 0.3f * ring), 0.0f, 1.0f, 4.0f - ring, PAT_PLAIN };
-        for (int k = 0; k < 14; ++k) {
-            const float a = spin + k * 2.0f * PI / 14.0f;
-            const float in = 0.35f * fmodf(globalTime * 1.5f + k * 0.37f, 1.0f);   // 조각이 안쪽으로 빨려 든다
-            const glm::vec3 p(cosf(a) * rr * (1.0f - in), sinf(a) * rr * (1.0f - in), 0.05f * ring);
-            drawMesh(cubeMesh, F * glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), a + 1.2f, glm::vec3(0, 0, 1)) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(rr * 0.42f, 0.12f, 0.06f)), arm);
-        }
-    }
-}
-
-// 포탈이 열린 정도: 예고 동안 커지고, 열차 꼬리가 다 지나가면 닫힌다
-float vortexOpen(const Train& T) {
-    if (T.stage == 0) return T.t / 1.4f;
-    const float pass = IN_LEN + TRAIN_CARS * (CAR_LEN + CAR_GAP) + 3.0f;
-    return glm::clamp((pass + 15.0f - T.s) / 15.0f, 0.0f, 1.0f);
-}
-
 void drawTrainsBoss() {
-    for (const Train& T : B.trains) {
-        const float o = vortexOpen(T);
-        const glm::vec3 nb = T.aimed ? T.outDir : (T.b >= 0 ? B.mirrors[T.b].n : glm::normalize(T.bPos - BC + glm::vec3(0.0001f)));
-        if (T.primary) drawVortex(T.aPos, T.inDir, 4.5f, TRAIN_FLASH, o);
-        drawVortex(T.bPos, nb, 4.5f, TRAIN_FLASH, o);
-    }
     const Material body{ glm::vec3(0.62f, 0.64f, 0.68f), 0.9f, 72.0f, 0.0f, 0, TEX_METAL, 7.0f };
     const Material win{ glm::vec3(1.0f, 0.8f, 0.52f), 0.0f, 1.0f, 1.1f, 0 };
     for (const Train& T : B.trains)
@@ -1162,6 +1128,12 @@ void bossSelfTest() {
         const float a = (z + 0.5f) * 2.0f * PI / 8.0f - PI;
         check(zoneOf(glm::vec3(cosf(a) * 30.0f, 0, sinf(a) * 30.0f)) == z, "floor zone index");
     }
+    debugStartBoss();           // 보스전 중에 죽고 R: 보스전이 처음부터 다시
+    B.stage = ST_FIGHT;
+    player.dead = true;
+    respawnInRoom();
+    check(bossFighting() && B.stage == ST_INTRO && !player.dead, "death in boss fight restarts the boss");
+    resetBoss(false);
     std::cout << "[boss] self-test " << (ok ? "ok" : "FAIL") << "\n";
 }
 
@@ -1196,6 +1168,8 @@ void resetBoss(bool newRun) {
     if (newRun) runClock = 0.0f;
     boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [](const Box& b) { return b.owner == &BOX_TAG; }), boxes.end());
 }
+
+bool bossFighting() { return currentCell == HUB_CELL && B.stage >= ST_INTRO && B.stage <= ST_DYING; }
 
 void debugStartBoss() {
     travelTo(HUB_CELL, glm::vec3(0.0f));     // 허브에 있어도 새로 지어 열차·조명을 처음 상태로
@@ -1366,7 +1340,6 @@ void drawPortals() {
         const glm::vec3 col = typeColor(t), pos = portalWorldPos(D) - D * 3.0f;
         const bool cur = t == curType() && B.stage != ST_INTRO;
         const float pulse = 0.5f + 0.5f * sinf(globalTime * 4.0f);
-        drawVortex(pos, -D, cur ? 13.0f + 2.0f * pulse : 8.0f, col, cur ? 1.0f : 0.55f);
         const glm::vec3 to = ringCenter(t), d = to - pos;
         const float L = glm::length(d), w = cur ? 0.5f + 0.4f * pulse : 0.15f;
         if (L > 1.0f)

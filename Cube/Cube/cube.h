@@ -724,6 +724,7 @@ void drawBoss();                                // drawWorld 에서 (그림자 �
 void drawBossHud(Batch2D& b, int w, int h);
 void drawBossEnding(Batch2D& b, int w, int h);  // 보스 처치 뒤 엔딩 자막 (HUD 맨 위에)
 void resetBoss(bool newRun);                    // 방 이동(false), 새 판(true)
+bool bossFighting();                            // 보스전 중 (등장~쓰러지는 중). 죽고 R 이면 보스전을 처음부터
 void debugStartBoss();                          // Ctrl+9
 void debugBossSkip();                           // Ctrl+0: 지금 고리를 바로 깬다
 float bossProxyScale(const Enemy& e);           // 거울 대리 적의 맞는 원기둥 배율
