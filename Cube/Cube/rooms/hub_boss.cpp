@@ -673,6 +673,16 @@ void finishBoss() {
 // ---------------- 그리기 ----------------
 void drawBar(const glm::mat4& M, glm::vec3 c, glm::vec3 s, const Material& m) { drawMesh(cubeMesh, M * TRS(c, s), m); }
 
+// Meshy 파츠 (assets/boss, 길이 1 로 구움). 기둥은 위·가운데·아래 토막을 같은 행렬로 그리면 맞물린다
+enum BossPart { BP_BOT, BP_MID, BP_TOP, BP_CORE, BP_MIRROR, BP_SHARD_A, BP_SHARD_B, BP_COUNT };
+const char* PART_NAME[BP_COUNT] = { "pillar_bot", "pillar_mid", "pillar_top", "core", "mirror", "shard_a", "shard_b" };
+const Model* part(int i) {
+    static const Model* m[BP_COUNT];
+    static bool tried = false;
+    if (!tried) { tried = true; for (int k = 0; k < BP_COUNT; ++k) m[k] = loadModel("assets/boss/", PART_NAME[k], true); }
+    return m[i];
+}
+
 void drawMirror(const Mirror& m, int index) {
     const bool active = m.ring == curType() && (B.stage == ST_FIGHT || B.stage == ST_BREAK);
     const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), m.n));
@@ -688,10 +698,15 @@ void drawMirror(const Mirror& m, int index) {
     const Material frame{ glm::vec3(0.02f, 0.02f, 0.025f), 0.9f, 80.0f, 0.0f, PAT_PLAIN };
     const Material edge{ col, 0.0f, 1.0f, glow, PAT_PLAIN };
     const float t = 0.22f, hw = m.w * 0.5f, hh = m.h * 0.5f;
-    drawBar(M, glm::vec3(0), glm::vec3(m.w, m.h, 0.1f), glass);
+    const Model* pane = part(BP_MIRROR);
+    if (pane) drawModel(pane, M * glm::scale(glm::mat4(1.0f), glm::vec3(m.w + t * 2.0f, (m.h + t * 2.0f) / 0.55f, 6.0f)),
+                        Material{ glass.color * 1.6f, 1.3f, 128.0f, glass.emissive, PAT_MODEL });
+    else drawBar(M, glm::vec3(0), glm::vec3(m.w, m.h, 0.1f), glass);
     for (int s = -1; s <= 1; s += 2) {
-        drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0), glm::vec3(m.w + t * 2.0f, t, 0.3f), frame);
-        drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0), glm::vec3(t, m.h, 0.3f), frame);
+        if (!pane) {
+            drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0), glm::vec3(m.w + t * 2.0f, t, 0.3f), frame);
+            drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0), glm::vec3(t, m.h, 0.3f), frame);
+        }
         if (shadowPass) continue;
         drawBar(M, glm::vec3(0, s * (hh + t * 0.5f), 0.17f), glm::vec3(m.w + t * 2.0f, 0.06f, 0.03f), edge);
         drawBar(M, glm::vec3(s * (hw + t * 0.5f), 0, 0.17f), glm::vec3(0.06f, m.h, 0.03f), edge);
@@ -718,6 +733,27 @@ void drawPillar() {
         if ((T.a < 0 || T.b < 0) && (T.stage == 0 || !T.aimed) && fmodf(globalTime * 8.0f, 1.0f) < 0.5f) glow = 6.0f;
     const Material obs{ glm::vec3(0.035f, 0.035f, 0.045f), 1.5f, 150.0f, 0.0f, PAT_PLAIN };
     const Material slit{ B.stage == ST_DYING ? glm::vec3(1.0f) : col, 0.0f, 1.0f, glow, PAT_PLAIN };
+    if (part(BP_BOT) && part(BP_MID) && part(BP_TOP) && part(BP_CORE)) {
+        // 세 토막이 따로 흔들리며 벌어진 틈으로 가운데 빛 결정이 보인다
+        const glm::vec3 c(BC.x + frand(-shake, shake), BC.y + yOff, BC.z + frand(-shake, shake));
+        const glm::mat4 R = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), B.t * 0.15f, glm::vec3(0, 1, 0));
+        const glm::vec3 S(PILLAR_H * 0.65f, PILLAR_H, PILLAR_H * 0.65f);
+        for (int k = BP_BOT; k <= BP_TOP; ++k) {
+            const float gap = (k - BP_MID) * (0.9f + 0.35f * sinf(globalTime * 1.7f + k));
+            const glm::mat4 Mk = R * glm::translate(glm::mat4(1.0f), glm::vec3(0, gap, 0)) * glm::rotate(glm::mat4(1.0f), 0.08f * sinf(globalTime * 0.9f + k * 2.0f), glm::vec3(0, 1, 0));
+            drawModel(part(k), Mk * glm::scale(glm::mat4(1.0f), S), Material{ glm::vec3(1.0f), 1.5f, 150.0f, glow * 0.04f, PAT_MODEL });
+        }
+        drawModel(part(BP_CORE), R * glm::scale(glm::mat4(1.0f), glm::vec3(PILLAR_H * 1.1f, PILLAR_H * 0.9f, PILLAR_H * 1.1f)),
+                  Material{ slit.color, 0.0f, 1.0f, glow, PAT_MODEL });
+        // 떠도는 흑요석 파편
+        for (int i = 0; i < 12; ++i) {
+            const float a = i * 2.39996f + B.t * (0.25f + 0.04f * (i % 3)), r = 9.0f + 5.0f * ((i * 7) % 5) / 4.0f;
+            const glm::vec3 p = c + glm::vec3(cosf(a) * r, -PILLAR_H * 0.4f + PILLAR_H * 0.8f * ((i * 5) % 12) / 11.0f + sinf(globalTime + i), sinf(a) * r);
+            const glm::mat4 Ms = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), globalTime * 0.6f + i, glm::normalize(glm::vec3(1, i % 4, 2)));
+            drawModel(part(i % 2 ? BP_SHARD_B : BP_SHARD_A), Ms * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f + (i % 3))), Material{ glm::vec3(1.0f), 1.5f, 150.0f, 0.0f, PAT_MODEL });
+        }
+        return;
+    }
     const int N = 9;
     const float segH = PILLAR_H / N;
     for (int k = 0; k < N; ++k) {
@@ -804,6 +840,7 @@ void bossSelfTest() {
     e.alive = false;
     check(fabsf(proxyTaken(&e) - 4.0f) < 1e-4f, "proxy kill adds 1");
     check(fabsf(proxyTaken(nullptr) - KILL_DMG) < 1e-4f, "missing proxy = kill");
+    for (int k = 0; k < BP_COUNT; ++k) check(part(k) != nullptr, PART_NAME[k]);
     std::cout << "[boss] self-test " << (ok ? "ok" : "FAIL") << "\n";
 }
 
