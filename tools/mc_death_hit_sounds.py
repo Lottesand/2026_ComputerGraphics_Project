@@ -6,10 +6,14 @@
 
 웹 클립 (사용자 허락 받고 myinstants.com/media/sounds/ 에서 받아 raw/death_src/ 에 둔 것, 커밋 안 함):
   sm64-1996-mamma-mia.mp3 → mario/v_death ("Mamma mia!"), momonga-crying.mp3 → chiikawa/death (모몽가 울음)
+Unity AI 생성 (ElevenLabs Sound Effects V3, 사용자 동의, 1.6초 wav_mono, 원본·프롬프트 sidecar 는 raw/death_src/ai/):
+  harry_death1~2 → harry/death1~2 (영국 10대 소년 비명·신음), pubg_death1~2 → pubg/death1~2 (군인 신음 + 장비 찬 몸 쓰러짐)
 
 쓰는 법 (저장소 루트에서): python -E tools/mc_death_hit_sounds.py
 """
 import fnmatch, json, os, sys
+
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sound_convert import OUT_DIR, clear_old, decode, process, write_wav
@@ -47,7 +51,18 @@ WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 WEB_TABLE = [
     ("mario", "v_death", "sm64-1996-mamma-mia.mp3", dict(rate=22050, max=2.0)),
     ("chiikawa", "death", "momonga-crying.mp3", dict(rate=22050, max=2.2)),
+    ("harry", "death1", "ai/harry_death1.wav", dict(rate=22050, max=1.6, hp=80)),
+    ("harry", "death2", "ai/harry_death2.wav", dict(rate=22050, max=1.6, hp=80)),
+    ("pubg", "death1", "ai/pubg_death1.wav", dict(rate=22050, max=1.6)),
+    ("pubg", "death2", "ai/pubg_death2.wav", dict(rate=22050, max=1.6)),
 ]
+
+
+def highpass(x, sr, hz):
+    """hz 아래를 걷어 낸다 (생성 목소리 밑에 깔린 저음 웅웅거림)"""
+    X = np.fft.rfft(x)
+    X[: int(hz * len(x) / sr)] = 0
+    return np.fft.irfft(X, len(x)).astype(np.float32)
 
 
 def main():
@@ -66,7 +81,10 @@ def main():
         if not os.path.exists(os.path.join(WEB, f)):
             print("[skip] %s/%s: raw/death_src/%s 없음" % (group, name, f))
             continue
-        y, rate = process(*decode(os.path.join(WEB, f)), opt)
+        x, sr = decode(os.path.join(WEB, f))
+        if "hp" in opt:
+            x = highpass(x, sr, opt["hp"])
+        y, rate = process(x, sr, opt)
         write_wav(os.path.join(OUT_DIR, group, name + ".wav"), y, rate)
         print("[ok] %s/%s  (%.2f초)" % (group, name, len(y) / rate))
 

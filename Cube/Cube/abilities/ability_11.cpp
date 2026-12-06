@@ -168,6 +168,9 @@ void detonate(glm::vec3 pos) {
 }
 
 void tick(float dt) {
+    static bool wasDeadSnd = false;     // 죽는 순간 한 번 (Unity AI 생성, tools/mc_death_hit_sounds.py)
+    if (player.dead && !wasDeadSnd) playSound("pubg/death");
+    wasDeadSnd = player.dead;
     zoom = aim ? std::min(1.0f, zoom + dt / ZOOM_IN) : std::max(0.0f, zoom - dt / ZOOM_OUT);
     flashT = std::max(0.0f, flashT - dt);
     for (auto& p : puffs) { p.t += dt; p.vel *= std::exp(-2.5f * dt * (p.gravity < -2.0f ? 0.2f : 1.0f)); p.vel.y += p.gravity * dt; p.pos += p.vel * dt; }

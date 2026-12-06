@@ -436,6 +436,9 @@ void applyFlight(float dt, glm::vec3 wish, glm::vec3& velocity) {
 }
 
 void update(float dt) {
+    static bool wasDeadSnd = false;     // 죽는 순간 한 번 (Unity AI 생성, tools/mc_death_hit_sounds.py)
+    if (player.dead && !wasDeadSnd) playSound("harry/death");
+    wasDeadSnd = player.dead;
     if (charging) charge = std::min(specialPrep(CHARGE_TIME), charge + dt);
     guard = std::max(0.0f, guard - dt);
     kick = std::max(0.0f, kick - dt);
