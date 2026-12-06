@@ -126,6 +126,7 @@ void renderHUD(int w, int h) {
         }
     }
 
+    drawBossHud(b, w, h);
     const AbilityDef* ab = curAbility();
     if (ab) {
         if (ab->drawHud) ab->drawHud(b, w, h);
@@ -202,6 +203,7 @@ void renderHUD(int w, int h) {
     }
     if (nearEncounter())
         drawTextCentered(b, cx, h * 0.38f, 2.4f * ui, "[F] INVESTIGATE", glm::vec4(1.0f, 0.4f, 0.95f, 1.0f));
+    drawBossEnding(b, w, h);
     if (wheelOpen) drawWheel(b, w, h);
     if (settingsOpen) drawSettings(b, w, h);
 
@@ -233,6 +235,11 @@ void renderCubeHUD(int w, int h) {
     glm::vec2 g = toFb(glm::vec3(0, -2.7f, 0));
     drawTextCentered(b, g.x, g.y - 6 * ui, 1.3f * ui, "GRAVITY", white);
 
+    if (assembling) {       // 조립 연출 중엔 조작 안내 대신
+        drawTextCentered(b, w * 0.5f, 60 * ui, 2.6f * ui, hubBeacon ? "THE HUB AWAITS" : "THE CUBE ASSEMBLES", glm::vec4(1.0f, 0.8f, 0.35f, 1.0f));
+        flushHUD(b, w, h);
+        return;
+    }
     drawTextCentered(b, w * 0.5f, 84 * ui, 1.6f * ui, "DRAG OUTSIDE THE CUBE - ROTATE WHOLE CUBE", dim);
     drawTextCentered(b, w * 0.5f, 62 * ui, 1.6f * ui, "DRAG ON A CELL - TURN THAT SLICE (YELLOW)", yellow);
     drawTextCentered(b, w * 0.5f, 40 * ui, 1.6f * ui, "DOUBLE CLICK OR ENTER - GO TO THAT CELL", dim);

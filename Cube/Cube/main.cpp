@@ -9,6 +9,21 @@ double lastMouseX = 0.0, lastMouseY = 0.0;
 bool firstMouse = true;
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods) {
+    // 디버그: Alt 를 누른 채 숫자패드로 방 번호(0~26)를 치고 Alt 를 떼면 그 방으로 (큐브 화면 더블클릭과 같은 자리)
+    static int altCell = -1;
+    if (action == GLFW_PRESS && (mods & GLFW_MOD_ALT) && key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) {
+        altCell = (std::max(altCell, 0) * 10 + (key - GLFW_KEY_KP_0)) % 100;
+        return;
+    }
+    if (action == GLFW_RELEASE && (key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT)) {
+        if (altCell >= 0 && altCell < 27 && !settingsOpen && !assembling) {
+            if (cubeView) enterCell(altCell);
+            else travelTo(altCell, glm::vec3(0.0f));
+            firstMouse = true;
+        }
+        altCell = -1;
+        return;
+    }
     if (key == GLFW_KEY_C && action == GLFW_RELEASE) { cKeyUp(); return; }   // C 를 뗄 때 장착 (짧게 / 휠)
     if (!cubeView && !settingsOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
         // 능력 키 (Q, E, 왼쪽 Shift) → 지금 능력에 전달
@@ -18,6 +33,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     if (action != GLFW_PRESS) return;
     if (settingsOpen) { settingsKey(key); firstMouse = true; return; }
     if (cubeView) {
+        if (assembling) return;         // 조립 연출은 끝까지 본다
         bool idle = dragMode == DRAG_NONE;
         if ((key == GLFW_KEY_TAB || key == GLFW_KEY_ESCAPE) && idle) { closeCubeView(); firstMouse = true; }
         else if (key == GLFW_KEY_ENTER && idle && hoverCell >= 0) { enterCell(hoverCell); firstMouse = true; }
@@ -34,10 +50,13 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     }
     else if (key >= GLFW_KEY_1 && key <= GLFW_KEY_7 && (mods & GLFW_MOD_CONTROL)) debugSpawnEnemy(key - GLFW_KEY_0);   // 디버그: 적 7종을 앞에 하나씩
     else if (key == GLFW_KEY_8 && (mods & GLFW_MOD_CONTROL)) enemySeams = !enemySeams;     // 적 몸 금 선 켜기·끄기
+    else if (key == GLFW_KEY_9 && (mods & GLFW_MOD_CONTROL)) debugStartBoss();     // 디버그: 허브 보스 바로 시작
+    else if (key == GLFW_KEY_0 && (mods & GLFW_MOD_CONTROL)) debugBossSkip();      // 디버그: 지금 거울 고리(레이드면 기둥) 바로 깨기
     else if (key == GLFW_KEY_2 && (mods & GLFW_MOD_SHIFT)) debugGiveArrow();     // 디버그: 욘두 화살 +1
     else if (key == GLFW_KEY_3 && (mods & GLFW_MOD_SHIFT)) useTrainModel = !useTrainModel;     // 디버그: 열차 모델 ↔ 상자 열차
     else if (key == GLFW_KEY_4 && (mods & GLFW_MOD_SHIFT)) godMode = !godMode;               // 디버그: 무적 켜기/끄기
     else if (key == GLFW_KEY_5 && (mods & GLFW_MOD_SHIFT)) debugClearRoom();
+    else if (key == GLFW_KEY_6 && (mods & GLFW_MOD_SHIFT)) debugClearAllRooms();   // 디버그: 모든 방 클리어 → 큐브 조립 연출
     else if (key == GLFW_KEY_F) tryInteract();
     else if (key == GLFW_KEY_1 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(ITEM_CAPTAIN);   // 디버그: 캡틴 방패 지급
     else if (key == GLFW_KEY_F12 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(12);
@@ -98,6 +117,7 @@ int main(int argc, char** argv) {
     bool tourMode = thumbMode || (argc > 1 && std::string(argv[1]) == "--tour");     // 방마다 네 장면 찍기 (--tour 2 8 = 그 칸만)
     bool loadMode = argc > 1 && std::string(argv[1]) == "--loadtime"; // 방 들어가는 시간 재기 (--loadtime 12 19)
     bool viewMode = argc > 2 && std::string(argv[1]) == "--viewshot";   // --viewshot 6 lmb [폴더]: 1인칭 화면 몇 장
+    bool bossMode = argc > 1 && std::string(argv[1]) == "--bossshot";   // --bossshot 3 [폴더]: 허브 보스 그 페이즈(0~5) 화면 3장 + 자체 검사
     std::vector<int> loadCells;
     for (int i = 2; loadMode && i < argc; ++i) loadCells.push_back(atoi(argv[i]));
     gpuTiming = loadMode;
@@ -120,7 +140,8 @@ int main(int argc, char** argv) {
     gWindow = window;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(benchMode || tourMode || loadMode ? 0 : 1);     // 측정 모드는 수직동기 끔 (실제 fps)
-    if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) loadSettings();     // 측정·테스트는 기본 설정 그대로
+    if (!benchMode && !tourMode && !shotMode && !loadMode && !viewMode) loadSettings();
+    if (benchMode || tourMode || shotMode || loadMode || viewMode) scrambleTurns = 0;     // 테스트는 맞춘 큐브에서 (방 방향에 따라 결과가 흔들리지 않게)     // 측정·테스트는 기본 설정 그대로
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) {
@@ -233,6 +254,7 @@ int main(int argc, char** argv) {
             if (shotMode) shotScript(++frameCount, w, h);
             if (tourMode && !tourStep(++frameCount, w, h, tourCells, thumbMode)) break;
             if (viewMode && !viewshotStep(w, h, atoi(argv[2]), argc > 3 ? argv[3] : "idle", argc > 4 ? argv[4] : ".")) break;
+            if (bossMode && !bossShotStep(w, h, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? argv[3] : ".")) break;
             if (benchMode) glFinish();     // GPU 가 끝날 때까지 기다려 실제 프레임 시간을 잰다
             if (loadMode) { if (loadTimeFinish) glFinish(); if (!loadTimeStep(loadCells)) break; }
         }

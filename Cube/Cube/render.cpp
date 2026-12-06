@@ -471,6 +471,7 @@ void drawPortals(int fw, int fh) {
         // 벽 포털은 고리 두께만큼 방 안쪽으로 띄운다. 떠 있는 고리는 그 자리 그대로
         glm::vec3 c = portalWorldPos(D) - D * (wall ? 0.35f : 0.0f);
         float pulse = open ? 1.0f + 0.02f * sinf(globalTime * 3.0f) + 0.12f * flash : 1.0f;
+        if (open && to == HUB_CELL && hubBeacon) pulse *= 1.3f + 0.08f * sinf(globalTime * 5.0f);    // 조립 뒤 허브로 가는 포털을 키운다
         glm::mat4 M = glm::translate(glm::mat4(1.0f), c) * orientTo(D) * glm::scale(glm::mat4(1.0f), glm::vec3(PORTAL_R * pulse));
         glUniform3fv(U(prog, "color"), 1, glm::value_ptr(portalColor(D)));
         glUniform1f(U(prog, "layer"), hasThumb[to] ? (float)to : -1.0f);
@@ -585,7 +586,8 @@ void drawWorld(bool withEffects) {
         Material rope{ glm::vec3(0.75f, 0.95f, 1.0f), 0.0f, 1.0f, 2.5f, 0 };
         if (L > 0.05f) drawMesh(cubeMesh, glm::translate(glm::mat4(1.0f), hand + d * 0.5f) * orientTo(d) * glm::scale(glm::mat4(1.0f), glm::vec3(0.035f, 0.035f, L)), rope);
     }
-    for (const auto& e : enemies) drawEnemy(e);
+    for (const auto& e : enemies) if (e.kind != EK_MIRROR) drawEnemy(e);   // 보스 거울의 대리 적은 drawBoss 가 거울로 그린다
+    drawBoss();
     for (const auto& s : shards) {
         float fade = std::min(1.0f, s.life);
         glm::mat4 m = glm::translate(glm::mat4(1.0f), s.pos) * glm::rotate(glm::mat4(1.0f), s.angle, s.axis);
@@ -648,9 +650,12 @@ void uploadLights(glm::vec3 eye) {
             }
     // 열린 포털은 면 색 빛으로 둘레를 물들인다 (벽 포털은 방 안쪽으로 조금 띄운 자리에서)
     if (portalsOn() && roomCleared[currentCell] && !thumbShot)
-        for (const auto& D : FACE_DIRS)
-            if (portalTarget(D) >= 0)
-                cand.push_back({ portalWorldPos(D) - D * 2.0f, portalColor(D) * 4.0f, 18.0f });
+        for (const auto& D : FACE_DIRS) {
+            if (portalTarget(D) < 0) continue;
+            cand.push_back({ portalWorldPos(D) - D * 2.0f, portalColor(D) * 4.0f, 18.0f });
+            if (hubBeacon && portalTarget(D) == HUB_CELL)       // 조립 뒤 허브 포털은 금빛으로 방을 크게 물들인다
+                cand.push_back({ portalWorldPos(D) - D * 6.0f, glm::vec3(1.0f, 0.8f, 0.45f) * (7.0f + 3.0f * sinf(globalTime * 5.0f)), 45.0f });
+        }
     if (arrow.active) cand.push_back({ arrow.pos, glm::vec3(1.0f, 0.15f, 0.08f) * 3.0f, 9.0f });
     if (arrowPickupActive) cand.push_back({ arrowPickupPos + glm::vec3(0, 1.0f, 0), glm::vec3(1.0f, 0.15f, 0.08f) * 2.0f, 6.0f });
     if (encounterPlaced) cand.push_back({ encounterPos + glm::vec3(0, 1.6f, 0), glm::vec3(1.0f, 0.25f, 0.9f) * 3.0f, 11.0f });
@@ -854,13 +859,14 @@ void renderFrame(int w, int h) {
     glUniformMatrix4fv(sl.lightVP, 1, GL_FALSE, glm::value_ptr(lightVP));
     // 허브(유리 지붕 기차역)는 차갑고 어두운 회청색 조명
     bool hub = currentCell == HUB_CELL;
-    glm::vec3 sunC = hub ? glm::vec3(0.75f, 0.8f, 0.9f) : SUN_COLOR;
-    glm::vec3 fogC = hub ? glm::vec3(0.2f, 0.24f, 0.3f) : SKY_HORIZON;
+    const float gloom = hub ? 1.0f - 0.8f * bossGloom() : 1.0f;     // 보스전: 해·하늘빛을 줄여 보스 빛 틈만 허브를 물들인다
+    glm::vec3 sunC = (hub ? glm::vec3(0.75f, 0.8f, 0.9f) : SUN_COLOR) * gloom;
+    glm::vec3 fogC = (hub ? glm::vec3(0.2f, 0.24f, 0.3f) : SKY_HORIZON) * gloom;
     glUniform3fv(sl.sunDir, 1, glm::value_ptr(sunW));
     glUniform3fv(sl.sunColor, 1, glm::value_ptr(sunC));
-    if (hub) glUniform3f(sl.skyAmb, 0.2f, 0.25f, 0.33f);
+    if (hub) glUniform3f(sl.skyAmb, 0.2f * gloom, 0.25f * gloom, 0.33f * gloom);
     else glUniform3f(sl.skyAmb, 0.32f, 0.4f, 0.58f);
-    if (hub) glUniform3f(sl.groundAmb, 0.1f, 0.11f, 0.13f);
+    if (hub) glUniform3f(sl.groundAmb, 0.1f * gloom, 0.11f * gloom, 0.13f * gloom);
     else glUniform3f(sl.groundAmb, 0.32f, 0.24f, 0.2f);
     glUniform3fv(sl.viewPos, 1, glm::value_ptr(eye));
     glUniform3fv(sl.fogColor, 1, glm::value_ptr(fogC));

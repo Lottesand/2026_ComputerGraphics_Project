@@ -336,6 +336,7 @@ int portalTarget(glm::vec3 D) {
 // D 방향으로 나가서 칸 id 로 들어간다. 큐브 방향과 월드 방향이 같으므로 반대쪽(-D) 벽 근처에서 나타난다
 void travelTo(int id, glm::vec3 D, bool viaTrain) {
     releaseGrapple();
+    resetBoss(false);
     currentCell = id;
     worldOrient = cubies[id].orient;
     buildLocalWorld(id);
@@ -407,14 +408,20 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     if (id != HUB_CELL) {       // 지난 방 이후 얻은 능력만큼 이 방부터 새 적이 나온다
         const std::string news = refreshEnemyUnlocks();
         if (!news.empty()) { bannerText += "   NEW ENEMY: " + news; bannerT = 4.0f; }
+        if (hubBeacon) bannerText += "   - GO TO THE HUB";
     }
 }
 
+static float assembleIn = -1.0f;    // 마지막 방을 깨고 조립 연출이 시작되기까지
+
 void restartRun() {
+    resetBoss(true);
     resetTransform();
     resetEnemyUnlocks();
     resetItems();
-    initCube();
+    scrambleCube(scrambleTurns);     // 섞인 큐브로 시작한다. 26방을 다 깨면 조립 연출로 맞춰진다
+    assembling = hubBeacon = false;
+    assembleIn = -1.0f;
     for (bool& c : roomCleared) c = false;
     roomCleared[HUB_CELL] = true;
     currentCell = HUB_CELL;
@@ -529,6 +536,7 @@ void updateTrainRide(float dt) {
 float snipeCharge(const Enemy& e) { return e.elite ? SNIPE_CHARGE * 0.6f : SNIPE_CHARGE; }
 
 float enemyScale(const Enemy& e) {
+    if (e.kind == EK_MIRROR) return bossProxyScale(e);
     return (e.enlargedUntil > globalTime ? 1.5f : 1.0f) * (e.mutant ? 1.5f : 1.0f);
 }
 
@@ -723,6 +731,7 @@ static float hitSoundT[3] = { -1e9f, -1e9f, -1e9f }, deathSoundT[4] = { -1e9f, -
 // 죽으면 15조각이 각각 그 자리에서 쪼개져 날아간다: 조각마다 파편 몇 개를 그 조각의 상자 안에 뿌리고 맞은 방향 + 몸 바깥으로
 void killEnemy(Enemy& e, glm::vec3 hitDir) {
     e.alive = false;
+    if (e.kind == EK_MIRROR) return;    // 보스 거울: 죽지 않고 거울 1 피해로 바뀐다 (updateBoss 가 읽고 되살린다)
     ++kills;
     onEnemyKilledItems(e.pos);
     const glm::vec3 skin = e.rusher ? M_RUSHER.color : M_ENEMY.color, glow = e.rusher ? M_RUSHER_VISOR.color : M_VISOR.color;
@@ -1130,7 +1139,7 @@ void updateEnemies(float dt) {
     std::vector<glm::vec3> before(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i) before[i] = enemies[i].pos;
     for (auto& e : enemies) {
-        if (!e.alive) continue;
+        if (!e.alive || e.kind == EK_MIRROR) continue;     // 보스 거울은 updateBoss 가 옮긴다
         const float worldDt = dt;
         const float dt = worldDt * enemyTimeAt(e.pos + glm::vec3(0, ENEMY_H * 0.5f, 0));
         if (dt <= 0.0f) continue;
@@ -1426,11 +1435,22 @@ void updateDebris(float dt) {
     sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.life <= 0.0f; }), sparks.end());
 }
 
+// 방 26개를 다 깼으면 2.5초 뒤 조립 연출
+static void checkAllCleared() {
+    int cleared = 0;
+    for (int c = 0; c < 27; ++c) cleared += c != HUB_CELL && roomCleared[c];
+    if (cleared < 26 || hubBeacon || assembling || assembleIn > 0.0f) return;
+    assembleIn = 2.5f;
+    bannerText = "ALL ROOMS CLEAR - THE CUBE ASSEMBLES";
+    bannerT = 2.5f;
+}
+
 static void completeRoom() {
     roomCleared[currentCell] = true;
     bannerText = "ROOM CLEAR - PORTALS OPEN";
     bannerT = 3.0f;
     recordAbilityRoomClear();
+    checkAllCleared();
 }
 
 void debugClearRoom() {
@@ -1441,12 +1461,21 @@ void debugClearRoom() {
     completeRoom();
 }
 
+// 디버그 (Shift+6): 모든 방을 깬 것으로 → 조립 연출. 지금 전투 방이면 그 방도 클리어
+void debugClearAllRooms() {
+    if (player.dead) return;
+    for (int c = 0; c < 27; ++c) if (c != currentCell) roomCleared[c] = true;
+    if (!roomCleared[currentCell]) debugClearRoom();
+    checkAllCleared();
+}
+
 void update(float realDt) {
     globalTime += realDt;
     fadeT = std::max(0.0f, fadeT - realDt * 1.4f);
     tunnelT = std::max(0.0f, tunnelT - realDt / 0.4f);
     arrivalHoleT = std::max(0.0f, arrivalHoleT - realDt * 0.7f);
     if (cubeView) { updateCubeView(realDt); return; }
+    if (assembleIn > 0.0f && !player.dead && (assembleIn -= realDt) <= 0.0f) startAssembly();
     if (rotAnimActive) {
         rotAnimT += realDt / 1.1f;
         if (rotAnimT >= 1.0f) rotAnimActive = false;
@@ -1478,6 +1507,7 @@ void update(float realDt) {
     updateEnemies(worldDt);
     updateBullets(worldDt);
     updateDebris(worldDt);
+    updateBoss(worldDt);
 
     // 정해진 웨이브를 다 막으면 방 클리어 → 이 방의 포털이 열린다
     if (!roomCleared[currentCell] && !player.dead) {

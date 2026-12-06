@@ -28,6 +28,56 @@ float rotAnimT = 0.0f;
 glm::quat rotAnimFrom(1.0f, 0.0f, 0.0f, 0.0f);
 glm::vec3 preTopDir(0, 1, 0);
 
+// 조립 연출 (방 26개를 다 깬 뒤): 0 칸들이 흩어짐 → 1 섞은 순서를 거꾸로 돌림 → 2 다시 모임, 허브 빛남 → 3 잠깐 보여 줌
+bool assembling = false, hubBeacon = false;
+static std::vector<glm::ivec3> asmMoves;
+static int asmStage = 0, asmIdx = 0;
+static float asmT = 0.0f, asmTurnDur = 0.3f, cubeSpread = 1.0f;
+const float ASM_SPREAD = 1.55f, ASM_OPEN = 1.0f, ASM_CLOSE = 0.7f, ASM_HOLD = 1.8f;
+
+void startAssembly() {
+    asmMoves = solveMoves();
+    asmTurnDur = glm::clamp(6.0f / std::max(1, (int)asmMoves.size()), 0.12f, 0.45f);    // 몇 번이든 6초 안팎
+    asmStage = asmIdx = 0;
+    asmT = 0.0f;
+    openCubeView();
+    glfwSetInputMode(gWindow, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
+    assembling = true;
+}
+
+static void updateAssembly(float dt) {
+    asmT += dt;
+    cubeViewQ = glm::normalize(glm::angleAxis(dt * 0.35f, glm::vec3(0, 1, 0)) * cubeViewQ);
+    auto ease = [](float x) { x = glm::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+    if (asmStage == 0) {
+        cubeSpread = 1.0f + (ASM_SPREAD - 1.0f) * ease(asmT / ASM_OPEN);
+        if (asmT >= ASM_OPEN) { asmStage = 1; asmT = 0.0f; }
+    } else if (asmStage == 1) {
+        if (asmIdx >= (int)asmMoves.size()) { asmStage = 2; asmT = 0.0f; sliceAxis = -1; return; }
+        const glm::ivec3 m = asmMoves[asmIdx];
+        sliceAxis = m.x;
+        sliceLayer = m.y;
+        sliceAngle = m.z * PI * 0.5f * ease(asmT / asmTurnDur);
+        if (asmT >= asmTurnDur) {
+            turnSlice(m.x, m.y, m.z);
+            sliceAxis = -1;
+            sliceAngle = 0.0f;
+            ++asmIdx;
+            asmT = 0.0f;
+        }
+    } else if (asmStage == 2) {
+        const float k = glm::clamp(asmT / ASM_CLOSE, 0.0f, 1.0f);
+        cubeSpread = 1.0f + (ASM_SPREAD - 1.0f) * (1.0f - k * k * k);     // 빨라지며 딱 맞물린다
+        if (asmT >= ASM_CLOSE) { asmStage = 3; asmT = 0.0f; cubeSpread = 1.0f; hubBeacon = true; }
+    } else if (asmT >= ASM_HOLD) {
+        initCube();         // 이미 맞춘 상태. 돌린 기록만 비운다
+        assembling = false;
+        closeCubeView();
+        bannerText = "THE CUBE IS WHOLE - GO TO THE HUB";
+        bannerT = 5.0f;
+    }
+}
+
 glm::mat4 cubeModel() { return glm::mat4_cast(cubeViewQ); }
 
 glm::mat4 cubeViewProj() {
@@ -99,7 +149,7 @@ glm::vec2 screenVelocity(glm::vec3 p, int axis) {
 }
 
 void cubeMouseDown(double mx, double my) {
-    if (dragMode == DRAG_SNAP) return;
+    if (dragMode == DRAG_SNAP || assembling) return;
     dragStartX = dragLastX = mx;
     dragStartY = dragLastY = my;
     glm::vec3 p;
@@ -159,6 +209,7 @@ void cubeMouseUp(double mx, double my) {
 }
 
 void updateCubeView(float dt) {
+    if (assembling) { updateAssembly(dt); return; }
     if (dragMode == DRAG_SNAP) {
         float diff = sliceTarget - sliceAngle, step = dt * 6.0f;
         if (fabsf(diff) <= step) {
@@ -287,10 +338,11 @@ void renderCubeView(int w, int h) {
         const Cubie& c = cubies[i];
         glm::mat4 m = cm;
         if (sliceAxis >= 0 && c.pos[sliceAxis] == sliceLayer) m = m * sliceSpin();
-        m = glm::translate(m, glm::vec3(c.pos)) * glm::mat4(c.orient);
+        m = glm::translate(m, glm::vec3(c.pos) * cubeSpread) * glm::mat4(c.orient);
         drawCubePart(glm::scale(m, glm::vec3(0.97f)), glm::vec3(0.05f, 0.05f, 0.06f), 0.0f);
         float glow = 0.0f;
-        if (i == currentCell) glow = 0.2f + 0.2f * sinf(globalTime * 5.0f);
+        if (i == HUB_CELL && hubBeacon) glow = 0.6f + 0.4f * sinf(globalTime * 6.0f);
+        else if (i == currentCell) glow = 0.2f + 0.2f * sinf(globalTime * 5.0f);
         else if (i == hoverCell && dragMode == DRAG_NONE) glow = 0.2f;
         else if (roomCleared[i]) glow = 0.1f;   // 깬 방은 살짝 밝게
         // 스티커 색 = 그 방의 벽 색. 윗면 스티커 색을 보면 어느 벽이 하늘 쪽인지 알 수 있다
@@ -310,14 +362,21 @@ void renderCubeView(int w, int h) {
     }
     glm::mat4 curM = cm;
     if (sliceAxis >= 0 && cubies[currentCell].pos[sliceAxis] == sliceLayer) curM = curM * sliceSpin();
-    drawBoxEdges(curM, glm::vec3(cubies[currentCell].pos), glm::vec3(0.5f), 0.03f, glm::vec3(0.3f, 0.95f, 1.0f));
+    drawBoxEdges(curM, glm::vec3(cubies[currentCell].pos) * cubeSpread, glm::vec3(0.5f), 0.03f, glm::vec3(0.3f, 0.95f, 1.0f));
+    // 허브(가운데 칸): 조립 중엔 흩어진 틈으로, 다 맞춘 뒤엔 겉을 뚫고 금빛 테두리로 보인다
+    if (assembling || hubBeacon) {
+        const float pulse = hubBeacon ? 0.8f + 0.5f * sinf(globalTime * 6.0f) : 0.5f;
+        glm::mat4 hm = cm;
+        if (sliceAxis >= 0 && cubies[HUB_CELL].pos[sliceAxis] == sliceLayer) hm = hm * sliceSpin();
+        drawBoxEdges(hm, glm::vec3(cubies[HUB_CELL].pos) * cubeSpread, glm::vec3(0.5f), 0.06f, glm::vec3(1.0f, 0.8f, 0.35f) * pulse);
+    }
     // 이상 현상(변신 아이템)이 나타난 칸: 자홍색으로 깜빡이는 굵은 테두리
     for (int cell = 0; cell < 27; ++cell) {
         if (!hasEncounterInRoom(cell)) continue;
         glm::mat4 em = cm;
         if (sliceAxis >= 0 && cubies[cell].pos[sliceAxis] == sliceLayer) em = em * sliceSpin();
         float pulse = 0.6f + 0.4f * sinf(globalTime * 6.0f);
-        drawBoxEdges(em, glm::vec3(cubies[cell].pos), glm::vec3(0.53f), 0.05f, glm::vec3(1.0f, 0.2f, 0.9f) * pulse);
+        drawBoxEdges(em, glm::vec3(cubies[cell].pos) * cubeSpread, glm::vec3(0.53f), 0.05f, glm::vec3(1.0f, 0.2f, 0.9f) * pulse);
     }
 
     // 중력 방향(큐브 공간의 -Y)은 큐브와 함께 돌며 항상 아래쪽 칸을 가리킨다
