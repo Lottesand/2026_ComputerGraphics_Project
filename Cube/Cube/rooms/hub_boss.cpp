@@ -1403,7 +1403,7 @@ void drawBossHud(Batch2D& b, int w, int h) {
 
 // --bossshot [페이즈 0~5] [폴더]: 자체 검사 → 보스 시작 → 그 페이즈로 건너뛰고 스크린샷 3장
 // type 0~5: 그 면 패턴 (0 물량 1 스나 2 공중 3 파쿠르 4 틱뎀 5 레이드), -1: 기둥만 멀리서, -2: 레이드에서 위 토막이 떨어지는 장면
-// --bossshot -3: 방 22 하나만 남기고 다 깬 상태에서 그 방을 깨 조립 연출 → 허브 포털 → 허브에 들어가 보스 시작까지
+// --bossshot -3: 방 22 에서 Shift+6(모든 방 클리어)으로 조립 연출 → 허브 포털 → 허브에 들어가 보스 시작까지
 static bool assemblyShotStep(int w, int h, const std::string& dir) {
     static double t0 = -1.0;
     static int saved = 0;
@@ -1412,10 +1412,8 @@ static bool assemblyShotStep(int w, int h, const std::string& dir) {
         t0 = now;
         godMode = true;
         bossSelfTest();
-        for (bool& c : roomCleared) c = true;
-        roomCleared[22] = false;
         travelTo(22, glm::vec3(0.0f));
-        debugClearRoom();
+        debugClearAllRooms();       // Shift+6 과 같다
     }
     helpT = 0.0f;
     const double times[5] = { 3.4, 6.5, 11.5, 15.5, 19.5 };

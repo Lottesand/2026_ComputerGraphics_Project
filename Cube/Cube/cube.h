@@ -733,6 +733,7 @@ void resetEnemyUnlocks();
 bool abilityObtained(int item);         // transform.cpp
 float snipeCharge(const Enemy& e);      // 저격수가 쏘기까지 조준하는 시간 (강화형은 짧다)
 void debugSpawnEnemy(int k);    // 디버그 (Ctrl+1~7): 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병
+void debugClearAllRooms();       // 디버그 (Shift+6): 모든 방 클리어 → 큐브 조립 연출
 void debugClearRoom();           // 디버그 (Shift+5): 현재 전투 방 즉시 클리어
 // 허브 최종 보스 "거울 관리자" (rooms/hub_boss.cpp, BOSS.md)
 void updateBoss(float dt);                      // update() 에서 매 프레임 (적·총알 다음)

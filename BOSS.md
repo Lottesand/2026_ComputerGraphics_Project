@@ -175,5 +175,5 @@
 
 ## 9. 확인 방법
 
-- 게임 안: **Ctrl+9** 보스 시작 (허브로 옮겨 감), **Ctrl+0** 지금 고리 바로 깨기, Shift+4 무적. **Alt+숫자패드 방 번호** (Alt 를 떼면) 그 방으로 이동.
+- 게임 안: **Ctrl+9** 보스 시작 (허브로 옮겨 감), **Ctrl+0** 지금 고리 바로 깨기, Shift+4 무적. **Alt+숫자패드 방 번호** (Alt 를 떼면) 그 방으로 이동. **Shift+6** 모든 방 클리어 → 2.5초 뒤 큐브 조립 연출.
 - `Cube/Cube` 에서 `..\x64\Release\Cube.exe --bossshot 3 out` → 자체 검사(`[boss] self-test ok`) 후 페이즈 3(이번 판 순서 기준) 화면 3장 `out/bossshot_3_N.ppm`.

@@ -1427,18 +1427,22 @@ void updateDebris(float dt) {
     sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.life <= 0.0f; }), sparks.end());
 }
 
+// 방 26개를 다 깼으면 2.5초 뒤 조립 연출
+static void checkAllCleared() {
+    int cleared = 0;
+    for (int c = 0; c < 27; ++c) cleared += c != HUB_CELL && roomCleared[c];
+    if (cleared < 26 || hubBeacon || assembling || assembleIn > 0.0f) return;
+    assembleIn = 2.5f;
+    bannerText = "ALL ROOMS CLEAR - THE CUBE ASSEMBLES";
+    bannerT = 2.5f;
+}
+
 static void completeRoom() {
     roomCleared[currentCell] = true;
     bannerText = "ROOM CLEAR - PORTALS OPEN";
     bannerT = 3.0f;
     recordAbilityRoomClear();
-    int cleared = 0;
-    for (int c = 0; c < 27; ++c) cleared += c != HUB_CELL && roomCleared[c];
-    if (cleared >= 26 && !hubBeacon) {
-        assembleIn = 2.5f;
-        bannerText = "ALL ROOMS CLEAR - THE CUBE ASSEMBLES";
-        bannerT = 2.5f;
-    }
+    checkAllCleared();
 }
 
 void debugClearRoom() {
@@ -1447,6 +1451,14 @@ void debugClearRoom() {
     bullets.clear();
     wave = ROOM_WAVES;
     completeRoom();
+}
+
+// 디버그 (Shift+6): 모든 방을 깬 것으로 → 조립 연출. 지금 전투 방이면 그 방도 클리어
+void debugClearAllRooms() {
+    if (player.dead) return;
+    for (int c = 0; c < 27; ++c) if (c != currentCell) roomCleared[c] = true;
+    if (!roomCleared[currentCell]) debugClearRoom();
+    checkAllCleared();
 }
 
 void update(float realDt) {
