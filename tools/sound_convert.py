@@ -140,6 +140,7 @@ SOUNDS = [
     ("throw", dict(n=1, max=0.7)), ("shield_hit", dict(n=2, max=0.5)), ("catch", dict(max=0.5)),
     ("rico", dict(max=1.0)), ("sprint", dict(max=0.6)), ("slide", dict(max=0.7)),
     ("vo_equip", dict(VO, n=2)), ("vo_throw", dict(VO, n=2)), ("vo_rico", dict(VO, n=2)),
+    ("vo_kill", dict(VO, n=6)),
     ("hurt", dict(VO, n=3, max=1.2)), ("death", dict(VO, n=2)),
 ]] + [
     ("yasuo",  "vo_equip",   "map:lol_yasuo/sounds/vo_ko_map.json:Play_vo_Yasuo_Move2DStandard", dict(VO, n=6, max=6.0)),

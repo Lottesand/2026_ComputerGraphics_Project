@@ -37,6 +37,7 @@ EVENTS = [
     ("vo_equip", VO, "vo_1022*_switch_", 3),               # 장착 (영웅 교체 대사)
     ("vo_throw", VO, "vo_1022*_ability_e_", 3),            # E 대사
     ("vo_rico", VO, "vo_1022*_ko_ability_e_", 3),          # Q 대사 (방패로 처치)
+    ("vo_kill", VO, "vo_1022*_ko_normal_", 6),             # 일반 처치 대사
     ("hurt", VO, "vo_10220_breath_got_hit_play", 3),       # 맞았을 때 신음
     ("death", VO, "vo_10220_breath_death_play", 2),        # 죽을 때 신음
 ]

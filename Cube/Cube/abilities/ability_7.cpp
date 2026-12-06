@@ -984,14 +984,19 @@ void tickMoveSounds(float dt) {
 
 void tick(float dt) {
     static bool wasDeadSnd = false;     // 죽음 "Mamma mia!", 맞음 마리오 64 신음 (tools/mc_death_hit_sounds.py 의 웹 클립)
-    static float lastHurtSnd = 0.0f, hurtReady = 0.0f;
+    static float lastHurtSnd = 0.0f, hurtReady = 0.0f, killReady = 0.0f;
+    static int lastKillsSnd = -1;
     if (player.dead && !wasDeadSnd) playSound("mario/v_death", 1.0f);
     else if (!player.dead && player.hurtT > lastHurtSnd + 0.5f && globalTime >= hurtReady) {
         playSound("mario/v_hurt", 0.9f);
         hurtReady = globalTime + 1.0f;
+    } else if (!player.dead && lastKillsSnd >= 0 && ::kills > lastKillsSnd && globalTime >= killReady && frand(0.0f, 1.0f) < 0.4f) {
+        playSound("mario/v_kill", 0.9f);       // 처치 "Yahoo!" "Wahoo!" "Here we go!" (마리오 64 웹 클립)
+        killReady = globalTime + 3.0f;
     }
     wasDeadSnd = player.dead;
     lastHurtSnd = player.hurtT;
+    lastKillsSnd = ::kills;
     if (orientation != worldOrient) clearRoom();
     tickMoveSounds(dt);
     megaTime = std::max(0.0f, megaTime - dt);

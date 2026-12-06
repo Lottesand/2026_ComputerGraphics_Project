@@ -718,6 +718,7 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
 - **모델:** `tools/captain_bake.py` — 캡틴(1022001) 몸 메쉬에서 팔 뼈 무게로 팔·장갑 손만 잘라 손가락을 절차적으로 굽혀(주먹/쥔 손) `arm_r_fist`·`arm_r_grip`·`arm_l_fist` + 텍스처 아틀라스 `arm_tex`,
   방패 `shield`(VibraniumShield D/N/ORM), 이펙트 `fx_trail.png`(T_Trail_6_701_M)·`fx_hit.png`(T_Flash_17_202_FP_D 2×2) → `assets/characters/captain/` (약 2.6 MB).
 - **소리:** `tools/captain_sounds.py` — Wwise 이벤트 이름(FNV-1)으로 겹(레이어)을 섞어 wav → `sound_convert.py captain` → `assets/sounds/captain/` 21개 (약 1.04 MB).
+  처치 대사 `vo_kill1~6` (12/06): `vo_1022*_ko_normal_` 6개 ("Just here to do my duty." "You're on the wrong side." …), 처치 때 40%, 3초 간격.
   근접·맞음·방패 들기/내리기·막기·던지기·맞힘·회수·튕기기·슬라이드 + 대사(장착·E·Q).
 - **한국어 음성은 게임에 없다** (영어·일본어·중국어) → 영어 대사. 대사는 이름으로만 골랐고 내용은 듣고 확인하지 않았다.
 - **코드:** `ability_1.cpp` — 1인칭 팔·방패를 구운 모델로(손목 기준 `capArm`), 던진 방패도 모델, 궤적 리본·맞힘 섬광은 원작 텍스처로 우리 셰이더(`drawEffects`).
@@ -864,6 +865,7 @@ imageio_ffmpeg 로 앞뒤 무음 자르고 라우드니스 맞춤.
   `faster-whisper` small 로 자막을 달아 위치를 찾고 `tools/po_sounds.py` 의 `DUB` 표(초 단위)로 자른다.
   장착 "내가 용의 전사다", Q "근데, 난 짱 뚱보 팬더야!", E "평정심… 평정심…", 맞음 "아이징!"/"아우!", 죽음 "으아아악!".
   대사끼리는 `say()` 로 겹치지 않게. 맞음·죽음은 위의 AI 소리를 이것으로 바꿨다 (AI mp3 는 raw 에만).
+  처치 대사 (12/06) `v_kill1~3`: 같은 L7yYGbRjsHI 마무리 장면 "너 뭐 좀 아는구나" / "배우긴? 혼자 독학했어?" / "뿅!"(스카두쉬), 처치 때 40%, 3초 간격.
   주의: 짧은 기합은 자막만으로 골라 포 목소리인지 귀로 확인하지 않았다. 배경음악이 섞여 있다.
 - **이펙트 강화 (LMB·RMB·E·Shift)**: 타격 섬광·고리 크게 + 늦게 퍼지는 메아리 고리, 3타 바닥 충격파, 주먹 앞으로 나가는 권풍 고리 3,
   배치기 공기파 5겹 + 세로 충격파 원반 + 발밑 먼지 고리, E 기운 파동·빛기둥 12·머리 위 후광·빛줄기 8, 구르기 바람 고리 5 + 뒤로 끌리는 속도선.
