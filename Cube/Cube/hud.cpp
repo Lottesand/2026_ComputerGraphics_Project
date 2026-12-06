@@ -8,7 +8,7 @@
 
 // ===================================================================
 // 아틀라스: 스킬 아이콘(assets/hud/icons, 흰색 + 알파) 을 한 장에 붙인다. HUD 는 여전히 한 번에 그린다 (hud_fragment.glsl 에서 색을 곱한다)
-// 글자는 5x7 도트: 점 하나를 작은 사각형으로, 큰 글자는 점 사이를 살짝 띄워 홀로그램 전광판처럼
+// 글자는 예전부터 쓰던 5x7 비트맵 글꼴
 // ===================================================================
 namespace {
 const int ATLAS = 1024, ICON = 128;
@@ -94,27 +94,17 @@ void ensureAtlas() {
 // 글자 폭은 예전과 같다 (한 글자 6s). f 는 남겨 둔 굵기 자리: 1 = 큰 숫자·제목 (점 사이 틈 없이 꽉)
 float textWidthF(int, const std::string& str, float s) { return str.empty() ? 0.0f : (str.size() * 6.0f - 1.0f) * s; }
 
-void drawTextF(Batch2D& b, int f, float x, float y, float s, const std::string& str, const glm::vec4& col, bool shadow = true) {
-    // 작은 글자는 점 경계를 픽셀에 맞춰야 번지지 않는다 (점 폭이 1~2 픽셀로 섞여도 전체 폭은 그대로)
-    const bool snap = s < 3.0f;
-    auto px = [&](float v) { return snap ? roundf(v) : v; };
-    // 점이 3픽셀 넘게 크면 점 사이를 띄워 전광판 도트처럼. 작은 글자는 꽉 채워야 읽힌다
-    float dot = s >= 3.0f && f == 0 ? s * 0.78f : s, inset = (s - dot) * 0.5f;
-    for (int pass = shadow ? 0 : 1; pass < 3; ++pass) {
-        // 0: 어두운 그림자 (밝은 배경에서 읽히게), 1: 옅은 빛 번짐, 2: 본 글자
-        glm::vec4 c = pass == 0 ? glm::vec4(0, 0, 0, col.a * 0.5f) : pass == 1 ? glm::vec4(col.r, col.g, col.b, col.a * 0.16f) : col;
-        float off = pass == 0 ? std::max(1.0f, 0.45f * s) : 0.0f, grow = pass == 1 ? std::max(1.0f, 0.35f * s) : 0.0f;
-        if (pass == 1 && s < 1.6f) continue;
+void drawTextF(Batch2D& b, int, float x, float y, float s, const std::string& str, const glm::vec4& col, bool shadow = true) {
+    // 예전부터 써 온 5x7 비트맵 글꼴 그대로: 점 하나 = s 크기 사각형, 반 칸 어긋난 그림자
+    for (int pass = shadow ? 0 : 1; pass < 2; ++pass) {
+        glm::vec4 c = pass == 0 ? glm::vec4(0, 0, 0, col.a * 0.5f) : col;
+        float off = pass == 0 ? s * 0.5f : 0.0f;
         float cx = x;
         for (char ch : str) {
             if (const unsigned char* g = glyphFor(ch))
                 for (int r = 0; r < 7; ++r)
                     for (int k = 0; k < 5; ++k)
-                        if (g[r] & (0x10 >> k)) {
-                            float x0 = px(cx + k * s + inset - grow + off), y0 = px(y + (6 - r) * s + inset - grow - off);
-                            float x1 = px(cx + k * s + inset + dot + grow + off), y1 = px(y + (6 - r) * s + inset + dot + grow - off);
-                            b.rect(x0, y0, std::max(1.0f, x1 - x0), std::max(1.0f, y1 - y0), c);
-                        }
+                        if (g[r] & (0x10 >> k)) b.rect(cx + k * s + off, y + (6 - r) * s - off, s, s, c);
             cx += 6.0f * s;
         }
     }
