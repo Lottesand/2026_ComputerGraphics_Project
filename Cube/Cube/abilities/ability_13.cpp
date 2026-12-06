@@ -60,6 +60,8 @@ struct CloneRig {
     std::vector<uint8_t> weights;
     std::vector<glm::vec3> bindPos;
     Clip clip[CC_COUNT];
+    // 분신마다 따로 둔 정점 버퍼 (색인·텍스처는 공유). 그림자·본 패스가 같은 자세를 다시 스키닝하지 않게 마지막 자세를 기억한다
+    struct Skin { Model model; int clip = -1, from = -1; float clipT = 0, fromT = 0, fadeT = 0, offset = 0; glm::vec3 a{}, b{}; } skin[2];
 };
 bool readBytes(const std::string& name, std::vector<char>& data) {
     for (const char* base : {"", "Cube/"}) {
@@ -108,6 +110,21 @@ CloneRig& cloneRig() {
         for (uint16_t j : r.joints) if (j >= bones) return r;
         r.posed = r.bind;
         r.ok = at == anim.size();
+        for (CloneRig::Skin& k : r.skin) {
+            k.model = *part("clone");
+            glGenVertexArrays(1, &k.model.mesh.vao);
+            glGenBuffers(1, &k.model.mesh.vbo);
+            glBindVertexArray(k.model.mesh.vao);
+            glBindBuffer(GL_ARRAY_BUFFER, k.model.mesh.vbo);
+            glBufferData(GL_ARRAY_BUFFER, r.bind.size() * sizeof(float), r.bind.data(), GL_DYNAMIC_DRAW);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, part("clone")->mesh.ebo);
+            const GLsizei stride = 8 * sizeof(float);       // model.cpp 의 .mesh 정점 배치와 같다
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+            glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
+            glVertexAttribPointer(10, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
+            for (int a : { 0, 1, 10 }) glEnableVertexAttribArray(a);
+            glBindVertexArray(0);
+        }
         return r;
     }();
     return rig;
@@ -170,9 +187,12 @@ void samplePose(int clip, float t, std::vector<glm::vec4>& out) {
         out[i] = glm::mix(c.rows[(size_t)f0 * r.bones * 3 + i], c.rows[(size_t)f1 * r.bones * 3 + i], frame - f0);
 }
 
-// 분신 하나의 자세를 정점 버퍼에 올리고 오른손 봉 양끝(모델 공간)을 돌려준다
-void skinClone(const Clone& c, float offset, glm::vec3& staffA, glm::vec3& staffB) {
+// 분신 하나의 자세를 그 분신 정점 버퍼에 올리고 (자세가 그대로면 건너뛴다) 오른손 봉 양끝(모델 공간)이 담긴 칸을 돌려준다
+const CloneRig::Skin& skinClone(const Clone& c, int slot, float offset) {
     CloneRig& r = cloneRig();
+    CloneRig::Skin& k = r.skin[slot];
+    if (k.clip == c.clip && k.from == c.from && k.clipT == c.clipT && k.fromT == c.fromT && k.fadeT == c.fadeT && k.offset == offset) return k;
+    k.clip = c.clip; k.from = c.from; k.clipT = c.clipT; k.fromT = c.fromT; k.fadeT = c.fadeT; k.offset = offset;
     static std::vector<glm::vec4> pose, from;
     samplePose(c.clip, c.clipT + (c.clip == CC_IDLE ? offset : 0.0f), pose);
     const float fade = glm::smoothstep(0.0f, CloneFade, c.fadeT);
@@ -196,14 +216,15 @@ void skinClone(const Clone& c, float offset, glm::vec3& staffA, glm::vec3& staff
         for (int row = 0; row < 3; ++row) out[row] = glm::dot(m[row], p);
         out[3] = normal.x; out[4] = normal.y; out[5] = normal.z;
     }
-    glBindBuffer(GL_ARRAY_BUFFER, part("clone")->mesh.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, k.model.mesh.vbo);
     glBufferSubData(GL_ARRAY_BUFFER, 0, r.posed.size() * sizeof(float), r.posed.data());
     const glm::vec4* hand = &pose[CloneHand * 3];
     const glm::vec4 bp(r.bindPos[CloneHand], 1), sd(CloneStaffDir, 0);
     const glm::vec3 grip(glm::dot(hand[0], bp), glm::dot(hand[1], bp), glm::dot(hand[2], bp));
     const glm::vec3 dir = glm::normalize(glm::vec3(glm::dot(hand[0], sd), glm::dot(hand[1], sd), glm::dot(hand[2], sd)));
-    staffA = grip - dir * 0.35f;
-    staffB = grip + dir * 0.75f;
+    k.a = grip - dir * 0.35f;
+    k.b = grip + dir * 0.75f;
+    return k;
 }
 
 glm::vec3 sideOf(glm::vec3 forward) { return glm::cross(forward, glm::vec3(0, 1, 0)); }
@@ -882,6 +903,7 @@ Pose handPose(glm::vec3 bob);
 
 void tick(float realDt) {
     voice();
+    cloneRig();     // 분신 몸·동작은 장착하자마자 읽어 둔다 (처음 소환하는 프레임에 읽으면 그 순간 끊긴다)
     // 맞힌 순간 잠깐 멈춤: 내 동작은 거의 멈추고 적은 enemyTime 으로 같이 멈춘다
     const float dt = hitStop > 0 ? realDt * 0.1f : realDt;
     hitStop = std::max(0.0f, hitStop - realDt);
@@ -1109,9 +1131,10 @@ void drawWorld() {
             glm::mix(0.3f, 1.0f, glm::smoothstep(0.0f, 0.2f, cloneTime));
         if (cloneRig().ok) {      // 뼈대 동작: 클립이 몸을 움직이고, 여의봉은 오른손 뼈를 따라간다
             const glm::mat4 body = model * glm::scale(glm::mat4(1), glm::vec3(CloneHeight * pop));
-            glm::vec3 a, b;
-            skinClone(clone, &clone == &clones[0] ? 0.0f : 0.4f, a, b);
-            drawModel(part("clone"), body, cloneMat);
+            const int slot = (int)(&clone - clones);
+            const CloneRig::Skin& skin = skinClone(clone, slot, slot ? 0.4f : 0.0f);
+            const glm::vec3 a = skin.a, b = skin.b;
+            drawModel(&skin.model, body, cloneMat);
             if (slamAge < 0 || slamAge >= ShrinkEnd || cloneSlams.empty())      // 내려찍기 중에는 거대 봉이 대신 그려진다
                 staff(glm::mat4(1), glm::vec3(body * glm::vec4(a, 1)), glm::vec3(body * glm::vec4(b, 1)), StaffDiameter * 1.15f);
             continue;
