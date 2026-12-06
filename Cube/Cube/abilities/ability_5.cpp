@@ -65,6 +65,15 @@ void addFx(int kind, glm::vec3 pos, glm::vec3 dir, float life, float size) {
     fx.push_back({kind, pos, dir, 0.0f, life, size});
 }
 AbilityKey equipped = AK_COUNT;
+// 더빙 대사·웃음·기합 (ABILITIES.md 능력 5 소리 표). 한 번에 하나: 말하는 동안(1.9초) 새 대사는 건너뛴다. force 는 끊고 들어간다
+float voiceFree = 0.0f, painReady = 0.0f, lastHurtT = 0.0f;
+int lastKills = 0;
+bool wasDead = false;
+void say(const char* line, float chance = 1.0f, bool force = false) {
+    if ((!force && globalTime < voiceFree) || rand() / (float)RAND_MAX > chance) return;
+    voiceFree = globalTime + 1.9f;
+    playSound(std::string("doraemon/") + line, 1.2f);
+}
 float airReadyAt = 0.0f, lightReadyAt = 0.0f, clothReadyAt = 0.0f;
 float airKick = 0.0f, lightFlash = 0.0f, clothTime = 0.0f, flightTime = 0.0f;
 glm::vec3 lightStart{}, lightEnd{}, clothCenter{}, previousCenter{};
@@ -180,6 +189,7 @@ void placeDoor() {
     spawnSparks(door.center, pink.color, 12, 2.0f);
     addFx(3, door.center, door.normal, 0.5f, 1.0f);
     playSoundAt("doraemon/door", door.center, 0.8f);
+    say("vo_shout", 0.5f);
 }
 
 Door* aimedDoor() {
@@ -337,6 +347,7 @@ void useLight() {
         for (int i = 0; i < 10; ++i)
             addFx(2, lightEnd, glm::sphericalRand(1.0f), 0.6f + 0.05f * i, 0.5f + 0.05f * i);
         playSound("doraemon/light", 0.8f);
+        say("vo_shout", 0.6f);
     } else playSound("doraemon/light", 0.45f, 1.2f);
 }
 
@@ -353,6 +364,7 @@ void unfoldCloth() {
     clothReadyAt = globalTime + specialCooldown(CLOTH_COOLDOWN);
     spawnSparks(clothCenter, pink.color, 18, 2.7f);
     playSoundAt("doraemon/cloth", clothCenter, 0.9f);
+    say("vo_stop", 1.0f, true);       // "그만!" 하고 시간을 멈춘다
 }
 
 float timeAt(glm::vec3 pos) {
@@ -367,6 +379,7 @@ void startFlight() {
     releaseGrapple();
     player.onGround = false;
     player.vel.y = 6.4f;
+    say("vo_laugh1", 0.6f);
 }
 
 void tickFlight(float dt) {
@@ -446,17 +459,39 @@ void clearRoom() {
     previousCenter = bodyCenter();
 }
 
-void equip() {
+void unequip() {
     clearRoom();
     equipped = AK_COUNT;
 }
 
+void equip() {
+    unequip();
+    lastKills = kills;
+    lastHurtT = player.hurtT;
+    wasDead = player.dead;
+    say("vo_equip", 1.0f, true);
+}
+
+// 처치하면 웃음·"됐어!", 맞으면 "응?"(4초에 한 번), 죽으면 "엄마!" (hurtPlayer 가 hurtT 를 1 로 올리고, 죽으면 player.dead)
+void voiceEvents() {
+    if (player.dead && !wasDead) say("vo_death", 1.0f, true);
+    else if (!player.dead && player.hurtT > lastHurtT + 0.5f && globalTime >= painReady) {
+        say("vo_hurt", 0.6f);
+        painReady = globalTime + 4.0f;
+    }
+    if (kills > lastKills) say("vo_laugh", 0.4f);       // 새 판에서 0 으로 돌아가면 그냥 따라간다
+    wasDead = player.dead;
+    lastHurtT = player.hurtT;
+    lastKills = kills;
+}
+
 void reset() {
-    equip();
+    unequip();
     airReadyAt = lightReadyAt = clothReadyAt = 0.0f;
 }
 
 void tick(float dt) {
+    voiceEvents();
     if (orientation != worldOrient) {
         const glm::mat3 change = worldOrient * glm::transpose(orientation);
         for (auto& door : doors) {
@@ -949,7 +984,7 @@ AbilityDef definition() {
     ability.release = release;
     ability.update = tick;
     ability.equip = equip;
-    ability.unequip = equip;
+    ability.unequip = unequip;
     ability.enterRoom = clearRoom;
     ability.reset = reset;
     ability.drawWorld = drawWorld;

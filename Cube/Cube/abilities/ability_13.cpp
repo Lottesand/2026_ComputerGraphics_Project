@@ -40,7 +40,16 @@ float charge = 0, trailWait = 0, puffWait = 0;
 float hitStop = 0, kick = 0, spin = 0;    // spin: RMB 모을 때 봉이 돈 각도            // 맞힌 순간 멈춤(초), 화면 튐 세기
 bool charging = false;
 bool wasDead = false;
-float lastHurtT = 0;
+float lastHurtT = 0, voiceFree = 0;
+int lastKills = 0;
+std::vector<float> killTimes;      // 4초 안 처치 시각 (연속 처치면 웃음)
+
+// 대사는 한 번에 하나: 말하는 동안(2.4초, 가장 긴 줄 길이) 새 대사는 건너뛴다. force 는 끊고 들어간다
+void say(const char* line, float chance = 1.0f, bool force = false) {
+    if ((!force && globalTime < voiceFree) || (float)rand() / (float)RAND_MAX > chance) return;
+    voiceFree = globalTime + 2.4f;
+    playSound(std::string("wukong/") + line, 1.3f);
+}
 glm::vec3 thrustStart{}, thrustEnd{}, thrustHit{}, thrustGrip{}, slamForward{}, cloudDir{};
 float slamFloor = 0, cloudBank = 0;      // cloudBank: 근두운이 도는 쪽으로 기운 각도
 std::vector<glm::vec4> cloudTrail;      // 근두운 금빛 꼬리: xyz 위치, w 찍힌 시각
@@ -638,6 +647,7 @@ void release(AbilityKey key) {
         for (float s : {-1.0f, 1.0f}) dust(thrustStart + dir * d, 1, 0.1f, side * s * 2.4f, 0.45f, 0.55f, dustColor, 0.45f);
     kick = std::max(kick, 0.012f + 0.012f * ratio);
     playSound("wukong/extend", 0.9f, glm::mix(1.15f, 0.9f, ratio));
+    say("vo_extend", 0.3f + 0.5f * ratio);      // 많이 모을수록 자주 외친다
 }
 
 // =====================================================================================
@@ -689,6 +699,7 @@ void giantSlam() {
     slamReady = specialCooldown(11.0f);
     slamAge = 0;
     playSound("wukong/extend", 0.8f, 0.6f);      // 봉이 하늘로 커지는 소리 (늘어나는 소리를 낮게)
+    say("vo_q", 1.0f, true);
     slamForward = flatForward();
     cloneSlams.clear();
     if (cloneTime > 0.0f) {
@@ -779,6 +790,7 @@ void split() {
     if (cloneReady > 0 || slamAge >= 0) return;
     cloneReady = specialCooldown(11.0f);
     splitAge = 0;
+    say("vo_clone", 1.0f, true);
     charging = false;
     swingT = -1;
     thrustPose = 0;
@@ -819,6 +831,7 @@ void ride() {
     cloudTime = CloudTime;
     swingT = -1;
     playSound("wukong/cloud", 0.9f);
+    say("vo_cloud", 0.7f);
     cloudDir = flatForward();
     const glm::vec3 base = player.pos + glm::vec3(0, 0.2f, 0);
     for (int k = 0; k < 12; ++k) {      // 발밑에서 구름이 뭉게뭉게 일어난다
@@ -866,6 +879,13 @@ void clearRoom() {
     cloudTrail.clear();
     wasDead = player.dead;
     lastHurtT = player.hurtT;
+    lastKills = kills;
+    killTimes.clear();
+}
+
+void equip() {
+    clearRoom();
+    say("vo_equip", 1.0f, true);
 }
 
 void reset() { clearRoom(); meleeReady = thrustReady = slamReady = cloneReady = cloudReady = 0; }
@@ -876,6 +896,13 @@ void voice() {
     else if (!player.dead && player.hurtT > lastHurtT + 0.5f) playSound("wukong/hurt", 0.9f, 0.95f + 0.1f * rnd());
     wasDead = player.dead;
     lastHurtT = player.hurtT;
+    if (kills > lastKills) {      // 새 판에서 0 으로 돌아가면 그냥 따라간다
+        for (int i = lastKills; i < kills; ++i) killTimes.push_back(globalTime);
+        std::erase_if(killTimes, [](float t) { return t < globalTime - 4.0f; });
+        if (killTimes.size() >= 3) { say("vo_laugh"); killTimes.clear(); }
+        else say("vo_kill", 0.35f);
+    }
+    lastKills = kills;
 }
 
 Pose handPose(glm::vec3 bob);
@@ -1533,7 +1560,7 @@ REGISTER_ABILITY([] {
     d.help = "LMB STAFF COMBO  HOLD RMB EXTEND  Q GIANT SLAM\nE CLONES  SHIFT CLOUD";
     d.ready = true;
     d.lmb = melee; d.rmb = beginThrust; d.release = release; d.q = giantSlam; d.e = split; d.shift = ride;
-    d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom; d.motionVelocity = motion;
+    d.update = tick; d.reset = reset; d.equip = equip; d.unequip = clearRoom; d.enterRoom = clearRoom; d.motionVelocity = motion;
     d.cameraFovOverride = fovOverride; d.cameraPitchOffset = cameraPitch; d.enemyTimeAt = enemyTime;
     d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.drawEffects = drawEffects; d.test = test;
     return d;
