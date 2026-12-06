@@ -11,6 +11,8 @@ Unity AI 생성 (ElevenLabs Sound Effects V3, 사용자 동의, 1.6초 wav_mono,
 ElevenLabs 음성 (eleven_v4, 사용자 동의, raw/death_src/ai_voice/): 해리 = Duke (기존 주문 목소리), 배그 = Jae-won (한국어)
   해리 vo_equip "I solemnly swear that I am up to no good." / vo_kill "Got you!" "Brilliant!" / vo_hurt "Argh!" "Ugh!"
   배그 vo_equip "낙하 준비 완료, 가자!" / vo_kill "한 명 잡았다!" "적 처치!" / vo_hurt "윽!" "크윽, 맞았다!"
+  야스오 vo_pain "크윽!" "윽!" (Lee Sin 무사 목소리, 한국어)
+마리오 웹 클립 (myinstants, raw/death_src/mario/): sm64-mario-pain, sm64_mario_hurt, sm64_mario_oof → mario/v_hurt1~3
 치이카와 웹 클립 (myinstants, raw/death_src/chiikawa/): nani-nani → vo_equip, zen-zen-waganai → vo_kill, haaaa_lIY9Bpp → vo_hurt
 
 쓰는 법 (저장소 루트에서): python -E tools/mc_death_hit_sounds.py
@@ -64,7 +66,10 @@ WEB_TABLE = [
     ("chiikawa", "vo_equip", "chiikawa/nani-nani.mp3", dict(rate=22050, max=1.2)),        # 「なになに?」
     ("chiikawa", "vo_kill", "chiikawa/zen-zen-waganai.mp3", dict(rate=22050, max=2.2)),   # 「へへ、全然わかんない」
     ("chiikawa", "vo_hurt", "chiikawa/haaaa_lIY9Bpp.mp3", dict(rate=22050, max=1.2)),     # 「はぁー」
-]
+    ("mario", "v_hurt1", "mario/sm64-mario-pain.mp3", dict(rate=22050, max=1.0)),         # 마리오 64 피격 신음
+    ("mario", "v_hurt2", "mario/sm64_mario_hurt.mp3", dict(rate=22050, max=1.0)),
+    ("mario", "v_hurt3", "mario/sm64_mario_oof.mp3", dict(rate=22050, max=1.0)),
+] + [("yasuo", "vo_pain%d" % i, "ai_voice/yasuo_vo_pain%d.mp3" % i, dict(rate=22050, max=2.0, hp=70)) for i in range(1, 5)]
 
 
 def highpass(x, sr, hz):
