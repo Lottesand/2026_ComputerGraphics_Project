@@ -27,6 +27,7 @@ const char* const MD_NAME[MD_N] = { "horse", "balloon", "coaster_car", "mono_car
 const float H_PI = 1.5707963f;       // Meshy 탈것은 앞이 -x 로 나온다 → +z 로
 const float MD_YAW[MD_N] = { 3.1415927f, 0, H_PI, H_PI, H_PI, H_PI, H_PI, 0, 0, 0, H_PI, H_PI, H_PI, H_PI, 0, 0, 0 };   // 모델 앞을 +z 로 돌리는 각
 Model* mdl[MD_N] = {};
+const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
 glm::mat4 mfit(int k) {              // 바닥 가운데를 원점에, 앞을 +z 로
     const Model* m = mdl[k];
     glm::vec3 c = (m->bmin + m->bmax) * 0.5f;
@@ -48,6 +49,7 @@ struct ModelSwap {                   // 블록 안에서 만든 상자를 블록
     ~ModelSwap() { swapStatic(k, b0, localBoxes.size(), p, yaw); }
 };
 size_t headB0 = 0, headB1 = 0;       // 파라오 얼굴 상자 범위
+size_t shipB0 = 0, shipB1 = 0;       // 해적선 상자 범위 (모델이 있으면 draw 에서 흔들고 충돌은 움직이는 상자)
 // 나무·덤불 모델: 표시 상자 (줄기 기둥·덤불 상자) 를 build 끝 (구역 옮기기 뒤) 에 숨기고 그 자리 바닥에 높이 h 로 모델을 놓는다
 struct Plant { size_t i; float y0, h; int k; };
 std::vector<Plant> plants;
@@ -57,8 +59,14 @@ void bakePlants() {
         const Model* m = mdl[p.k];
         b.hidden = true;
         float s = p.h / std::max(m->bmax.y - m->bmin.y, 0.01f), yaw = (float)(p.i * 2654435761u % 6283u) * 0.001f;
-        addModel(mdl[p.k], glm::translate(glm::mat4(1.0f), glm::vec3(b.center.x, p.y0, b.center.z)) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) *
+        glm::vec3 base(b.center.x, p.y0, b.center.z);
+        addModel(mdl[p.k], glm::translate(glm::mat4(1.0f), base) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)) *
                  glm::scale(glm::mat4(1.0f), glm::vec3(s)) * mfit(p.k), modelMaterial(), false);
+        if (p.k == MD_TREE) {        // 잎 덩어리 (모델 폭 = 높이): 안쪽 상자 하나로 막는다. 줄기는 위 기둥
+            Box c{ base + glm::vec3(0.0f, p.h * 0.66f, 0.0f), glm::vec3(p.h * 0.62f, p.h * 0.56f, p.h * 0.62f), HIDDEN, true };
+            c.hidden = true;
+            localBoxes.push_back(c);
+        }
     }
     plants.clear();
 }
@@ -1370,13 +1378,14 @@ void details() {
         const Material WOODD = M({ 0.45f, 0.28f, 0.16f }, TEX_PANEL), SAIL = M({ 0.95f, 0.92f, 0.82f }, -1), FRAME = bo::metal({ 0.30f, 0.30f, 0.35f });
         for (float x : { -95.0f, -75.0f }) { beam({ x, 0.0f, 45.5f }, { x, 13.0f, 49.0f }, 0.8f, FRAME); beam({ x, 0.0f, 52.5f }, { x, 13.0f, 49.0f }, 0.8f, FRAME); }
         bo::span({ -95.5f, 12.6f, 48.6f }, { -74.5f, 13.4f, 49.4f }, FRAME);
-        size_t s0 = localBoxes.size();
+        size_t s0 = shipB0 = localBoxes.size();
         bo::span({ -92.0f, 3.0f, 47.0f }, { -78.0f, 5.5f, 51.0f }, WOODD);
         bo::span({ -90.0f, 2.2f, 47.6f }, { -80.0f, 3.0f, 50.4f }, WOODD);
         bo::span({ -94.0f, 4.5f, 47.5f }, { -92.0f, 7.0f, 50.5f }, WOODD);
         bo::span({ -78.0f, 4.5f, 47.5f }, { -76.0f, 7.0f, 50.5f }, WOODD);
         col(-85.0f, 49.0f, 5.5f, 12.0f, 0.3f, WOODD);
         bo::span({ -88.0f, 7.0f, 48.9f }, { -82.0f, 11.0f, 49.1f }, SAIL, false);
+        shipB1 = localBoxes.size();
         if (mdl[MD_SHIP]) for (size_t i = s0; i < localBoxes.size(); ++i) localBoxes[i].hidden = true;   // 모델 배는 draw 에서 흔든다
         for (float x = -84.0f; x <= -78.0f; x += 0.7f) bo::span({ x, 0.0f, 44.8f }, { x + 0.08f, 1.2f, 44.9f }, RAILM, false);
     }
@@ -1513,11 +1522,12 @@ glm::mat4 coasterFrame(float s) {
 }
 const float COASTER_V = 14.0f;     // 열차 속도 (m/s)
 const float MONO_W = 0.11f;        // 모노레일 각속도 (rad/s, 약 5m/s)
-const Material HIDDEN{ glm::vec3(1.0f), 0.0f, 1.0f, 0.0f, 0 };
 const float TAG = 1000.0f;
 const int NBUMP = 8, BUMP_ID = NB * 2;      // 움직이는 상자 번호: 열기구 0~23 (몸통·바구니), 범퍼카 24~31, 그 뒤 탈것들
 const int JEEP_ID = BUMP_ID + NBUMP, BOAT_ID = JEEP_ID + 1, TOY_ID = BOAT_ID + 1, MONO_ID = TOY_ID + 4, LOTTY_ID = MONO_ID + 3, LOG_ID = LOTTY_ID + 4,
-          MOVE_END = LOG_ID + NLOG;
+          COAST_ID = LOG_ID + NLOG, HORSE_ID = COAST_ID + 5, GOND_ID = HORSE_ID + 28, MHORSE_ID = GOND_ID + 8, BASK_ID = MHORSE_ID + 4,
+          EUR_ID = BASK_ID + 6, DROP_ID = EUR_ID + 6, FISH_ID = DROP_ID + 1, SWING_ID = FISH_ID + 6, PUFF_ID = SWING_ID + 1, SHIP_ID = PUFF_ID + 4,
+          MILL_ID = SHIP_ID + 5, MOVE_END = MILL_ID + 8;      // draw 에서만 돌던 기구들: 코스터 열차, 회전목마 말, 장난감 나라·작은 기구, 해적선, 풍차 날개
 const float BUMP_TOP = 1.2f;                // 범퍼카 충돌 상자 윗면 (바닥 0.3 위, 올라타는 자리)
 glm::vec2 bumpPos(int i, float t) {         // 범퍼카 i 의 자리: 바닥 안에서 제각각 리사주 길
     float a = 0.31f + 0.07f * i, b = 0.43f + 0.05f * ((i * 3) % 7);
@@ -1541,7 +1551,51 @@ glm::vec3 movingPos(int id, float t) {
     if (id < MONO_ID) return mirX(toyPos(t * 2.5f - (id - TOY_ID) * 2.3f, yaw)) + glm::vec3(0, 0.6f, 0);
     if (id < LOTTY_ID) { float u = t * MONO_W - (id - MONO_ID) * 0.115f; return { MA * cosf(u), MONO_Y + 1.55f, MBZ * sinf(u) }; }
     if (id < LOG_ID) return lottyPos(id - LOTTY_ID, t, yaw) + glm::vec3(0, 0.8f, 0);
-    return flumePos(flumeLen() * (id - LOG_ID) / NLOG + t * FL_V, yaw) + glm::vec3(0, 0.4f, 0);
+    if (id < COAST_ID) return flumePos(flumeLen() * (id - LOG_ID) / NLOG + t * FL_V, yaw) + glm::vec3(0, 0.6f, 0);
+    // 아래는 draw 의 같은 기구 식을 그대로 옮긴 것 (기구 몸통 가운데)
+    if (id < HORSE_ID) return glm::vec3(coasterFrame(t * COASTER_V - (id - COAST_ID) * 3.4f) * glm::vec4(0, 1.35f, 0, 1));
+    if (id < GOND_ID) {
+        int k = id - HORSE_ID, ring = k >= 12; k -= ring * 12;
+        int n = ring ? 16 : 12;
+        float R = ring ? 4.6f : 7.0f, th = t * CAROUSEL_W - 2.0f * PI * (k + ring * 0.5f) / n;
+        return { CX + R * cosf(th), 2.3f + 0.6f * sinf(t * 2.2f + k * PI), -R * sinf(th) };
+    }
+    if (id < MHORSE_ID) {
+        float a = PI - (t * 0.4f + PI * 0.25f * (id - GOND_ID));
+        return mirX(TOY_WHEEL) + glm::vec3(3.8f * cosf(a), 3.8f * sinf(a) - 0.55f, 0.45f);
+    }
+    if (id < BASK_ID) {
+        int k = id - MHORSE_ID;
+        float th = -t * 0.6f + PI * 0.5f * k;
+        return { -TOY_CAR.x + 1.8f * cosf(th), 1.85f + 0.3f * sinf(t * 2.0f + k * 1.6f), TOY_CAR.y - 1.8f * sinf(th) };
+    }
+    if (id < EUR_ID) { float th = t * 0.5f + PI / 3.0f * (id - BASK_ID); return { BASKET_C.x + 4.3f * cosf(th), 1.05f, BASKET_C.y - 4.3f * sinf(th) }; }
+    if (id < DROP_ID) {
+        int k = id - EUR_ID;
+        float a = t * 0.6f + PI / 3.0f * k;
+        return { EUREKA_C.x + 5.0f * cosf(a), 2.4f + 2.2f * sinf(t * 0.9f + k * 1.3f), EUREKA_C.y + 5.0f * sinf(a) };
+    }
+    if (id < FISH_ID) return { DROP_C.x, 0.85f + 15.0f * powf(0.5f + 0.5f * sinf(t * 0.7f), 3.0f), DROP_C.y };
+    if (id < SWING_ID) {
+        int k = id - FISH_ID;
+        float a = t * 0.7f + PI / 3.0f * k;
+        return { JFISH_C.x + 2.7f * cosf(a), 1.4f + 1.6f * fabsf(sinf(t * 1.8f + k * 1.1f)), JFISH_C.y + 2.7f * sinf(a) };
+    }
+    if (id < PUFF_ID) { float sw = 0.9f * sinf(t * 1.1f); return { SWING_C.x, 5.5f - 4.3f * cosf(sw), SWING_C.y - 4.3f * sinf(sw) }; }
+    if (id < SHIP_ID) {
+        int k = id - PUFF_ID;
+        float a = t * 0.5f + PI * 0.5f * k;
+        return { BOONG_C.x + 1.6f * cosf(a), 0.9f + 0.1f * sinf(t * 3.0f + k), BOONG_C.y + 1.6f * sinf(a) };
+    }
+    if (id < MILL_ID) {               // 해적선: 선체 넷 (배 길이 방향 x) + 돛대. 틀 꼭대기에서 z 축으로 흔들린다
+        const glm::vec2 L[5] = { { -5.1f, -8.7f }, { -1.7f, -8.7f }, { 1.7f, -8.7f }, { 5.1f, -8.7f }, { 0.0f, -4.0f } };
+        glm::vec2 q = L[id - SHIP_ID];
+        float f = 0.7f * sinf(t * 0.8f), c = cosf(f), sn = sinf(f);
+        return { -102.0f + q.x * c - q.y * sn, 12.6f + q.x * sn + q.y * c, 49.0f };
+    }
+    int k = id - MILL_ID;              // 풍차 날개 넷 x 두 칸 (허브에서 3m, 7m)
+    float th = t * 0.5f + PI * 0.5f * (k / 2), r = k % 2 ? 7.0f : 3.0f;
+    return { 68.5f - r * sinf(th) + 0.5f * cosf(th), 18.0f + r * cosf(th) + 0.5f * sinf(th), 46.2f };
 }
 
 void update(float dt) {
@@ -1883,6 +1937,35 @@ void draw() {
     }
 }
 
+// 보이는 장식도 보이는 그대로 막는다 (build 끝, 둥근 도형 굽기 전). 장식 상자는 거의 solid = false 로 지어져 있어 플레이어·줄·적이 뚫고 지나갔다.
+//   상자는 그대로 solid, 둥근 도형 (원기둥·구·원뿔) 은 안쪽에 드는 숨은 상자로 (모서리에 안 보이는 벽이 생기지 않게).
+//   빼는 것: 물·폭포 (지나간다), 흔드는 해적선 (움직이는 상자가 맡는다), 0.5m 안 되는 잔장식. 포털 고리 둘레 3m 는 world.cpp 가 치운다
+void solidifyDecor() {
+    std::vector<int> kind(localBoxes.size(), -2);
+    for (auto [i, k] : shTag) kind[i] = k;
+    auto soft = [](const Box& b) {
+        const glm::vec3 c = b.mat.color;
+        if (b.mat.tex == TEX_GLASS && b.size.y < 0.6f) return true;                                       // 물 면
+        if (b.mat.emissive > 0.0f && (glm::length(c - glm::vec3(0.6f, 0.85f, 1.0f)) < 0.02f || glm::length(c - glm::vec3(0.45f, 0.75f, 0.95f)) < 0.02f)) return true;   // 폭포·분수 물
+        return false;
+    };
+    const size_t n = localBoxes.size();
+    for (size_t i = 0; i < n; ++i) {
+        Box b = localBoxes[i];
+        if (b.solid || b.moving || (mdl[MD_SHIP] && i >= shipB0 && i < shipB1)) continue;
+        if (std::max(b.size.x, std::max(b.size.y, b.size.z)) < 0.5f || soft(b)) continue;
+        const int k = kind[i];
+        auto inner = [&](glm::vec3 c, glm::vec3 sz) { Box h{ c, sz, HIDDEN, true }; h.hidden = true; localBoxes.push_back(h); };
+        if (k == SH_CYL) inner(b.center, b.size * glm::vec3(0.8f, 1.0f, 0.8f));
+        else if (k == SH_SPH) inner(b.center, b.size * 0.8f);
+        else if (k == SH_CONE) {          // 아래 45% 는 반지름 절반 폭, 그 위 35% 는 4분의 1
+            inner(b.center + glm::vec3(0, b.size.y * -0.275f, 0), b.size * glm::vec3(0.5f, 0.45f, 0.5f));
+            inner(b.center + glm::vec3(0, b.size.y * 0.125f, 0), b.size * glm::vec3(0.25f, 0.35f, 0.25f));
+        } else if (k == -2) localBoxes[i].solid = true;          // 상자 (모델 자리 숨은 상자 포함)
+        else continue;
+    }
+}
+
 void build() {
     roomOpen = true;                         // 껍데기 없음: 건물 벽·지붕이 방을 닫는다
     roomHalfLocal = glm::vec3(HX, ROOM_HALF + 12.5f, HZ);   // 아래로 12.5m 더 (지하 아이스링크 -10 까지)
@@ -2061,12 +2144,19 @@ void build() {
         movingBox(i * 2 + 1, balloonPos(i, 0.0f) + glm::vec3(0, BAL_BASKET, 0), { 2.0f, 0.3f, 2.0f });
     }
     // 탈것 위에 올라탄다: 지프·보트 (왕복 방향이 x 라 길쭉하게), 장난감 기차 4칸, 모노레일 3칸 (지붕), 로티 트레인 4칸, 통나무배 6척 (도는 것은 네모 상자)
-    movingBox(JEEP_ID, movingPos(JEEP_ID, 0.0f), { 3.4f, 1.0f, 1.9f });
-    movingBox(BOAT_ID, movingPos(BOAT_ID, 0.0f), { 4.0f, 0.6f, 1.8f });
+    movingBox(JEEP_ID, movingPos(JEEP_ID, 0.0f), { 3.6f, 1.7f, 1.9f });
+    movingBox(BOAT_ID, movingPos(BOAT_ID, 0.0f), { 4.2f, 1.2f, 1.8f });
     for (int i = 0; i < 4; ++i) movingBox(TOY_ID + i, movingPos(TOY_ID + i, 0.0f), { 1.4f, 0.8f, 1.4f });
-    for (int i = 0; i < 3; ++i) movingBox(MONO_ID + i, movingPos(MONO_ID + i, 0.0f), { 2.6f, 3.0f, 2.6f });
-    for (int i = 0; i < 4; ++i) movingBox(LOTTY_ID + i, movingPos(LOTTY_ID + i, 0.0f), { 1.6f, 1.0f, 1.6f });
-    for (int i = 0; i < NLOG; ++i) movingBox(LOG_ID + i, movingPos(LOG_ID + i, 0.0f), { 1.6f, 0.8f, 1.6f });
+    for (int i = 0; i < 3; ++i) movingBox(MONO_ID + i, movingPos(MONO_ID + i, 0.0f), { 3.4f, 3.0f, 3.4f });
+    for (int i = 0; i < 4; ++i) movingBox(LOTTY_ID + i, movingPos(LOTTY_ID + i, 0.0f), { 2.0f, 1.6f, 2.0f });
+    for (int i = 0; i < NLOG; ++i) movingBox(LOG_ID + i, movingPos(LOG_ID + i, 0.0f), { 2.2f, 1.2f, 2.2f });
+    buildCoasterPath();
+    const struct { int id0, n; glm::vec3 sz; } MV[] = {
+        { COAST_ID, 5, glm::vec3(2.2f) }, { HORSE_ID, 28, { 1.6f, 2.2f, 1.6f } }, { GOND_ID, 8, { 0.9f, 0.8f, 0.7f } }, { MHORSE_ID, 4, { 1.0f, 1.2f, 1.0f } },
+        { BASK_ID, 6, { 1.9f, 1.3f, 1.9f } }, { EUR_ID, 6, { 1.6f, 1.2f, 1.6f } }, { DROP_ID, 1, { 5.0f, 1.3f, 5.0f } }, { FISH_ID, 6, { 1.3f, 1.0f, 1.3f } },
+        { SWING_ID, 1, { 6.0f, 1.6f, 2.2f } }, { PUFF_ID, 4, { 1.4f, 1.2f, 1.4f } }, { SHIP_ID, mdl[MD_SHIP] ? 4 : 0, { 3.4f, 3.4f, 5.0f } },
+        { SHIP_ID + 4, mdl[MD_SHIP] ? 1 : 0, { 2.0f, 4.0f, 1.0f } }, { MILL_ID, 8, { 2.4f, 2.4f, 0.6f } } };
+    for (const auto& m : MV) for (int i = 0; i < m.n; ++i) movingBox(m.id0 + i, movingPos(m.id0 + i, 0.0f), m.sz);
     for (int i = 0; i < NBUMP; ++i) {        // 범퍼카 위에 올라탄다 (윗면 1.2m, 차는 draw 에서 그린다)
         glm::vec2 q = bumpPos(i, 0.0f);
         movingBox(BUMP_ID + i, { q.x, (0.3f + BUMP_TOP) * 0.5f, q.y }, { 1.9f, BUMP_TOP - 0.3f, 2.1f });
@@ -2103,6 +2193,7 @@ void build() {
             for (int l = 0; l < 4; l += 2) bo::light({ x, LV[l] + 6.0f, s * 58.0f }, { 0.45f, 0.36f, 0.26f }, 35.0f);   // 가게 앞 벽에 바짝 붙으면 하얀 띠가 생긴다
     details();
     bakePlants();
+    solidifyDecor();
     bakeShapes();
     buildShapeMeshes();
     for (const Mesh& m : shMesh) registerInstanced(&m);
