@@ -19,9 +19,9 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OFF = VP.OFF
 # 꺼진 광장: 방 좌표 사각형 (원본 좌표로 10m 격자 선 위: x -10..30, z -50..-10), 깊이, 단 수, 단 너비
-# 12/06: 꺼진 광장·돌 계단 단·벽돌 담이 참호(벙커)처럼 보여 없앰 → 광장은 둘레와 같은 높이. 되살리려면 아래 줄을 다시 넣는다
-#   dict(x0=4.5, x1=44.5, z0=-51.5, z1=-11.5, depth=1.5, steps=5, tread=0.45)
-SUNKEN = []
+# 12/06: 예전 1.5m 깊이 + 사방 계단 띠 + 벽돌 담은 참호(벙커)처럼 보였다 → 0.6m 만 내리고, 종합교육관 쪽(북, z0) 에만 광장 폭 그대로 넓은 계단,
+#        나머지 세 변은 낮은 돌 단 (담 없음)
+SUNKEN = [dict(x0=4.5, x1=44.5, z0=-51.5, z1=-11.5, depth=0.6, steps=4, tread=0.5)]
 PARAPET_H, PARAPET_T = 0.55, 0.35
 
 
@@ -60,28 +60,15 @@ def main():
             lines[li] = l
         n, tr = sp["steps"], sp["tread"]
         lines.append("g ground")
-        # 가장자리 안쪽 벽 (땅 0 → 첫 단 위)
+        # 세 변 (서·동·남): 땅 0 에서 바닥 -D 까지 돌 단 하나
+        TI.add_quad(lines, V, T, F, [(x1, -D, z1), (x0, -D, z1), (x0, 0, z1), (x1, 0, z1)], "steps_stone", 1.0)
+        TI.add_quad(lines, V, T, F, [(x0, -D, z1), (x0, -D, z0), (x0, 0, z0), (x0, 0, z1)], "steps_stone", 1.0)
+        TI.add_quad(lines, V, T, F, [(x1, -D, z0), (x1, -D, z1), (x1, 0, z1), (x1, 0, z0)], "steps_stone", 1.0)
+        # 북쪽 (종합교육관 쪽): 광장 폭 그대로 넓은 계단. 첫 단 앞면 (땅 0 → 첫 단 위), k 번째 단 윗면 -(k+1)*rise
         rise = D / n
         TI.add_quad(lines, V, T, F, [(x0, -rise, z0), (x1, -rise, z0), (x1, 0, z0), (x0, 0, z0)], "steps_stone", 1.0)
-        TI.add_quad(lines, V, T, F, [(x1, -rise, z1), (x0, -rise, z1), (x0, 0, z1), (x1, 0, z1)], "steps_stone", 1.0)
-        TI.add_quad(lines, V, T, F, [(x0, -rise, z1), (x0, -rise, z0), (x0, 0, z0), (x0, 0, z1)], "steps_stone", 1.0)
-        TI.add_quad(lines, V, T, F, [(x1, -rise, z0), (x1, -rise, z1), (x1, 0, z1), (x1, 0, z0)], "steps_stone", 1.0)
-        # 단: k 번째 띠 (바깥에서 k*tr ~ (k+1)*tr 안쪽), 윗면 -(k+1)*rise, 바닥 -D
         for k in range(n - 1):
-            a, b = k * tr, (k + 1) * tr
-            top = -(k + 1) * rise
-            for lo, hi in (((x0 + a, -D, z0 + a), (x1 - a, top, z0 + b)), ((x0 + a, -D, z1 - b), (x1 - a, top, z1 - a)),
-                           ((x0 + a, -D, z0 + b), (x0 + b, top, z1 - b)), ((x1 - b, -D, z0 + b), (x1 - a, top, z1 - b))):
-                TI.add_box(lines, V, T, F, lo, hi, "steps_stone")
-        # 벽돌 낮은 담: 가장자리 바로 바깥, 각 변 양쪽 30% 씩 (가운데는 계단으로 드나듦)
-        for (ax, fixed, a0, a1, side) in (("x", z0, x0, x1, -1), ("x", z1, x0, x1, 1), ("z", x0, z0, z1, -1), ("z", x1, z0, z1, 1)):
-            L = a1 - a0
-            for s0, s1 in ((a0, a0 + 0.3 * L), (a1 - 0.3 * L, a1)):
-                if ax == "x":
-                    lo = (s0, 0.0, fixed + (0 if side > 0 else -PARAPET_T)); hi = (s1, PARAPET_H, fixed + (PARAPET_T if side > 0 else 0))
-                else:
-                    lo = (fixed + (0 if side > 0 else -PARAPET_T), 0.0, s0); hi = (fixed + (PARAPET_T if side > 0 else 0), PARAPET_H, s1)
-                TI.add_box(lines, V, T, F, lo, hi, "pass_brick")
+            TI.add_box(lines, V, T, F, (x0, -D, z0 + k * tr), (x1, -(k + 1) * rise, z0 + (k + 1) * tr), "steps_stone")
         print("sunken plaza", (x0, x1, z0, z1), "ground tris lowered", len(newf))
     # 덧붙인 점·uv 는 원본 좌표로 (add_quad 는 OFF 를 뺀다. 내린 땅 점은 이미 원본 좌표)
     body = [l for l in lines if not (l.startswith("v ") or l.startswith("vt ") or l.startswith("mtllib"))]
@@ -97,7 +84,7 @@ def inside_sunken(x, z, margin=0.0):
     for sp in SUNKEN:
         if sp["x0"] - margin < x < sp["x1"] + margin and sp["z0"] - margin < z < sp["z1"] + margin:
             ring = sp["steps"] * sp["tread"] + margin
-            if sp["x0"] + ring < x < sp["x1"] - ring and sp["z0"] + ring < z < sp["z1"] - ring:
+            if sp["x0"] + margin < x < sp["x1"] - margin and sp["z0"] + ring < z < sp["z1"] - margin:
                 return -sp["depth"]
             return None
     return 0.0

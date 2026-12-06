@@ -414,8 +414,35 @@ def main():
     return props
 
 
+def lot_props():
+    """산학 앞 큰 주차장 (tuk_procbld.LOT): 칸 줄마다 70% 차, 화단 섬에 나무 6.25m 간격, 섬 양끝 가로등, 동쪽 길가 칸 줄"""
+    import tuk_procbld as PB
+    B = PB.LOT; rng = random.Random(24); out = []
+    cars = ["car_sedan", "car_sedan", "car_suv", "car_compact", "car_van"]
+    for i, (z0, z1) in enumerate(B["ROWS"]):
+        for k in range(int((B["SX1"] - B["SX0"]) / 2.5)):
+            if rng.random() < 0.7:
+                out.append((rng.choice(cars), B["SX0"] + 1.25 + 2.5 * k, 0.04, (z0 + z1) / 2, 0.0 if i % 2 else math.pi, 1))
+    for k in range(int((B["EZ"][1] - B["EZ"][0]) / 2.5)):
+        if rng.random() < 0.7:
+            out.append((rng.choice(cars), sum(B["EX"]) / 2, 0.04, B["EZ"][0] + 1.25 + 2.5 * k, 3 * math.pi / 2, 1))
+    for z0, z1 in B["ISLES"]:
+        zc = (z0 + z1) / 2
+        for x in np.arange(B["SX0"] + 3.0, B["SX1"] - 1.0, 6.25):
+            out.append(("tree_ginkgo" if rng.random() < 0.25 else "tree_zelkova", float(x), 0.2, zc, rng.uniform(0, 2 * math.pi), 0))
+        for x in (B["SX0"] - 1.2, B["SX1"] + 1.2):
+            out.append(("lamp_campus", x, 0.04, zc, 0.0, 1))
+    return out
+
+
+def in_court(x, z):
+    return -121 < x < -99 and -32.5 < z < 2.5           # tuk_procbld.court() 자리
+
+
 if __name__ == "__main__":
     props = main()
+    import tuk_procbld as PB              # 12/06: 주차장·농구장 자리는 새 배치로 (항공사진에서 찾은 것은 뺀다)
+    props = [p for p in props if not PB.in_lot(p[1], p[3]) and not in_court(p[1], p[3]) and p[0] != "hoop"] + lot_props()
     import tuk_terrain as TT              # 꺼진 중앙광장: 안이면 바닥 높이로, 계단 띠 위면 뺀다
     fixed = []
     for p in props:

@@ -1581,7 +1581,7 @@ def biz(m):
 
 
 # 12/06: 사진 없이 블록으로 짓는 것 (산학융합본부, 농구장) 의 단색·무늬 그림
-PN = ("pn_glass", "pn_blue", "pn_green", "pn_orange", "pn_panel", "pn_steel", "pn_court")
+PN = ("pn_glass", "pn_blue", "pn_green", "pn_orange", "pn_panel", "pn_steel", "pn_court", "pn_lot", "pn_grass", "pn_bronze", "pn_slate")
 
 
 def solid_tex():
@@ -1590,6 +1590,11 @@ def solid_tex():
     sv("pn_glass", g)
     for n, c in (("pn_blue", (38, 96, 196)), ("pn_green", (120, 196, 84)), ("pn_orange", (226, 98, 30)), ("pn_steel", (150, 156, 162))):
         sv(n, np.full((8, 8, 3), c, np.float32))
+    for n, c in (("pn_bronze", (132, 96, 52)), ("pn_slate", (92, 98, 132))):
+        sv(n, np.full((8, 8, 3), c, np.float32))
+    gr = np.full((32, 32, 3), (88, 128, 54), np.float32) * (1 + np.random.default_rng(5).normal(0, 0.08, (32, 32)))[..., None]
+    sv("pn_grass", gr)
+    sv("pn_lot", lot_tex())
     pnl = np.full((62, 48, 3), (236, 234, 226), np.float32); pnl[:2] = (196, 196, 190); pnl[:, :2] = (206, 206, 200)   # 흰 판 1.2 x 1.55m 한 장 (줄눈)
     sv("pn_panel", pnl)
     P = 20; W, Hh = 32 * P, 19 * P                                     # 농구장 32 x 19m (코트 28 x 15 + 둘레 2m): u = x, v = z
@@ -1682,6 +1687,76 @@ def court(m):
             bar(m, p0, p1, 0.02, "pb_white")
 
 
+# 산학융합본부 앞 큰 주차장 (12/06 다듬기): 항공사진 땅 위에 깨끗한 아스팔트 + 칸 줄, 줄 사이 화단 섬. 방 좌표, 차 긴 축 = z, 칸 2.5m 가 x 를 따라
+LOT = dict(X0=118.0, X1=199.0, Z0=-4.0, Z1=76.0, SX0=124.0, SX1=174.0, PPM=10,
+           ROWS=((-2, 3), (5, 10), (16, 21), (23, 28), (34, 39), (41, 46), (52, 57), (59, 64)),     # 칸 줄 (z 시작, 끝)
+           ISLES=((3, 5), (21, 23), (39, 41), (57, 59)),                                         # 화단 섬 (z)
+           EX=(184.5, 189.5), EZ=(0.0, 37.5),                                                    # 동쪽 길가 칸 줄 (차 긴 축 = x)
+           CUT=(177.0, 58.0))                                                                     # 이 x 보다 동쪽은 z 이 값까지만 (산학 앞 광장)
+LOT_POLY = [(LOT["X0"], LOT["Z0"]), (LOT["X1"], LOT["Z0"]), (LOT["X1"], LOT["CUT"][1]), (LOT["CUT"][0], LOT["CUT"][1]), (LOT["CUT"][0], LOT["Z1"]), (LOT["X0"], LOT["Z1"])]
+
+
+def in_lot(x, z, m=0.0):
+    if not (LOT["X0"] - m < x < LOT["X1"] + m and LOT["Z0"] - m < z < LOT["Z1"] + m):
+        return False
+    return not (x > LOT["CUT"][0] - m and z > LOT["CUT"][1] + m)
+
+
+def lot_tex():
+    B = LOT; P = B["PPM"]
+    W, Hh = int((B["X1"] - B["X0"]) * P), int((B["Z1"] - B["Z0"]) * P)
+    rng = np.random.default_rng(9)
+    a = np.empty((Hh, W, 3), np.float32); a[:] = (74, 76, 80)
+    a *= (1 + rng.normal(0, 0.05, (Hh, W)))[..., None]
+    cx = lambda x: int((x - B["X0"]) * P); rz = lambda z: int((z - B["Z0"]) * P)
+    WL = (236, 236, 230)
+    for z0, z1 in B["ROWS"]:
+        for k in range(int((B["SX1"] - B["SX0"]) / 2.5) + 1):
+            c = cx(B["SX0"] + 2.5 * k); a[rz(z0):rz(z1), c:c + 1] = WL
+    for x0, x1 in (B["EX"],):
+        for k in range(int((B["EZ"][1] - B["EZ"][0]) / 2.5) + 1):
+            r = rz(B["EZ"][0] + 2.5 * k); a[r:r + 1, cx(x0):cx(x1)] = WL
+    for z in np.arange(B["Z0"] + 1, B["Z1"], 3.0):                          # 동쪽 찻길 가운데 노란 점선
+        a[rz(z):rz(z + 1.5), cx(181.2):cx(181.4)] = (214, 178, 52)
+    return a
+
+
+def lot(m):
+    """주차장 바닥 (아스팔트·칸 줄 그림) 과 화단 섬 (돌 턱 + 잔디)"""
+    B = LOT
+    uvf = lambda p: ((p[0] - B["X0"]) / (B["X1"] - B["X0"]), 1.0 - (p[2] - B["Z0"]) / (B["Z1"] - B["Z0"]))
+    flat(m, LOT_POLY, 0.04, "pn_lot", uvf=uvf)
+    X3, Z3 = np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
+    for z0, z1 in B["ISLES"]:
+        xc = (B["SX0"] + B["SX1"]) / 2
+        m.box((xc, 0.0, z0), X3, Z3, B["SX1"] - B["SX0"], 0.2, z1 - z0, "pb_stone")
+        flat(m, [(B["SX0"] + 0.15, z0 + 0.15), (B["SX1"] - 0.15, z0 + 0.15), (B["SX1"] - 0.15, z1 - 0.15), (B["SX0"] + 0.15, z1 - 0.15)], 0.205, "pn_grass")
+
+
+def letters(m, text, a2, t2, n2, s_c, top, ch, mat, gap=0.0):
+    """세로 글자 블록: 글자마다 PIL 로 24 칸 격자에 그려 줄마다 이어진 칸을 상자 하나로. a2 + t2*s 가 벽 위 자리 (그림 오른쪽 = -t2), 벽에서 n2 로 0.12m"""
+    from PIL import ImageDraw, ImageFont
+    G = 24; px = ch / G
+    font = ImageFont.truetype("C:/Windows/Fonts/malgunbd.ttf", G)
+    T3, N3 = np.array([t2[0], 0, t2[1]]), np.array([n2[0], 0, n2[1]])
+    y = top
+    for c in text:
+        im = Image.new("L", (G, G + 8), 0); ImageDraw.Draw(im).text((G / 2, (G + 8) / 2), c, fill=255, font=font, anchor="mm")
+        g = np.asarray(im)[4:4 + G] > 110
+        for r in range(G):
+            j = 0
+            while j < G:
+                if not g[r, j]:
+                    j += 1; continue
+                k = j
+                while k < G and g[r, k]:
+                    k += 1
+                sc = s_c - ((j + k) / 2 - G / 2) * px
+                m.box(P3(np.asarray(a2) + np.asarray(t2) * sc, y - (r + 1) * px), T3, N3, (k - j) * px, px, 0.12, mat)
+                j = k
+        y -= ch + gap
+
+
 def sanhak(m):
     """산학융합본부 (평면은 OSM, 벽은 드론 사진 webphotos/sanhak.jpg · VR KPU_indu): ㄱ자 8층 (34m).
     남북 날개 서쪽 = 붉은 벽돌 + 흰 창틀 (북쪽 끝 흰 탑), 동서 날개 북쪽 = 흰·파랑 세로 날개 커튼월 (아래 두 층 벽돌), 서쪽 끝 = 흰 탑 둘 (경기도 표, 세로 글자).
@@ -1698,17 +1773,15 @@ def sanhak(m):
     pf = along(IC, WN, SH["FIN"])
     white(WN, pf)
     entrance(m, IC, NW_, WN, H)
-    # 서쪽 끝: 흰 탑 둘 (남 = 세로 글자 탑, 북 = 경기도 표 탑). 두 탑 사이 짙은 세로 틈, 표는 초록 띠 셋 + 파란 빗금 셋
+    # 서쪽 끝: 흰 탑 둘 (남 = 세로 글자 탑, 북 = 흰 판 탑). 두 탑 사이 짙은 세로 틈
     pm = along(SW, WN, SH["TEXT"])
     white(SW, pm); white(pm, WN)
     t_ = (WN - SW) / np.linalg.norm(WN - SW); n_ = np.array([t_[1], -t_[0]])
     T3, N3 = np.array([t_[0], 0, t_[1]]), np.array([n_[0], 0, n_[1]])
     m.box(P3(pm, 0.0), T3, N3, 0.5, H, 0.06, "pj_dark")
-    lc = pm + t_ * 4.75 + n_ * 0.05
-    for k in (-1, 0, 1):
-        c_ = lc + t_ * (k * 2.4)
-        m.box(P3(c_, H - 6.2), T3, N3, 2.0, 0.55, 0.15, "pn_green")
-        bar(m, P3(c_ + t_ * 0.85 + n_ * 0.1, H - 6.95), P3(c_ - t_ * 0.6 + n_ * 0.1, H - 9.0), 0.5, "pn_blue")
+    # 남쪽 탑 글자 (세로): 오른쪽(남) 큰 "경기산학융합원" 청동색, 왼쪽 "산학융합관" 짙은 남색 (사진 자리). 북쪽 탑은 흰 판만
+    letters(m, "경기산학융합원", SW + n_ * 0.02, t_, n_, 1.7, H - 1.6, 1.55, "pn_bronze")
+    letters(m, "산학융합관", SW + n_ * 0.02, t_, n_, 5.4, H - 2.6, 1.15, "pn_slate", gap=1.0)
     # 바깥 면: 북 끝 흰 판, 동 벽돌, 남 아래 두 층 벽돌 + 위 커튼월
     white(NW_, NE_)
     for a, b in ((NE_, E1), (E1, SE)):
@@ -2130,6 +2203,7 @@ def main():
             m.lines += ["usemtl pb_roof", "f " + " ".join("%d/%d" % (vb + j + 1, tb + j + 1) for j in order)]
         print(spec["osm"], "edges", len(Q), "h %.1f" % H, "rooftop boxes", [round(h, 1) for _, h in pents])
     court(m)
+    lot(m)
     json.dump(fps, open(os.path.join(OUT, "footprints.json"), "w", encoding="utf-8"), ensure_ascii=False)
     # 굽기는 조각 좌표를 메쉬 최저점에서 잰다: 셰이더의 "땅(조각 y < 1.6) 보도블록" 이 1층 창턱 윗면에 칠해지지 않게
     # 땅 아래 10m 에 아주 작은 삼각형을 하나 둔다 (화면에 안 보인다)

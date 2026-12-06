@@ -36,7 +36,7 @@ void main()
             // 브이월드 건물·항공사진 땅: 실제 사진 그대로 + 살짝 언샤프 (사진에 그늘이 이미 있어 해는 약하게)
             vec3 photo = t.rgb + (t.rgb - textureLod(modelColor, fUV, 2.0).rgb) * 0.45;
             bool inside = objColor.r < 0.01;      // 실내 (drawLevelMesh 해 세기 0): 사진의 실내 조명 그대로, 보도블록 없이
-            if (!inside && oPos.y < 0.1 && N.y > 0.9) {     // oPos 는 메쉬 최저점 기준: 땅 0 = 0 (꺼진 광장은 12/06 에 없앰). 경계석 윗면(0.15)·지붕은 빠진다 (건물 메쉬는 최저점이 땅 아래라 안 걸림)
+            if (!inside && oPos.y < 0.68 && N.y > 0.9) {    // oPos 는 메쉬 최저점(꺼진 광장 -0.6) 기준: 땅 0 = 0.6, 광장 바닥 = 0. 경계석 윗면(0.75)·지붕은 빠진다 (건물 메쉬는 최저점이 땅 아래라 안 걸림)
                 // 항공사진 땅을 눈높이에서 보면 뭉개진다 → 가까이는 보도블록(0.3 x 0.15m 엇갈림, 줄눈)을 그 자리 사진 평균색으로 칠해 보이고, 멀면 사진
                 float dist = length(viewPos - wPos);
                 vec3 avg = textureLod(modelColor, fUV, 5.0).rgb;     // 땅 그림(6px/m) 5단계 = 약 5m 평균: 가까운 보도블록 색이 얼룩지지 않게
