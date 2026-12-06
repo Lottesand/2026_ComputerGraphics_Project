@@ -1,0 +1,59 @@
+"""적 7종 맞음·죽음 소리 + 스티브 죽음 소리를 이 PC 의 마인크래프트 설치본에서 뽑는다.
+
+읽음: %APPDATA%/.minecraft/assets (indexes/26.json 의 이름 → objects/<해시 앞 2>/<해시>, 원본 .ogg)
+씀:   Cube/Cube/assets/sounds/enemy/<종류>_hit*.wav, <종류>_death*.wav, steve/death.wav (모노 16bit)
+디코드·다듬기는 tools/sound_convert.py 것을 그대로 쓴다 (vgmstream, 앞 무음 자르기, -1 dBFS 정규화).
+
+쓰는 법 (저장소 루트에서): python -E tools/mc_death_hit_sounds.py
+"""
+import fnmatch, json, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sound_convert import OUT_DIR, clear_old, decode, process, write_wav
+
+MC = os.path.join(os.environ["APPDATA"], ".minecraft", "assets")
+INDEX = "26.json"
+S = "minecraft/sounds/"
+
+# (그룹, 이름, 원본 glob, 옵션). 적 이름은 game.cpp enemySoundName 의 종류 이름과 같다
+HIT = dict(rate=22050, max=0.45, gain=0.8)
+DIE = dict(rate=22050, max=1.4)
+TABLE = [
+    ("enemy", "rusher_hit",   S + "mob/vindication_illager/hurt*.ogg", HIT),    # 1 돌격병: 변명자
+    ("enemy", "rusher_death", S + "mob/vindication_illager/death*.ogg", DIE),
+    ("enemy", "gunner_hit",   S + "mob/pillager/hurt*.ogg", HIT),               # 2 사수: 약탈자 (쇠뇌)
+    ("enemy", "gunner_death", S + "mob/pillager/death*.ogg", DIE),
+    ("enemy", "thrower_hit",  S + "entity/witch/hurt*.ogg", HIT),               # 3 투척병: 마녀 (물약 던짐)
+    ("enemy", "thrower_death", S + "entity/witch/death*.ogg", DIE),
+    ("enemy", "sniper_hit",   S + "mob/skeleton/hurt*.ogg", HIT),               # 4 저격수: 스켈레톤 (활)
+    ("enemy", "sniper_death", S + "mob/skeleton/death.ogg", DIE),
+    ("enemy", "shield_hit",   S + "mob/piglin_brute/hurt*.ogg", HIT),           # 5 방패병: 피글린 야수
+    ("enemy", "shield_death", S + "mob/piglin_brute/death*.ogg", DIE),
+    ("enemy", "shield_block", S + "item/shield/block*.ogg", dict(HIT, gain=0.7)),   # 방패 정면에 막힘
+    ("enemy", "drone_hit",    S + "mob/blaze/hit*.ogg", HIT),                   # 6 드론: 블레이즈 (떠서 쏨)
+    ("enemy", "drone_death",  S + "mob/blaze/death.ogg", DIE),
+    ("enemy", "bomber_hit",   S + "mob/creeper/say*.ogg", HIT),                 # 7 자폭병: 크리퍼
+    ("enemy", "bomber_death", S + "mob/creeper/death.ogg", DIE),
+    ("enemy", "bomber_boom",  S + "random/explode*.ogg", dict(rate=22050, max=1.6)),  # 붙어서 터질 때
+    ("enemy", "kamikaze_hit", S + "mob/vex/hurt*.ogg", HIT),                    # 8 파랑 자폭 드론: 벡스 (날아와 돌진)
+    ("enemy", "kamikaze_death", S + "mob/vex/death*.ogg", DIE),
+    ("steve", "death",        S + "random/classic_hurt.ogg", dict(max=1.0)),    # 능력 4: 예전 "오우" 피격음
+]
+
+
+def main():
+    objs = json.load(open(os.path.join(MC, "indexes", INDEX)))["objects"]
+    for group, name, pat, opt in TABLE:
+        src = sorted(k for k in objs if fnmatch.fnmatch(k, pat))[:4]
+        if not src:
+            sys.exit("원본 없음: " + pat)
+        clear_old(group, name)
+        for i, k in enumerate(src):
+            h = objs[k]["hash"]
+            y, rate = process(*decode(os.path.join(MC, "objects", h[:2], h)), opt)
+            write_wav(os.path.join(OUT_DIR, group, "%s%s.wav" % (name, "" if len(src) == 1 else i + 1)), y, rate)
+        print("[ok] %s/%s  %d개" % (group, name, len(src)))
+
+
+if __name__ == "__main__":
+    main()
