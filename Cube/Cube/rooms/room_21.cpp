@@ -7,6 +7,7 @@
 #include <fstream>
 #include <climits>
 #include <map>
+#include <unordered_map>
 
 namespace r21 {
 
@@ -212,6 +213,36 @@ static void clump(glm::vec3 c, glm::vec3 rad, int n, float size) {
                       glm::rotate(glm::mat4(1.0f), rf(-1.1f, 1.1f), glm::vec3(1, 0, 0)) * glm::rotate(glm::mat4(1.0f), rf(-1.1f, 1.1f), glm::vec3(0, 0, 1)) *
                       glm::scale(glm::mat4(1.0f), { sz, 0.04f, sz * rf(0.8f, 1.1f) });
         cards.push_back({ M, Material{ { rf(0, 1), ao, 0.0f }, 0.0f, 1.0f, 0.0f, 8, -1, 1.0f } });
+    }
+}
+
+// 잎 덮개 충돌: 덮개 잎 판마다 잎이 그려지는 타원(room_21.frag leaf() 의 잎 자리 |위치/반폭|² < 0.8 쯤)에 0.7m 간격 점을 찍고,
+// 점이 1m² 넘게 지나는 2m 칸만 숨은 상자. 판 사이 빈틈·잎 바깥은 비어 있어 보이는 그대로 막히고 줄도 잎에만 걸린다
+static void leafHit(const std::vector<size_t>& ids) {
+    const float V = 2.0f;
+    auto key = [](glm::ivec3 c) { return ((int64_t)(c.y + 1024) << 42) | ((int64_t)(c.z + 1024) << 21) | (int64_t)(c.x + 1024); };
+    std::unordered_map<int64_t, int> hits;
+    for (size_t id : ids) {
+        const glm::mat4& M = cards[id].m;
+        float sx = glm::length(glm::vec3(M[0])), sz = glm::length(glm::vec3(M[2]));
+        int nu = (int)ceilf(sx / 0.7f), nw = (int)ceilf(sz / 0.7f);
+        for (int i = 0; i <= nu; ++i)
+            for (int j = 0; j <= nw; ++j) {
+                float u = float(i) / nu - 0.5f, w = float(j) / nw - 0.5f;
+                if (4.0f * (u * u + w * w) > 0.85f) continue;
+                hits[key(glm::ivec3(glm::floor(glm::vec3(M * glm::vec4(u, 0.0f, w, 1.0f)) / V)))]++;
+            }
+    }
+    std::vector<int64_t> on;   // 키 순서 = (y, z, x) → 정렬하면 x 로 이어진 칸이 붙어 나온다
+    for (auto& [k, n] : hits)
+        if (n >= 2) on.push_back(k);
+    std::sort(on.begin(), on.end());
+    for (size_t i = 0; i < on.size();) {
+        size_t j = i + 1;
+        while (j < on.size() && on[j] == on[j - 1] + 1) ++j;   // 같은 y·z 줄에서 x 가 하나씩 이어짐
+        int y = int(on[i] >> 42) - 1024, z = int((on[i] >> 21) & 0x1FFFFF) - 1024, x0 = int(on[i] & 0x1FFFFF) - 1024, x1 = x0 + int(j - i) - 1;
+        hid({ (x0 + x1 + 1) * 0.5f * V, (y + 0.5f) * V, (z + 0.5f) * V }, { (x1 - x0 + 1) * V, V, V });
+        i = j;
     }
 }
 
@@ -623,6 +654,7 @@ static void build() {
 
     // ---------- 거목 ----------
     float stairA[30] = {};
+    std::vector<size_t> canopyCards;   // 잎 덮개 판 (충돌을 판 모양대로)
     for (int i = 0; i < 30; ++i) {
         const Tree& t = TREES[i];
         stairA[i] = atan2f(0.0f, roadX(t.z) - t.x);   // 계단 들머리는 길 쪽
@@ -647,8 +679,9 @@ static void build() {
             cc.y = std::min(cc.y, bo::TOP - s.y * 0.5f - 0.5f);
             float yaw = rf(0, 6.28f);
             (void)yaw;
+            size_t c0 = cards.size();
             clump(cc, s * 0.5f, 30, 11.0f);   // 덮개 덩어리 = 큰 잎 판 뭉치
-            hid(cc, s * glm::vec3(0.68f, 0.8f, 0.68f));
+            for (size_t k = c0; k < cards.size(); ++k) canopyCards.push_back(k);
         }
         // 덩굴 둘 (덮개에서 아래로)
         for (int v = 0; v < 2; ++v) {
@@ -660,6 +693,8 @@ static void build() {
             }
         }
     }
+
+    leafHit(canopyCards);
 
     // ---------- 조사병단 발판 ----------
     int lanterns = 0;
