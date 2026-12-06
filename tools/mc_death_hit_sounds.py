@@ -4,6 +4,9 @@
 씀:   Cube/Cube/assets/sounds/enemy/<종류>_hit*.wav, <종류>_death*.wav, steve/death.wav (모노 16bit)
 디코드·다듬기는 tools/sound_convert.py 것을 그대로 쓴다 (vgmstream, 앞 무음 자르기, -1 dBFS 정규화).
 
+웹 클립 (사용자 허락 받고 myinstants.com/media/sounds/ 에서 받아 raw/death_src/ 에 둔 것, 커밋 안 함):
+  sm64-1996-mamma-mia.mp3 → mario/v_death ("Mamma mia!"), momonga-crying.mp3 → chiikawa/death (모몽가 울음)
+
 쓰는 법 (저장소 루트에서): python -E tools/mc_death_hit_sounds.py
 """
 import fnmatch, json, os, sys
@@ -40,6 +43,12 @@ TABLE = [
     ("steve", "death",        S + "random/classic_hurt.ogg", dict(max=1.0)),    # 능력 4: 예전 "오우" 피격음
 ]
 
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "raw", "death_src")
+WEB_TABLE = [
+    ("mario", "v_death", "sm64-1996-mamma-mia.mp3", dict(rate=22050, max=2.0)),
+    ("chiikawa", "death", "momonga-crying.mp3", dict(rate=22050, max=2.2)),
+]
+
 
 def main():
     objs = json.load(open(os.path.join(MC, "indexes", INDEX)))["objects"]
@@ -53,6 +62,13 @@ def main():
             y, rate = process(*decode(os.path.join(MC, "objects", h[:2], h)), opt)
             write_wav(os.path.join(OUT_DIR, group, "%s%s.wav" % (name, "" if len(src) == 1 else i + 1)), y, rate)
         print("[ok] %s/%s  %d개" % (group, name, len(src)))
+    for group, name, f, opt in WEB_TABLE:
+        if not os.path.exists(os.path.join(WEB, f)):
+            print("[skip] %s/%s: raw/death_src/%s 없음" % (group, name, f))
+            continue
+        y, rate = process(*decode(os.path.join(WEB, f)), opt)
+        write_wav(os.path.join(OUT_DIR, group, name + ".wav"), y, rate)
+        print("[ok] %s/%s  (%.2f초)" % (group, name, len(y) / rate))
 
 
 if __name__ == "__main__":

@@ -317,6 +317,9 @@ void reset() {
 }
 
 void tick(float dt) {
+    static bool wasDeadSnd = false;     // 죽는 순간 한 번 (tools/mc_death_hit_sounds.py 의 웹 클립)
+    if (player.dead && !wasDeadSnd) playSound("chiikawa/death", 0.9f);
+    wasDeadSnd = player.dead;
     tickParticles(dt);
     hitStop = std::max(0.0f, hitStop - dt);
     kick *= expf(-dt * 14.0f);

@@ -983,6 +983,9 @@ void tickMoveSounds(float dt) {
 }
 
 void tick(float dt) {
+    static bool wasDeadSnd = false;     // 죽는 순간 한 번 (tools/mc_death_hit_sounds.py 의 웹 클립)
+    if (player.dead && !wasDeadSnd) playSound("mario/v_death", 1.0f);
+    wasDeadSnd = player.dead;
     if (orientation != worldOrient) clearRoom();
     tickMoveSounds(dt);
     megaTime = std::max(0.0f, megaTime - dt);
