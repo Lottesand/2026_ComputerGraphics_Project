@@ -403,7 +403,17 @@ void travelTo(int id, glm::vec3 D, bool viaTrain) {
     lastSafePos = findSafeSpot(player.pos);
     onEnterRoomTransform();
     onEnterRoomItems();
-    bannerText = id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
+    {   // 방 BGM: assets/sounds/bgm/room_NN.wav (tools/bgm_to_wav.py). 없으면 조용히 넘어간다
+        static int roomBgm = 0, roomBgmCell = -1;
+        if (id != roomBgmCell || !roomBgm) {
+            if (roomBgm) stopSound(roomBgm);
+            char n[32];
+            snprintf(n, sizeof n, "bgm/room_%02d", id);
+            roomBgm = loopSound(n, 0.35f);
+            roomBgmCell = id;
+        }
+    }
+    bannerText =id == HUB_CELL ? std::string("HUB") : "ROOM " + std::to_string(id) + " - " + roomTitle(id);
     bannerT = 2.5f;
     if (id != HUB_CELL) {       // 지난 방 이후 얻은 능력만큼 이 방부터 새 적이 나온다
         const std::string news = refreshEnemyUnlocks();
