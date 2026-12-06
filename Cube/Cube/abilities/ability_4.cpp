@@ -417,7 +417,7 @@ void tickBlasts(float dt) {
 
 void tick(float dt) {
     const float health = (float)(player.hp + player.bonusHp);     // 맞으면 원작 피격 소리 (hurtPlayer 는 소리를 안 낸다)
-    if (lastHealth >= 0.0f && health < lastHealth && !player.dead) playSound("steve/hurt", 1.0f, jitter(0.2f));
+    if (lastHealth >= 0.0f && health < lastHealth) playSound(player.dead ? "steve/death" : "steve/hurt", 1.0f, jitter(0.2f));   // 죽는 한 대는 예전 "오우"
     lastHealth = health;
     if (orientation != worldOrient) clearRoom();
     slashT = std::max(0.0f, slashT - dt);

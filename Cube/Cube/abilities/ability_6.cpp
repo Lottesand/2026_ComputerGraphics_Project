@@ -774,8 +774,11 @@ void tick(float dt) {
         readyFx = fxPlay("q_ready", glm::vec3(0), glm::vec3(0, 0, -1), 1.0f, true, true);
         playSound("yasuo/q3_ready");
     }
+    static float lastHurtVo = 0.0f;     // 맞음 신음 (ElevenLabs, tools/mc_death_hit_sounds.py). voice 가 대사 겹침을 막는다
     if (player.dead && !wasDead) voice("vo_death");
+    else if (!player.dead && player.hurtT > lastHurtVo + 0.5f) voice("vo_pain");
     wasDead = player.dead;
+    lastHurtVo = player.hurtT;
     if (!ready && readyFx) fxStop(readyFx);
     tickFx(dt);
     fpTime += dt * FP_SPEED[fpClip];

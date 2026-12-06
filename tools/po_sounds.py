@@ -19,7 +19,11 @@ DUB = {"v_dragon": ("L7yYGbRjsHI", 14.6, 17.3),    # "내가 용의 전사다"
        "v_peace":  ("8CWdgXNLPtI", 54.05, 57.2),    # "평정심... 평정심..."
        "hurt":     ("L7yYGbRjsHI", 121.0, 121.7),  # "아이징!"
        "hurt2":    ("8CWdgXNLPtI", 253.95, 254.9),  # "아우!"
-       "death":    ("L7yYGbRjsHI", 57.95, 59.85)}   # "으아아아악!"
+       "death":    ("L7yYGbRjsHI", 57.95, 59.85),   # "으아아아악!"
+       # 처치 대사: 타이렁을 끝내는 장면 (원작 "Oh, you know this hold?" / "I figured it out." / "Skadoosh!")
+       "v_kill1":  ("L7yYGbRjsHI", 338.0, 339.4),   # "너 뭐 좀 아는구나"
+       "v_kill2":  ("L7yYGbRjsHI", 343.0, 345.8),   # "배우긴? 혼자 독학했어?"
+       "v_kill3":  ("L7yYGbRjsHI", 345.8, 347.3)}   # "뿅!" (스카두쉬)
 SOUNDS = {"swing": 0.5, "hit": 0.5, "bump": 0.8, "gong": 1.5, "finger": 0.6, "roll": 1.0,
           "roar": 1.5, "swirl": 1.2, "boom": 1.2,
           "q_impact": 2.0, "q_coil": 1.6, "q_finale": 1.6, "whoosh": 0.35, "smack": 0.5, "bounce": 0.8, "tumble": 0.9}   # 이름: 최대 초
@@ -45,12 +49,18 @@ def speech_onset(x, sr):
 
 if __name__ == "__main__":
     for name, mx in SOUNDS.items():
+        if not os.path.exists(os.path.join(SRC, name + ".mp3")):
+            print(name, "원본 없음, 건너뜀")
+            continue
         x, sr = decode(os.path.join(SRC, name + ".mp3"))
         x, rate = process(x, sr, dict(max=mx))
         assert len(x) > rate * 0.05, name
         write_wav(os.path.join(OUT_DIR, "po", name + ".wav"), x, rate)
         print(name, round(len(x) / rate, 2), "s")
     for name, (clip, t0, t1) in DUB.items():
+        if not os.path.exists(os.path.join(SRC, "dub", clip + ".wav")):
+            print(name, "원본 없음, 건너뜀")
+            continue
         x, sr = decode(os.path.join(SRC, "dub", clip + ".wav"))
         x = x[int(t0 * sr):int(t1 * sr)].copy()
         x = x[speech_onset(x, sr):]

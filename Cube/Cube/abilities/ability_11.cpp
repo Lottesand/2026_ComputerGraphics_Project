@@ -167,6 +167,18 @@ void detonate(glm::vec3 pos) {
 }
 
 void tick(float dt) {
+    // 죽음·맞음·처치 목소리 (tools/mc_death_hit_sounds.py). 대사끼리 겹치지 않게 맞음 1.5초, 처치 3초 쉼
+    static bool wasDeadSnd = false;
+    static int lastKillsSnd = -1;
+    static float lastHurtSnd = 0.0f, voiceReady = 0.0f;
+    if (player.dead && !wasDeadSnd) playSound("pubg/death");
+    else if (!player.dead && globalTime >= voiceReady) {
+        if (player.hurtT > lastHurtSnd + 0.5f) { playSound("pubg/vo_hurt", 1.3f); voiceReady = globalTime + 1.5f; }
+        else if (lastKillsSnd >= 0 && ::kills > lastKillsSnd && frand(0.0f, 1.0f) < 0.4f) { playSound("pubg/vo_kill", 1.3f); voiceReady = globalTime + 3.0f; }
+    }
+    wasDeadSnd = player.dead;
+    lastHurtSnd = player.hurtT;
+    lastKillsSnd = ::kills;
     zoom = aim ? std::min(1.0f, zoom + dt / ZOOM_IN) : std::max(0.0f, zoom - dt / ZOOM_OUT);
     flashT = std::max(0.0f, flashT - dt);
     for (auto& p : puffs) { p.t += dt; p.vel *= std::exp(-2.5f * dt * (p.gravity < -2.0f ? 0.2f : 1.0f)); p.vel.y += p.gravity * dt; p.pos += p.vel * dt; }
@@ -636,6 +648,7 @@ AbilityDef definition() {
     d.hidesFromEnemies = hidden;
     d.canUnequip = canUnequip;
     d.update = tick;
+    d.equip = [] { playSound("pubg/vo_equip", 1.3f); };     // "낙하 준비 완료, 가자!"
     d.unequip = clearActive;
     d.enterRoom = clearActive;
     d.reset = reset;

@@ -319,6 +319,18 @@ void reset() {
 }
 
 void tick(float dt) {
+    // 죽음·맞음·처치 목소리 (tools/mc_death_hit_sounds.py). 대사끼리 겹치지 않게 맞음 1.5초, 처치 3초 쉼
+    static bool wasDeadSnd = false;
+    static int lastKillsSnd = -1;
+    static float lastHurtSnd = 0.0f, voiceReady = 0.0f;
+    if (player.dead && !wasDeadSnd) playSound("chiikawa/death");
+    else if (!player.dead && globalTime >= voiceReady) {
+        if (player.hurtT > lastHurtSnd + 0.5f) { playSound("chiikawa/vo_hurt", 1.0f); voiceReady = globalTime + 1.5f; }
+        else if (lastKillsSnd >= 0 && ::kills > lastKillsSnd && frand(0.0f, 1.0f) < 0.4f) { playSound("chiikawa/vo_kill", 1.0f); voiceReady = globalTime + 3.0f; }
+    }
+    wasDeadSnd = player.dead;
+    lastHurtSnd = player.hurtT;
+    lastKillsSnd = ::kills;
     tickParticles(dt);
     hitStop = std::max(0.0f, hitStop - dt);
     kick *= expf(-dt * 14.0f);
@@ -765,6 +777,7 @@ REGISTER_ABILITY([] {
     d.help = "LMB JAB  RMB SHOVE  Q GROUP HUNT\nE HARVEST  SHIFT HOP";
     d.ready = true;
     d.lmb = jab; d.rmb = shove; d.q = hunt; d.e = startHarvest; d.shift = hop;
+    d.equip = [] { playSound("chiikawa/vo_equip"); };      // "なになに?"
     d.update = tick; d.reset = reset; d.unequip = clearRoom; d.enterRoom = clearRoom;
     d.drawHand = drawHand; d.drawWorld = drawWorld; d.drawHud = drawHud; d.drawEffects = drawEffects; d.test = test;
     d.enemyTimeAt = enemyTime; d.cameraPitchOffset = cameraPitch;

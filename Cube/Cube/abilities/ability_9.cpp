@@ -292,12 +292,21 @@ void stopRush() {
 
 // 맞음·죽음 소리: 게임 공용 상태를 본다 (hurtPlayer 가 hurtT 를 1 로 올린다, 능력 3 과 같은 방식)
 bool wasDead = false;
-float lastHurtT = 0.0f;
+float lastHurtT = 0.0f, killReady = 0.0f;
+int lastKills = -1;
 void painVoice() {
     if (player.dead && !wasDead) { voiceUntil = 0.0f; say("po/death", 1.85f); }
     else if (!player.dead && player.hurtT > lastHurtT + 0.5f) say(frand(0.0f, 1.0f) < 0.5f ? "po/hurt" : "po/hurt2", 0.9f);
+    else if (!player.dead && lastKills >= 0 && ::kills > lastKills && globalTime >= killReady && frand(0.0f, 1.0f) < 0.4f) {
+        // 처치 대사: 더빙 타이렁 마무리 장면 "너 뭐 좀 아는구나" / "배우긴? 혼자 독학했어?" / "뿅!"
+        static const struct { const char* name; float len; } lines[] = {{"po/v_kill1", 1.4f}, {"po/v_kill2", 2.5f}, {"po/v_kill3", 0.7f}};
+        const auto& l = lines[std::min(2, (int)frand(0.0f, 3.0f))];
+        say(l.name, l.len);
+        killReady = globalTime + 3.0f;
+    }
     wasDead = player.dead;
     lastHurtT = player.hurtT;
+    lastKills = ::kills;
 }
 
 void tick(float dt) {
