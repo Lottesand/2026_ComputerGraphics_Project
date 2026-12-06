@@ -36,6 +36,7 @@ void key_callback(GLFWwindow* window, int key, int scancode, int action, int mod
     else if (key == GLFW_KEY_2 && (mods & GLFW_MOD_SHIFT)) debugGiveArrow();     // 디버그: 욘두 화살 +1
     else if (key == GLFW_KEY_3 && (mods & GLFW_MOD_SHIFT)) useTrainModel = !useTrainModel;     // 디버그: 열차 모델 ↔ 상자 열차
     else if (key == GLFW_KEY_4 && (mods & GLFW_MOD_SHIFT)) godMode = !godMode;               // 디버그: 무적 켜기/끄기
+    else if (key == GLFW_KEY_5 && (mods & GLFW_MOD_SHIFT)) debugClearRoom();
     else if (key == GLFW_KEY_F) tryInteract();
     else if (key == GLFW_KEY_1 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(ITEM_CAPTAIN);   // 디버그: 캡틴 방패 지급
     else if (key == GLFW_KEY_F12 && (mods & GLFW_MOD_SHIFT)) debugGiveItem(12);
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
               << "F 상호작용(이상 현상), C 짧게 = 첫 변신 아이템 / 꾹 = 휠, Z 변신 해제\n"
               << "캡틴: 좌클릭 근접, 우클릭 가드(반사), E 방패 던지기/회수, Q 튕기기, Shift 달리기 + 착지 슬라이드\n"
               << "R 소모품(욘두 화살) 사용, 죽었을 때 R 같은 방에서 재시작, Shift+R 처음부터, ESC 설정(그래픽·감도·종료)\n"
+              << "Shift+5 디버그: 현재 전투 방 즉시 클리어\n"
               << "Tab 큐브 화면: 바깥 드래그 = 큐브 전체 회전, 칸 위 드래그 = 한 면 회전\n"
               << "               더블클릭/Enter = 그 칸으로 이동, R = 큐브 초기화, Tab = 돌아가며 회전 적용\n";
 

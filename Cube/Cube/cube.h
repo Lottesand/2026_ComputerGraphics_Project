@@ -716,6 +716,7 @@ glm::vec3 enemyMuzzle(const Enemy& e);
 void killEnemy(Enemy& e, glm::vec3 hitDir);
 bool shieldBlocks(const Enemy& e, glm::vec3 hitDir);   // 방패병 정면으로 들어온 공격은 막힌다
 void debugSpawnEnemy(int k);    // 디버그 (Ctrl+1~7): 1 돌격병 2 사수 3 투척병 4 저격수 5 방패병 6 드론 7 자폭병
+void debugClearRoom();           // 디버그 (Shift+5): 현재 전투 방 즉시 클리어
 void hurtPlayer();
 void hurtPlayerFromEnvironment();
 void firePlayer();

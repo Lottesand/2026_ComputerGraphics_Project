@@ -1359,6 +1359,14 @@ static void completeRoom() {
     recordAbilityRoomClear();
 }
 
+void debugClearRoom() {
+    if (currentCell == HUB_CELL || player.dead || roomCleared[currentCell]) return;
+    enemies.clear();
+    bullets.clear();
+    wave = ROOM_WAVES;
+    completeRoom();
+}
+
 void update(float realDt) {
     globalTime += realDt;
     fadeT = std::max(0.0f, fadeT - realDt * 1.4f);

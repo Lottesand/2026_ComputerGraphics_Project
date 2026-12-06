@@ -1500,6 +1500,21 @@ void shotScript(int frame, int w, int h) {
             roomCleared[10] && encounterCell == pendingRoom && enemies.empty() && wave == 0;
         std::cout << "[test] respawn retries the same room and preserves the ability loadout and progress"
                   << (respawned ? " ok\n" : " FAIL\n");
+        restartRun();
+        travelTo(10, glm::vec3(0.0f));
+        debugSpawnEnemy(1);
+        bullets.push_back({player.pos, glm::vec3(0), false, true, 1.0f});
+        key_callback(gWindow, GLFW_KEY_5, 0, GLFW_PRESS, 0);
+        const bool plainNumberIgnored = !roomCleared[currentCell] && !enemies.empty();
+        key_callback(gWindow, GLFW_KEY_5, 0, GLFW_PRESS, GLFW_MOD_SHIFT);
+        const bool clearedByKey = roomCleared[currentCell] && enemies.empty() && bullets.empty() && wave == ROOM_WAVES;
+        key_callback(gWindow, GLFW_KEY_5, 0, GLFW_PRESS, GLFW_MOD_SHIFT);
+        const bool noDuplicateProgress = encounterCell < 0;
+        travelTo(11, glm::vec3(0.0f));
+        key_callback(gWindow, GLFW_KEY_5, 0, GLFW_PRESS, GLFW_MOD_SHIFT);
+        const bool twoRoomReward = roomCleared[currentCell] && encounterCell >= 0 && encounterItem >= 0;
+        std::cout << "[test] Shift+5 clears a combat room and counts one reward step per room"
+                  << (plainNumberIgnored && clearedByKey && noDuplicateProgress && twoRoomReward ? " ok\n" : " FAIL\n");
         std::cout << "[test] done\n";
         glfwSetWindowShouldClose(gWindow, true);
     }
