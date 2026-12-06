@@ -119,6 +119,10 @@ def gym_front():
     wr = slice(yp(5.3), yp(1.45))                         # 1층 창 줄 (틀 포함)
     w4 = Image.fromarray(np.clip(out[wr, 1255:1395], 0, 255).astype(np.uint8))      # 맨 오른쪽 창
     out[wr, 1065:1228] = np.asarray(w4.resize((1228 - 1065, w4.size[1]), Image.LANCZOS), np.float32)
+    # 사진 아래 왼쪽 나무·오른쪽 끝 생울타리가 벽에 찍혀 있다 → 같은 줄의 깨끗한 골판으로 덮음 (그림 폭 1532 기준 x, 높이 640 기준 y)
+    fx = lambda x: int(x / 1532 * W); fy = lambda y: int(y / 640 * Ht)
+    for (x0, x1, y0, y1, sx) in ((30, 152, 470, 640, 560), (150, 180, 588, 640, 600), (1480, 1532, 380, 640, 1415)):
+        out[fy(y0):fy(y1), fx(x0):fx(x1)] = out[fy(y0):fy(y1), fx(sx):fx(sx) + fx(x1) - fx(x0)]
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
@@ -228,9 +232,11 @@ def textures():
     Image.new("RGB", (8, 8), (122, 66, 46)).save(os.path.join(OUT, "pg_ledge.jpg"))           # 나무 판 아래 구리빛 턱
     gm = np.full((64, 64, 3), 196, np.float32); gm[:, ::8] = 168; gm[:, 1::8] = 178            # 골함석 지붕 (세로 줄)
     Image.fromarray(gm.astype(np.uint8)).save(os.path.join(OUT, "pg_metal.jpg"), quality=92)
+    solid_tex()
     return "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in
                    ("pb_brick", "pb_win_g", "pb_win_u", "pb_white", "pb_stone", "pb_sill", "pb_roof", "pe_glass", "pe_base", "pe_par", "pe_conc", "pe_blue", "pe_step",
-                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_ban1", "pd_ban2", "pd_vban", "pd_bump", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n"
+                    "pa_glass", "pa_rail", "pj_brick", "pj_dark", "pj_clock", "pj_win_w", "pj_win_s", "pg_side", "pg_win", "pg_ledge", "pg_metal")) + "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in ("py_white", "py_gray", "py_roof")) + "".join("newmtl %s\nmap_Kd %s.jpg\n" % (n, n) for n in ("py_front", "pq_front", "pq_bay", "pc_west", "pc_bay", "pc_beige", "ps_brick", "ps_fin", "ps_logo", "ps_text", "ps_white", "ps_pbrick", "ps_plaza", "ps_canopy", "ps_vent", "pz_n", "pz_w", "pz_pod", "pz_green", "pz_top", "pk_roof", "pk_ceil", "pk_floor", "pk_back", "pd_win", "pd_glass", "pd_pod", "pd_louv", "pd_board", "pd_ban1", "pd_ban2", "pd_vban", "pd_bump", "pd_steel", "pd_orange", "pd_blue", "pd_wband")) + "newmtl pq_blue\nmap_Kd pq_blue.png\n" + "newmtl pz_sign\nmap_Kd pz_sign.png\nmap_d pz_sign.png\n" + "newmtl pk_side\nmap_Kd pk_side.png\nmap_d pk_side.png\n" + "newmtl pd_vine\nmap_Kd pd_vine.png\nmap_d pd_vine.png\n" + \
+        "".join("newmtl %s\nmap_Kd %s.png\n" % (n, n) for n in PN)
 
 
 class Mesh:
@@ -1384,7 +1390,11 @@ def entrance(m, IC, NW_, WN, H):
     ST = lambda s, t: IC + dw * s + dn * t
     W3, N3 = np.array([dw[0], 0, dw[1]]), np.array([dn[0], 0, dn[1]])
     FIN, S0, S1, TP, HC, HT = SH["FIN"], 6.5, 25.0, 5.6, 7.8, 10.25      # 필로티 동·서 끝, 앞 끝 t, 천장, 띠 위
-    seg = lambda sa, sb, y0: wall_face(m, ST(sb, 0), ST(sa, 0), y0, H, "ps_fin", [(sb / FIN, y0 / H), (sa / FIN, y0 / H), (sa / FIN, 1), (sb / FIN, 1)])
+    def seg(sa, sb, y0):                                                  # 블록: 아래 두 층 벽돌 + 창, 위 커튼월 (사진 대신, 12/06)
+        a_, b_ = ST(sb, 0), ST(sa, 0)
+        if y0 < HT:
+            brick_wall(m, [a_, b_], 0.0, HT, [(1.0, 3.3, 3.0, 2.2, "pn_glass", 0), (4.6, 7.0, 3.0, 2.2, "pn_glass", 0)], cap=None)
+        fin_wall(m, a_, b_, HT, H, 7)
     seg(S1, FIN, 0.0); seg(0.0, S1, HT)                                   # 필로티·동쪽 덩어리 자리는 띠 위부터
     bb = lambda a, b, y0, y1, L: wall_face(m, a, b, y0, y1, "ps_pbrick", [(0, 0), (L / 16, 0), (L / 16, (y1 - y0) / 1.3), (0, (y1 - y0) / 1.3)])
     # 필로티 안벽 (t=0): 1층 유리 + 짙은 문, 위 벽돌
@@ -1570,6 +1580,108 @@ def biz(m):
     return [[float(x - OFF[0]), float(z - OFF[2])] for x, z in rm]
 
 
+# 12/06: 사진 없이 블록으로 짓는 것 (산학융합본부, 농구장) 의 단색·무늬 그림
+PN = ("pn_glass", "pn_blue", "pn_green", "pn_orange", "pn_panel", "pn_steel", "pn_court")
+
+
+def solid_tex():
+    sv = lambda n, a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(os.path.join(OUT, n + ".png"))
+    g = np.zeros((64, 64, 3), np.float32); g[:] = np.linspace(1.0, 0.7, 64)[:, None, None] * np.array([78, 104, 128])   # 짙은 푸른 유리 (위가 밝게 하늘 비침)
+    sv("pn_glass", g)
+    for n, c in (("pn_blue", (38, 96, 196)), ("pn_green", (120, 196, 84)), ("pn_orange", (226, 98, 30)), ("pn_steel", (150, 156, 162))):
+        sv(n, np.full((8, 8, 3), c, np.float32))
+    pnl = np.full((62, 48, 3), (236, 234, 226), np.float32); pnl[:2] = (196, 196, 190); pnl[:, :2] = (206, 206, 200)   # 흰 판 1.2 x 1.55m 한 장 (줄눈)
+    sv("pn_panel", pnl)
+    P = 20; W, Hh = 32 * P, 19 * P                                     # 농구장 32 x 19m (코트 28 x 15 + 둘레 2m): u = x, v = z
+    a = np.empty((Hh, W, 3), np.float32); a[:] = (170, 74, 62)       # 둘레 붉은 우레탄
+    cx, cz = W / 2, Hh / 2
+    yy, xx = np.mgrid[0:Hh, 0:W]
+    X, Z = (xx + 0.5) / P - 16, (yy + 0.5) / P - 9.5                 # 가운데 기준 m (x = 코트 긴 축)
+    inside = (np.abs(X) < 14) & (np.abs(Z) < 7.5)
+    a[inside] = (52, 112, 96)                                          # 초록 코트
+    key = (np.abs(X) > 14 - 5.8) & (np.abs(Z) < 2.45) & inside
+    a[key] = (42, 86, 150)                                             # 파란 제한 구역
+    L = 0.06
+    line = (np.abs(np.abs(X) - 14) < L) & (np.abs(Z) < 7.5 + L) | (np.abs(np.abs(Z) - 7.5) < L) & (np.abs(X) < 14 + L)
+    line |= (np.abs(X) < L) & (np.abs(Z) < 7.5)
+    line |= np.abs(np.hypot(X, Z) - 1.8) < L
+    for sx in (-1, 1):
+        hx = sx * (14 - 1.575)                                          # 림 가운데
+        d = np.hypot(X - hx, Z)
+        three = (np.abs(d - 6.75) < L) & (sx * (X - hx) < 0) & (np.abs(Z) < 6.6)
+        three |= (np.abs(np.abs(Z) - 6.6) < L) & (sx * X > 14 - 1.575) & (sx * X < 14)
+        ft = sx * (14 - 5.8)
+        three |= (np.abs(np.abs(Z) - 2.45) < L) & (sx * X > 14 - 5.8) & (sx * X < 14)
+        three |= (np.abs(X - ft) < L) & (np.abs(Z) < 2.45)
+        three |= (np.abs(np.hypot(X - ft, Z) - 1.8) < L) & (sx * (X - ft) < 0)
+        line |= three
+    a[line] = (240, 240, 236)
+    a *= 1 + np.random.default_rng(3).normal(0, 0.02, a.shape[:2])[..., None]
+    sv("pn_court", a)
+
+
+def panel_face(m, a, b, y0, y1):
+    """흰 판 벽 (1.2 x 1.55m 줄눈 무늬)"""
+    L = np.linalg.norm(np.asarray(b) - np.asarray(a))
+    wall_face(m, a, b, y0, y1, "pn_panel", [(0, y0 / 1.55), (L / 1.2, y0 / 1.55), (L / 1.2, y1 / 1.55), (0, y1 / 1.55)])
+
+
+def fin_wall(m, a, b, y0, y1, seed):
+    """산학 커튼월: 짙은 유리 + 층마다 흰 띠 + 1.4m 마다 흰·파랑 세로 날개 (층 줄에서 색이 바뀌어 사진처럼 들쭉날쭉)"""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    L = np.linalg.norm(b - a); t = (b - a) / L; n = np.array([t[1], -t[0]])
+    t3, n3 = np.array([t[0], 0, t[1]]), np.array([n[0], 0, n[1]])
+    wall_face(m, a, b, y0, y1, "pn_glass", [(0, 0), (L / 1.4, 0), (L / 1.4, (y1 - y0) / 3.25), (0, (y1 - y0) / 3.25)])
+    rng = np.random.default_rng(seed)
+    fl = list(np.arange(y0, y1 - 0.5, 3.25)) + [y1]
+    for y in fl[:-1]:
+        m.box(P3(a + t * L / 2, y), t3, n3, L, 0.3, 0.25, "pb_white")
+    for s_ in np.arange(0.7, L - 0.3, 1.4):
+        k = 0
+        while k < len(fl) - 1:
+            r = int(rng.integers(1, 4)); e = min(k + r, len(fl) - 1)
+            m.box(P3(a + t * s_, fl[k]), t3, n3, 0.32, fl[e] - fl[k], 0.7, "pn_blue" if rng.random() < 0.42 else "pb_white")
+            k = e
+    m.box(P3(a + t * L / 2, y1 - 0.4), t3, n3, L + 0.2, 0.6, 0.8, "pb_white")      # 위 갓 띠
+
+
+SANHAK_ROWS = [(f * 4.2 + 1.0, f * 4.2 + 3.3, 3.0, 1.8, "pn_glass", 0) for f in range(8)]    # 벽돌 날개 창 (층 4.2m)
+
+
+def court(m):
+    """농구장 (체육관 남쪽 잔디밭, 항공사진 코트 선 자리): 32 x 19m 우레탄 판 + 선, 양끝 골대 (기둥·팔·백보드·림·그물) 블록으로"""
+    C, HL, HW = np.array([-110.0, -15.0]), 9.5, 16.0     # 가운데, 반 폭 x (코트 짧은 축 = x), 반 길이 z
+    x0, x1, z0, z1 = C[0] - HL, C[0] + HL, C[1] - HW, C[1] + HW
+    flat(m, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], 0.05, "pn_court", uvf=lambda p: ((p[2] - z0) / (z1 - z0), (p[0] - x0) / (x1 - x0)))
+    for a_, b_ in (((x0, z0), (x1, z0)), ((x1, z0), (x1, z1)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0))):
+        wall_face(m, a_, b_, -0.3, 0.05, "pn_steel")
+    X3, up = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
+    for dz in (1, -1):                                     # 남쪽 끝(z 작은 쪽)은 안쪽 +z
+        zb = C[1] - dz * 14.0                              # 끝선
+        zbd = zb + dz * 1.2                                # 백보드 면
+        zp = zb - dz * 1.0                                 # 기둥
+        x = C[0]
+        bar(m, (x, 0, zp), (x, 3.55, zp), 0.24, "pn_steel")
+        bar(m, (x, 3.45, zp), (x, 3.45, zbd - dz * 0.06), 0.16, "pn_steel")
+        bar(m, (x, 2.5, zp), (x, 3.45, zp + dz * 1.0), 0.1, "pn_steel")
+        Z3 = np.array([0, 0, dz])
+        m.box((x, 2.9, zbd - dz * 0.06), X3, Z3, 1.8, 1.05, 0.06, "pb_white")                          # 백보드
+        for (w, h, y, ox) in ((1.8, 0.05, 2.9, 0), (1.8, 0.05, 3.9, 0), (0.05, 1.05, 2.9, -0.875), (0.05, 1.05, 2.9, 0.875),   # 테두리
+                              (0.59, 0.05, 3.0, 0), (0.59, 0.05, 3.4, 0), (0.05, 0.45, 3.0, -0.27), (0.05, 0.45, 3.0, 0.27)):  # 안 네모
+            m.box((x + ox, y, zbd - dz * 0.06), X3, Z3, w, h, 0.075, "pj_dark")
+        rc = np.array([x, 3.05, zbd + dz * 0.38]); r = 0.23
+        ang = np.linspace(0, 2 * np.pi, 13)
+        ring = [rc + np.array([np.cos(q) * r, 0, np.sin(q) * r]) for q in ang]
+        for p0, p1 in zip(ring, ring[1:]):
+            bar(m, p0, p1, 0.035, "pn_orange")
+        bar(m, (x, 3.05, zbd), rc - np.array([0, 0, dz * r]), 0.05, "pn_orange")
+        lo = [rc + np.array([np.cos(q) * 0.14, -0.42, np.sin(q) * 0.14]) for q in ang]
+        for p0, p1 in zip(ring[:-1:2], lo[:-1:2]):
+            bar(m, p0, p1, 0.02, "pb_white")
+        for p0, p1 in zip(lo, lo[1:]):
+            bar(m, p0, p1, 0.02, "pb_white")
+
+
 def sanhak(m):
     """산학융합본부 (평면은 OSM, 벽은 드론 사진 webphotos/sanhak.jpg · VR KPU_indu): ㄱ자 8층 (34m).
     남북 날개 서쪽 = 붉은 벽돌 + 흰 창틀 (북쪽 끝 흰 탑), 동서 날개 북쪽 = 흰·파랑 세로 날개 커튼월 (아래 두 층 벽돌), 서쪽 끝 = 흰 탑 둘 (경기도 표, 세로 글자).
@@ -1577,24 +1689,32 @@ def sanhak(m):
     H = SH["H"]
     IC, NW_, NE_, E1, SE, SW, WN = (np.array(p) for p in ((200.9, 84.5), (204.7, 32.4), (222.4, 33.6), (219.0, 80.5), (217.2, 104.5), (126.6, 98.3), (128.0, 79.5)))
     along = lambda a, b, d: a + (b - a) / np.linalg.norm(b - a) * d
-    face = lambda a, b, mat, u0, u1: wall_face(m, a, b, 0.0, H, mat, [(u0, 0), (u1, 0), (u1, 1), (u0, 1)])
-    white = lambda a, b: wall_face(m, a, b, 0.0, H, "ps_white", [(0, 0), (np.linalg.norm(b - a) / 8.6, 0), (np.linalg.norm(b - a) / 8.6, H / 20), (0, H / 20)])
-    # 남북 날개 서쪽 (안쪽): 안쪽 모서리에서 북으로 45m 벽돌 그림 (그림 오른쪽 = 안쪽 모서리), 나머지 북쪽 끝 흰 탑
+    white = lambda a, b: panel_face(m, a, b, 0.0, H)
+    brick = lambda a, b: brick_wall(m, [a, b], 0.0, H, SANHAK_ROWS)
+    # 남북 날개 서쪽 (안쪽): 안쪽 모서리에서 북으로 45m 붉은 벽돌 + 창, 나머지 북쪽 끝 흰 탑
     pb = along(IC, NW_, SH["BRICK"])
-    face(IC, pb, "ps_brick", 1.0, 0.0); white(pb, NW_)
-    # 동서 날개 북쪽 (안쪽): 서쪽 끝 10m 흰 탑, 그 동쪽 63m 흰 날개 그림 (그림 왼쪽 = 안쪽 모서리)
+    brick(IC, pb); white(pb, NW_)
+    # 동서 날개 북쪽 (안쪽): 서쪽 끝 10m 흰 탑, 그 동쪽 63m 커튼월 (entrance)
     pf = along(IC, WN, SH["FIN"])
     white(WN, pf)
     entrance(m, IC, NW_, WN, H)
-    # 서쪽 끝: 남쪽 반 = 세로 글자 탑, 북쪽 반 = 경기도 표 탑 (그림 왼쪽 = 북)
+    # 서쪽 끝: 흰 탑 둘 (남 = 세로 글자 탑, 북 = 경기도 표 탑). 두 탑 사이 짙은 세로 틈, 표는 초록 띠 셋 + 파란 빗금 셋
     pm = along(SW, WN, SH["TEXT"])
-    face(SW, pm, "ps_text", 1.0, 0.0); face(pm, WN, "ps_logo", 1.0, 0.0)
-    # 사진에 없는 바깥 면: 북 끝 흰 판, 동 벽돌, 남 흰 날개 (안쪽 모서리 벽돌 띠 0~3m 는 빼고 이어 붙임)
+    white(SW, pm); white(pm, WN)
+    t_ = (WN - SW) / np.linalg.norm(WN - SW); n_ = np.array([t_[1], -t_[0]])
+    T3, N3 = np.array([t_[0], 0, t_[1]]), np.array([n_[0], 0, n_[1]])
+    m.box(P3(pm, 0.0), T3, N3, 0.5, H, 0.06, "pj_dark")
+    lc = pm + t_ * 4.75 + n_ * 0.05
+    for k in (-1, 0, 1):
+        c_ = lc + t_ * (k * 2.4)
+        m.box(P3(c_, H - 6.2), T3, N3, 2.0, 0.55, 0.15, "pn_green")
+        bar(m, P3(c_ + t_ * 0.85 + n_ * 0.1, H - 6.95), P3(c_ - t_ * 0.6 + n_ * 0.1, H - 9.0), 0.5, "pn_blue")
+    # 바깥 면: 북 끝 흰 판, 동 벽돌, 남 아래 두 층 벽돌 + 위 커튼월
     white(NW_, NE_)
     for a, b in ((NE_, E1), (E1, SE)):
-        face(a, b, "ps_brick", 0.0, np.linalg.norm(b - a) / SH["BRICK"])
-    u0 = 3.0 / SH["FIN"]
-    face(SE, SW, "ps_fin", u0, u0 + np.linalg.norm(SW - SE) / (SH["FIN"] - 3.0) * (1 - u0))
+        brick(a, b)
+    brick_wall(m, [SE, SW], 0.0, 7.8, [(1.0, 3.3, 3.0, 2.2, "pn_glass", 0), (4.6, 7.0, 3.0, 2.2, "pn_glass", 0)], cap=None)
+    fin_wall(m, SE, SW, 7.8, H, 5)
     outline = [IC, NW_, NE_, E1, SE, SW, WN]
     flat(m, [tuple(p) for p in outline], H - 0.6)
     # 지붕: 둘레 1.2m 안쪽 흰 보 틀 (높이 3.4m, 8m 마다 기둥), 동서 날개 태양광 판 줄, 옥탑
@@ -2009,6 +2129,7 @@ def main():
             order = (0, 1, 2) if np.cross(b - a, c - a)[1] > 0 else (0, 2, 1)
             m.lines += ["usemtl pb_roof", "f " + " ".join("%d/%d" % (vb + j + 1, tb + j + 1) for j in order)]
         print(spec["osm"], "edges", len(Q), "h %.1f" % H, "rooftop boxes", [round(h, 1) for _, h in pents])
+    court(m)
     json.dump(fps, open(os.path.join(OUT, "footprints.json"), "w", encoding="utf-8"), ensure_ascii=False)
     # 굽기는 조각 좌표를 메쉬 최저점에서 잰다: 셰이더의 "땅(조각 y < 1.6) 보도블록" 이 1층 창턱 윗면에 칠해지지 않게
     # 땅 아래 10m 에 아주 작은 삼각형을 하나 둔다 (화면에 안 보인다)
