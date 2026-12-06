@@ -737,7 +737,7 @@ void drawPillar() {
         // 세 토막이 따로 흔들리며 벌어진 틈으로 가운데 빛 결정이 보인다
         const glm::vec3 c(BC.x + frand(-shake, shake), BC.y + yOff, BC.z + frand(-shake, shake));
         const glm::mat4 R = glm::translate(glm::mat4(1.0f), c) * glm::rotate(glm::mat4(1.0f), B.t * 0.15f, glm::vec3(0, 1, 0));
-        const glm::vec3 S(PILLAR_H * 0.65f, PILLAR_H, PILLAR_H * 0.65f);
+        const glm::vec3 S(PILLAR_H);
         for (int k = BP_BOT; k <= BP_TOP; ++k) {
             const float gap = (k - BP_MID) * (0.9f + 0.35f * sinf(globalTime * 1.7f + k));
             const glm::mat4 Mk = R * glm::translate(glm::mat4(1.0f), glm::vec3(0, gap, 0)) * glm::rotate(glm::mat4(1.0f), 0.08f * sinf(globalTime * 0.9f + k * 2.0f), glm::vec3(0, 1, 0));
