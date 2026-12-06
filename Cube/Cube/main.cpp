@@ -9,6 +9,21 @@ double lastMouseX = 0.0, lastMouseY = 0.0;
 bool firstMouse = true;
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods) {
+    // 디버그: Alt 를 누른 채 숫자패드로 방 번호(0~26)를 치고 Alt 를 떼면 그 방으로 (큐브 화면 더블클릭과 같은 자리)
+    static int altCell = -1;
+    if (action == GLFW_PRESS && (mods & GLFW_MOD_ALT) && key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) {
+        altCell = (std::max(altCell, 0) * 10 + (key - GLFW_KEY_KP_0)) % 100;
+        return;
+    }
+    if (action == GLFW_RELEASE && (key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT)) {
+        if (altCell >= 0 && altCell < 27 && !settingsOpen && !assembling) {
+            if (cubeView) enterCell(altCell);
+            else travelTo(altCell, glm::vec3(0.0f));
+            firstMouse = true;
+        }
+        altCell = -1;
+        return;
+    }
     if (key == GLFW_KEY_C && action == GLFW_RELEASE) { cKeyUp(); return; }   // C 를 뗄 때 장착 (짧게 / 휠)
     if (!cubeView && !settingsOpen && (action == GLFW_PRESS || action == GLFW_RELEASE)) {
         // 능력 키 (Q, E, 왼쪽 Shift) → 지금 능력에 전달
