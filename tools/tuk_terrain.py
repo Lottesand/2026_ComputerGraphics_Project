@@ -19,7 +19,9 @@ import tuk_interiors as TI
 RAW = CFG.RAW
 OFF = VP.OFF
 # 꺼진 광장: 방 좌표 사각형 (원본 좌표로 10m 격자 선 위: x -10..30, z -50..-10), 깊이, 단 수, 단 너비
-SUNKEN = [dict(x0=4.5, x1=44.5, z0=-51.5, z1=-11.5, depth=1.5, steps=5, tread=0.45)]
+# 12/06: 꺼진 광장·돌 계단 단·벽돌 담이 참호(벙커)처럼 보여 없앰 → 광장은 둘레와 같은 높이. 되살리려면 아래 줄을 다시 넣는다
+#   dict(x0=4.5, x1=44.5, z0=-51.5, z1=-11.5, depth=1.5, steps=5, tread=0.45)
+SUNKEN = []
 PARAPET_H, PARAPET_T = 0.55, 0.35
 
 

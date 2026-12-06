@@ -394,7 +394,7 @@ def main():
     print("tree px %.1f%%  shadow px %.1f%%" % (tree.mean() * 100, shadow.mean() * 100))
     out, ASPH, SIDE = surface_classes(out, top, bld, tree)
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(os.path.join(RAW, "ortho", "ground_fix.jpg"), quality=92)
-    sp = TT.SUNKEN[0]
+    sp = TT.SUNKEN[0] if TT.SUNKEN else dict(x0=0.0, x1=1.0, z0=0.0, z1=1.0)    # 꺼진 광장이 없으면 low 그림은 안 쓰인다
     LOW = (sp["x0"], sp["x1"], sp["z0"], sp["z1"])
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).crop((int((LOW[0] + MX) * GPX), int((LOW[2] + MZ) * GPX),
                                                                    int((LOW[1] + MX) * GPX), int((LOW[3] + MZ) * GPX))).save(

@@ -9,7 +9,7 @@
 """
 import json, math, os, sys
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageFilter
 
 sys.argv += [] if "--room" in sys.argv else ["--room", "24"]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1328,11 +1328,31 @@ def s_fronts():
     ph = np.asarray(im, np.float32); H, P = SH["H"], SH["PPM"]
     out = {"ps_brick": photo_rect(ph, s_, SQ_BRICK, SH["BRICK"], H, P),   # 남북 날개 서쪽 면 (북쪽 흰 탑 ~ 안쪽 모서리)
            "ps_fin": photo_rect(ph, s_, SQ_FIN, SH["FIN"], H, P),        # 동서 날개 북쪽 면 (안쪽 모서리 ~ 서쪽 흰 탑)
-           "ps_logo": photo_rect(ph, s_, [(1082, 824), (1167, 811), (1194, 429), (1115, 457)], SH["LOGO"], H, P),     # 서쪽 끝 북쪽 탑 (경기도 표)
-           "ps_text": photo_rect(ph, s_, [(1167, 751), (1247, 738), (1261, 420), (1194, 429)], 8.3, H, P)[:, :int(7.9 * P)]}          # 서쪽 끝 남쪽 탑 (세로 글자), 오른쪽 끝 너머 배경은 뺌
-    for n in ("ps_logo", "ps_text"):                                   # 아래 5m (나무) ← 바로 위 5m 판
-        a = out[n]; r0 = int((H - 5.0) * P)
-        a[r0:] = a[r0 - (a.shape[0] - r0):r0]
+           "ps_logo": photo_rect(ph, s_, [(1086, 824), (1167, 811), (1194, 429), (1119, 457)], SH["LOGO"], H, P)}     # 서쪽 끝 북쪽 탑 (경기도 표). 왼쪽 회색 옆면은 뺌
+    # 서쪽 끝 남쪽 탑 (세로 글자): 사진에선 표 탑 뒤로 물러나 있어 위 24m 만 보인다 (아래는 나무·그늘). 그 24m 를 패널 줄이 수평이 되게 편다
+    # (예전엔 34m 로 늘려 펴서 줄이 비스듬하고 틈·배경이 섞였다)
+    tx = photo_rect(ph, s_, [(1175, 690), (1240, 672), (1256, 421), (1200, 431)], 8.3, 24.0, P)[:, :int(7.9 * P)]
+    # 사진 면은 탑 사이 틈·그늘·나무가 섞이고 원근이 남아 줄이 비스듬하다 → 면 전체는 사진 색의 깨끗한 흰 패널 (가로 줄눈 1.55m, 세로 1.2m) 로 새로 그리고
+    # 표(경기도)·세로 글자 획만 (패널 색과 많이 다른 화소, 흐린 가장자리) 사진에서 얹는다
+    lg = out["ps_logo"]
+    base = np.median(np.concatenate([lg[int(1 * P):int(9 * P), int(1 * P):int(8 * P)].reshape(-1, 3),
+                                     tx[int(2 * P):int(13 * P), int(1 * P):int(7 * P)].reshape(-1, 3)]), 0)
+    def panels(wm):
+        rng = np.random.default_rng(11)
+        a = np.empty((int(H * P), int(wm * P), 3), np.float32); a[:] = base
+        a *= 1 + rng.normal(0, 0.012, a.shape[:2])[..., None]
+        yy = (np.arange(a.shape[0]) / P) % 1.55; xx = (np.arange(a.shape[1]) / P) % 1.2
+        a[yy < 0.07] *= 0.9; a[:, xx < 0.05] *= 0.95
+        return a
+    def strokes(dst, src, y0, y1, x0, x1):
+        r0, r1, c0, c1 = int(y0 * P), int(y1 * P), int(x0 * P), min(int(x1 * P), src.shape[1], dst.shape[1])
+        sub = src[r0:r1, c0:c1]
+        m = (np.linalg.norm(sub - base, axis=2) > 55).astype(np.float32)
+        m = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1.2)), np.float32)[..., None] / 255
+        dst[r0:r1, c0:c1] = dst[r0:r1, c0:c1] * (1 - m) + sub * m
+        return dst
+    out["ps_logo"] = strokes(panels(SH["LOGO"]), lg, 1.0, 9.0, 0.5, 9.0)      # 표 (위 9m)
+    out["ps_text"] = strokes(panels(7.9), tx, 1.6, 13.5, 1.0, 7.9)           # 세로 글자 (위 13.5m, 꼭대기 표지 세모는 뺌)
     out["ps_white"] = out["ps_logo"][int(8 * P):int(28 * P), int(0.4 * P):int(9.0 * P)]   # 표 아래 흰 판 (8.6 x 20m) → 다른 흰 탑 면
     out["ps_pbrick"] = out["ps_fin"][int((H - 5.4) * P):int((H - 4.1) * P), int(2 * P):int(18 * P)]   # 필로티 위 벽돌 띠의 맨 벽돌 줄 (16 x 1.3m, 회색 줄 뺌) → 필로티 벽
     c_ = out["ps_pbrick"].reshape(-1, 3).mean(0) * 1.6                 # 사진 벽돌 띠 평균 색 (그늘이라 밝게). 띠가 비스듬해 그대로 이어 붙이면 사선 무늬 → 색만 씀
