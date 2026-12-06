@@ -1210,7 +1210,22 @@ void debugBossSkip() {
         if (m.ring == curType() && m.alive) shatterMirror(m);
 }
 
+// 보스전 BGM (assets/sounds/bgm/boss.wav): 등장부터 쓰러질 때까지, 허브 BGM 과 엇갈려 1.5초에 걸쳐 바뀐다
+void updateBossMusic(float dt) {
+    static int bgm = 0;
+    static float vol = 0.0f;
+    const float FULL = 0.45f;
+    const bool want = currentCell == HUB_CELL && B.stage >= ST_INTRO && B.stage <= ST_DYING;
+    if (!want && !bgm) return;
+    if (want && !bgm) bgm = loopSound("bgm/boss", 0.0f);
+    vol = glm::clamp(vol + (want ? dt : -dt) * FULL / 1.5f, 0.0f, FULL);
+    setSoundVolume(bgm, vol);
+    setSoundVolume(roomBgm, 0.35f * (1.0f - vol / FULL));
+    if (!want && vol <= 0.0f) { stopSound(bgm); bgm = 0; }
+}
+
 void updateBoss(float dt) {
+    updateBossMusic(dt);
     if (!B.done) runClock += dt;
     if (currentCell != HUB_CELL) { lastCell = currentCell; return; }
     if (lastCell != HUB_CELL && lastCell >= 0 && B.stage == ST_OFF && !B.done) {

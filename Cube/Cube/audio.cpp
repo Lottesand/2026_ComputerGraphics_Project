@@ -80,6 +80,32 @@ bool readWav(const std::string& path, Clip& c) {
         }
         p = body + sz + (sz & 1);
     }
+    if (haveFmt && c.fmt.wFormatTag == 0x11 && c.fmt.nChannels == 1 && c.fmt.wBitsPerSample == 4) {
+        // IMA ADPCM 모노, 블록 머리 없이 처음부터 한 줄 (배포 압축본용, tools/pack_release.py). 읽을 때 PCM 16bit 로 푼다
+        static const int idxT[16] = { -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8 };
+        static const int stepT[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+            107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166,
+            1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
+            10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+        std::vector<uint8_t> pcm(c.data.size() * 4);
+        int16_t* o = (int16_t*)pcm.data();
+        int val = 0, idx = 0;
+        for (size_t i = 0; i < c.data.size() * 2; ++i) {
+            const int code = ((uint8_t)c.data[i >> 1] >> ((i & 1) ? 0 : 4)) & 15, step = stepT[idx];
+            int diff = step >> 3;
+            if (code & 4) diff += step;
+            if (code & 2) diff += step >> 1;
+            if (code & 1) diff += step >> 2;
+            val = glm::clamp(code & 8 ? val - diff : val + diff, -32768, 32767);
+            idx = glm::clamp(idx + idxT[code], 0, 88);
+            o[i] = (int16_t)val;
+        }
+        c.data.swap(pcm);
+        c.fmt.wFormatTag = WAVE_FORMAT_PCM;
+        c.fmt.wBitsPerSample = 16;
+        c.fmt.nBlockAlign = 2;
+        c.fmt.nAvgBytesPerSec = c.fmt.nSamplesPerSec * 2;
+    }
     if (!haveFmt || c.data.empty() || c.fmt.wFormatTag != WAVE_FORMAT_PCM) return false;
     if (c.fmt.nChannels < 1 || c.fmt.nChannels > 2 || (c.fmt.wBitsPerSample != 16 && c.fmt.wBitsPerSample != 8)) return false;
     c.fmt.cbSize = 0;
