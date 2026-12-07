@@ -27,3 +27,20 @@ vec3 skyGradUp(vec3 d, vec3 up)
     }
     return c;
 }
+
+// 반사 프로브 (render.cpp 가 방에 들어올 때 방 좌표 한 점에서 구운 큐브맵, 방 좌표 방향)
+uniform samplerCube probeTex;
+uniform int probeOn;                    // 0 = 아직 없음(굽는 중 포함) → 위 가짜 하늘을 쓴다
+uniform vec3 probeRoom;                 // 구운 자리 (방 좌표)
+uniform vec3 probeBoxMin, probeBoxMax;  // 방 상자 (방 좌표)
+
+// 프로브를 읽는 방향. 방 상자(180m) 시차 보정은 빽빽한 빌딩 숲에선 실제 반사면(바로 옆 건물)과 너무 달라
+// 길에서 위로 비춘 반사가 엉뚱한 지붕을 읽었다 → 지붕선 위에서 구운 프로브를 먼 환경으로 읽고(방향 그대로),
+// 가까운 건물 반사는 SSR 이 맡는다. 상자 보정은 반사점이 프로브 높이 가까이일 때만 조금 섞는다
+vec3 probeDir(vec3 p, vec3 r)
+{
+    vec3 t = max((probeBoxMax - p) / r, (probeBoxMin - p) / r);
+    vec3 boxD = normalize(p + r * max(min(min(t.x, t.y), t.z), 0.0) - probeRoom);
+    float near = 1.0 - smoothstep(10.0, 50.0, abs(p.y - probeRoom.y));
+    return normalize(mix(r, boxD, near * 0.5));
+}

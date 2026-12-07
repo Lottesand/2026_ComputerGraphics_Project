@@ -25,6 +25,30 @@ static int taaFrame = 0, taaLastFrame = -10, taaW = 0, taaH = 0, taaHist = 0;
 static glm::vec2 taaJit(0.0f);                  // 이번 지터 (픽셀)
 static glm::mat4 taaVP(1.0f), taaPrevVP(1.0f), taaView(1.0f);    // 지터 없는 VP
 static GLuint taaFbo[3] = {}, taaTex[3] = {};   // 0 이번 합성 결과, 1·2 이력 (번갈아)
+// 방 18 캐스케이드 그림자: 방 전체를 덮는 기존 그림자 맵(먼 단) 앞에, 카메라 둘레 가까운 2단을 더 촘촘히 굽는다
+static const int CSM_SIZE = 2048;
+static const float CSM_R[2] = { 16.0f, 48.0f };   // 단마다 반경 (m): 텍셀 약 1.6cm, 4.7cm (먼 단은 약 8cm)
+static GLuint csmTex[2] = {}, csmFbo[2] = {};
+static glm::mat4 csmVP[2];
+// 방 18 반사 프로브: 방 좌표 한 점에서 장면 패스를 6번 돌려 큐브맵을 굽는다 (방에 들어올 때·방 방향이 바뀔 때 한 번).
+// 셰이더는 방 상자로 시차 보정해서 읽는다 (room_18_sky.glsl probeDir)
+static const int PROBE_SIZE = 256;
+static const glm::vec3 PROBE_ROOM(0.0f, 110.0f, 0.0f);
+static int probeFace = -1;          // 굽는 중인 면 (-1 = 보통 프레임)
+static GLuint probeTex = 0;
+static bool probeReady = false;
+static glm::mat4 probeKey(0.0f);    // 구울 때의 roomToWorld (해 방향이 방 기준으로 바뀌면 다시 굽는다)
+static void setProbeUniforms(GLuint prog, int unit) {
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, probeTex);
+    glUniform1i(U(prog, "probeTex"), unit);
+    glUniform1i(U(prog, "probeOn"), probeReady && probeFace < 0 ? 1 : 0);
+    glUniform3fv(U(prog, "probeRoom"), 1, glm::value_ptr(PROBE_ROOM));
+    glm::vec3 bmin = ROOM_C - glm::vec3(roomExtent), bmax = ROOM_C + glm::vec3(roomExtent);
+    glUniform3fv(U(prog, "probeBoxMin"), 1, glm::value_ptr(bmin));
+    glUniform3fv(U(prog, "probeBoxMax"), 1, glm::value_ptr(bmax));
+    glActiveTexture(GL_TEXTURE0);
+}
 static float halton(int i, int b) { float f = 1.0f, r = 0.0f; for (; i > 0; i /= b) { f /= b; r += f * (i % b); } return r; }
 
 GLuint makeTex(int w, int h, GLenum internalFmt, GLenum fmt, GLenum type) {
@@ -773,10 +797,37 @@ static void gpuCollect() {
 void renderFrame(int w, int h) {
     gpuCollect();
     gpuQUsed = true;
+    if (probeFace < 0 && taaOn() && !rotAnimActive) {     // 방 18: 반사 프로브가 없거나 방 방향이 바뀌었으면 이번 프레임 앞에 굽는다
+        glm::mat4 W = roomToWorld();
+        if (W != probeKey) { probeKey = W; probeReady = false; }
+        if (!probeReady && rt.w >= PROBE_SIZE && rt.h >= PROBE_SIZE) {
+            if (!probeTex) {
+                glGenTextures(1, &probeTex);
+                glBindTexture(GL_TEXTURE_CUBE_MAP, probeTex);
+                for (int f = 0; f < 6; ++f)
+                    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA16F, PROBE_SIZE, PROBE_SIZE, 0, GL_RGBA, GL_FLOAT, NULL);
+                glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+                glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+                glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+            }
+            auto t0 = std::chrono::steady_clock::now();
+            for (int f = 0; f < 6; ++f) { probeFace = f; renderFrame(w, h); }
+            probeFace = -1;
+            glBindTexture(GL_TEXTURE_CUBE_MAP, probeTex);
+            glGenerateMipmap(GL_TEXTURE_CUBE_MAP);      // 거친 면은 흐린 단을 읽는다
+            probeReady = true;
+            glFinish();
+            std::cout << "[room18] reflection probe baked in " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() << " ms\n";
+        }
+    }
     const int fw = w, fh = h;             // 화면 크기 (합성은 여기에)
     w = std::max(1, (int)(fw * gfx.renderScale));     // 3D 장면은 설정의 렌더 해상도로 그린 뒤 합성에서 늘린다
     h = std::max(1, (int)(fh * gfx.renderScale));
     if (w != rt.w || h != rt.h) createTargets(w, h);
+    if (probeFace >= 0) w = h = PROBE_SIZE;     // 프로브 면은 장면 버퍼 왼쪽 아래 256x256 에 그려 복사한다
 
     glm::vec3 eye = eyePosition(), fwd = forwardDir();
     glm::vec3 up(0, 1, 0);
@@ -790,6 +841,14 @@ void renderFrame(int w, int h) {
         up = glm::normalize(up * cosf(roll) + right * sinf(roll));
     }
     // 월드 회전 연출: 월드는 이미 회전을 마친 상태이고, 남은 회전 A 를 시점에 곱해 되감아 보여준다
+    if (probeFace >= 0) {       // 프로브 면 카메라 (방 좌표 축, OpenGL 큐브맵 면 순서·위 방향)
+        static const glm::vec3 D[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+        static const glm::vec3 Uv[6] = { { 0, -1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { 0, -1, 0 } };
+        glm::mat4 W = roomToWorld();
+        eye = glm::vec3(W * glm::vec4(PROBE_ROOM, 1.0f));
+        fwd = glm::mat3(W) * D[probeFace];
+        up = glm::mat3(W) * Uv[probeFace];
+    }
     glm::mat4 rollA(1.0f);
     if (rotAnimActive) {
         float t = glm::smoothstep(0.0f, 1.0f, glm::clamp(rotAnimT, 0.0f, 1.0f));
@@ -798,7 +857,7 @@ void renderFrame(int w, int h) {
     }
     glm::vec3 skyEye = glm::vec3(rollA * glm::vec4(eye, 1.0f));
     glm::mat4 skyView = glm::lookAt(skyEye, skyEye + fwd, up);
-    if (const AbilityDef* ability = curAbility(); ability && ability->cameraPitchOffset) {
+    if (const AbilityDef* ability = curAbility(); probeFace < 0 && ability && ability->cameraPitchOffset) {
         skyView = glm::rotate(glm::mat4(1.0f), -ability->cameraPitchOffset(), glm::vec3(1, 0, 0)) * skyView;
     }
     glm::mat4 view = skyView * rollA;
@@ -807,11 +866,14 @@ void renderFrame(int w, int h) {
         const float overrideFov = ability->cameraFovOverride();
         if (overrideFov > 0.0f) fov = overrideFov;
     }
+    if (probeFace >= 0) fov = 90.0f;
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
-    bool taa = taaOn();
-    taaPrevVP = taaVP;
-    taaVP = proj * view;
-    taaView = view;
+    bool taa = taaOn() && probeFace < 0;
+    if (probeFace < 0) {
+        taaPrevVP = taaVP;
+        taaVP = proj * view;
+        taaView = view;
+    }
     if (taa) {
         ++taaFrame;
         taaJit = glm::vec2(halton(taaFrame % 8 + 1, 2), halton(taaFrame % 8 + 1, 3)) - 0.5f;
@@ -832,24 +894,52 @@ void renderFrame(int w, int h) {
 
     gpuMark(0);
     // 1) 그림자 패스
-    shadowPass = true;
-    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
-    glViewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
-    glEnable(GL_DEPTH_TEST);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(2.0f, 4.0f);
-    glUseProgram(shadowProg);
-    glUniform1i(shadowInstancedLoc, 0);
-    glUniformMatrix4fv(shadowVPLoc, 1, GL_FALSE, glm::value_ptr(lightVP));
-    batching = true;
-    setCull(lightVP);
-    if (gfx.shadows) drawWorld(false);     // 끄면 깊이만 지워 둔다 (그림자 없음)
-    flushBatches();
-    cullOn = false;
-    batching = false;
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    shadowPass = false;
+    auto shadowInto = [&](GLuint fbo, int size, const glm::mat4& vp) {
+        shadowPass = true;
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, size, size);
+        glEnable(GL_DEPTH_TEST);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(2.0f, 4.0f);
+        glUseProgram(shadowProg);
+        glUniform1i(shadowInstancedLoc, 0);
+        glUniformMatrix4fv(shadowVPLoc, 1, GL_FALSE, glm::value_ptr(vp));
+        batching = true;
+        setCull(vp);
+        if (gfx.shadows) drawWorld(false);     // 끄면 깊이만 지워 둔다 (그림자 없음)
+        flushBatches();
+        cullOn = false;
+        batching = false;
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        shadowPass = false;
+    };
+    shadowInto(shadowFbo, SHADOW_SIZE, lightVP);
+    bool csm = taa && gfx.shadows;      // 방 18: 카메라 둘레 가까운 그림자 2단
+    if (csm) {
+        if (!csmTex[0]) {
+            glGenFramebuffers(2, csmFbo);
+            for (int i = 0; i < 2; ++i) {
+                csmTex[i] = makeTex(CSM_SIZE, CSM_SIZE, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT);
+                glBindTexture(GL_TEXTURE_2D, csmTex[i]);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glBindFramebuffer(GL_FRAMEBUFFER, csmFbo[i]);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, csmTex[i], 0);
+                glDrawBuffer(GL_NONE);
+                glReadBuffer(GL_NONE);
+            }
+        }
+        for (int i = 0; i < 2; ++i) {
+            // 카메라 조금 앞을 가운데로, 텍셀 격자에 맞춰 옮긴다 (카메라가 움직일 때 그림자 가장자리가 지글거리지 않게)
+            const float R = CSM_R[i], tw = 2.0f * R / CSM_SIZE;
+            glm::vec3 c = glm::vec3(lightView * glm::vec4(eye + fwd * (R * 0.5f), 1.0f));
+            c.x = floorf(c.x / tw) * tw;
+            c.y = floorf(c.y / tw) * tw;
+            csmVP[i] = glm::ortho(c.x - R, c.x + R, c.y - R, c.y + R, 10.0f, 170.0f * ROOM_SCALE) * lightView;
+            shadowInto(csmFbo[i], CSM_SIZE, csmVP[i]);
+        }
+    }
 
     gpuMark(1);
     // 2) 씬 패스 (HDR, MRT)
@@ -907,6 +997,22 @@ void renderFrame(int w, int h) {
     glActiveTexture(GL_TEXTURE0);
     uploadLights(eye);
     glUniform1i(sl.style, styleForCell(currentCell));
+    if (currentCell == 18) {        // 방 18: 반사 프로브, 가까운 그림자 단 (room_18.frag)
+        setProbeUniforms(sceneProg, 12);
+        glm::mat4 worldToRoom = glm::inverse(roomToWorld());
+        glUniformMatrix4fv(U(sceneProg, "worldToRoom"), 1, GL_FALSE, glm::value_ptr(worldToRoom));
+        glUniform1i(U(sceneProg, "csmOn"), csm ? 1 : 0);
+        if (csm) {
+            for (int i = 0; i < 2; ++i) {
+                glActiveTexture(GL_TEXTURE10 + i);
+                glBindTexture(GL_TEXTURE_2D, csmTex[i]);
+            }
+            glActiveTexture(GL_TEXTURE0);
+            glUniform1i(U(sceneProg, "csmMap0"), 10);
+            glUniform1i(U(sceneProg, "csmMap1"), 11);
+            glUniformMatrix4fv(U(sceneProg, "csmVP"), 2, GL_FALSE, glm::value_ptr(csmVP[0]));
+        }
+    }
     batching = true;
     setCull(proj * view);
     drawWorld(true);
@@ -914,6 +1020,16 @@ void renderFrame(int w, int h) {
     cullOn = false;
     batching = false;
     drawTransparent(eye);
+    if (probeFace >= 0) {       // 프로브 면: 장면만 그리고 큐브맵 면으로 복사 (블룸·합성·1인칭 손 없음)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, rt.hdrFbo);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glActiveTexture(GL_TEXTURE12);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, probeTex);
+        glCopyTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + probeFace, 0, 0, 0, 0, 0, PROBE_SIZE, PROBE_SIZE);
+        glActiveTexture(GL_TEXTURE0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
 
     glClear(GL_DEPTH_BUFFER_BIT);
     if (!titleOpen) drawViewModel(view);     // 타이틀 화면에서는 손·총을 숨긴다
@@ -1013,6 +1129,11 @@ void renderFrame(int w, int h) {
     glUniformMatrix3fv(U(cp, "viewToWorld"), 1, GL_FALSE, glm::value_ptr(sceneViewToWorld));   // 방 18 SSR (다른 방 후처리엔 없는 uniform)
     glm::vec3 roomUpW = glm::normalize(glm::vec3(roomToWorld() * glm::vec4(0, 1, 0, 0)));
     glUniform3fv(U(cp, "roomUpW"), 1, glm::value_ptr(roomUpW));
+    if (currentCell == 18) {
+        setProbeUniforms(cp, 3);
+        glm::mat4 viewToRoom = glm::inverse(roomToWorld()) * glm::inverse(taaView);   // SSR 이 빼는 프로브 반사를 장면과 같은 자리에서 읽게
+        glUniformMatrix4fv(U(cp, "viewToRoom"), 1, GL_FALSE, glm::value_ptr(viewToRoom));
+    }
     glUniform3fv(U(cp, "fadeColor"), 1, glm::value_ptr(fadeColor));
     glUniform1f(U(cp, "fade"), fadeT * fadeT);
     glUniform1f(U(cp, "noiseFrame"), (float)(taaFrame % 64));     // 방 18: AO·SSR 잡음을 프레임마다 바꿔 TAA 가 평균한다

@@ -27,6 +27,41 @@ float seedOf() { return floor((length(fVColor) - 1.0) * 100.0 + 0.5); }   // 보
 
 #include "rooms/room_18_sky.glsl"
 vec3 skyGrad(vec3 d) { return skyGradUp(d, normalize(roomUp)); }
+uniform mat4 worldToRoom;
+// 주변 반사: 구운 프로브(방 상자 시차 보정, 거칠수록 흐린 밉)가 있으면 그것, 없으면 가짜 하늘
+vec3 envAt(vec3 R, float rough)
+{
+    if (probeOn == 0) return skyGrad(R);
+    vec3 p = (worldToRoom * vec4(wPos, 1.0)).xyz;
+    return textureLod(probeTex, probeDir(p, mat3(worldToRoom) * R), rough * 6.0).rgb;
+}
+
+// 캐스케이드 그림자: 카메라 둘레 가까운 2단(render.cpp csmVP)에 들면 그것, 아니면 방 전체 그림자 맵
+uniform int csmOn;
+uniform sampler2D csmMap0, csmMap1;
+uniform mat4 csmVP[2];
+float csmPCF(sampler2D m, vec3 p, float bias)
+{
+    vec2 ts = 1.0 / vec2(textureSize(m, 0));
+    float s = 0.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y) s += (p.z - bias > texture(m, p.xy + vec2(x, y) * ts).r) ? 0.0 : 1.0;
+    return s / 9.0;
+}
+bool inCascade(vec3 p) { return all(greaterThan(p.xy, vec2(0.03))) && all(lessThan(p.xy, vec2(0.97))) && p.z < 1.0; }
+float r18Shadow(vec3 N, vec3 L)
+{
+    if (csmOn == 1) {
+        float bias = max(0.0004 * (1.0 - dot(N, L)), 0.00008);
+        vec4 c0 = csmVP[0] * vec4(wPos, 1.0);
+        vec3 p0 = c0.xyz / c0.w * 0.5 + 0.5;
+        if (inCascade(p0)) return csmPCF(csmMap0, p0, bias);
+        vec4 c1 = csmVP[1] * vec4(wPos, 1.0);
+        vec3 p1 = c1.xyz / c1.w * 0.5 + 0.5;
+        if (inCascade(p1)) return csmPCF(csmMap1, p1, bias * 2.0);
+    }
+    return shadowFactor(N, L);
+}
 
 // 흐린 하늘 + 지평선 먼 스카이라인 + 연기 + 포털
 vec3 sky(vec3 d)
@@ -475,7 +510,7 @@ void main()
     // 흐린 낮 해 + 그림자, 방 위쪽 기준 하늘·땅 반구빛
     vec3 Ld = normalize(sunDir);
     float NdotL = max(dot(N, Ld), 0.0);
-    float sh = NdotL > 0.0 ? shadowFactor(N, Ld) * smoothstep(0.03, 0.2, NdotL) : 0.0;   // 해와 거의 나란한 벽의 그림자 여드름
+    float sh = NdotL > 0.0 ? r18Shadow(N, Ld) * smoothstep(0.03, 0.2, NdotL) : 0.0;   // 해와 거의 나란한 벽의 그림자 여드름
     float hup = dot(N, normalize(roomUp)) * 0.5 + 0.5;
     vec3 amb = mix(vec3(0.10, 0.095, 0.09), vec3(0.17, 0.21, 0.27), hup);      // 그늘은 하늘빛으로 푸르게
     amb += vec3(0.07, 0.05, 0.03) * (1.0 - hup) * 2.0;                       // 해 든 길에서 튀어 오른 따뜻한 빛
@@ -505,7 +540,7 @@ void main()
     vec2 AB = vec2(-1.04, 1.04) * a004 + rr.zw;
     vec3 envF = F0 * AB.x + AB.y;
     // 거친 면은 하늘 무늬 대신 고른 빛. 반사 방향은 꺾지 않는다: 스치는 각도의 지붕·길은 맞은편 스카이라인 실루엣을 비춘다
-    vec3 env = mix(skyGrad(R), amb * 2.0, rough * 0.7);
+    vec3 env = mix(envAt(R, rough), amb * 2.0, rough * 0.7);
     float specOcc = mix(1.0, 0.45, rough);                   // 거칠수록 넓은 반사 원뿔이 둘레 건물에 가린다 (반사 가림 근사)
     col += base * amb * (1.0 - envF) * (1.0 - metal) + env * envF * specOcc;
     for (int i = 0; i < numLights; ++i) {
