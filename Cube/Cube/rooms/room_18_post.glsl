@@ -104,6 +104,42 @@ vec3 r18SSR(vec2 p, vec4 nd)
     return (texture(sceneTex, q).rgb - sky) * conf;
 }
 
+// 볼류메트릭 빛줄기·안개: 카메라 → 이 픽셀 면(하늘이면 180m)까지 그림자 맵을 따라 걸으며 해가 닿는 공기만 빛을 흩뿌린다.
+// 건물 사이로 해가 새는 골목에 빛줄기가 서고, 그늘진 공기는 옅은 하늘빛 안개만 남는다. 걸음 시작을 픽셀마다 흩고 TAA 가 평균한다
+uniform sampler2D shadowMap;     // 방 전체 그림자 맵 (깊이)
+uniform mat4 viewToLight;        // 뷰 공간 → 해 그림자 클립
+uniform vec3 sunView;            // 해 쪽 방향 (뷰 공간)
+uniform vec3 sunCol;
+const float R18_FOG_SIGMA = 0.002;   // 공기 산란 (1/m)
+
+float sunVis(vec3 X)
+{
+    vec4 c = viewToLight * vec4(X, 1.0);
+    vec3 p = c.xyz / c.w * 0.5 + 0.5;
+    if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
+    return p.z - 0.0005 > texture(shadowMap, p.xy).r ? 0.0 : 1.0;
+}
+
+// rgb = 더할 빛, a = 원래 색이 남는 비율
+vec4 r18Volume(vec2 p, float d01)
+{
+    vec3 P = owViewPos(p, min(d01, 0.999));
+    float L = min(length(P), 180.0);
+    vec3 V = normalize(P);
+    const int N = 24;
+    float dt = L / float(N), t = dt * ign(p / texel + 41.0), lit = 0.0;
+    for (int i = 0; i < N; ++i) {
+        lit += sunVis(V * t) * exp(-R18_FOG_SIGMA * t);
+        t += dt;
+    }
+    float mu = dot(V, sunView), g = 0.6;
+    float hg = (1.0 - g * g) / (12.566 * pow(1.0 + g * g - 2.0 * g * mu, 1.5));    // 해 쪽을 볼 때 밝다 (헨예이-그린스타인)
+    float phase = hg + 0.04;
+    float T = exp(-R18_FOG_SIGMA * L);
+    vec3 inS = sunCol * phase * lit * dt * R18_FOG_SIGMA * 4.0 + R18_HAZE * 0.12 * (1.0 - T);
+    return vec4(inS, T);
+}
+
 vec3 tonemap(vec3 hdr) { return acesFitted(hdr * R18_EXPOSURE); }
 
 void main()
@@ -117,6 +153,8 @@ void main()
         if (w > 0.02 && d01 < 0.99) col = max(col + w * r18SSR(uv, nd), 0.0);
         // 깊이 연무: 멀수록 하늘빛으로 대비가 빠진다 (하늘 제외). 장면 안개는 아주 옅어서 여기서 더한다
         if (d01 < 0.99) col = mix(col, R18_HAZE, smoothstep(0.2, 0.9, d01) * 0.3);
+        vec4 vol = r18Volume(uv, d01);
+        col = col * (d01 < 0.99 ? vol.a : 1.0) + vol.rgb;
     }
     col += texture(bloomTex, uv).rgb * R18_BLOOM;
     col = tonemap(col);

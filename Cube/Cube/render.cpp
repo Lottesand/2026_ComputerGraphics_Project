@@ -1133,6 +1133,15 @@ void renderFrame(int w, int h) {
         setProbeUniforms(cp, 3);
         glm::mat4 viewToRoom = glm::inverse(roomToWorld()) * glm::inverse(taaView);   // SSR 이 빼는 프로브 반사를 장면과 같은 자리에서 읽게
         glUniformMatrix4fv(U(cp, "viewToRoom"), 1, GL_FALSE, glm::value_ptr(viewToRoom));
+        // 볼류메트릭 빛줄기: 방 전체 그림자 맵을 뷰 공간에서 바로 읽는다
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, shadowTex);
+        glUniform1i(U(cp, "shadowMap"), 4);
+        glm::mat4 viewToLight = lightVP * glm::inverse(taaView);
+        glUniformMatrix4fv(U(cp, "viewToLight"), 1, GL_FALSE, glm::value_ptr(viewToLight));
+        glm::vec3 sunView = glm::normalize(glm::mat3(taaView) * sunW);
+        glUniform3fv(U(cp, "sunView"), 1, glm::value_ptr(sunView));
+        glUniform3fv(U(cp, "sunCol"), 1, glm::value_ptr(SUN_COLOR));
     }
     glUniform3fv(U(cp, "fadeColor"), 1, glm::value_ptr(fadeColor));
     glUniform1f(U(cp, "fade"), fadeT * fadeT);
