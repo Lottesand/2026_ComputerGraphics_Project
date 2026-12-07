@@ -105,7 +105,7 @@ void scrambleCube(int turns) {
     // 세 축으로 다 섞은 뒤, 방마다 바닥이 아래(방 위 = 월드 위)가 되게 맞춘다. 바라보는 방향은 무작위 (허브는 그대로).
     // 그 뒤로 플레이어가 큐브를 돌리면 그만큼 방도 같이 돈다
     for (int i = 0; i < 27; ++i)
-        if (i != HUB_CELL) roomFix[i] = glm::transpose(cubies[i].orient) * quarterTurn(1, (int)(r() % 4));
+        if (i != HUB_CELL) roomFix[i] = glm::transpose(cubies[i].orient) * quarterTurn(1, turns ? (int)(r() % 4) : 0);   // 테스트(섞기 0)는 방향 고정 → 같은 각도 스크린샷
 }
 
 // 맞춘 상태로 되돌리는 순서: 거꾸로, 반대로 돌리고, 같은 줄을 잇달아 돌린 것은 합친다

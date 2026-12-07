@@ -217,11 +217,14 @@ bool tourStep(int frame, int w, int h, const std::vector<int>& only, bool thumbs
     if (thumbs && k == 4) { player.yaw = arriveYaw; player.pitch = 0.05f; }
     helpT = bannerT = waveBannerT = 0.0f;
     portalArmed = false;        // 열린 포털 자리에 카메라를 둬도 다른 방으로 넘어가지 않게
+    static double gAcc[4] = {};     // GPU 패스 시간: 한 장면 25프레임 중 뒤 20프레임 평균 (한 프레임 값은 흔들린다)
+    if (f % 25 >= 5) for (int i = 0; i < 4; ++i) gAcc[i] += gpuMs[i] / 20.0;
     if (f % 25 == 24) {
         char name[64];
         snprintf(name, sizeof(name), thumbs ? "thumb_%02d_%d.ppm" : "tour_%02d_%d.ppm", c, k);
         saveScreenshot(w, h, name);
-        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << " draws " << statDrawCalls << " tris " << statTriangles << (k == 5 ? " aim " + std::to_string(portalAimCell()) : std::string()) << "\n";
+        std::cout << "[tour] cell " << c << " view " << k << " boxes " << boxes.size() << " fps " << (int)fps << " gpu(shadow/scene/bloom/post) " << gAcc[0] << "/" << gAcc[1] << "/" << gAcc[2] << "/" << gAcc[3] << "ms draws " << statDrawCalls << " tris " << statTriangles << (k == 5 ? " aim " + std::to_string(portalAimCell()) : std::string()) << "\n";
+        for (double& a : gAcc) a = 0.0;
     }
     if (++f >= (thumbs ? 125 : 150)) { ++idx; f = 0; }
     return true;

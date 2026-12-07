@@ -25,32 +25,42 @@ float aaFade(float cw, float ch)
 
 float seedOf() { return floor((length(fVColor) - 1.0) * 100.0 + 0.5); }   // 보간 오차로 픽셀마다 흔들리지 않게 정수로
 
-// 반사용 가벼운 하늘
-vec3 skyGrad(vec3 d)
+#include "rooms/room_18_sky.glsl"
+vec3 skyGrad(vec3 d) { return skyGradUp(d, normalize(roomUp)); }
+uniform mat4 worldToRoom;
+// 주변 반사: 구운 프로브(방 상자 시차 보정, 거칠수록 흐린 밉)가 있으면 그것, 없으면 가짜 하늘
+vec3 envAt(vec3 R, float rough)
 {
-    float h = dot(d, normalize(roomUp));
-    vec3 c = mix(vec3(0.30, 0.31, 0.33), vec3(0.72, 0.76, 0.80), smoothstep(-0.1, 0.05, h));
-    c = mix(c, vec3(0.36, 0.52, 0.74), smoothstep(0.1, 0.9, h));
-    // 맞은편 도시 실루엣이 유리에 비친다 (방향마다 높이가 다른 건물 + 창 점)
-    vec3 up = normalize(roomUp);
-    vec3 t1 = normalize(cross(up, abs(up.x) < 0.9 ? vec3(1, 0, 0) : vec3(0, 0, 1)));
-    float az = atan(dot(d, cross(up, t1)), dot(d, t1)) / 6.2832 + 0.5;
-    // 먼 줄 (좁고 낮고 연무에 흐린) → 가까운 줄 (넓고 높고 짙은) 순서로 덮는다
-    for (int L = 0; L < 2; ++L) {
-        float nc = L == 0 ? 170.0 : 70.0;
-        float cb = floor(az * nc + float(L) * 0.37);
-        float bh = L == 0 ? 0.02 + pow(hash(vec2(cb, 7.7)), 1.5) * 0.22 : 0.03 + pow(hash(vec2(cb, 4.2)), 1.5) * 0.5;
-        bh -= step(0.7, hash(vec2(cb, 2.6))) * step(bh * 0.8, h) * bh * 0.15;     // 꼭대기 셋백 한 단
-        if (h < bh) {
-            vec3 bc = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.44, 0.46), hash(vec2(cb, 1.9 + float(L))));
-            bc *= mix(1.25, 0.7, smoothstep(0.0, bh, h));                                    // 아래(해 든 길 쪽)가 밝다
-            bc *= 1.0 - 0.3 * smoothstep(0.85, 1.0, fract(az * nc + float(L) * 0.37));     // 건물 옆면 그늘
-            float win = step(0.5, fract(az * nc * 10.0)) * step(0.45, fract(h * 60.0));
-            bc *= 1.0 - 0.45 * win;
-            c = L == 0 ? mix(bc, c, 0.45) : bc;
-        }
+    if (probeOn == 0) return skyGrad(R);
+    vec3 p = (worldToRoom * vec4(wPos, 1.0)).xyz;
+    return r18EnvMix(textureLod(probeTex, probeDir(p, mat3(worldToRoom) * R), rough * 6.0).rgb, R, normalize(roomUp));
+}
+
+// 캐스케이드 그림자: 카메라 둘레 가까운 2단(render.cpp csmVP)에 들면 그것, 아니면 방 전체 그림자 맵
+uniform int csmOn;
+uniform sampler2D csmMap0, csmMap1;
+uniform mat4 csmVP[2];
+float csmPCF(sampler2D m, vec3 p, float bias)
+{
+    vec2 ts = 1.0 / vec2(textureSize(m, 0));
+    float s = 0.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y) s += (p.z - bias > texture(m, p.xy + vec2(x, y) * ts).r) ? 0.0 : 1.0;
+    return s / 9.0;
+}
+bool inCascade(vec3 p) { return all(greaterThan(p.xy, vec2(0.03))) && all(lessThan(p.xy, vec2(0.97))) && p.z < 1.0; }
+float r18Shadow(vec3 N, vec3 L)
+{
+    if (csmOn == 1) {
+        float bias = max(0.0004 * (1.0 - dot(N, L)), 0.00008);
+        vec4 c0 = csmVP[0] * vec4(wPos, 1.0);
+        vec3 p0 = c0.xyz / c0.w * 0.5 + 0.5;
+        if (inCascade(p0)) return csmPCF(csmMap0, p0, bias);
+        vec4 c1 = csmVP[1] * vec4(wPos, 1.0);
+        vec3 p1 = c1.xyz / c1.w * 0.5 + 0.5;
+        if (inCascade(p1)) return csmPCF(csmMap1, p1, bias * 2.0);
     }
-    return c;
+    return shadowFactor(N, L);
 }
 
 // 흐린 하늘 + 지평선 먼 스카이라인 + 연기 + 포털
@@ -204,7 +214,8 @@ void main()
     }
     float sd = seedOf();
     vec3 base = objColor;
-    float ks = Ks, shin = fShin, refl = 0.0;
+    float ks = Ks, shin = fShin, refl = 0.0;   // ks 반사 세기, shin 하이라이트 날카로움(→ GGX 거칠기), refl 코팅 유리 반사(→ F0)
+    float metal = 0.0;                        // 금속도: 금속이면 반사가 바탕색을 띠고 난반사가 없다
     vec3 emit = vec3(0.0);
 
     if (pattern == 5) {
@@ -214,7 +225,7 @@ void main()
         base = pow(texture(modelColor, fUV).rgb, vec3(2.2)) * objColor * mix(1.0, orm.r, 0.6) * 1.8;
         ks = mix(0.12, 0.9, orm.b) * (1.0 - 0.7 * orm.g);
         shin = mix(96.0, 12.0, orm.g);
-        refl = 0.18 * orm.b * (1.0 - orm.g);
+        metal = orm.b;
     } else if (pattern == 8 || pattern == 12) {
         // 일반 건물: 씨앗으로 석조·벽돌·콘크리트 띠 창·유리 중 하나
         float t = fract(sd * 0.6180339);       // room_18.cpp 의 styleT 와 같다 (기둥·띠·핀 모양과 맞춘다)
@@ -364,6 +375,7 @@ void main()
         emit = vec3(1.0, 0.85, 0.6) * lit * (1.0 - finM) * 0.25;
         refl = 0.35 * (1.0 - finM);
         ks = mix(0.9, 0.5, finM); shin = mix(200.0, 48.0, finM);
+        metal = 0.85 * finM;     // 핀은 칠하지 않은 알루미늄
         if (!side) { base = vec3(0.25); refl = 0.0; emit = vec3(0.0); }
     } else if (pattern == 15) {
         // 스타크 유리 상층·경사 유리: 밝은 반사, 층마다 은색 띠, 실내 불빛
@@ -466,7 +478,7 @@ void main()
     } else if (pattern == 25) {
         // 유리 탑 세로 금속 핀
         base = objColor * (0.9 + 0.15 * noise(vec2(u * 3.0, y * 0.05)));
-        refl = 0.2;
+        metal = 0.9; shin = 120.0;
     } else if (pattern == 20) {
         // 고가 상판: 옆은 녹색 칠 강판 (4m 판 이음·리벳 줄·녹물), 위는 아스팔트, 밑은 격자 리브
         if (side) {
@@ -498,19 +510,39 @@ void main()
     // 흐린 낮 해 + 그림자, 방 위쪽 기준 하늘·땅 반구빛
     vec3 Ld = normalize(sunDir);
     float NdotL = max(dot(N, Ld), 0.0);
-    float sh = NdotL > 0.0 ? shadowFactor(N, Ld) * smoothstep(0.03, 0.2, NdotL) : 0.0;   // 해와 거의 나란한 벽의 그림자 여드름
-    vec3 Hh = normalize(Ld + V);
-    float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    float sh = NdotL > 0.0 ? r18Shadow(N, Ld) * smoothstep(0.03, 0.2, NdotL) : 0.0;   // 해와 거의 나란한 벽의 그림자 여드름
     float hup = dot(N, normalize(roomUp)) * 0.5 + 0.5;
     vec3 amb = mix(vec3(0.10, 0.095, 0.09), vec3(0.17, 0.21, 0.27), hup);      // 그늘은 하늘빛으로 푸르게
     amb += vec3(0.07, 0.05, 0.03) * (1.0 - hup) * 2.0;                       // 해 든 길에서 튀어 오른 따뜻한 빛
-    vec3 col = base * amb + (base * NdotL + ks * pow(max(dot(N, Hh), 0.0), shin) * (shin + 8.0) / 40.0) * SUN_C * (0.08 + 0.92 * sh);
+    // GGX (Cook-Torrance) PBR. 패턴마다 정한 shin → 거칠기 a = sqrt(2/(shin+2)) (블린-퐁 지수와 같은 퍼짐),
+    // 비금속 F0 는 4% 에 코팅 유리(refl)만큼 더한다 (반사 코팅 커튼월 유리는 30~40%). 금속은 바탕색이 F0
+    float a = clamp(sqrt(2.0 / (shin + 2.0)), 0.03, 1.0);
+    float rough = sqrt(a);                                  // 지각 거칠기 (환경 반사 흐림·근사용)
+    vec3 F0 = mix(vec3(0.04 * clamp(ks * 2.0, 0.3, 1.0) + 0.4 * refl), base, metal);
+    float NdotV = max(dot(N, V), 1e-3);
     vec3 R = reflect(-V, N);
     if (refl > 0.2 && side) {      // 유리판마다 조금씩 기울어 반사가 어긋난다
         vec2 pc = floor(vec2(u / 1.5, y / 3.9));
         R = normalize(R + (vec3(hash(pc), hash(pc + 5.3), hash(pc + 9.1)) - 0.5) * 0.06 * (1.0 - aaFade(1.5, 3.9)));
     }
-    col += skyGrad(R) * refl * (0.3 + 0.7 * fres);
+    // 해: D(GGX) · Vis(스미스 높이 상관 근사) · F(슐릭). 에너지 보존: 반사된 만큼 난반사를 줄이고, 금속은 난반사 없음
+    vec3 Hh = normalize(Ld + V);
+    float NdotH = max(dot(N, Hh), 0.0), VdotH = max(dot(V, Hh), 0.0);
+    float a2 = a * a, dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * dd * dd);
+    float Vis = 0.5 / max(NdotL * (NdotV * (1.0 - a) + a) + NdotV * (NdotL * (1.0 - a) + a), 1e-4);
+    vec3 Fs = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+    vec3 kd = (1.0 - Fs) * (1.0 - metal);
+    vec3 col = (kd * base * NdotL + min(D * Vis, 60.0) * Fs * NdotL) * SUN_C * (0.08 + 0.92 * sh);
+    // 주변광: 난반사는 반구빛, 반사는 하늘(거칠수록 법선 쪽으로 기울여 흐린 하늘) × 분할합 근사 (Karis 모바일 EnvBRDF)
+    vec4 rr = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(rr.x * rr.x, exp2(-9.28 * NdotV)) * rr.x + rr.y;
+    vec2 AB = vec2(-1.04, 1.04) * a004 + rr.zw;
+    vec3 envF = F0 * AB.x + AB.y;
+    // 거친 면은 하늘 무늬 대신 고른 빛. 반사 방향은 꺾지 않는다: 스치는 각도의 지붕·길은 맞은편 스카이라인 실루엣을 비춘다
+    vec3 env = mix(envAt(R, rough), amb * 2.0, rough * 0.7);
+    float specOcc = mix(1.0, 0.45, rough);                   // 거칠수록 넓은 반사 원뿔이 둘레 건물에 가린다 (반사 가림 근사)
+    col += base * amb * (1.0 - envF) * (1.0 - metal) + env * envF * specOcc;
     for (int i = 0; i < numLights; ++i) {
         vec3 lv = lightPos[i] - wPos;
         float d = length(lv);
@@ -520,15 +552,14 @@ void main()
         col += base * max(dot(N, Lp), 0.0) * lightCol[i] * fall * fall * 1.5;
     }
     col += emit + objColor * emissive;
-    // 색 보정: 채도·대비를 조금 올린다
-    float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    col = max(mix(vec3(lum), col, 1.18), 0.0);
-    vec3 c1 = clamp(col, 0.0, 1.0);
-    col += (c1 * c1 * (3.0 - 2.0 * c1) - c1) * 0.35;      // 1 넘는 발광은 그대로 (곡선이 음수가 되지 않게)
+    // 색 보정은 후처리(room_18_post.glsl)에서 톤 매핑 뒤에 한다: 여기 HDR 은 선형 빛 그대로
     float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
     col = mix(col, FOG_C, fog);
     // shortcut: 드물게 한 픽셀이 NaN 이 되면 블룸 흐림이 검은 네모로 키운다 (항공 시점에서 봄). 원인은 못 찾았다, 다시 나오면 추적
     if (any(isnan(col))) col = FOG_C;
     outColor = vec4(col, alpha);
-    outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+    // SSR 무게(하늘 반사 세기, 거친 면은 0)를 노멀 길이에 싣는다: 길이 = 1 - 0.5*무게. 다른 셰이더·방은 노멀을 정규화해 읽어 영향이 없다.
+    // 후처리(room_18_post.glsl)가 같은 하늘 반사를 빼고 화면 공간 반사로 바꾼다
+    float ssrW = dot(envF, vec3(0.2126, 0.7152, 0.0722)) * specOcc * (1.0 - smoothstep(0.3, 0.55, rough));
+    outNormal = vec4(normalize(vNormalView) * (1.0 - 0.5 * clamp(ssrW, 0.0, 1.0)) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }

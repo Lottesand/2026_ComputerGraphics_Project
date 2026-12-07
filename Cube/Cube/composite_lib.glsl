@@ -80,9 +80,9 @@ float owAO(vec2 p)
     return clamp(1.0 - OW_AO * occ / 12.0 * 1.6, 0.0, 1.0);
 }
 
-void owMain()
+// FXAA (콘솔판): 톤 매핑한 밝기로 모서리 방향을 찾아 그 방향으로 섞는다. 결과는 HDR 그대로
+vec3 owFxaa()
 {
-    // FXAA (콘솔판): 톤 매핑한 밝기로 모서리 방향을 찾아 그 방향으로 섞는다
     vec3 cM = texture(sceneTex, uv).rgb;
     float lNW = owLuma(texture(sceneTex, uv + vec2(-1.0, -1.0) * texel).rgb), lNE = owLuma(texture(sceneTex, uv + vec2(1.0, -1.0) * texel).rgb);
     float lSW = owLuma(texture(sceneTex, uv + vec2(-1.0, 1.0) * texel).rgb), lSE = owLuma(texture(sceneTex, uv + vec2(1.0, 1.0) * texel).rgb);
@@ -98,6 +98,12 @@ void owMain()
         float lB = owLuma(B);
         col = (lB < lMin || lB > lMax) ? A : B;
     }
+    return col;
+}
+
+void owMain()
+{
+    vec3 col = owFxaa();
     col *= owAO(uv);
     col += texture(bloomTex, uv).rgb * OW_BLOOM;
     col = owTone(col);
