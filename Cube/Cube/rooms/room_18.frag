@@ -520,11 +520,7 @@ void main()
         col += base * max(dot(N, Lp), 0.0) * lightCol[i] * fall * fall * 1.5;
     }
     col += emit + objColor * emissive;
-    // 색 보정: 채도·대비를 조금 올린다
-    float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    col = max(mix(vec3(lum), col, 1.18), 0.0);
-    vec3 c1 = clamp(col, 0.0, 1.0);
-    col += (c1 * c1 * (3.0 - 2.0 * c1) - c1) * 0.35;      // 1 넘는 발광은 그대로 (곡선이 음수가 되지 않게)
+    // 색 보정은 후처리(room_18_post.glsl)에서 톤 매핑 뒤에 한다: 여기 HDR 은 선형 빛 그대로
     float fog = 1.0 - exp(-FOG_D * length(viewPos - wPos));
     col = mix(col, FOG_C, fog);
     // shortcut: 드물게 한 픽셀이 NaN 이 되면 블룸 흐림이 검은 네모로 키운다 (항공 시점에서 봄). 원인은 못 찾았다, 다시 나오면 추적

@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
     bool bossMode = argc > 1 && std::string(argv[1]) == "--bossshot";   // --bossshot 3 [폴더]: 허브 보스 그 페이즈(0~5) 화면 3장 + 자체 검사
     std::vector<int> loadCells;
     for (int i = 2; loadMode && i < argc; ++i) loadCells.push_back(atoi(argv[i]));
-    gpuTiming = loadMode;
+    gpuTiming = loadMode || tourMode;     // tour 도 GPU 패스별 시간을 찍는다
     std::vector<int> tourCells;
     for (int i = 2; tourMode && i < argc; ++i) tourCells.push_back(atoi(argv[i]));
     int benchW = argc > 3 ? atoi(argv[2]) : 1280, benchH = argc > 3 ? atoi(argv[3]) : 720;
