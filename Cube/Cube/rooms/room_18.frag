@@ -25,33 +25,8 @@ float aaFade(float cw, float ch)
 
 float seedOf() { return floor((length(fVColor) - 1.0) * 100.0 + 0.5); }   // 보간 오차로 픽셀마다 흔들리지 않게 정수로
 
-// 반사용 가벼운 하늘
-vec3 skyGrad(vec3 d)
-{
-    float h = dot(d, normalize(roomUp));
-    vec3 c = mix(vec3(0.30, 0.31, 0.33), vec3(0.72, 0.76, 0.80), smoothstep(-0.1, 0.05, h));
-    c = mix(c, vec3(0.36, 0.52, 0.74), smoothstep(0.1, 0.9, h));
-    // 맞은편 도시 실루엣이 유리에 비친다 (방향마다 높이가 다른 건물 + 창 점)
-    vec3 up = normalize(roomUp);
-    vec3 t1 = normalize(cross(up, abs(up.x) < 0.9 ? vec3(1, 0, 0) : vec3(0, 0, 1)));
-    float az = atan(dot(d, cross(up, t1)), dot(d, t1)) / 6.2832 + 0.5;
-    // 먼 줄 (좁고 낮고 연무에 흐린) → 가까운 줄 (넓고 높고 짙은) 순서로 덮는다
-    for (int L = 0; L < 2; ++L) {
-        float nc = L == 0 ? 170.0 : 70.0;
-        float cb = floor(az * nc + float(L) * 0.37);
-        float bh = L == 0 ? 0.02 + pow(hash(vec2(cb, 7.7)), 1.5) * 0.22 : 0.03 + pow(hash(vec2(cb, 4.2)), 1.5) * 0.5;
-        bh -= step(0.7, hash(vec2(cb, 2.6))) * step(bh * 0.8, h) * bh * 0.15;     // 꼭대기 셋백 한 단
-        if (h < bh) {
-            vec3 bc = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.44, 0.46), hash(vec2(cb, 1.9 + float(L))));
-            bc *= mix(1.25, 0.7, smoothstep(0.0, bh, h));                                    // 아래(해 든 길 쪽)가 밝다
-            bc *= 1.0 - 0.3 * smoothstep(0.85, 1.0, fract(az * nc + float(L) * 0.37));     // 건물 옆면 그늘
-            float win = step(0.5, fract(az * nc * 10.0)) * step(0.45, fract(h * 60.0));
-            bc *= 1.0 - 0.45 * win;
-            c = L == 0 ? mix(bc, c, 0.45) : bc;
-        }
-    }
-    return c;
-}
+#include "rooms/room_18_sky.glsl"
+vec3 skyGrad(vec3 d) { return skyGradUp(d, normalize(roomUp)); }
 
 // 흐린 하늘 + 지평선 먼 스카이라인 + 연기 + 포털
 vec3 sky(vec3 d)
@@ -548,5 +523,8 @@ void main()
     // shortcut: 드물게 한 픽셀이 NaN 이 되면 블룸 흐림이 검은 네모로 키운다 (항공 시점에서 봄). 원인은 못 찾았다, 다시 나오면 추적
     if (any(isnan(col))) col = FOG_C;
     outColor = vec4(col, alpha);
-    outNormal = vec4(normalize(vNormalView) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
+    // SSR 무게(하늘 반사 세기, 거친 면은 0)를 노멀 길이에 싣는다: 길이 = 1 - 0.5*무게. 다른 셰이더·방은 노멀을 정규화해 읽어 영향이 없다.
+    // 후처리(room_18_post.glsl)가 같은 하늘 반사를 빼고 화면 공간 반사로 바꾼다
+    float ssrW = dot(envF, vec3(0.2126, 0.7152, 0.0722)) * specOcc * (1.0 - smoothstep(0.3, 0.55, rough));
+    outNormal = vec4(normalize(vNormalView) * (1.0 - 0.5 * clamp(ssrW, 0.0, 1.0)) * 0.5 + 0.5, clamp(viewDepth / farPlane, 0.0, 0.998));
 }

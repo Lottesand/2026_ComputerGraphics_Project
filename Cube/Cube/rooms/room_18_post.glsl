@@ -1,7 +1,8 @@
 #version 330 core
 #include "composite_lib.glsl"
+#include "rooms/room_18_sky.glsl"
 // 18번 방 후처리 (스파이더맨 같은 도시 화면). 모든 계산을 선형 HDR 에서 한 줄로 한다:
-// FXAA → 화면 공간 AO (가까운 틈 + 건물 사이 큰 그늘) → 깊이 연무 → 블룸 → 노출 → ACES(RRT+ODT 피팅) → 색 보정 → 감마
+// FXAA → 화면 공간 AO (가까운 틈 + 건물 사이 큰 그늘) → 화면 공간 반사(SSR) → 깊이 연무 → 블룸 → 노출 → ACES(RRT+ODT 피팅) → 색 보정 → 감마
 
 const float R18_EXPOSURE = 2.0;    // 노출 (장면 HDR 에 곱한다)
 const float R18_BLOOM = 0.30;
@@ -50,6 +51,55 @@ float r18AO(vec2 p)
     return clamp(1.0 - near * 1.3 - far * 0.9, 0.15, 1.0);
 }
 
+uniform mat3 viewToWorld;   // 뷰 → 월드 회전 (장면과 같은 하늘 반사를 다시 계산)
+uniform vec3 roomUpW;       // 방 위쪽 (월드)
+
+vec2 viewToUV(vec3 P) { return vec2(P.x * projY / aspect, P.y * projY) / -P.z * 0.5 + 0.5; }
+
+// 화면 공간 반사: 장면이 노멀 길이에 실어 보낸 무게 w 만큼, 장면이 더한 가짜 하늘 반사를 빼고 실제 화면에서 찾은 반사로 바꾼다.
+// 뷰 공간에서 반사 방향으로 점점 길어지는 걸음(40번, 약 300m)으로 걷다가 깊이 버퍼 뒤로 들어가면 이분 탐색으로 맞춘다.
+// 못 찾거나(화면 밖·하늘) 화면 끝에 가까우면 하늘 반사를 그대로 둔다
+vec3 r18SSR(vec2 p, vec4 nd)
+{
+    vec3 P = owViewPos(p, nd.a);
+    vec3 N = normalize(nd.rgb * 2.0 - 1.0);
+    vec3 R = reflect(normalize(P), N);
+    float stepL = 0.25 + 0.01 * -P.z;                       // 먼 곳은 큰 걸음 (픽셀 하나가 덮는 길이에 맞춘다)
+    float t = stepL * ign(p / texel + 17.0), prevT = 0.0;    // 걸음 시작을 픽셀마다 흩어 띠 무늬 대신 잡음 (TAA 가 지운다)
+    vec3 O = P + N * (0.05 + 0.002 * -P.z);                 // 자기 면에 바로 맞지 않게 조금 띄운다
+    bool hit = false;
+    vec2 q = p;
+    for (int i = 0; i < 40; ++i) {
+        t += stepL;
+        stepL *= 1.12;
+        vec3 X = O + R * t;
+        if (X.z > -0.1) break;                              // 카메라 뒤로
+        q = viewToUV(X);
+        if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) break;
+        vec4 h = texture(normalTex, q);
+        float dz = -X.z - h.a * farPlane;                   // + 면 뒤
+        // 맞은 면이 광선 쪽을 봐야 한다 (가는 핀 뒤로 스쳐 들어간 것·뒷면은 버린다). 1.5m 안은 1인칭 무기라 뺀다
+        if (h.a < 0.99 && dz > 0.0 && dz < max(stepL * 3.0, 2.0) && h.a * farPlane > 1.5 && dot(h.rgb * 2.0 - 1.0, R) < 0.1) {
+            float lo = prevT, hi = t;
+            for (int k = 0; k < 6; ++k) {
+                float m = (lo + hi) * 0.5;
+                vec3 Y = O + R * m;
+                vec2 qm = viewToUV(Y);
+                if (-Y.z > texture(normalTex, qm).a * farPlane) hi = m; else lo = m;
+            }
+            q = viewToUV(O + R * hi);
+            hit = true;
+            break;
+        }
+        prevT = t;
+    }
+    if (!hit) return vec3(0.0);
+    vec2 e = smoothstep(0.0, 0.1, q) * smoothstep(1.0, 0.9, q);     // 화면 끝에서 부드럽게 하늘 반사로
+    float conf = e.x * e.y * smoothstep(1.0, 0.7, R.z);               // 카메라 쪽으로 오는 반사는 화면에 없는 면을 볼 때가 많다
+    vec3 sky = skyGradUp(viewToWorld * R, roomUpW);
+    return (texture(sceneTex, q).rgb - sky) * conf;
+}
+
 vec3 tonemap(vec3 hdr) { return acesFitted(hdr * R18_EXPOSURE); }
 
 void main()
@@ -58,6 +108,9 @@ void main()
     float d01 = texture(normalTex, uv).a;
     if (fade < 0.99) {
         col *= r18AO(uv);
+        vec4 nd = texture(normalTex, uv);
+        float w = clamp((1.0 - length(nd.rgb * 2.0 - 1.0)) * 2.0, 0.0, 1.0);   // 장면이 노멀 길이에 실은 반사 무게
+        if (w > 0.02 && d01 < 0.99) col = max(col + w * r18SSR(uv, nd), 0.0);
         // 깊이 연무: 멀수록 하늘빛으로 대비가 빠진다 (하늘 제외). 장면 안개는 아주 옅어서 여기서 더한다
         if (d01 < 0.99) col = mix(col, R18_HAZE, smoothstep(0.2, 0.9, d01) * 0.3);
     }

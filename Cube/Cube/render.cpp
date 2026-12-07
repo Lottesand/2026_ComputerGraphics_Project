@@ -17,6 +17,7 @@ Targets rt;
 bool shadowPass = false;
 glm::mat4 sceneVP(1.0f), shadowLightVP(1.0f);
 float sceneProjY = 1.0f;
+static glm::mat3 sceneViewToWorld(1.0f);   // 방 18 SSR: 뷰 공간 반사 방향 → 월드 (하늘 반사를 장면과 똑같이 다시 계산)
 
 GLuint makeTex(int w, int h, GLenum internalFmt, GLenum fmt, GLenum type) {
     GLuint t;
@@ -801,6 +802,7 @@ void renderFrame(int w, int h) {
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
     sceneVP = proj * view;
     sceneProjY = proj[1][1];
+    sceneViewToWorld = glm::transpose(glm::mat3(view));
 
     // 해는 큐브 공간에 고정 → 방이 돌면 빛이 들어오는 방향도 달라진다
     glm::vec3 sunW = glm::transpose(glm::mat3(rollA)) * SUN_DIR;
@@ -978,6 +980,9 @@ void renderFrame(int w, int h) {
     glUniform1f(U(cp, "projY"), sceneProjY);               // 화면 공간 AO (STYLE_OW)
     glUniform1f(U(cp, "aspect"), (float)fw / (float)std::max(fh, 1));
     glUniform1f(U(cp, "farPlane"), FAR_PLANE);
+    glUniformMatrix3fv(U(cp, "viewToWorld"), 1, GL_FALSE, glm::value_ptr(sceneViewToWorld));   // 방 18 SSR (다른 방 후처리엔 없는 uniform)
+    glm::vec3 roomUpW = glm::normalize(glm::vec3(roomToWorld() * glm::vec4(0, 1, 0, 0)));
+    glUniform3fv(U(cp, "roomUpW"), 1, glm::value_ptr(roomUpW));
     glUniform3fv(U(cp, "fadeColor"), 1, glm::value_ptr(fadeColor));
     glUniform1f(U(cp, "fade"), fadeT * fadeT);
     drawFullscreen();
