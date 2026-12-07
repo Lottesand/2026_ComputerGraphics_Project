@@ -2,7 +2,7 @@
 #include "composite_lib.glsl"
 #include "rooms/room_18_sky.glsl"
 // 18번 방 후처리 (스파이더맨 같은 도시 화면). 모든 계산을 선형 HDR 에서 한 줄로 한다:
-// FXAA → 화면 공간 AO (가까운 틈 + 건물 사이 큰 그늘) → 화면 공간 반사(SSR) → 깊이 연무 → 블룸 → 노출 → ACES(RRT+ODT 피팅) → 색 보정 → 감마
+// 화면 공간 AO (가까운 틈 + 건물 사이 큰 그늘) → 화면 공간 반사(SSR) → 깊이 연무 → 블룸 → 노출 → ACES(RRT+ODT 피팅) → 색 보정 → 감마. 그다음 TAA 리졸브(room_18_taa.glsl)
 
 const float R18_EXPOSURE = 2.0;    // 노출 (장면 HDR 에 곱한다)
 const float R18_BLOOM = 0.30;
@@ -19,7 +19,8 @@ vec3 acesFitted(vec3 c)
 }
 
 // 픽셀마다 고르게 흩어진 잡음 (Jimenez IGN): 무작위 해시보다 AO 얼룩이 곱다
-float ign(vec2 px) { return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715)))); }
+uniform float noiseFrame;   // 0~63, 프레임마다 바뀐다 (TAA 가 잡음을 평균)
+float ign(vec2 px) { px += 5.588238 * noiseFrame; return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715)))); }
 
 // 반경 rad(m) 안에서 법선 쪽 반구를 가리는 정도 (0 = 안 가림). 샘플 n 개, 나선
 float r18Occ(vec2 p, vec3 P, vec3 N, float rad, float n0)
@@ -104,7 +105,7 @@ vec3 tonemap(vec3 hdr) { return acesFitted(hdr * R18_EXPOSURE); }
 
 void main()
 {
-    vec3 col = owFxaa();
+    vec3 col = texture(sceneTex, uv).rgb;   // 계단은 TAA(room_18_taa.glsl)가 지운다 (FXAA 와 겹치면 흐려진다)
     float d01 = texture(normalTex, uv).a;
     if (fade < 0.99) {
         col *= r18AO(uv);

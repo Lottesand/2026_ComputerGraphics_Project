@@ -19,6 +19,14 @@ glm::mat4 sceneVP(1.0f), shadowLightVP(1.0f);
 float sceneProjY = 1.0f;
 static glm::mat3 sceneViewToWorld(1.0f);   // 방 18 SSR: 뷰 공간 반사 방향 → 월드 (하늘 반사를 장면과 똑같이 다시 계산)
 
+// 방 18 TAA: 프레임마다 투영을 픽셀 아래로 흔들고(할턴 2,3), 합성 결과를 지난 프레임 결과(재투영 + 이웃 색 범위로 자름)와 섞는다
+static bool taaOn() { return currentCell == 18; }
+static int taaFrame = 0, taaLastFrame = -10, taaW = 0, taaH = 0, taaHist = 0;
+static glm::vec2 taaJit(0.0f);                  // 이번 지터 (픽셀)
+static glm::mat4 taaVP(1.0f), taaPrevVP(1.0f), taaView(1.0f);    // 지터 없는 VP
+static GLuint taaFbo[3] = {}, taaTex[3] = {};   // 0 이번 합성 결과, 1·2 이력 (번갈아)
+static float halton(int i, int b) { float f = 1.0f, r = 0.0f; for (; i > 0; i /= b) { f /= b; r += f * (i % b); } return r; }
+
 GLuint makeTex(int w, int h, GLenum internalFmt, GLenum fmt, GLenum type) {
     GLuint t;
     glGenTextures(1, &t);
@@ -800,6 +808,16 @@ void renderFrame(int w, int h) {
         if (overrideFov > 0.0f) fov = overrideFov;
     }
     glm::mat4 proj = glm::perspective(glm::radians(fov), (float)w / (float)h, 0.03f, FAR_PLANE);
+    bool taa = taaOn();
+    taaPrevVP = taaVP;
+    taaVP = proj * view;
+    taaView = view;
+    if (taa) {
+        ++taaFrame;
+        taaJit = glm::vec2(halton(taaFrame % 8 + 1, 2), halton(taaFrame % 8 + 1, 3)) - 0.5f;
+        proj[2][0] += taaJit.x * 2.0f / w;      // 화면에서 (지터 / 해상도)만큼 밀린다
+        proj[2][1] += taaJit.y * 2.0f / h;
+    }
     sceneVP = proj * view;
     sceneProjY = proj[1][1];
     sceneViewToWorld = glm::transpose(glm::mat3(view));
@@ -958,8 +976,20 @@ void renderFrame(int w, int h) {
             sceneSrc = ttex;
         }
     }
-    // 4) 합성
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    // 4) 합성 (방 18 은 TAA 용 텍스처에 그린 뒤 이력과 섞어 화면에)
+    if (taa && (taaW != fw || taaH != fh)) {
+        if (taaTex[0]) { glDeleteTextures(3, taaTex); glDeleteFramebuffers(3, taaFbo); }
+        glGenFramebuffers(3, taaFbo);
+        for (int i = 0; i < 3; ++i) {
+            taaTex[i] = makeTex(fw, fh, GL_RGBA16F, GL_RGBA, GL_FLOAT);
+            glBindFramebuffer(GL_FRAMEBUFFER, taaFbo[i]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, taaTex[i], 0);
+        }
+        taaW = fw;
+        taaH = fh;
+        taaLastFrame = -10;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, taa ? taaFbo[0] : 0);
     glViewport(0, 0, fw, fh);
     GLuint cp = postProgramFor(currentCell);   // 방 후처리 셰이더 (RoomDef.post) 또는 기본
     glUseProgram(cp);
@@ -985,7 +1015,39 @@ void renderFrame(int w, int h) {
     glUniform3fv(U(cp, "roomUpW"), 1, glm::value_ptr(roomUpW));
     glUniform3fv(U(cp, "fadeColor"), 1, glm::value_ptr(fadeColor));
     glUniform1f(U(cp, "fade"), fadeT * fadeT);
+    glUniform1f(U(cp, "noiseFrame"), (float)(taaFrame % 64));     // 방 18: AO·SSR 잡음을 프레임마다 바꿔 TAA 가 평균한다
     drawFullscreen();
+    if (taa) {
+        static GLuint tp = makeProgram("post_vertex.glsl", "rooms/room_18_taa.glsl");
+        int cur = 1 + taaHist, prev = 2 - taaHist;
+        glBindFramebuffer(GL_FRAMEBUFFER, taaFbo[cur]);
+        glUseProgram(tp);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, taaTex[0]);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, rt.hdrNormal);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, taaTex[prev]);
+        glUniform1i(U(tp, "curTex"), 0);
+        glUniform1i(U(tp, "normalTex"), 1);
+        glUniform1i(U(tp, "histTex"), 2);
+        glUniform2f(U(tp, "texel"), 1.0f / fw, 1.0f / fh);
+        glUniform2f(U(tp, "jitterUV"), taaJit.x / w, taaJit.y / h);
+        glUniform1f(U(tp, "projY"), sceneProjY);
+        glUniform1f(U(tp, "aspect"), (float)fw / (float)std::max(fh, 1));
+        glUniform1f(U(tp, "farPlane"), FAR_PLANE);
+        glm::mat4 reproj = taaPrevVP * glm::inverse(taaView);    // 이번 뷰 공간 → 지난 프레임 클립
+        glUniformMatrix4fv(U(tp, "reproj"), 1, GL_FALSE, glm::value_ptr(reproj));
+        glUniform1f(U(tp, "historyValid"), taaLastFrame == taaFrame - 1 ? 1.0f : 0.0f);   // 방에 막 들어왔으면 이력 없음
+        drawFullscreen();
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, taaFbo[cur]);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, fw, fh, 0, 0, fw, fh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        taaHist = 1 - taaHist;
+        taaLastFrame = taaFrame;
+        sceneVP = taaVP;        // 포털·HUD 표시는 흔들리지 않게
+    }
     drawPortals(fw, fh);
     glActiveTexture(GL_TEXTURE0);
     gpuMark(4);
