@@ -33,7 +33,7 @@ vec3 envAt(vec3 R, float rough)
 {
     if (probeOn == 0) return skyGrad(R);
     vec3 p = (worldToRoom * vec4(wPos, 1.0)).xyz;
-    return textureLod(probeTex, probeDir(p, mat3(worldToRoom) * R), rough * 6.0).rgb;
+    return r18EnvMix(textureLod(probeTex, probeDir(p, mat3(worldToRoom) * R), rough * 6.0).rgb, R, normalize(roomUp));
 }
 
 // 캐스케이드 그림자: 카메라 둘레 가까운 2단(render.cpp csmVP)에 들면 그것, 아니면 방 전체 그림자 맵

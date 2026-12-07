@@ -99,7 +99,7 @@ vec3 r18SSR(vec2 p, vec4 nd)
     vec2 e = smoothstep(0.0, 0.1, q) * smoothstep(1.0, 0.9, q);     // 화면 끝에서 부드럽게 하늘 반사로
     float conf = e.x * e.y * smoothstep(1.0, 0.7, R.z);               // 카메라 쪽으로 오는 반사는 화면에 없는 면을 볼 때가 많다
     // 장면이 더한 주변 반사 (프로브는 유리 거칠기쯤의 밉 1.5 로 근사)
-    vec3 sky = probeOn == 1 ? textureLod(probeTex, probeDir((viewToRoom * vec4(P, 1.0)).xyz, mat3(viewToRoom) * R), 1.5).rgb
+    vec3 sky = probeOn == 1 ? r18EnvMix(textureLod(probeTex, probeDir((viewToRoom * vec4(P, 1.0)).xyz, mat3(viewToRoom) * R), 1.5).rgb, viewToWorld * R, roomUpW)
                             : skyGradUp(viewToWorld * R, roomUpW);
     return (texture(sceneTex, q).rgb - sky) * conf;
 }

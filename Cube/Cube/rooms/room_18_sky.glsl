@@ -44,3 +44,12 @@ vec3 probeDir(vec3 p, vec3 r)
     float near = 1.0 - smoothstep(10.0, 50.0, abs(p.y - probeRoom.y));
     return normalize(mix(r, boxD, near * 0.5));
 }
+
+// 프로브와 가짜 스카이라인을 섞는다: 지붕선 위에서 구운 프로브는 하늘이 대부분이라 유리가 어둡고 밋밋했다.
+// 수평 쪽(맞은편 건물이 비칠 자리)은 스카이라인을 많이, 위·아래는 프로브를 주로 쓰고 전체를 조금 밝힌다
+vec3 r18EnvMix(vec3 probeC, vec3 d, vec3 up)
+{
+    float h = dot(normalize(d), up);
+    float k = mix(0.25, 0.65, 1.0 - smoothstep(0.15, 0.6, abs(h)));
+    return mix(probeC, skyGradUp(d, up), k) * 1.2;
+}
