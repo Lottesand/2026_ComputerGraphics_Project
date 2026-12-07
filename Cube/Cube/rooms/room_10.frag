@@ -159,8 +159,8 @@ vec3 clockFace(vec2 uv, vec3 glass)
                 if (c == 0) continue;
                 best = min(best, romanGlyph(p - vec2((float(k) - float(n - 1) * 0.5) * W * 1.15, 0.0), c, W * 0.42, 0.026));
             }
-            float half = float(n) * W * 0.6;
-            best = min(best, min(sdSeg(p, vec2(-half, 0.03), vec2(half, 0.03)), sdSeg(p, vec2(-half, -0.03), vec2(half, -0.03))));
+            float hw = float(n) * W * 0.6;                              // half 는 GLSL 예약어 (AMD·Intel 은 컴파일 실패)
+            best = min(best, min(sdSeg(p, vec2(-hw, 0.03), vec2(hw, 0.03)), sdSeg(p, vec2(-hw, -0.03), vec2(hw, -0.03))));
         }
         col = mix(col, bronze * 1.3, 1.0 - smoothstep(0.0045, 0.0075, best));
     }
