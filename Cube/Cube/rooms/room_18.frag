@@ -204,7 +204,8 @@ void main()
     }
     float sd = seedOf();
     vec3 base = objColor;
-    float ks = Ks, shin = fShin, refl = 0.0;
+    float ks = Ks, shin = fShin, refl = 0.0;   // ks 반사 세기, shin 하이라이트 날카로움(→ GGX 거칠기), refl 코팅 유리 반사(→ F0)
+    float metal = 0.0;                        // 금속도: 금속이면 반사가 바탕색을 띠고 난반사가 없다
     vec3 emit = vec3(0.0);
 
     if (pattern == 5) {
@@ -214,7 +215,7 @@ void main()
         base = pow(texture(modelColor, fUV).rgb, vec3(2.2)) * objColor * mix(1.0, orm.r, 0.6) * 1.8;
         ks = mix(0.12, 0.9, orm.b) * (1.0 - 0.7 * orm.g);
         shin = mix(96.0, 12.0, orm.g);
-        refl = 0.18 * orm.b * (1.0 - orm.g);
+        metal = orm.b;
     } else if (pattern == 8 || pattern == 12) {
         // 일반 건물: 씨앗으로 석조·벽돌·콘크리트 띠 창·유리 중 하나
         float t = fract(sd * 0.6180339);       // room_18.cpp 의 styleT 와 같다 (기둥·띠·핀 모양과 맞춘다)
@@ -364,6 +365,7 @@ void main()
         emit = vec3(1.0, 0.85, 0.6) * lit * (1.0 - finM) * 0.25;
         refl = 0.35 * (1.0 - finM);
         ks = mix(0.9, 0.5, finM); shin = mix(200.0, 48.0, finM);
+        metal = 0.85 * finM;     // 핀은 칠하지 않은 알루미늄
         if (!side) { base = vec3(0.25); refl = 0.0; emit = vec3(0.0); }
     } else if (pattern == 15) {
         // 스타크 유리 상층·경사 유리: 밝은 반사, 층마다 은색 띠, 실내 불빛
@@ -466,7 +468,7 @@ void main()
     } else if (pattern == 25) {
         // 유리 탑 세로 금속 핀
         base = objColor * (0.9 + 0.15 * noise(vec2(u * 3.0, y * 0.05)));
-        refl = 0.2;
+        metal = 0.9; shin = 120.0;
     } else if (pattern == 20) {
         // 고가 상판: 옆은 녹색 칠 강판 (4m 판 이음·리벳 줄·녹물), 위는 아스팔트, 밑은 격자 리브
         if (side) {
@@ -499,18 +501,38 @@ void main()
     vec3 Ld = normalize(sunDir);
     float NdotL = max(dot(N, Ld), 0.0);
     float sh = NdotL > 0.0 ? shadowFactor(N, Ld) * smoothstep(0.03, 0.2, NdotL) : 0.0;   // 해와 거의 나란한 벽의 그림자 여드름
-    vec3 Hh = normalize(Ld + V);
-    float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
     float hup = dot(N, normalize(roomUp)) * 0.5 + 0.5;
     vec3 amb = mix(vec3(0.10, 0.095, 0.09), vec3(0.17, 0.21, 0.27), hup);      // 그늘은 하늘빛으로 푸르게
     amb += vec3(0.07, 0.05, 0.03) * (1.0 - hup) * 2.0;                       // 해 든 길에서 튀어 오른 따뜻한 빛
-    vec3 col = base * amb + (base * NdotL + ks * pow(max(dot(N, Hh), 0.0), shin) * (shin + 8.0) / 40.0) * SUN_C * (0.08 + 0.92 * sh);
+    // GGX (Cook-Torrance) PBR. 패턴마다 정한 shin → 거칠기 a = sqrt(2/(shin+2)) (블린-퐁 지수와 같은 퍼짐),
+    // 비금속 F0 는 4% 에 코팅 유리(refl)만큼 더한다 (반사 코팅 커튼월 유리는 30~40%). 금속은 바탕색이 F0
+    float a = clamp(sqrt(2.0 / (shin + 2.0)), 0.03, 1.0);
+    float rough = sqrt(a);                                  // 지각 거칠기 (환경 반사 흐림·근사용)
+    vec3 F0 = mix(vec3(0.04 * clamp(ks * 2.0, 0.3, 1.0) + 0.4 * refl), base, metal);
+    float NdotV = max(dot(N, V), 1e-3);
     vec3 R = reflect(-V, N);
     if (refl > 0.2 && side) {      // 유리판마다 조금씩 기울어 반사가 어긋난다
         vec2 pc = floor(vec2(u / 1.5, y / 3.9));
         R = normalize(R + (vec3(hash(pc), hash(pc + 5.3), hash(pc + 9.1)) - 0.5) * 0.06 * (1.0 - aaFade(1.5, 3.9)));
     }
-    col += skyGrad(R) * refl * (0.3 + 0.7 * fres);
+    // 해: D(GGX) · Vis(스미스 높이 상관 근사) · F(슐릭). 에너지 보존: 반사된 만큼 난반사를 줄이고, 금속은 난반사 없음
+    vec3 Hh = normalize(Ld + V);
+    float NdotH = max(dot(N, Hh), 0.0), VdotH = max(dot(V, Hh), 0.0);
+    float a2 = a * a, dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * dd * dd);
+    float Vis = 0.5 / max(NdotL * (NdotV * (1.0 - a) + a) + NdotV * (NdotL * (1.0 - a) + a), 1e-4);
+    vec3 Fs = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+    vec3 kd = (1.0 - Fs) * (1.0 - metal);
+    vec3 col = (kd * base * NdotL + min(D * Vis, 60.0) * Fs * NdotL) * SUN_C * (0.08 + 0.92 * sh);
+    // 주변광: 난반사는 반구빛, 반사는 하늘(거칠수록 법선 쪽으로 기울여 흐린 하늘) × 분할합 근사 (Karis 모바일 EnvBRDF)
+    vec4 rr = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(rr.x * rr.x, exp2(-9.28 * NdotV)) * rr.x + rr.y;
+    vec2 AB = vec2(-1.04, 1.04) * a004 + rr.zw;
+    vec3 envF = F0 * AB.x + AB.y;
+    // 거친 면은 하늘 무늬 대신 고른 빛. 반사 방향은 꺾지 않는다: 스치는 각도의 지붕·길은 맞은편 스카이라인 실루엣을 비춘다
+    vec3 env = mix(skyGrad(R), amb * 2.0, rough * 0.7);
+    float specOcc = mix(1.0, 0.45, rough);                   // 거칠수록 넓은 반사 원뿔이 둘레 건물에 가린다 (반사 가림 근사)
+    col += base * amb * (1.0 - envF) * (1.0 - metal) + env * envF * specOcc;
     for (int i = 0; i < numLights; ++i) {
         vec3 lv = lightPos[i] - wPos;
         float d = length(lv);
