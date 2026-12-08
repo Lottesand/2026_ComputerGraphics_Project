@@ -54,6 +54,11 @@ void spawnWave() {
         }
         return false;
     };
+    const glm::mat4 toRoom = glm::inverse(roomToWorld());
+    auto inPlay = [&](glm::vec3 p) {        // 방이 정한 상자 안 (playMin/Max, 방 좌표)
+        glm::vec3 r(toRoom * glm::vec4(p, 1.0f));
+        return glm::all(glm::greaterThanEqual(r, playMin)) && glm::all(glm::lessThanEqual(r, playMax));
+    };
     const float R = 23.0f * ROOM_FILL - 3.0f;     // 큰 방에서도 예전 전투 범위 안에 나온다
     // 어떤 적이 나올지는 지금까지 얻은 능력이 정한다 (enemyunlock.cpp). 번호는 debugSpawnEnemy 와 같다
     const std::vector<int> kinds = waveEnemyKinds(wave, count);
@@ -86,7 +91,7 @@ void spawnWave() {
             float g = groundHeightAt(p, 0.7f);
             if (g < VOID_Y * 0.5f || g < player.pos.y - 30.0f) continue;
             p.y = g;
-            if ((found && p.y <= spot.y) || glm::length(p - player.pos) <= 12.0f || !clearAbove(p, 0.7f, ENEMY_H + 0.25f)) continue;
+            if (!inPlay(p) || (found && p.y <= spot.y) || glm::length(p - player.pos) <= 12.0f || !clearAbove(p, 0.7f, ENEMY_H + 0.25f)) continue;
             if (view && !seen(p + glm::vec3(0, 1.2f, 0))) continue;
             if (found && attempt >= 70) break;      // 저격수: 시야 안에서 하나라도 찾았으면 그걸로
             spot = p;
@@ -99,7 +104,7 @@ void spawnWave() {
             float g = groundHeightAt(p, 0.7f);
             if (g < VOID_Y * 0.5f || std::abs(g - player.pos.y) > 8.0f) continue;
             p.y = g;
-            if (clearAbove(p, 0.7f, ENEMY_H + 0.25f)) { spot = p; found = true; }
+            if (inPlay(p) && clearAbove(p, 0.7f, ENEMY_H + 0.25f)) { spot = p; found = true; }
         }
         if (!found && !drone) continue;
         // 드론: 플레이어 앞 공중, 구조물 안이 아닌 곳
@@ -108,7 +113,7 @@ void spawnWave() {
             glm::vec3 p = player.pos + aroundView(view, 14.0f, 26.0f) + glm::vec3(0, frand(4.0f, 10.0f), 0);
             p = glm::clamp(p, ROOM_C - roomHalf() + 2.0f, ROOM_C + roomHalf() - glm::vec3(2.0f, 3.0f, 2.0f));
             spot = p - glm::vec3(0, DRONE_Y, 0);
-            found = !insideSolid(p, 0.9f) && (!view || seen(p));
+            found = inPlay(p) && !insideSolid(p, 0.9f) && (!view || seen(p));
         }
         if (!found) continue;
         Enemy e{};

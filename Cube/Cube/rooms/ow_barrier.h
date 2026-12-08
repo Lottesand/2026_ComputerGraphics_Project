@@ -26,8 +26,25 @@ inline void build(const std::vector<Wall>& walls) {
     }
 }
 
-// 방 draw 에서 (불투명 장면 중간). 깊이는 쓰지 않고 섞어 그린다: 뒤에 있는 것은 판 너머로 비쳐 보인다
-inline void draw(const std::vector<Wall>& walls, glm::vec3 teamColor) {
+// 맵을 통째로 담는 직육면체 (방 12): 네 벽은 바닥 높이부터 방 천장까지, 바닥·천장 판은 caps 로 따로
+struct Cage { glm::vec2 lo, hi; float floorY; };       // 방 좌표 x,z 범위, 바닥 판 윗면 y
+inline std::vector<Wall> cageWalls(const Cage& c) {
+    return { { { c.lo.x, c.lo.y }, { c.hi.x, c.lo.y }, c.floorY, 0 }, { { c.hi.x, c.lo.y }, { c.hi.x, c.hi.y }, c.floorY, 0 },
+             { { c.hi.x, c.hi.y }, { c.lo.x, c.hi.y }, c.floorY, 0 }, { { c.lo.x, c.hi.y }, { c.lo.x, c.lo.y }, c.floorY, 0 } };
+}
+inline float cageTop() { return ROOM_C.y + roomExtent - 1.0f; }
+// 바닥·천장 충돌 (두께 2m: 빨리 떨어져도 뚫지 않게)
+inline void buildCaps(const Cage& c) {
+    Material none{ glm::vec3(0.0f), 0.0f, 1.0f, 0.0f, PAT_PLAIN };
+    glm::vec2 m = (c.lo + c.hi) * 0.5f, s = c.hi - c.lo;
+    for (float y : { c.floorY - 1.0f, cageTop() + 1.0f }) {
+        localBoxes.push_back({ glm::vec3(m.x, y, m.y), glm::vec3(s.x, 2.0f, s.y), none, true });
+        localBoxes.back().hidden = true;
+    }
+}
+
+// 방 draw 에서 (불투명 장면 중간). 깊이는 쓰지 않고 섞어 그린다: 뒤에 있는 것은 판 너머로 비쳐 보인다. caps 가 있으면 바닥·천장 판도
+inline void draw(const std::vector<Wall>& walls, glm::vec3 teamColor, const Cage* caps = nullptr) {
     if (shadowPass) return;
     flushBatches();                 // 지금까지 모인 불투명 묶음을 먼저 그리고, 판은 하나씩 바로 그린다
     batching = false;
@@ -42,6 +59,12 @@ inline void draw(const std::vector<Wall>& walls, glm::vec3 teamColor) {
         glm::mat4 M = glm::translate(W, glm::vec3(c.x, w.base + height(w) * 0.5f, c.y)) *
                       glm::rotate(glm::mat4(1.0f), -atan2f(d.y, d.x), glm::vec3(0, 1, 0));
         drawMesh(cubeMesh, M * glm::scale(glm::mat4(1.0f), glm::vec3(glm::length(d), height(w), 0.08f)), m);
+    }
+    if (caps) {     // 눕힌 판: 판의 x,y 가 방의 x,z 가 되게 x 축으로 90도
+        glm::vec2 c = (caps->lo + caps->hi) * 0.5f, s = caps->hi - caps->lo;
+        for (float y : { caps->floorY, cageTop() })
+            drawMesh(cubeMesh, glm::translate(W, glm::vec3(c.x, y, c.y)) * glm::rotate(glm::mat4(1.0f), 1.5707963f, glm::vec3(1, 0, 0)) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(s.x, s.y, 0.08f)), m);
     }
     glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);

@@ -10,7 +10,7 @@
 //   충돌: 바닥 판 + 벽 칸 + 천장 판 (kingsrow_col.bin). 알파 재질(잎·철망)은 충돌 없음. 화물·문 같은 엔티티도 정적 위치 그대로 충돌
 //   창: 원작 창 뒤 검은 가림판이 빠져 건물 속이 보여서, 충돌 1m 점유 격자로 사방·천장이 닫힌 건물 속을 어둡게·몇 칸은 불 켠 방으로 (rooms/ow_interior.h)
 //   바닥 없음(열린 방): 잘린 가장자리 밖으로 떨어지면 하늘 반대쪽에서 다시 떨어진다
-//   장벽: 거리 끝이 허공으로 뚫린 곳 7군데를 오버워치 출발 지점 문 장벽(파랑)으로 막았다 (rooms/ow_barrier.h)
+//   장벽: 중심 거리를 직육면체(네 벽 + 바닥·천장)로 담았다. 판은 오버워치 출발 지점 문 장벽(파랑) (rooms/ow_barrier.h)
 #include "../cube.h"
 #include "ow_barrier.h"
 #include "ow_interior.h"
@@ -24,19 +24,10 @@ owi::Grid inside;    // 창 너머 건물 속 가리기 (rooms/ow_interior.h)
 const glm::vec3 PORTALS[6] = { { 151.0f, 80.3f, -21.0f }, { -23.0f, 80.9f, -1.0f }, { 87.0f, 92.0f, 5.0f },
                                { 117.0f, 72.4f, -49.0f }, { 33.0f, 76.7f, 75.0f }, { 111.0f, 74.7f, -63.0f } };
 
-// 막은 자리 (방 좌표 x, z → x, z, 판 아래 y, 높이). 거리 높이 약 y 67~77. 높이 0 = 천장까지
-const std::vector<owb::Wall> WALLS = {
-    { { -33, 10 }, { -32, -12 }, 66.3f, 0 }, { { -32, -12 }, { -28, -25 }, 65.8f, 0 },     // 서쪽: 둥근 거리 끝 (밖은 허공)
-    { { -28, -25 }, { -20, -36 }, 65.9f, 0 }, { { -20, -36 }, { -5, -47 }, 65.0f, 0 },
-    { { -5, -47 }, { 28, -47 }, 69.3f, 0 },                                                // 북쪽: 건물 줄 사이 틈
-    { { 84, -71 }, { 126, -71 }, 66.9f, 0 }, { { 126, -71 }, { 126, -29 }, 66.9f, 0 },    // 북동 마당 끝
-    { { 126, -29 }, { 161, -29 }, 66.9f, 0 },
-    { { 161, -29 }, { 161, 28 }, 72.5f, 0 },                                                // 동쪽 끝 (방 경계. 포털은 PORTALS 로 장벽 안에 두어 구멍이 없다)
-    { { 161, 28 }, { 138, 30 }, 72.5f, 0 }, { { 138, 30 }, { 148, 47 }, 72.5f, 0 },       // 남동 건물 사이
-    { { 148, 47 }, { 120, 74 }, 67.1f, 0 },
-    { { 8, 98 }, { 38, 98 }, 75.8f, 0 },                                                   // 남쪽 골목 1
-    { { 46, 90 }, { 68, 90 }, 72.0f, 0 }, { { 58.5f, 66 }, { 58.5f, 90 }, 70.2f, 0 },     // 남쪽 골목 2 + 건물 사이 틈
-};
+// 중심 거리를 통째로 담는 직육면체 (방 좌표). 서쪽 x -33 에서 남서 마당을 자르고, 나머지 세 쪽은 걸을 수 있는 땅 끝.
+// 바닥 판은 상자 안에서 가장 낮은 땅(y 40.5)보다 아래라 허공 구멍에 빠지면 여기서 멈춘다. 포털 6개는 모두 안쪽
+const owb::Cage CAGE{ { -33.0f, -72.0f }, { 161.0f, 98.0f }, 38.0f };
+const std::vector<owb::Wall> WALLS = owb::cageWalls(CAGE);
 
 void build() {
     if (!loaded) { loaded = true; city = loadLevelMesh("assets/rooms/12/", "kingsrow"); }
@@ -45,6 +36,9 @@ void build() {
     addLevelCollision(city);
     owi::build(inside, glm::vec3(-165, 40, -120), glm::vec3(165, 165, 155));
     owb::build(WALLS);
+    owb::buildCaps(CAGE);
+    playMin = glm::vec3(CAGE.lo.x + 1.0f, CAGE.floorY + 2.0f, CAGE.lo.y + 1.0f);     // 적은 상자 안 진짜 땅에만 (장벽 판 위 제외)
+    playMax = glm::vec3(CAGE.hi.x - 1.0f, owb::cageTop() - 2.0f, CAGE.hi.y - 1.0f);
     addLevelLights("assets/rooms/12/", "kingsrow");     // 원작 맵의 가로등·실내등 359개 (ow_lights_export.py). 엔진이 가까운 24개를 고른다
 }
 
@@ -53,7 +47,7 @@ void draw() {
     owi::bind(inside, true);
     drawLevelMesh(city, roomToWorld(), 1.0f, 1);
     owi::bind(inside, false);
-    owb::draw(WALLS, glm::vec3(0.25f, 0.6f, 1.0f));      // 파랑 진영
+    owb::draw(WALLS, glm::vec3(0.25f, 0.6f, 1.0f), &CAGE);      // 파랑 진영
 }
 
 }  // namespace r12
