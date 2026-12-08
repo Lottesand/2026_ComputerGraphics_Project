@@ -1568,6 +1568,22 @@ void shotScript(int frame, int w, int h) {
         sh.elite = false; const bool plainBlocks = shieldBlocks(sh, side70);
         sh.elite = true;  const bool eliteBlocks = shieldBlocks(sh, side70);
         eu(!plainBlocks && eliteBlocks, "elite shield covers a wider arc");
+        // 킹스 로우: 서쪽 장벽(x -33) 가까이서 벽 밖을 보고 있어도 적은 장벽 상자 안에만
+        {
+            travelTo(12, glm::vec3(0.0f));
+            const glm::mat4 W = roomToWorld(), toRoom = glm::inverse(W);
+            glm::vec3 p(W * glm::vec4(-26.0f, 120.0f, 0.0f, 1.0f));
+            p.y = groundHeightAt(p, 0.6f);
+            player.pos = p; player.yaw = atan2f(-W[0].x, W[0].z); player.pitch = 0.0f;   // 방 -x 쪽을 본다
+            enemies.clear(); wave = 0;
+            for (int k = 0; k < 3; ++k) spawnWave();
+            int out = 0;
+            for (const auto& e : enemies) {
+                glm::vec3 r(toRoom * glm::vec4(e.pos, 1.0f));
+                out += !(glm::all(glm::greaterThanEqual(r, playMin)) && glm::all(glm::lessThanEqual(r, playMax)));
+            }
+            eu(!enemies.empty() && out == 0, "room 12 spawns inside barrier cage (" + std::to_string(out) + " out of " + std::to_string(enemies.size()) + ")");
+        }
         // 시야 안 등장: 플레이어가 보는 쪽(±45도)에서 나오고, 처음엔 조각으로 흩어져 있다
         travelTo(14, glm::vec3(0.0f));
         enemies.clear(); bullets.clear();

@@ -673,6 +673,8 @@ extern float roomExtent;
 // 정사각형이 아닌 방: 방 좌표 축마다 반경 (x, y, z). 0 이면 세 축 모두 roomExtent. 쓰는 방은 roomExtent 를 셋 중 가장 큰 값으로 둔다
 // (하늘·그림자·격자는 roomExtent). 큐브가 돌면 축이 바뀌므로 경계는 roomHalf() (월드 축) 로 잰다
 extern glm::vec3 roomHalfLocal;
+// 적이 나올 수 있는 상자 (방 좌표). 기본은 끝없음, 장벽으로 맵 일부만 담는 방(킹스 로우)이 build 에서 좁힌다
+extern glm::vec3 playMin, playMax;
 glm::vec3 roomHalfL();         // 방 좌표 축마다 반경
 glm::vec3 roomHalf();          // 월드 축마다 반경 (worldOrient 로 돌린 것)
 extern unsigned worldGen;      // rebuildWorld 마다 하나씩 (상자 목록이 바뀐 것을 알아채는 캐시용)

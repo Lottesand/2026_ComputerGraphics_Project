@@ -276,6 +276,7 @@ const std::vector<int>& nearBoxes(glm::vec3 lo, glm::vec3 hi) {
 }
 
 bool roomOpen = false;
+glm::vec3 playMin(-1e9f), playMax(1e9f);
 float roomExtent = ROOM_HALF;
 glm::vec3 roomHalfLocal(0.0f);
 glm::vec3 roomHalfL() { return roomHalfLocal.x > 0.0f ? roomHalfLocal : glm::vec3(roomExtent); }
@@ -353,6 +354,8 @@ void buildLocalWorld(int cell) {
     roomOpen = false;
     roomExtent = ROOM_HALF;
     roomHalfLocal = glm::vec3(0.0f);
+    playMin = glm::vec3(-1e9f);
+    playMax = glm::vec3(1e9f);
     localBoxes.clear();
     localDecor.clear();
     localLights.clear();
